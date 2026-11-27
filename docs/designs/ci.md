@@ -20,7 +20,8 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 | Job | Checks | Its area, roughly |
 |---|---|---|
 | `lint` | golangci-lint | Go files, the Go modules, `.golangci.yml` |
-| `go` | tidy, generated SQL code, vet, build, the Go tests | the Go folders whole (`cmd/`, `internal/`, `engine/`, `shared/`), the Go modules |
+| `go` | tidy, generated SQL code, vet (for Windows too), build, the Go tests | the Go folders whole (`cmd/`, `internal/`, `engine/`, `shared/`), the Go modules |
+| `windows` | the Go tests of the packages whose code differs on Windows, on a Windows runner | `go`'s area: the two jobs share it, and its pass is recorded only once both passed |
 | `api` | the API contract is fresh | Go files, `api/` |
 | `web` | the SDK, the design package and the frontend | `web/`, the pnpm workspace, `api/openapi.yaml` |
 | `skills` | `pnpm skills:check` | `skills/`, the pnpm workspace |
