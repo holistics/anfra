@@ -145,6 +145,8 @@ go-static:
 	go mod tidy --diff
 	scripts/sqlc.sh diff
 	go vet ./...
+	# Nobody develops anfra on Windows, so a change that breaks its Windows build would go unseen.
+	GOOS=windows go vet ./...
 
 go-runtime:
 	$(if $(REAL_SIDECARS),scripts/sidecars.sh check)
