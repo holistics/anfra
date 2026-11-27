@@ -1,6 +1,6 @@
 # canal on Windows: the build spike
 
-> Status: **done** (2026-11-24). `anfra-canal.exe` builds and works on Windows with no canal code change, in ~1.65 ED; the Windows build links DuckDB's official `duckdb.dll`, for MotherDuck. See the [Conclusion](#conclusion). Spec: [SPEC-win-canal.md](../../SPEC-win-canal.md). Plan: [WINDOWS-PLAN.md](../../WINDOWS-PLAN.md), module `win-canal`.
+> Status: **done** (2026-11-24). `anfra-canal.exe` builds and works on Windows with no canal code change, in ~1.65 ED; the Windows build links DuckDB's official `duckdb.dll`, for MotherDuck. See the [Conclusion](#conclusion).
 
 anfra embeds one canal binary, `anfra-canal`, which runs as canal-query (every SQL query) and canal-lake (the query cache). It's Go plus C code built with cgo: DuckDB (through holistics' `duckdb-go` fork and the prebuilt `duckdb-go-bindings` libraries), Arrow's C data interface, and the Oracle driver godror. This doc answers: **does `anfra-canal.exe` build for windows-x64 and work there, and how much effort does it take?**
 
