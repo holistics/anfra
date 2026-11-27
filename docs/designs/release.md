@@ -184,12 +184,13 @@ A release's GitHub release shows its section of `CHANGELOG.md`, under "Changelog
 1. **The frontend,** once: `pnpm build:web`, into `internal/appserve/dist`, which every target embeds. It fails without `dist/index.html`: a binary without its pages is a broken release.
 2. **Checks,** before anything is built. An rc's tag matches its commit's `manifest.yml`, and so does its SDK's version. A release's tag is on the commit of the newest rc of that release, and the build merges that rc's changelog sections into the release's. Either way, `CHANGELOG.md` has a section for the version.
 3. **The sidecars:** the pinned releases' binaries, downloaded from their repositories (a cross-repository read token, `ANFRA_DIST_TOKEN`).
-4. **Every target,** cross-built on one runner (anfra is pure Go): each target's sidecars copied into the embed assets, `go build -tags embed_sidecar` with the tag's version injected, then gzipped. Only the `.gz` is published, as a transport compression: the sidecars embedded in the binary stay uncompressed, so the binary itself stays delta-friendly.
-5. **The image,** below.
-6. **The GitHub Release,** created (or, on a re-run, edited) with the binaries and `CHANGELOG.md`, which `anfra update` reads its notes from ([Updates](#updates)). An rc's is marked as a prerelease.
-7. **The SDK,** once the release is out: below.
-8. **The skills,** for a release: below.
-9. **The release PR,** after an rc ([The release PR](#the-release-pr)).
+4. **Every target,** cross-built on one runner (anfra is pure Go): each target's sidecars copied into the embed assets, `go build -tags embed_sidecar` with the tag's version injected, then gzipped. Only the `.gz` is published, as a transport compression: the sidecars embedded in the binary stay uncompressed, so the binary itself stays delta-friendly. Windows' asset (`win-release`) is a `.zip` instead, which Windows opens with a double-click: `anfra-windows-x64.zip`, holding `anfra.exe` at its top, as `anfra update` expects.
+5. **`SHA256SUMS`:** the sha256 of each asset, by file name, in `sha256sum`'s format, which `anfra update` checks a download against (below).
+6. **The image,** below.
+7. **The GitHub Release,** created (or, on a re-run, edited) with the binaries and `CHANGELOG.md`, which `anfra update` reads its notes from ([Updates](#updates)). An rc's is marked as a prerelease. `SHA256SUMS` is uploaded first, in a call of its own: `anfra update` takes a release as out once its asset is, and must find the checksum by then.
+8. **The SDK,** once the release is out: below.
+9. **The skills,** for a release: below.
+10. **The release PR,** after an rc ([The release PR](#the-release-pr)).
 
 ## The Docker image
 
@@ -239,5 +240,7 @@ The latest release is the one GitHub's `/releases/latest` names, which skips a r
 A running `anfra serve` keeps the version it started with, and so do the commands forwarded to it, until it is restarted. The CLI warns of one with a `server_version_mismatch` warning: a command forwarded to it before its answer, `anfra version`, which is never forwarded and reports the CLI's own version, and `anfra update` at its end, for each server still running another version ([cli-vs-warm-server.md](cli-vs-warm-server.md#version-mismatch)). An MCP client, which talks to the server alone, gets no such warning.
 
 After an update, or before one with `anfra update check`, `anfra update` prints what the new version brings: the changelog of each release since the running one, the skipped ones included, read from the `CHANGELOG.md` the new version's release uploaded, of which each release's notes are a section, rather than from GitHub's rate-limited API (`internal/update/notes.go`). It isn't read at the release's tag, because a release tags its rc's commit, whose `CHANGELOG.md` has only the rc's sections. It shows the newest three and links to the rest. The notes are best-effort: when they can't be fetched, it prints a link to the releases instead, and the update still succeeds.
+
+`anfra update` downloads the asset to a temporary file, and installs it only when its sha256 matches its line in the release's `SHA256SUMS`. A mismatch, or a release without `SHA256SUMS` or without the asset's line, refuses the update and changes nothing; the message says how to install by hand (`install.sh`, or `install.ps1` on Windows). The temporary file is removed whatever happens. On Windows, `minio/selfupdate` renames the running `anfra.exe` to `.anfra.exe.old`, which Windows allows; the next update removes it, and while an older anfra still runs from it (an `anfra serve`, say), moves the running file aside under a name of its own instead.
 
 None of this applies to a build from source: it was built on purpose, and a release would replace it with something else. It is never told of updates, and `anfra update` refuses to replace it.
