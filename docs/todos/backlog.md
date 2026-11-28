@@ -48,7 +48,7 @@ anfra's releases ship other projects' code inside their binaries, on every OS, w
 
 MIT, for one, asks that "the above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software" ([DuckDB's LICENSE](https://github.com/duckdb/duckdb/blob/main/LICENSE)). DuckDB's own Windows download, `libduckdb-windows-amd64.zip`, holds no license file, so passing it along doesn't carry the notice either.
 
-Native Windows support depends on it: anfra will ship DuckDB's official `duckdb.dll` beside canal, for MotherDuck, only if these notices are handled; otherwise the Windows build stays static and MotherDuck isn't supported on native Windows ([WINDOWS-PLAN.md, Decisions needed](../../WINDOWS-PLAN.md#decisions-needed)). The static build ships DuckDB too, so the notices are needed either way.
+Windows already ships DuckDB's official `duckdb.dll` beside canal, for MotherDuck, with DuckDB's license in `THIRD_PARTY_NOTICES.txt` inside `anfra-windows-x64.zip` ([releases](../designs/release.md#the-build)). Linux and macOS ship DuckDB too, built into canal, with no notice yet.
 
 To do:
 
@@ -75,7 +75,7 @@ Rough effort for the whole item: 1–2 engineer-days with Claude, plus the licen
 
 ## Ship anfra-node's Windows stop
 
-anfra stops anfra-node on Windows with Ctrl-Break, which reaches it as `SIGBREAK` (`internal/sidecar/stop_windows.go`, commit "stop anfra-node with ctrl-break on windows"). The anfra-node that handles it is only on a local holistics-core branch, `feat/anfra-node-windows-stop` (commit `4b3059a4f`, "fix(apps.anfra-node): shut down on sigbreak", with a `patch` changeset), not pushed ([SPEC-win-anfra-node.md](../../SPEC-win-anfra-node.md)).
+anfra stops anfra-node on Windows with Ctrl-Break, which reaches it as `SIGBREAK` (`internal/sidecar/stop_windows.go`, commit "stop anfra-node with ctrl-break on windows"). The anfra-node that handles it is in holistics/holistics-core#3379 (commit `4b3059a4f`, "fix(apps.anfra-node): shut down on sigbreak", with a `patch` changeset), not yet released.
 
 Without the handler, Windows ends anfra-node at once on Ctrl-Break: its shutdown doesn't run and its compile cache isn't written. So, before anfra ships on Windows (`win-release`):
 
@@ -87,7 +87,7 @@ Until then, only anfra built from source on Windows meets an anfra-node without 
 
 ## File names Windows can't keep apart, or hold
 
-Found in `win-files-auth` ([SPEC-win-files-auth.md](../../SPEC-win-files-auth.md)).
+Found while making login, publish and pull work on Windows.
 
 - **Names that differ only in case** (`Orders.aml`, `orders.aml`): Windows' file names ignore case, so pull on Windows writes one over the other. Pull should refuse them on Windows, naming both.
 - **Names Windows can't hold:** on Windows, pull now refuses device names (`CON`, `aux.aml`…), `:` `<>"|?*`, control characters and a trailing dot or space (`internal/publish/workdir`). A repo published from Linux or macOS can still hold them, and then can't be pulled on Windows. Publish could warn about them, on every OS, so a repo stays usable by a teammate on Windows.

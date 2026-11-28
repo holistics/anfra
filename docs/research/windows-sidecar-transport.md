@@ -1,6 +1,6 @@
 # Sidecar transport on Windows
 
-> Status: done. All five checks passed; decision: Unix sockets, no fallback. Spec: [SPEC-win-sidecar-transport.md](../../SPEC-win-sidecar-transport.md). Plan: [WINDOWS-PLAN.md](../../WINDOWS-PLAN.md), module `win-sidecar-transport`.
+> Status: done. All five checks passed; decision: Unix sockets, no fallback.
 
 anfra talks to its sidecars over Unix sockets (AF_UNIX): a socket file in a private folder (`internal/sidecar/socket.go`). This doc answers one question: **on Windows, can anfra, anfra-node and canal keep talking that way, with no change to how they talk?**
 
