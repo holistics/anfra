@@ -44,6 +44,51 @@ The change spans three repos, because anfra embeds two sidecars built elsewhere:
 
 Checked by hand on Windows 11 for each piece, with the workflows' own steps where there's a workflow. What only GitHub can run, the Windows runners and the releases, hasn't run yet.
 
+## Keeping it working
+
+Nobody develops anfra on Windows, so Windows breaks quietly unless the code and the checks keep it in view. Code that differs on Windows lives in files named `*_windows.go` and `*_unix.go`, side by side, so a change to one is seen next to the other.
+
+### Where Windows differs, and the rule for new code there
+
+| Area | Code | When you add or change code here |
+|---|---|---|
+| Starting a sidecar | `internal/sidecar/process.go` (`configureProc` in `proc_windows.go`) | Start every long-lived child through it. On Windows it puts the child in its own process group, with no console window, and in anfra's Job Object, so the child dies with anfra. A process started elsewhere outlives anfra, holding DuckDB's lock. |
+| Stopping a sidecar | `internal/sidecar/stop_windows.go`, `job_windows.go` | Windows has no SIGTERM: anfra sends Ctrl-Break, and a sidecar must shut down on it (`SIGBREAK` in anfra-node, `os.Interrupt` in canal). A new sidecar needs the same. |
+| A sidecar's files | `internal/sidecar/unpack_windows.go`, `anfracanal/embed_release_windows.go` | A running `.exe` or `.dll` can't be replaced, so each version unpacks to a folder of its own. `duckdb.dll` sits beside `anfra-canal.exe`. |
+| Sockets | `internal/sidecar/socket_windows.go` | Unix sockets work on Windows, but their path must stay short, under `%TEMP%`. |
+| Replacing a file | `internal/robustio` (`Rename`) | Windows refuses a rename while another program has the file open, briefly, such as antivirus. Save files through `robustio.Rename`, not `os.Rename`. |
+| Private files | `internal/fileperm` (`OwnerOnly`, `IsOwnerOnly`) | Windows ignores `chmod`. A login or token file is made private with `fileperm.OwnerOnly`, which sets an owner-only access list. |
+| Publish and pull | `internal/publish/workdir` (`AsPublished`, `names_windows.go`) | Read a repo's text files through `AsPublished`, which turns CRLF into LF, before hashing or comparing. A name Windows can't hold (`CON`, a trailing dot) is refused on pull. |
+| The terminal | `internal/cliui/escapes_windows.go`, `internal/pretty/utf8_windows.go`, `cmd/anfra/linereader_windows.go` | Write output through `internal/cliui`. Reading a typed answer must give the console its mode back afterwards, or the next prompt can't be typed into. |
+| Running anfra again | `cmd/anfra/detach_windows.go`, `console_restart_windows.go`, `console_server_windows.go` | Windows has no `exec`: the console runs the new anfra as a child, waits, and exits with its code. |
+| Update | `internal/update` (`unpack_windows.go`, `oldbinary_windows.go`) | Windows lets a running `.exe` be renamed but not overwritten, so update moves it aside to `.anfra.exe.old` and cleans it up the next time. |
+
+### Pitfalls we hit
+
+- **Go's `os.SameFile` on Windows reads a file's ID by its path, the first time it's asked.** Take the `os.Stat` of a file you'll compare later, and compare it at once, or after a rename you're comparing the new file with itself (`cmd/anfra/console.go`, `anfraFileAt`).
+- **A test that runs anfra's commands can start the test program again,** through the background update check: each copy runs every test, and Windows ran out of memory. `cmd/anfra`'s `TestMain` sets `ANFRA_NO_UPDATE_NOTIFIER`. Keep it.
+- **Windows PowerShell 5.1 drops the `"` inside an argument** it passes to a program, so `anfra query '... == "x"'` arrives without them. Docs and skills for PowerShell pass a query through stdin.
+- **PowerShell's default execution policy refuses a downloaded `.ps1` file.** Docs give `irm https://anfra.ai/install.ps1 | iex`, never `.\install.ps1`. A `.ps1` hook must be run with `-ExecutionPolicy Bypass`.
+- **`install.ps1` runs in the user's own PowerShell window,** through `iex`: an `exit` would close it. Keep it ASCII, and say what failed with `return`, not `exit`.
+- **Writing the user's PATH with `[Environment]::SetEnvironmentVariable` expands it,** turning `%USERPROFILE%\...` entries into fixed paths. `install.ps1` writes the registry value as stored, keeping its type.
+- **Symlinks need administrator rights or developer mode on Windows.** Tests that need one skip there, saying why. GitHub's Windows runners are administrators, so they run in CI.
+- **Building on Windows in a CI runner:** git checks files out with CRLF, which breaks bash scripts. A `run:` step without `shell:` runs in PowerShell, where `${VAR}` isn't the environment's. And Git Bash gives paths as `/c/...`, which Node can't open.
+
+### What will need work again
+
+| What changes | What breaks on Windows | The guard today |
+|---|---|---|
+| canal's DuckDB version, or the Go bindings | `duckdb.dll` no longer matches: canal won't start (an older DLL), or runs the wrong DuckDB (a newer one) | canal's Windows build fails when `go.mod`'s bindings and the DLL's version differ, and its binary must answer `--version` beside the DLL |
+| A new C library in canal | The MinGW build on Windows | canal's Windows build, on each release. Not yet on canal's pull requests |
+| Bun, or a new npm package in anfra-node | anfra-node's Windows build, or its socket | anfra-node's Windows build answers `--version` on each release. Not yet on holistics-core's pull requests |
+| GitHub's Windows runner image, or MinGW | A build that worked stops working, or needs a newer Windows | `windows-2022` pinned in each workflow, and the MinGW download pinned by its sha256 |
+| A release asset's name | `anfra update` or `install.ps1` downloads nothing | None: the name is in three places (`build_release.yml`, `internal/update` `assetName`, `install.ps1`), kept in step by hand |
+| The oldest Windows a build accepts | A user on an older Windows can't run a new release | None yet: a minimum-OS check is still to come, for every platform |
+| A new skill, hook or doc page with shell commands | It works only in bash | None: review |
+| Signing, once added | An expired certificate stops releases | Not signed yet |
+
+Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `internal/cliauth`, `cmd/anfra`, `internal/publish`, `internal/exports`, `internal/home`, `internal/update`, `internal/fileperm` and `internal/robustio` fails the pull request (`GOOS=windows go vet`, and the `windows` job).
+
 ## What's left
 
 - **The skills.** Their hooks parse a hook's JSON with `sed`, which leaves Windows paths with doubled backslashes, so they likely do nothing on Windows. And Windows PowerShell 5.1 drops the `"` inside an argument, so an agent passing AQL as an argument (`'... == "Hardware"'`) sends a different query: in PowerShell, the skills should pipe it in through stdin, which `anfra query` reads.
