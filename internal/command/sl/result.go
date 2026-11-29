@@ -12,7 +12,7 @@ type Result struct {
 	Message     string   `json:"message" doc:"what was generated or whether the model is already up to date"`
 	ModelName   string   `json:"model_name" doc:"the model's fully qualified name"`
 	Path        string   `json:"path" doc:"the AML file's path relative to the repo"`
-	WarningList []string `json:"warnings" pretty:"-" doc:"source metadata or fields that need attention"`
+	WarningList []string `json:"warnings" pretty:"-" doc:"columns or fields that need attention"`
 	Changed     *bool    `json:"changed,omitempty" doc:"whether the content differs from the existing file. Present for sl.update."`
 	Content     string   `json:"content" pretty:"-" doc:"the complete AML file content, validated in memory"`
 	Hints       []string `json:"hints,omitempty" doc:"what to do next, if any"`

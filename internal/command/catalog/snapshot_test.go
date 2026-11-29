@@ -42,7 +42,7 @@ func (s *warehouseSources) Connection(_ context.Context, name string, mode datas
 	return datasource.DataSource{Name: name, DBType: dbType, Connection: map[string]any{"password": "secret"}, Settings: map[string]any{"require_ssl": true}}, s.err
 }
 
-func TestMetadataUsesFirstPostgresSourceAndExistingQueryAccess(t *testing.T) {
+func TestReadSnapshotsUsesFirstPostgresSourceAndExistingQueryAccess(t *testing.T) {
 	sources := &warehouseSources{dialects: []datasource.Dialect{{Name: "duck", DBType: "duckdb"}, {Name: "z", DBType: "postgresql"}, {Name: "a", DBType: "postgresql"}}}
 	requests := 0
 	rowCount := 1
@@ -68,13 +68,13 @@ func TestMetadataUsesFirstPostgresSourceAndExistingQueryAccess(t *testing.T) {
 
 	cc := command.CommandContext{DataSources: sources, DataPerms: dataperm.Ungoverned(), TenantID: "org", Clients: command.Clients{CanalQuery: canalquery.NewClient(srv.URL, false)}}
 
-	result, err := loadMetadata(context.Background(), cc)
+	result, err := readSnapshots(context.Background(), cc)
 	if err != nil || result == nil {
 		t.Fatalf("load: %+v, %v", result, err)
 	}
 
-	if len(result) != 1 || result[0].DBType != "postgresql" || result[0].SourceKey != "z" || requests != 4 || len(result[0].Snapshot.Tables) != 1 {
-		t.Fatalf("metadata = %+v, requests = %d", result, requests)
+	if len(result) != 1 || result[0].DBType != "postgresql" || result[0].Name != "z" || requests != 4 || len(result[0].Snapshot.Tables) != 1 {
+		t.Fatalf("dataSources = %+v, requests = %d", result, requests)
 	}
 	for i, name := range sources.names {
 		if name != "z" || sources.modes[i] != datasource.DataPermModeUngoverned {
@@ -84,13 +84,13 @@ func TestMetadataUsesFirstPostgresSourceAndExistingQueryAccess(t *testing.T) {
 
 	encoded, err := jsonkit.Marshal(result)
 	if err != nil || strings.Contains(string(encoded), "secret") || strings.Contains(string(encoded), "require_ssl") {
-		t.Fatalf("metadata contains connection settings: %v", err)
+		t.Fatalf("the snapshots contain connection settings: %v", err)
 	}
 
 	// A source that can't be read is left out, and the catalog is still built.
 	sources.err = errors.New("access denied")
-	if metadata, err := loadMetadata(context.Background(), cc); len(metadata) != 0 || err != nil {
-		t.Fatalf("denied: %v, %v", metadata, err)
+	if dataSources, err := readSnapshots(context.Background(), cc); len(dataSources) != 0 || err != nil {
+		t.Fatalf("denied: %v, %v", dataSources, err)
 	}
 	if requests != 4 {
 		t.Fatal("a denied connection reached canal")
@@ -99,25 +99,25 @@ func TestMetadataUsesFirstPostgresSourceAndExistingQueryAccess(t *testing.T) {
 	sources.err = nil
 	cc.DataPerms = dataperm.Governed(nil)
 	connections := len(sources.names)
-	if metadata, err := loadMetadata(context.Background(), cc); len(metadata) != 0 || err != nil || len(sources.names) != connections {
-		t.Fatalf("governed invocation reached a connection: %v, %v", metadata, err)
+	if dataSources, err := readSnapshots(context.Background(), cc); len(dataSources) != 0 || err != nil || len(sources.names) != connections {
+		t.Fatalf("governed invocation reached a connection: %v, %v", dataSources, err)
 	}
 
 	cc.DataPerms = dataperm.Ungoverned()
 	cc.QueryLimits = query.Limits{MaxResultRows: 1}
 	rowCount = 2
-	if metadata, err := loadMetadata(context.Background(), cc); len(metadata) != 0 || err != nil {
-		t.Fatalf("oversized metadata was accepted: %v, %v", metadata, err)
+	if dataSources, err := readSnapshots(context.Background(), cc); len(dataSources) != 0 || err != nil {
+		t.Fatalf("an oversized snapshot was accepted: %v, %v", dataSources, err)
 	}
 
 	// A source of another type causes no warehouse access.
 	sources.dialects = []datasource.Dialect{{Name: "duck", DBType: "duckdb"}}
-	if metadata, err := loadMetadata(context.Background(), cc); metadata != nil || err != nil || requests != 5 {
-		t.Fatalf("no Postgres: %v, %v", metadata, err)
+	if dataSources, err := readSnapshots(context.Background(), cc); dataSources != nil || err != nil || requests != 5 {
+		t.Fatalf("no Postgres: %v, %v", dataSources, err)
 	}
 }
 
-func TestMetadataReadsTheFirstSourceOfEachWarehouseAndSkipsOneThatFails(t *testing.T) {
+func TestReadSnapshotsReadsTheFirstSourceOfEachWarehouseAndSkipsOneThatFails(t *testing.T) {
 	sources := &warehouseSources{dialects: []datasource.Dialect{
 		{Name: "pg", DBType: "postgresql"}, {Name: "sf", DBType: "snowflake"}, {Name: "sf_dev", DBType: "snowflake"},
 	}}
@@ -155,11 +155,11 @@ func TestMetadataReadsTheFirstSourceOfEachWarehouseAndSkipsOneThatFails(t *testi
 
 	cc := command.CommandContext{DataSources: sources, DataPerms: dataperm.Ungoverned(), TenantID: "org", Clients: command.Clients{CanalQuery: canalquery.NewClient(srv.URL, false)}}
 
-	result, err := loadMetadata(context.Background(), cc)
+	result, err := readSnapshots(context.Background(), cc)
 	if err != nil || len(result) != 2 {
 		t.Fatalf("load: %+v, %v", result, err)
 	}
-	if result[0].SourceKey != "pg" || result[0].DBType != "postgresql" || result[1].SourceKey != "sf" || result[1].DBType != "snowflake" {
+	if result[0].Name != "pg" || result[0].DBType != "postgresql" || result[1].Name != "sf" || result[1].DBType != "snowflake" {
 		t.Fatalf("sources = %+v", result)
 	}
 	snapshot := result[1].Snapshot
@@ -176,8 +176,8 @@ func TestMetadataReadsTheFirstSourceOfEachWarehouseAndSkipsOneThatFails(t *testi
 	}
 
 	failSnowflake = true
-	result, err = loadMetadata(context.Background(), cc)
-	if err != nil || len(result) != 1 || result[0].SourceKey != "pg" {
+	result, err = readSnapshots(context.Background(), cc)
+	if err != nil || len(result) != 1 || result[0].Name != "pg" {
 		t.Fatalf("a failed Snowflake source: %+v, %v", result, err)
 	}
 }

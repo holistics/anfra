@@ -29,16 +29,16 @@ var Ingest = command.Define(command.Def[IngestInput, string]{
 			return "", err
 		}
 
-		metadata, err := loadMetadata(ctx, cc)
+		dataSources, err := readSnapshots(ctx, cc)
 		if err != nil {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
 
-			slog.WarnContext(ctx, "Data sources left out of the catalog", logkit.EventKey, eventMetadataSkipped, "error", err.Error())
+			slog.WarnContext(ctx, "Data sources left out of the catalog", logkit.EventKey, eventSnapshotSkipped, "error", err.Error())
 		}
 
-		return ingest.Run(ctx, cc.Clients.Node, cc.Clients.CanalQuery, cc.Repo, in.Source, metadata)
+		return ingest.Run(ctx, cc.Clients.Node, cc.Clients.CanalQuery, cc.Repo, in.Source, dataSources)
 	},
 })
 

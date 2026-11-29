@@ -11,9 +11,10 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 )
 
-// Run asks anfra-node to build the repo's catalog, including the source
-// metadata Go collected. Node loads file-backed sources and indexes the catalog.
-func Run(ctx context.Context, node *anfranode.Client, canal *canalquery.Client, r repo.Repo, source string, metadata anfranode.CatalogMetadata) (string, error) {
+// Run asks anfra-node to build the repo's catalog, including the data sources'
+// schema snapshots that Go read. Node loads file-backed sources and indexes the
+// catalog.
+func Run(ctx context.Context, node *anfranode.Client, canal *canalquery.Client, r repo.Repo, source string, dataSources []anfranode.CatalogDataSource) (string, error) {
 	if node == nil {
 		return "", fmt.Errorf("ingest requires the anfra-node sidecar")
 	}
@@ -25,7 +26,7 @@ func Run(ctx context.Context, node *anfranode.Client, canal *canalquery.Client, 
 		Context: anfranode.CatalogContextOf(r, canal.BaseURL()),
 		Source:  source,
 	}
-	req.Context.Metadata = metadata
+	req.Context.DataSources = dataSources
 
 	if err := node.IngestCatalog(ctx, req); err != nil {
 		return "", err

@@ -1,4 +1,4 @@
-package metadata
+package warehouse
 
 import "testing"
 

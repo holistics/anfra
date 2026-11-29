@@ -1,6 +1,7 @@
 package postgres
 
-// The catalog queries preserve source types and pair composite foreign keys by position.
+// The schema queries keep the warehouse's own data types and pair the columns
+// of a composite foreign key by position.
 const tablesSQL = `
 SELECT
   current_database()                 AS database_name,

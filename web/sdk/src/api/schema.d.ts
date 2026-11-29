@@ -213,7 +213,7 @@ export interface paths {
         put?: never;
         /**
          * Add a table to the semantic layer
-         * @description Add a table to the semantic layer by generating an AML model from catalog metadata and writing it under models in the repo.
+         * @description Add a table or view to the semantic layer. This generates an AML model from the table's columns in the catalog and writes it under models in the repo.
          *
          *     Run ingest first against the same running server.
          */
@@ -234,10 +234,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Update the semantic layer from table metadata
-         * @description Update an AML table model in the repo from catalog metadata. Keep custom fields, comments, and user properties. Write the file only when its content changes.
+         * Update a table's model in the semantic layer
+         * @description Update an AML table model in the repo from its table's columns in the catalog. Keep custom fields, comments, and user properties. Write the file only when its content changes.
          *
-         *     Run ingest against the same running server first to load the current database schema.
+         *     Run ingest against the same running server first, so the catalog has the table's current columns.
          */
         post: operations["core.sl.update"];
         delete?: never;
@@ -1224,7 +1224,7 @@ export interface components {
             model_name: string;
             /** @description the AML file's path relative to the repo */
             path: string;
-            /** @description source metadata or fields that need attention */
+            /** @description columns or fields that need attention */
             warnings: string[];
         };
         ResultLimit: {

@@ -12,11 +12,11 @@ import (
 	"github.com/holistics/anfra/shared/apperr"
 )
 
-// Update updates the semantic layer by generating AML from catalog metadata.
+// Update updates the semantic layer by generating AML from the table in the catalog.
 var Update = command.Define(command.Def[UpdateInput, Result]{
 	Name:       "sl.update",
-	Short:      "Update the semantic layer from table metadata",
-	Long:       "Update an AML table model in the repo from catalog metadata. Keep custom fields, comments, and user properties. Write the file only when its content changes.\n\nRun ingest against the same running server first to load the current database schema.",
+	Short:      "Update a table's model in the semantic layer",
+	Long:       "Update an AML table model in the repo from its table's columns in the catalog. Keep custom fields, comments, and user properties. Write the file only when its content changes.\n\nRun ingest against the same running server first, so the catalog has the table's current columns.",
 	Errors:     []apperr.AnyCode{repo.WriteFailed},
 	Idempotent: true,
 	Needs:      func(UpdateInput) command.Sidecars { return command.Sidecars{Node: true} },

@@ -18,7 +18,7 @@ type SLAddRequest struct {
 	DataSource string         `json:"dataSource"`
 }
 
-// SLAdd adds to the semantic layer by generating AML from catalog metadata.
+// SLAdd adds to the semantic layer by generating AML from the table in the catalog.
 func (c *Client) SLAdd(ctx context.Context, req SLAddRequest) (SLResult, error) {
 	var result SLResult
 	if err := req.Context.check(); err != nil {

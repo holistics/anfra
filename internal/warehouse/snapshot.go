@@ -1,5 +1,6 @@
-// Package metadata describes the warehouse objects visible to a data source.
-package metadata
+// Package warehouse holds a data source's SchemaSnapshot: the tables, views,
+// columns and constraints that ingest reads from its warehouse.
+package warehouse
 
 // FQName identifies a table in its source by the levels of information_schema,
 // using the identifiers as stored. Schema is the namespace that directly holds
@@ -42,6 +43,8 @@ type Constraint struct {
 	References      *ColumnRef `json:"references,omitempty"`
 }
 
+// SchemaSnapshot is one data source's schema as ingest read it. Warnings name
+// the rows a reader skipped.
 type SchemaSnapshot struct {
 	Tables      []Table      `json:"tables"`
 	Columns     []Column     `json:"columns"`

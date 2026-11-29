@@ -7,15 +7,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holistics/anfra/internal/metadata"
+	"github.com/holistics/anfra/internal/warehouse"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
-func columnRow(table, column string) metadata.Row {
-	return metadata.Row{"database_name": "analytics", "schema_name": "public", "table_name": table, "column_name": column, "data_type": "numeric(20,4)"}
+func columnRow(table, column string) warehouse.Row {
+	return warehouse.Row{"database_name": "analytics", "schema_name": "public", "table_name": table, "column_name": column, "data_type": "numeric(20,4)"}
 }
 
-func TestReadMetadata(t *testing.T) {
+func TestReadSnapshot(t *testing.T) {
 	foreign := columnRow("orders", "customer_id")
 	foreign["constraint_name"], foreign["ref_schema_name"], foreign["ref_table_name"], foreign["ref_column_name"] = "customer_fk", "crm", "customers", "id"
 
@@ -26,7 +26,7 @@ func TestReadMetadata(t *testing.T) {
 	id["constraint_name"], region["constraint_name"] = "pkey", "pkey"
 	id["ordinal_position"], region["ordinal_position"], foreign["ordinal_position"] = "1", "2", "1"
 
-	rows := map[string][]metadata.Row{
+	rows := map[string][]warehouse.Row{
 		tablesSQL:      {table},
 		columnsSQL:     {columnRow("orders", "id"), columnRow("orders", "region"), columnRow("orders", "customer_id")},
 		primaryKeysSQL: {id, region},
@@ -34,7 +34,7 @@ func TestReadMetadata(t *testing.T) {
 	}
 
 	var calls []string
-	snapshot, err := Read(context.Background(), func(_ context.Context, sql string) ([]metadata.Row, error) {
+	snapshot, err := Read(context.Background(), func(_ context.Context, sql string) ([]warehouse.Row, error) {
 		calls = append(calls, sql)
 		return rows[sql], nil
 	})
@@ -46,7 +46,7 @@ func TestReadMetadata(t *testing.T) {
 		t.Fatalf("queries = %v", calls)
 	}
 
-	name := metadata.FQName{Catalog: "analytics", Schema: "public", Name: "orders"}
+	name := warehouse.FQName{Catalog: "analytics", Schema: "public", Name: "orders"}
 	if len(snapshot.Tables) != 1 || snapshot.Tables[0].FQName != name || snapshot.Tables[0].Description != "Order facts" {
 		t.Fatalf("tables = %+v", snapshot.Tables)
 	}
@@ -58,7 +58,7 @@ func TestReadMetadata(t *testing.T) {
 		t.Fatalf("constraints = %+v", snapshot.Constraints)
 	}
 	fk := snapshot.Constraints[2]
-	if fk.Table != name || fk.Column != "customer_id" || fk.References == nil || fk.References.Table != (metadata.FQName{Catalog: "analytics", Schema: "crm", Name: "customers"}) || fk.References.Column != "id" {
+	if fk.Table != name || fk.Column != "customer_id" || fk.References == nil || fk.References.Table != (warehouse.FQName{Catalog: "analytics", Schema: "crm", Name: "customers"}) || fk.References.Column != "id" {
 		t.Fatalf("foreign key = %+v", fk)
 	}
 
@@ -72,7 +72,7 @@ func TestParseSkipsMalformedRows(t *testing.T) {
 	column := columnRow("orders", "id")
 	column["data_type"] = nil
 
-	snapshot := parse([]metadata.Row{{"database_name": "analytics", "schema_name": "public"}}, []metadata.Row{column}, []metadata.Row{{}}, []metadata.Row{{}})
+	snapshot := parse([]warehouse.Row{{"database_name": "analytics", "schema_name": "public"}}, []warehouse.Row{column}, []warehouse.Row{{}}, []warehouse.Row{{}})
 
 	if len(snapshot.Tables)+len(snapshot.Columns)+len(snapshot.Constraints) != 0 || len(snapshot.Warnings) == 0 {
 		t.Fatalf("snapshot = %+v", snapshot)
@@ -87,13 +87,13 @@ func TestParseSkipsMalformedRows(t *testing.T) {
 func TestReadDiscardsPartialSnapshot(t *testing.T) {
 	want := errors.New("query failed")
 	calls := 0
-	snapshot, err := Read(context.Background(), func(_ context.Context, _ string) ([]metadata.Row, error) {
+	snapshot, err := Read(context.Background(), func(_ context.Context, _ string) ([]warehouse.Row, error) {
 		calls++
 		if calls == 2 {
 			return nil, want
 		}
 
-		return []metadata.Row{columnRow("orders", "id")}, nil
+		return []warehouse.Row{columnRow("orders", "id")}, nil
 	})
 
 	if !errors.Is(err, want) || calls != 2 || len(snapshot.Tables) != 0 {

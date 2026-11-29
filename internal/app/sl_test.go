@@ -41,7 +41,7 @@ func TestSLAddReportsManagedRepoWriteFailure(t *testing.T) {
 
 	params := node.params[0]
 	ctx := params["context"].(map[string]any)
-	if params["table"] != "public.orders" || params["dataSource"] != "warehouse" || ctx["revision"] == nil || ctx["metadata"] != nil {
+	if params["table"] != "public.orders" || params["dataSource"] != "warehouse" || ctx["revision"] == nil || ctx["dataSources"] != nil {
 		t.Fatalf("params = %+v", params)
 	}
 }
@@ -108,7 +108,7 @@ func TestSLAddMapsMissingEntityToItsArgument(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_ = jsonkit.MarshalWrite(w, map[string]any{"jsonrpc": "2.0", "id": 1, "error": map[string]any{
-					"code": -32602, "message": "Metadata is missing. Run ingest first.", "data": map[string]any{"code": "invalid_input", "path": param},
+					"code": -32602, "message": "Data source \"warehouse\" is not in the catalog. Run ingest first.", "data": map[string]any{"code": "invalid_input", "path": param},
 				}})
 			}))
 			defer srv.Close()
@@ -180,7 +180,7 @@ func TestIngestContinuesWhenADataSourceCannotBeRead(t *testing.T) {
 	if len(node.calls) != 1 || node.calls[0] != "catalog.ingest" || node.params[0]["source"] != "aml" {
 		t.Fatalf("calls = %v, params = %+v", node.calls, node.params)
 	}
-	if node.params[0]["context"].(map[string]any)["metadata"] != nil {
-		t.Fatal("failed metadata reached Node")
+	if node.params[0]["context"].(map[string]any)["dataSources"] != nil {
+		t.Fatal("a data source that failed to read reached Node")
 	}
 }

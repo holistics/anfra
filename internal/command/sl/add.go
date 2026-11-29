@@ -12,11 +12,11 @@ import (
 	"github.com/holistics/anfra/shared/apperr"
 )
 
-// Add adds to the semantic layer by generating AML from catalog metadata.
+// Add adds to the semantic layer by generating AML from the table in the catalog.
 var Add = command.Define(command.Def[AddInput, Result]{
 	Name:  "sl.add",
 	Short: "Add a table to the semantic layer",
-	Long: "Add a table to the semantic layer by generating an AML model from catalog metadata and writing it under models in the repo.\n\n" +
+	Long: "Add a table or view to the semantic layer. This generates an AML model from the table's columns in the catalog and writes it under models in the repo.\n\n" +
 		"Run ingest first against the same running server.",
 	Errors:     []apperr.AnyCode{repo.WriteFailed},
 	Idempotent: true,

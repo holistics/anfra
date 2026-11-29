@@ -1,4 +1,4 @@
-package metadata
+package warehouse
 
 import (
 	"fmt"
@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Row is one row of a catalog query, keyed by column name.
+// Row is one row of a schema query, keyed by column name.
 type Row map[string]any
 
 // Text is the string at key, or "" when the value is missing or is not a string.
@@ -31,17 +31,17 @@ func (r Row) Position(key string) (int, bool) {
 }
 
 // Complete reports whether the row holds a non-empty string at each of fields.
-// For each it lacks, it adds a warning that says the row's kind, such as
-// "table" or "foreign key", and names the row by its schema, table and column,
+// For each it lacks, it adds a warning that labels the row, such as "table"
+// or "foreign key", and names the row by its schema, table and column,
 // or else by the fields it does hold.
-func (r Row) Complete(kind string, warnings *[]string, fields ...string) bool {
+func (r Row) Complete(label string, warnings *[]string, fields ...string) bool {
 	ok := true
 	for _, field := range fields {
 		if r.Text(field) != "" {
 			continue
 		}
 
-		*warnings = append(*warnings, fmt.Sprintf("Skipped %s row %q because %q must be a non-empty string.", kind, r.name(fields), field))
+		*warnings = append(*warnings, fmt.Sprintf("Skipped %s row %q because %q must be a non-empty string.", label, r.name(fields), field))
 		ok = false
 	}
 

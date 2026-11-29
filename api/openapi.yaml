@@ -1701,7 +1701,7 @@ components:
           description: the AML file's path relative to the repo
           type: string
         warnings:
-          description: source metadata or fields that need attention
+          description: columns or fields that need attention
           items:
             type: string
           type: array
@@ -2929,7 +2929,7 @@ paths:
   /core.sl.add:
     post:
       description: |-
-        Add a table to the semantic layer by generating an AML model from catalog metadata and writing it under models in the repo.
+        Add a table or view to the semantic layer. This generates an AML model from the table's columns in the catalog and writes it under models in the repo.
 
         Run ingest first against the same running server.
       operationId: core.sl.add
@@ -2999,9 +2999,9 @@ paths:
   /core.sl.update:
     post:
       description: |-
-        Update an AML table model in the repo from catalog metadata. Keep custom fields, comments, and user properties. Write the file only when its content changes.
+        Update an AML table model in the repo from its table's columns in the catalog. Keep custom fields, comments, and user properties. Write the file only when its content changes.
 
-        Run ingest against the same running server first to load the current database schema.
+        Run ingest against the same running server first, so the catalog has the table's current columns.
       operationId: core.sl.update
       requestBody:
         content:
@@ -3062,7 +3062,7 @@ paths:
                   - error
                 type: object
           description: sidecar_unavailable
-      summary: Update the semantic layer from table metadata
+      summary: Update a table's model in the semantic layer
       x-destructive: true
       x-idempotent: true
       x-read-only: false
