@@ -1,4 +1,19 @@
+// Package snowflake reads the SchemaSnapshot of a Snowflake data source: the
+// tables and views of the connection's database, their columns, and their
+// declared keys. Snowflake does not enforce the keys, but a declared primary
+// key still says which column identifies a row.
 package snowflake
+
+import "github.com/holistics/anfra/internal/warehouse"
+
+// Reader reads a Snowflake data source's schema. Its key queries are the SHOW
+// commands whose columns warehouse.SchemaReader reads.
+var Reader = warehouse.SchemaReader{
+	Tables:      tablesSQL,
+	Columns:     columnsSQL,
+	PrimaryKeys: primaryKeysSQL,
+	ForeignKeys: foreignKeysSQL,
+}
 
 // The information schema covers the connection's database, and only the
 // objects its role can see. Each alias is quoted, because Snowflake uppercases

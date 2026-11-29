@@ -51,7 +51,7 @@ func (r Row) Complete(label string, warnings *[]string, fields ...string) bool {
 func (r Row) name(fields []string) string {
 	parts := r.texts("schema_name", "table_name", "column_name")
 	if len(parts) == 0 {
-		// A SHOW row prefixes these names, as in fk_table_name.
+		// A foreign-key row prefixes these names, as in fk_table_name.
 		parts = r.texts(fields...)
 	}
 

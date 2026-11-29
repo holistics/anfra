@@ -23,9 +23,9 @@ var eventSnapshotSkipped = logkit.DefineEvent("catalog.snapshot_skipped", "A dat
 // schemaReaders read a data source's schema snapshot through a query on it, by
 // the data source's dbtype. A data source of a dbtype missing here adds no
 // tables to the catalog.
-var schemaReaders = map[string]func(context.Context, func(context.Context, string) ([]warehouse.Row, error)) (warehouse.SchemaSnapshot, error){
-	"postgresql": postgres.Read,
-	"snowflake":  snowflake.Read,
+var schemaReaders = map[string]warehouse.SchemaReader{
+	"postgresql": postgres.Reader,
+	"snowflake":  snowflake.Reader,
 }
 
 // readSnapshots reads the schema snapshot of the first data source of each
@@ -45,7 +45,7 @@ func readSnapshots(ctx context.Context, cc command.CommandContext) ([]anfranode.
 	var result []anfranode.CatalogDataSource
 	tried := map[string]bool{}
 	for _, dataSource := range dialects {
-		read, ok := schemaReaders[dataSource.DBType]
+		reader, ok := schemaReaders[dataSource.DBType]
 		// TODO: support more than the first source of a dbtype when the catalog can
 		// bind a plugin to multiple sources. Keep the host's ordering here.
 		if !ok || tried[dataSource.DBType] {
@@ -53,7 +53,7 @@ func readSnapshots(ctx context.Context, cc command.CommandContext) ([]anfranode.
 		}
 		tried[dataSource.DBType] = true
 
-		snapshot, err := read(ctx, func(ctx context.Context, sql string) ([]warehouse.Row, error) {
+		snapshot, err := reader.Read(ctx, func(ctx context.Context, sql string) ([]warehouse.Row, error) {
 			return runSchemaQuery(ctx, cc, sources, dataSource.Name, sql)
 		})
 		if err != nil {

@@ -1,12 +1,25 @@
+// Package postgres reads the SchemaSnapshot of a PostgreSQL data source.
 package postgres
 
-// The schema queries keep the warehouse's own data types and pair the columns
-// of a composite foreign key by position.
+import "github.com/holistics/anfra/internal/warehouse"
+
+// Reader reads a PostgreSQL data source's schema: its tables, not its views,
+// with their columns and keys. The queries keep the warehouse's own data types
+// and pair the columns of a composite foreign key by position. The key queries
+// alias their columns to the names warehouse.SchemaReader reads.
+var Reader = warehouse.SchemaReader{
+	Tables:      tablesSQL,
+	Columns:     columnsSQL,
+	PrimaryKeys: primaryKeysSQL,
+	ForeignKeys: foreignKeysSQL,
+}
+
 const tablesSQL = `
 SELECT
   current_database()                 AS database_name,
   n.nspname                          AS schema_name,
   c.relname                          AS table_name,
+  'table'                            AS kind,
   obj_description(c.oid, 'pg_class') AS description
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -40,7 +53,7 @@ SELECT
   c.relname          AS table_name,
   a.attname          AS column_name,
   con.conname        AS constraint_name,
-  key.ord::text      AS ordinal_position
+  key.ord::text      AS key_sequence
 FROM pg_catalog.pg_constraint con
 CROSS JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS key(attnum, ord)
 JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
@@ -53,15 +66,16 @@ ORDER BY n.nspname, c.relname, con.conname, key.ord
 
 const foreignKeysSQL = `
 SELECT
-  current_database() AS database_name,
-  con.conname        AS constraint_name,
-  sn.nspname         AS schema_name,
-  sc.relname         AS table_name,
-  sa.attname         AS column_name,
-  tn.nspname         AS ref_schema_name,
-  tc.relname         AS ref_table_name,
-  ta.attname         AS ref_column_name,
-  pair.ord::text     AS ordinal_position
+  con.conname        AS fk_name,
+  current_database() AS fk_database_name,
+  sn.nspname         AS fk_schema_name,
+  sc.relname         AS fk_table_name,
+  sa.attname         AS fk_column_name,
+  current_database() AS pk_database_name,
+  tn.nspname         AS pk_schema_name,
+  tc.relname         AS pk_table_name,
+  ta.attname         AS pk_column_name,
+  pair.ord::text     AS key_sequence
 FROM pg_catalog.pg_constraint con
 CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS pair(attnum, ref_attnum, ord)
 JOIN pg_catalog.pg_class sc     ON sc.oid = con.conrelid
