@@ -320,9 +320,9 @@ export interface components {
             severity: string;
         };
         AddInput: {
-            /** @description the Postgres data source that was ingested */
+            /** @description the ingested data source that contains the table */
             data_source: string;
-            /** @description the exact table name, optionally qualified by schema or by catalog and schema. Double-quote identifiers that contain a dot */
+            /** @description the table name in the data source's SQL dialect */
             table: string;
         };
         CacheCleanRequestParams: {

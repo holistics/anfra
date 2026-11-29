@@ -48,8 +48,8 @@ var Add = command.Define(command.Def[AddInput, Result]{
 
 // AddInput selects one table and the data source that owns it.
 type AddInput struct {
-	Table      string `json:"table" cli:"positional" doc:"the exact table name, optionally qualified by schema or by catalog and schema. Double-quote identifiers that contain a dot"`
-	DataSource string `json:"data_source" doc:"the Postgres data source that was ingested"`
+	Table      string `json:"table" cli:"positional" doc:"the table name in the data source's SQL dialect"`
+	DataSource string `json:"data_source" doc:"the ingested data source that contains the table"`
 }
 
 func (in AddInput) check() error {
@@ -58,7 +58,7 @@ func (in AddInput) check() error {
 	}
 
 	if strings.TrimSpace(in.DataSource) == "" {
-		return command.InvalidArg("data_source", "required", "Name the Postgres data source that was ingested.")
+		return command.InvalidArg("data_source", "required", "Name the ingested data source that contains the table.")
 	}
 
 	return nil

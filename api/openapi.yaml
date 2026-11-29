@@ -21,11 +21,11 @@ components:
       additionalProperties: false
       properties:
         data_source:
-          description: the Postgres data source that was ingested
+          description: the ingested data source that contains the table
           minLength: 1
           type: string
         table:
-          description: the exact table name, optionally qualified by schema or by catalog and schema. Double-quote identifiers that contain a dot
+          description: the table name in the data source's SQL dialect
           minLength: 1
           type: string
       required:
