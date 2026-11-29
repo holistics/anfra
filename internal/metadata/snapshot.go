@@ -15,7 +15,8 @@ type FQName struct {
 }
 
 type Table struct {
-	FQName      FQName `json:"fqname"`
+	FQName FQName `json:"fqname"`
+	// Kind is "table", or "view" for a view or a materialized view.
 	Kind        string `json:"kind"`
 	Description string `json:"description,omitempty"`
 }

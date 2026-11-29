@@ -11,7 +11,7 @@ type SLResult struct {
 	Changed   *bool    `json:"changed,omitempty"`
 }
 
-// SLAddRequest selects a Postgres table from the repo's catalog.
+// SLAddRequest selects a table, or a view, of an ingested Postgres or Snowflake data source.
 type SLAddRequest struct {
 	Context    CatalogContext `json:"context"`
 	Table      string         `json:"table"`

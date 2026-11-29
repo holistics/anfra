@@ -35,7 +35,7 @@ var Ingest = command.Define(command.Def[IngestInput, string]{
 				return "", ctx.Err()
 			}
 
-			slog.WarnContext(ctx, "Postgres source left out of the catalog", logkit.EventKey, eventMetadataSkipped, "error", err.Error())
+			slog.WarnContext(ctx, "Data sources left out of the catalog", logkit.EventKey, eventMetadataSkipped, "error", err.Error())
 		}
 
 		return ingest.Run(ctx, cc.Clients.Node, cc.Clients.CanalQuery, cc.Repo, in.Source, metadata)

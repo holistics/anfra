@@ -11,8 +11,8 @@ import (
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
-func columnRow(table, column string) Row {
-	return Row{"database_name": "analytics", "schema_name": "public", "table_name": table, "column_name": column, "data_type": "numeric(20,4)"}
+func columnRow(table, column string) metadata.Row {
+	return metadata.Row{"database_name": "analytics", "schema_name": "public", "table_name": table, "column_name": column, "data_type": "numeric(20,4)"}
 }
 
 func TestReadMetadata(t *testing.T) {
@@ -26,7 +26,7 @@ func TestReadMetadata(t *testing.T) {
 	id["constraint_name"], region["constraint_name"] = "pkey", "pkey"
 	id["ordinal_position"], region["ordinal_position"], foreign["ordinal_position"] = "1", "2", "1"
 
-	rows := map[string][]Row{
+	rows := map[string][]metadata.Row{
 		tablesSQL:      {table},
 		columnsSQL:     {columnRow("orders", "id"), columnRow("orders", "region"), columnRow("orders", "customer_id")},
 		primaryKeysSQL: {id, region},
@@ -34,7 +34,7 @@ func TestReadMetadata(t *testing.T) {
 	}
 
 	var calls []string
-	snapshot, err := Read(context.Background(), func(_ context.Context, sql string) ([]Row, error) {
+	snapshot, err := Read(context.Background(), func(_ context.Context, sql string) ([]metadata.Row, error) {
 		calls = append(calls, sql)
 		return rows[sql], nil
 	})
@@ -72,7 +72,7 @@ func TestParseSkipsMalformedRows(t *testing.T) {
 	column := columnRow("orders", "id")
 	column["data_type"] = nil
 
-	snapshot := parse([]Row{{"database_name": "analytics", "schema_name": "public"}}, []Row{column}, []Row{{}}, []Row{{}})
+	snapshot := parse([]metadata.Row{{"database_name": "analytics", "schema_name": "public"}}, []metadata.Row{column}, []metadata.Row{{}}, []metadata.Row{{}})
 
 	if len(snapshot.Tables)+len(snapshot.Columns)+len(snapshot.Constraints) != 0 || len(snapshot.Warnings) == 0 {
 		t.Fatalf("snapshot = %+v", snapshot)
@@ -87,13 +87,13 @@ func TestParseSkipsMalformedRows(t *testing.T) {
 func TestReadDiscardsPartialSnapshot(t *testing.T) {
 	want := errors.New("query failed")
 	calls := 0
-	snapshot, err := Read(context.Background(), func(_ context.Context, _ string) ([]Row, error) {
+	snapshot, err := Read(context.Background(), func(_ context.Context, _ string) ([]metadata.Row, error) {
 		calls++
 		if calls == 2 {
 			return nil, want
 		}
 
-		return []Row{columnRow("orders", "id")}, nil
+		return []metadata.Row{columnRow("orders", "id")}, nil
 	})
 
 	if !errors.Is(err, want) || calls != 2 || len(snapshot.Tables) != 0 {

@@ -3,11 +3,14 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/datasource"
+	"github.com/holistics/anfra/internal/metadata"
 	"github.com/holistics/anfra/internal/metadata/postgres"
+	"github.com/holistics/anfra/internal/metadata/snowflake"
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
@@ -15,8 +18,18 @@ import (
 	"github.com/holistics/anfra/shared/logkit"
 )
 
-var eventMetadataSkipped = logkit.DefineEvent("catalog.postgres_skipped", "Postgres metadata could not be loaded; ingestion continued with the other sources.", "error")
+var eventMetadataSkipped = logkit.DefineEvent("catalog.metadata_skipped", "A data source's schema metadata could not be loaded, so ingestion continued without it.", "data_source", "error")
 
+// schemaReaders read a data source's schema metadata through a query on it, by
+// the data source's dbtype. A dbtype missing here adds no metadata to the catalog.
+var schemaReaders = map[string]func(context.Context, func(context.Context, string) ([]metadata.Row, error)) (metadata.SchemaSnapshot, error){
+	"postgresql": postgres.Read,
+	"snowflake":  snowflake.Read,
+}
+
+// loadMetadata reads the schema metadata of the first data source of each
+// dbtype that has a reader. A data source that can't be read is left out with
+// a warning, so the others and the context sources are still ingested.
 func loadMetadata(ctx context.Context, cc command.CommandContext) (anfranode.CatalogMetadata, error) {
 	sources, err := cc.ResolveDataSources()
 	if err != nil {
@@ -28,27 +41,37 @@ func loadMetadata(ctx context.Context, cc command.CommandContext) (anfranode.Cat
 		return nil, err
 	}
 
+	var result anfranode.CatalogMetadata
+	tried := map[string]bool{}
 	for _, dialect := range dialects {
-		if dialect.DBType != "postgresql" {
+		read, ok := schemaReaders[dialect.DBType]
+		// TODO: support more than the first source of a dbtype when the catalog can
+		// bind a plugin to multiple sources. Keep the host's ordering here.
+		if !ok || tried[dialect.DBType] {
 			continue
 		}
+		tried[dialect.DBType] = true
 
-		// TODO: support more than the first Postgres source when the catalog can
-		// bind a plugin to multiple sources. Keep the host's ordering here.
-		snapshot, err := postgres.Read(ctx, func(ctx context.Context, sql string) ([]postgres.Row, error) {
+		snapshot, err := read(ctx, func(ctx context.Context, sql string) ([]metadata.Row, error) {
 			return readMetadataRows(ctx, cc, sources, dialect.Name, sql)
 		})
 		if err != nil {
-			return nil, fmt.Errorf("read metadata for data source %q: %w", dialect.Name, err)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+
+			slog.WarnContext(ctx, "Data source left out of the catalog", logkit.EventKey, eventMetadataSkipped,
+				"data_source", dialect.Name, "error", err.Error())
+			continue
 		}
 
-		return anfranode.CatalogMetadata{{SourceKey: dialect.Name, DBType: dialect.DBType, Snapshot: snapshot}}, nil
+		result = append(result, anfranode.SourceMetadata{SourceKey: dialect.Name, DBType: dialect.DBType, Snapshot: snapshot})
 	}
 
-	return nil, nil
+	return result, nil
 }
 
-func readMetadataRows(ctx context.Context, cc command.CommandContext, sources datasource.DataSources, name, sql string) ([]postgres.Row, error) {
+func readMetadataRows(ctx context.Context, cc command.CommandContext, sources datasource.DataSources, name, sql string) ([]metadata.Row, error) {
 	q, err := query.InDataSourceUngoverned(ctx, cc.DataPerms, sources, name, sql)
 	if err != nil {
 		return nil, err
@@ -58,7 +81,7 @@ func readMetadataRows(ctx context.Context, cc command.CommandContext, sources da
 	observer.QueryCompiled(ctx, command.CompiledQuery{ID: id, DataSource: name, SQL: sql})
 
 	var fields []string
-	var rows []postgres.Row
+	var rows []metadata.Row
 	err = q.Stream(ctx, cc.Clients.CanalQuery.ForTenant(cc.TenantID), query.Bounded(query.NoLimit, cc.QueryLimits), canalquery.Handler{
 		Header: func(header canalquery.Header) error {
 			fields = header.Fields
@@ -73,7 +96,7 @@ func readMetadataRows(ctx context.Context, cc command.CommandContext, sources da
 				return fmt.Errorf("metadata row has %d cells for %d fields", len(cells), len(fields))
 			}
 
-			values := make(postgres.Row, len(fields))
+			values := make(metadata.Row, len(fields))
 			for i, field := range fields {
 				values[field] = cells[i]
 			}

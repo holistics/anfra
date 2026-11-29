@@ -164,7 +164,7 @@ func TestSLUpdateUsesManagedSourceAndMapsItsArgument(t *testing.T) {
 	}
 }
 
-func TestIngestContinuesWhenPostgresCannotBeRead(t *testing.T) {
+func TestIngestContinuesWhenADataSourceCannotBeRead(t *testing.T) {
 	var node fakeNode
 	srv := node.serve(t, nil)
 	cc := command.CommandContext{
