@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/holistics/anfra/internal/metadata"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -21,10 +22,14 @@ func TestReadMetadata(t *testing.T) {
 	table := columnRow("orders", "id")
 	table["description"] = "Order facts"
 
+	id, region := columnRow("orders", "id"), columnRow("orders", "region")
+	id["constraint_name"], region["constraint_name"] = "pkey", "pkey"
+	id["ordinal_position"], region["ordinal_position"], foreign["ordinal_position"] = "1", "2", "1"
+
 	rows := map[string][]Row{
 		tablesSQL:      {table},
 		columnsSQL:     {columnRow("orders", "id"), columnRow("orders", "region"), columnRow("orders", "customer_id")},
-		primaryKeysSQL: {columnRow("orders", "id"), columnRow("orders", "region")},
+		primaryKeysSQL: {id, region},
 		foreignKeysSQL: {foreign},
 	}
 
@@ -41,20 +46,24 @@ func TestReadMetadata(t *testing.T) {
 		t.Fatalf("queries = %v", calls)
 	}
 
-	if len(snapshot.Tables) != 1 || snapshot.Tables[0].RelationName != `"analytics"."public"."orders"` || snapshot.Tables[0].Description != "Order facts" {
+	name := metadata.FQName{Catalog: "analytics", Schema: "public", Name: "orders"}
+	if len(snapshot.Tables) != 1 || snapshot.Tables[0].FQName != name || snapshot.Tables[0].Description != "Order facts" {
 		t.Fatalf("tables = %+v", snapshot.Tables)
 	}
-	if len(snapshot.Columns) != 3 || !snapshot.Columns[0].IsPrimaryKey || !snapshot.Columns[1].IsPrimaryKey || snapshot.Columns[2].IsPrimaryKey || snapshot.Columns[0].DataType != "numeric(20,4)" {
+	if len(snapshot.Columns) != 3 || snapshot.Columns[0].Table != name || snapshot.Columns[0].DataType != "numeric(20,4)" {
 		t.Fatalf("columns = %+v", snapshot.Columns)
 	}
 
-	fk := snapshot.ForeignKeys[0]
-	if fk.From.ColumnName != "customer_id" || fk.To.SchemaName != "crm" || fk.To.TableName != "customers" || fk.To.ColumnName != "id" || fk.To.DatabaseName != "analytics" {
+	if len(snapshot.Constraints) != 3 || snapshot.Constraints[1].OrdinalPosition != 2 || snapshot.Constraints[1].Column != "region" {
+		t.Fatalf("constraints = %+v", snapshot.Constraints)
+	}
+	fk := snapshot.Constraints[2]
+	if fk.Table != name || fk.Column != "customer_id" || fk.References == nil || fk.References.Table != (metadata.FQName{Catalog: "analytics", Schema: "crm", Name: "customers"}) || fk.References.Column != "id" {
 		t.Fatalf("foreign key = %+v", fk)
 	}
 
 	encoded, err := jsonkit.Marshal(snapshot)
-	if err != nil || !strings.Contains(string(encoded), `"foreignKeys"`) || !strings.Contains(string(encoded), `"database_name":"analytics"`) {
+	if err != nil || !strings.Contains(string(encoded), `"constraints"`) || !strings.Contains(string(encoded), `"catalog":"analytics"`) {
 		t.Fatalf("wire = %s, %v", encoded, err)
 	}
 }
@@ -65,7 +74,7 @@ func TestParseSkipsMalformedRows(t *testing.T) {
 
 	snapshot := parse([]Row{{"database_name": "analytics", "schema_name": "public"}}, []Row{column}, []Row{{}}, []Row{{}})
 
-	if len(snapshot.Tables)+len(snapshot.Columns)+len(snapshot.ForeignKeys) != 0 || len(snapshot.Warnings) == 0 {
+	if len(snapshot.Tables)+len(snapshot.Columns)+len(snapshot.Constraints) != 0 || len(snapshot.Warnings) == 0 {
 		t.Fatalf("snapshot = %+v", snapshot)
 	}
 	for _, warning := range snapshot.Warnings {

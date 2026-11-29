@@ -322,7 +322,7 @@ export interface components {
         AddInput: {
             /** @description the Postgres data source that was ingested */
             data_source: string;
-            /** @description the table as schema.table, using its exact name without SQL identifier quotes */
+            /** @description the exact table name, optionally qualified by schema or by catalog and schema. Double-quote identifiers that contain a dot */
             table: string;
         };
         CacheCleanRequestParams: {

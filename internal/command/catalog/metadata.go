@@ -17,7 +17,7 @@ import (
 
 var eventMetadataSkipped = logkit.DefineEvent("catalog.postgres_skipped", "Postgres metadata could not be loaded; ingestion continued with the other sources.", "error")
 
-func loadMetadata(ctx context.Context, cc command.CommandContext) (*anfranode.CatalogMetadata, error) {
+func loadMetadata(ctx context.Context, cc command.CommandContext) (anfranode.CatalogMetadata, error) {
 	sources, err := cc.ResolveDataSources()
 	if err != nil {
 		return nil, err
@@ -42,9 +42,7 @@ func loadMetadata(ctx context.Context, cc command.CommandContext) (*anfranode.Ca
 			return nil, fmt.Errorf("read metadata for data source %q: %w", dialect.Name, err)
 		}
 
-		return &anfranode.CatalogMetadata{
-			Postgres: &anfranode.PostgresMetadata{SourceKey: dialect.Name, Snapshot: snapshot},
-		}, nil
+		return anfranode.CatalogMetadata{{SourceKey: dialect.Name, DBType: dialect.DBType, Snapshot: snapshot}}, nil
 	}
 
 	return nil, nil

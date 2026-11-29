@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holistics/anfra/internal/metadata/postgres"
+	"github.com/holistics/anfra/internal/metadata"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
@@ -35,7 +35,7 @@ func TestRunPassesSourceAndMetadataToRPC(t *testing.T) {
 		captured = req.Params
 
 		wire, err := jsonkit.Marshal(req.Params)
-		if err != nil || !strings.Contains(string(wire), `"metadata":{"postgres":{"sourceKey":"warehouse","snapshot":`) {
+		if err != nil || !strings.Contains(string(wire), `"metadata":[{"sourceKey":"warehouse","dbType":"postgresql","snapshot":`) {
 			t.Fatalf("metadata envelope = %s, %v", wire, err)
 		}
 
@@ -54,14 +54,11 @@ func TestRunPassesSourceAndMetadataToRPC(t *testing.T) {
 		ConfigDir: filepath.Join(repoDir, ".anfra"),
 	}.Repo()
 
-	metadata := &anfranode.CatalogMetadata{Postgres: &anfranode.PostgresMetadata{
-		SourceKey: "warehouse",
-		Snapshot: postgres.SchemaSnapshot{
-			Tables: []postgres.Table{{
-				TableIdentity: postgres.TableIdentity{DatabaseName: "analytics", SchemaName: "public", TableName: "orders"},
-				RelationName:  `"analytics"."public"."orders"`,
-			}},
-			Columns: []postgres.Column{}, ForeignKeys: []postgres.ForeignKey{},
+	sources := anfranode.CatalogMetadata{{
+		SourceKey: "warehouse", DBType: "postgresql",
+		Snapshot: metadata.SchemaSnapshot{
+			Tables:  []metadata.Table{{FQName: metadata.FQName{Catalog: "analytics", Schema: "public", Name: "orders"}, Kind: "table"}},
+			Columns: []metadata.Column{}, Constraints: []metadata.Constraint{},
 		},
 	}}
 
@@ -70,7 +67,7 @@ func TestRunPassesSourceAndMetadataToRPC(t *testing.T) {
 		canalquery.NewClient("http://127.0.0.1:9000/", false),
 		r,
 		"warehouse",
-		metadata,
+		sources,
 	)
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
@@ -82,7 +79,7 @@ func TestRunPassesSourceAndMetadataToRPC(t *testing.T) {
 	want := anfranode.CatalogContext{
 		RepoRef:           anfranode.RepoRef{RepoID: "repo-123", RepoPath: repoDir},
 		CanalQueryBaseURL: "http://127.0.0.1:9000",
-		Metadata:          metadata,
+		Metadata:          sources,
 	}
 	if !reflect.DeepEqual(captured.Context, want) {
 		t.Fatalf("context = %+v, want %+v", captured.Context, want)

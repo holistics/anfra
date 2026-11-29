@@ -5,7 +5,7 @@ import (
 )
 
 func TestAddValidatesBeforeStartingNode(t *testing.T) {
-	for _, input := range []string{`{}`, `{"table":"orders","data_source":"pg"}`, `{"table":"a.b.c","data_source":"pg"}`, `{"table":"public.","data_source":"pg"}`, `{"table":"public.orders"}`, `{"table":"public.orders","data_source":" "}`, `{"table":"\"public\".orders","data_source":"pg"}`} {
+	for _, input := range []string{`{}`, `{"table":" ","data_source":"pg"}`, `{"table":"public.orders"}`, `{"table":"public.orders","data_source":" "}`} {
 		if err := Add.Check([]byte(input)); err == nil {
 			t.Errorf("accepted %s", input)
 		}

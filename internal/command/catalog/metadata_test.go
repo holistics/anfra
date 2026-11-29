@@ -66,8 +66,8 @@ func TestMetadataUsesFirstPostgresSourceAndExistingQueryAccess(t *testing.T) {
 		t.Fatalf("load: %+v, %v", result, err)
 	}
 
-	if result.Postgres.SourceKey != "z" || requests != 4 || len(result.Postgres.Snapshot.Tables) != 1 {
-		t.Fatalf("source = %q, requests = %d, tables = %v", result.Postgres.SourceKey, requests, result.Postgres.Snapshot.Tables)
+	if len(result) != 1 || result[0].DBType != "postgresql" || result[0].SourceKey != "z" || requests != 4 || len(result[0].Snapshot.Tables) != 1 {
+		t.Fatalf("metadata = %+v, requests = %d", result, requests)
 	}
 	for i, name := range sources.names {
 		if name != "z" || sources.modes[i] != datasource.DataPermModeUngoverned {

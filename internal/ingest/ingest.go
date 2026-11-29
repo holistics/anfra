@@ -13,7 +13,7 @@ import (
 
 // Run asks anfra-node to build the repo's catalog, including the source
 // metadata Go collected. Node loads file-backed sources and indexes the catalog.
-func Run(ctx context.Context, node *anfranode.Client, canal *canalquery.Client, r repo.Repo, source string, metadata *anfranode.CatalogMetadata) (string, error) {
+func Run(ctx context.Context, node *anfranode.Client, canal *canalquery.Client, r repo.Repo, source string, metadata anfranode.CatalogMetadata) (string, error) {
 	if node == nil {
 		return "", fmt.Errorf("ingest requires the anfra-node sidecar")
 	}

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/internal/datasource"
-	"github.com/holistics/anfra/internal/metadata/postgres"
+	"github.com/holistics/anfra/internal/metadata"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/shared/apperr"
@@ -610,18 +610,17 @@ type CatalogContext struct {
 	CanalQueryBaseURL string `json:"canalQueryBaseUrl"`
 
 	// Metadata is supplied only by ingest. Other catalog calls use the kept catalog.
-	Metadata *CatalogMetadata `json:"metadata,omitempty"`
+	Metadata CatalogMetadata `json:"metadata,omitempty"`
 }
 
-// CatalogMetadata holds source metadata collected by Go, grouped by source type.
-type CatalogMetadata struct {
-	Postgres *PostgresMetadata `json:"postgres,omitempty"`
-}
+// CatalogMetadata carries one snapshot per ingested data source.
+type CatalogMetadata []SourceMetadata
 
-// PostgresMetadata is one Postgres source's metadata, without its connection.
-type PostgresMetadata struct {
+// SourceMetadata is one data source's schema metadata, without its connection.
+type SourceMetadata struct {
 	SourceKey string                  `json:"sourceKey"`
-	Snapshot  postgres.SchemaSnapshot `json:"snapshot"`
+	DBType    string                  `json:"dbType"`
+	Snapshot  metadata.SchemaSnapshot `json:"snapshot"`
 }
 
 // CatalogContextOf is r's catalog context, its context sources reached through

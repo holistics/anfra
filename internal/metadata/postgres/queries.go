@@ -37,13 +37,17 @@ SELECT
   current_database() AS database_name,
   n.nspname          AS schema_name,
   c.relname          AS table_name,
-  a.attname          AS column_name
+  a.attname          AS column_name,
+  con.conname        AS constraint_name,
+  key.ord::text      AS ordinal_position
 FROM pg_catalog.pg_constraint con
+CROSS JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS key(attnum, ord)
 JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-JOIN pg_catalog.pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = ANY (con.conkey)
+JOIN pg_catalog.pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = key.attnum
 WHERE con.contype = 'p'
   AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY n.nspname, c.relname, con.conname, key.ord
 `
 
 const foreignKeysSQL = `
@@ -55,7 +59,8 @@ SELECT
   sa.attname         AS column_name,
   tn.nspname         AS ref_schema_name,
   tc.relname         AS ref_table_name,
-  ta.attname         AS ref_column_name
+  ta.attname         AS ref_column_name,
+  pair.ord::text     AS ordinal_position
 FROM pg_catalog.pg_constraint con
 CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS pair(attnum, ref_attnum, ord)
 JOIN pg_catalog.pg_class sc     ON sc.oid = con.conrelid
