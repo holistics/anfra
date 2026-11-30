@@ -73,7 +73,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 - **PowerShell's default execution policy refuses a downloaded `.ps1` file.** Docs give `irm https://anfra.ai/install.ps1 | iex`, never `.\install.ps1`. A `.ps1` hook must be run with `-ExecutionPolicy Bypass`.
 - **`install.ps1` runs in the user's own PowerShell window,** through `iex`: an `exit` would close it. Keep it ASCII, and say what failed with `return`, not `exit`.
 - **Writing the user's PATH with `[Environment]::SetEnvironmentVariable` expands it,** turning `%USERPROFILE%\...` entries into fixed paths. `install.ps1` writes the registry value as stored, keeping its type.
-- **Symlinks need administrator rights or developer mode on Windows.** Tests that need one skip there, saying why. GitHub's Windows runners are administrators, so they run in CI.
+- **Symlinks need administrator rights or developer mode on Windows.** Tests that need one skip there, saying why. On a CI runner that runs as administrator, as GitHub's do, they run.
 - **Building on Windows in a CI runner:** git checks files out with CRLF, which breaks bash scripts. A `run:` step without `shell:` runs in PowerShell, where `${VAR}` isn't the environment's. And Git Bash gives paths as `/c/...`, which Node can't open.
 
 ### What will need work again
@@ -84,7 +84,8 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 | Holistics' `duckdb-go` fork (`holistics/duckdb-go`, a `replace` in canal's `go.mod`) | Today the fork changes Go code only, using DuckDB's official C API, so it works against the official `duckdb.dll`. A patch to DuckDB's C++ code, or a call to a C API function the official DuckDB doesn't have, would be missing from the DLL: canal would fail to start (a missing function) or behave differently on Windows | None: keep the fork Go-only, on the official C API. Otherwise DuckDB has to be built by Holistics, for every platform, and with Microsoft's compiler on Windows. Upgrading the fork moves three things together: its tag, the official `duckdb-go-bindings` version, and the DLL's version and sha256 in canal's Windows build |
 | A new C library in canal | The MinGW build on Windows | canal's Windows build, on each release. Not yet on canal's pull requests |
 | Bun, or a new npm package in anfra-node | anfra-node's Windows build, or its socket | anfra-node's Windows build answers `--version` on each release. Not yet on holistics-core's pull requests |
-| GitHub's Windows runner image, or MinGW | A build that worked stops working, or needs a newer Windows | `windows-2022` pinned in each workflow, and the MinGW download pinned by its sha256 |
+| A Windows runner's image, or MinGW | A build that worked stops working, or needs a newer Windows | anfra's `windows` job on Blacksmith's Windows Server 2025 (`blacksmith-4vcpu-windows-2025`, in public beta at Blacksmith), the sidecars' rows on GitHub's `windows-2022`; the MinGW download pinned by its sha256 |
+| A file in holistics-core named with `>` or `:` (amql's test snapshots, sorbet's type files) | anfra-node's Windows checkout | Its Windows row turns off `core.protectNTFS` and leaves out `gems/` and `packages/amql/src/output/`. A bad name elsewhere fails the checkout, by name |
 | A release asset's name | `anfra update` or `install.ps1` downloads nothing | None: the name is in three places (`build_release.yml`, `internal/update` `assetName`, `install.ps1`), kept in step by hand |
 | The oldest Windows a build accepts | A user on an older Windows can't run a new release | None yet: a minimum-OS check is still to come, for every platform |
 | A new skill, hook or doc page with shell commands | It works only in bash | None: review |
