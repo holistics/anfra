@@ -95,7 +95,7 @@ Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `
 ## What's left
 
 - **Codex's hooks on Windows** haven't been checked. Claude Code runs the skills' `sh` hooks there, through Git Bash (checked 2026-11-30: the AML check reported a broken file after an edit).
-- **The install docs on anfra.ai:** the Installation page and the site's other install lines (holistics/anfra-docs), the landing page (holistics/anfra-landing), and the Cloudflare redirect for `anfra.ai/install.ps1`, like `install.sh`'s.
+- **The install docs on anfra.ai,** written and waiting for the release ([Order of release](#order-of-release), steps 5 and 6).
 - **A clean-machine install,** with the first real release.
 - **Dropping `duckdb.dll`, if MotherDuck allows it.** The DLL is there only because MotherDuck publishes its DuckDB extension for `windows_amd64` (Microsoft's compiler) and not for `windows_amd64_mingw`. A DuckDB we build with MinGW wouldn't help: DuckDB's own bindings already ship one, which is canal's static Windows build, and it asks for the MinGW extension. MotherDuck's extension is closed source, so only MotherDuck can build that. If they publish a `windows_amd64_mingw` build, canal's Windows row can go back to the static build, with one file and no DLL: drop the DLL download and the `duckdb_use_lib` tag in canal, and the DLL in anfra's release and `embed_release_windows.go`. Worth asking them.
 
@@ -104,6 +104,8 @@ Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `
 1. holistics-core: holistics/holistics-core#3379, then an anfra-node release with its Windows files.
 2. canal: holistics/canal#138, then an anfra-canal release with its Windows files.
 3. anfra: `manifest.yml` pinned to those two releases, then a release, the first with `anfra-windows-x64.zip`. A pin to a release without a Windows file fails the release, by name.
-4. `install.ps1` on `main` only after that release is out, because users fetch it from `main`. Then the Cloudflare redirect.
+4. `install.ps1` on `main` only after that release is out, because users fetch it from `main`. The README's Windows line goes with it, and the skills' with the release.
+5. The Cloudflare redirect, by whoever manages anfra.ai's Cloudflare, like `install.sh`'s: `https://anfra.ai/install.ps1` → 301 to `https://raw.githubusercontent.com/holistics/anfra/main/install.ps1`.
+6. The sites, which deploy on merge: holistics/anfra-docs (the Installation page, the Quick start, the coding-agent pages) and holistics/anfra-landing (the home page's Windows tab, the install notes, `llms.txt`). Not before step 5, because they give `https://anfra.ai/install.ps1`.
 
 How the release builds and publishes Windows is in [releases](../designs/release.md#the-first-release-with-windows).
