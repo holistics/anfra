@@ -226,6 +226,8 @@ for it:
   crossorigin="anonymous"`, as in the example, so a library changed at its CDN fails to load
   rather than runs beside the reader's data. jsDelivr shows a file's hash on its page; otherwise
   `curl -s <url> | openssl dgst -sha384 -binary | openssl base64 -A` gives what follows `sha384-`.
+  In PowerShell: `$f = New-TemporaryFile; Invoke-WebRequest -UseBasicParsing <url> -OutFile $f;
+  [Convert]::ToBase64String([Security.Cryptography.SHA384]::Create().ComputeHash([IO.File]::ReadAllBytes($f)))`.
   Load fonts from `@fontsource` on jsDelivr, as the example does, rather than Google Fonts' CSS,
   which differs per browser and so cannot be hashed.
 - **A library may load after the SDK's first notification.** Load any library a render function
