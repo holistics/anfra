@@ -8,6 +8,8 @@ For working on anfra itself. How it's designed is in [docs/designs](docs/designs
 - Node, at the version in `.nvmrc`, and pnpm, at the version in `package.json`'s `packageManager` (`corepack enable` picks it up).
 - tmux, only for `make dev-tmux`.
 
+anfra is developed on macOS or Linux; on Windows, in WSL. Windows users run it natively, so CI checks the Windows code on every pull request: `GOOS=windows go vet` in `make ci-go`, and the `windows` job's tests ([anfra on Windows](docs/implementations/windows.md#keeping-it-working)).
+
 Then, once:
 
 ```sh

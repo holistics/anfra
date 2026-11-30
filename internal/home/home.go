@@ -2,7 +2,7 @@
 // between runs, in one place to find, mount or delete.
 //
 //	<home>/
-//	├── bin/anfra              the installer's binary (install.sh)
+//	├── bin/anfra              the installer's binary (install.sh; bin\anfra.exe from install.ps1 on Windows)
 //	├── sidecars/<name>-<hash> the embedded sidecars, unpacked to run (internal/sidecar)
 //	├── update-check.json      the last update check (internal/update)
 //	├── console_history        anfra console's entries, kept between sessions (cmd/anfra)
