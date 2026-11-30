@@ -16,7 +16,8 @@
 set -u
 
 input=$(cat)
-cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+# A JSON string's escapes read back: a Windows path comes as C:\\Users\\...
+cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed 's/\\\(["\\/]\)/\1/g')
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null
 
 [ -d .anfra ] || exit 0
