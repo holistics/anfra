@@ -79,6 +79,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 | What changes | What breaks on Windows | The guard today |
 |---|---|---|
 | canal's DuckDB version, or the Go bindings | `duckdb.dll` no longer matches: canal won't start (an older DLL), or runs the wrong DuckDB (a newer one) | canal's Windows build fails when `go.mod`'s bindings and the DLL's version differ, and its binary must answer `--version` beside the DLL |
+| Holistics' `duckdb-go` fork (`holistics/duckdb-go`, a `replace` in canal's `go.mod`) | Today the fork changes Go code only, using DuckDB's official C API, so it works against the official `duckdb.dll`. A patch to DuckDB's C++ code, or a call to a C API function the official DuckDB doesn't have, would be missing from the DLL: canal would fail to start (a missing function) or behave differently on Windows | None: keep the fork Go-only, on the official C API. Otherwise DuckDB has to be built by Holistics, for every platform, and with Microsoft's compiler on Windows. Upgrading the fork moves three things together: its tag, the official `duckdb-go-bindings` version, and the DLL's version and sha256 in canal's Windows build |
 | A new C library in canal | The MinGW build on Windows | canal's Windows build, on each release. Not yet on canal's pull requests |
 | Bun, or a new npm package in anfra-node | anfra-node's Windows build, or its socket | anfra-node's Windows build answers `--version` on each release. Not yet on holistics-core's pull requests |
 | GitHub's Windows runner image, or MinGW | A build that worked stops working, or needs a newer Windows | `windows-2022` pinned in each workflow, and the MinGW download pinned by its sha256 |
@@ -95,6 +96,7 @@ Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `
 - **The install docs:** a Windows block in the README, a Windows section on anfra.ai's Installation page, and the Cloudflare redirect for `anfra.ai/install.ps1`, like `install.sh`'s.
 - **Which Windows versions are supported.** anfra needs Windows 10 1803 or later. The docs should state a narrower promise, such as Windows 10 22H2 and Windows 11.
 - **A clean-machine install,** with the first real release.
+- **Dropping `duckdb.dll`, if MotherDuck allows it.** The DLL is there only because MotherDuck publishes its DuckDB extension for `windows_amd64` (Microsoft's compiler) and not for `windows_amd64_mingw`. A DuckDB we build with MinGW wouldn't help: DuckDB's own bindings already ship one, which is canal's static Windows build, and it asks for the MinGW extension. MotherDuck's extension is closed source, so only MotherDuck can build that. If they publish a `windows_amd64_mingw` build, canal's Windows row can go back to the static build, with one file and no DLL: drop the DLL download and the `duckdb_use_lib` tag in canal, and the DLL in anfra's release and `embed_release_windows.go`. Worth asking them.
 
 ## Order of release
 
