@@ -64,7 +64,7 @@ func TestSLWritesGeneratedContentToTheLocalRepo(t *testing.T) {
 		}
 		got := answer.(sl.Result)
 		content, err := os.ReadFile(path)
-		if err != nil || string(content) != file.Content || got.Content != file.Content || got.Path != file.Path {
+		if err != nil || string(content) != file.Content || got.Path != file.Path {
 			t.Fatalf("%s: result %+v, file %q, read error %v", name, got, content, err)
 		}
 	}
@@ -138,7 +138,7 @@ func TestSLUpdateUsesManagedSourceAndMapsItsArgument(t *testing.T) {
 	}
 
 	file, ok := result.(sl.Result)
-	if !ok || file.Changed == nil || *file.Changed || file.Content != want.Content {
+	if !ok || file.Changed == nil || *file.Changed || file.Path != want.Path {
 		t.Fatalf("file = %+v", result)
 	}
 	if len(node.calls) != 1 || node.calls[0] != "sl.update" || node.params[0]["modelName"] != "sales::orders" {

@@ -1683,9 +1683,6 @@ components:
         changed:
           description: whether the content differs from the existing file. Present for sl.update.
           type: boolean
-        content:
-          description: the complete AML file content, validated in memory
-          type: string
         hints:
           description: what to do next, if any
           items:
@@ -1710,7 +1707,6 @@ components:
         - model_name
         - path
         - warnings
-        - content
       type: object
     ResultLimit:
       additionalProperties: false

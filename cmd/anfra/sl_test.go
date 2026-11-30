@@ -15,7 +15,7 @@ func TestSLOutputAndSchema(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	changed := false
-	result := sl.Result{Message: "Model is up to date.", ModelName: "orders", Path: "models/orders.model.aml", Content: "Model orders {}", WarningList: []string{"Check the type."}, Changed: &changed}
+	result := sl.Result{Message: "Model is up to date.", ModelName: "orders", Path: "models/orders.model.aml", WarningList: []string{"Check the type."}, Changed: &changed}
 	body, err := jsonkit.Marshal(result)
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestSLOutputAndSchema(t *testing.T) {
 		}
 
 		got := stdout.String()
-		if !strings.Contains(got, result.Message) || !strings.Contains(got, result.Content) || !strings.Contains(got, "Check the type.") || stderr.Len() != 0 {
+		if !strings.Contains(got, result.Message) || !strings.Contains(got, result.Path) || !strings.Contains(got, "Check the type.") || stderr.Len() != 0 {
 			t.Fatalf("stdout = %q, stderr = %q", got, stderr.String())
 		}
 
@@ -40,7 +40,7 @@ func TestSLOutputAndSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if !strings.Contains(stdout.String(), `"content":"Model orders {}"`) || stderr.Len() != 0 {
+		if !strings.Contains(stdout.String(), `"path":"models/orders.model.aml"`) || strings.Contains(stdout.String(), `"content"`) || stderr.Len() != 0 {
 			t.Fatalf("json = %s, stderr = %s", &stdout, &stderr)
 		}
 

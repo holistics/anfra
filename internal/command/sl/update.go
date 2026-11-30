@@ -13,6 +13,9 @@ import (
 )
 
 // Update updates the semantic layer by generating AML from the table in the catalog.
+//
+// Like Add, it needs the catalog that ingest built on the same running anfra
+// serve.
 var Update = command.Define(command.Def[UpdateInput, Result]{
 	Name:       "sl.update",
 	Short:      "Update a table's model in the semantic layer",

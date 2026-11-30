@@ -7,14 +7,14 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
 
-// Result is the generated AML and warnings from a semantic-layer operation.
+// Result is the model a semantic-layer operation wrote, or found up to date,
+// and its warnings. The AML itself is in the file at Path.
 type Result struct {
 	Message     string   `json:"message" doc:"what was generated or whether the model is already up to date"`
 	ModelName   string   `json:"model_name" doc:"the model's fully qualified name"`
 	Path        string   `json:"path" doc:"the AML file's path relative to the repo"`
 	WarningList []string `json:"warnings" pretty:"-" doc:"columns or fields that need attention"`
 	Changed     *bool    `json:"changed,omitempty" doc:"whether the content differs from the existing file. Present for sl.update."`
-	Content     string   `json:"content" pretty:"-" doc:"the complete AML file content, validated in memory"`
 	Hints       []string `json:"hints,omitempty" doc:"what to do next, if any"`
 }
 
@@ -29,7 +29,7 @@ func newResult(result anfranode.SLResult, written bool) Result {
 		warnings = []string{}
 	}
 
-	return Result{Message: message, ModelName: result.ModelName, Path: result.Path, WarningList: warnings, Changed: result.Changed, Content: result.Content}
+	return Result{Message: message, ModelName: result.ModelName, Path: result.Path, WarningList: warnings, Changed: result.Changed}
 }
 
 // Warnings lets pretty output report conversion warnings on stderr.

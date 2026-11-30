@@ -1214,8 +1214,6 @@ export interface components {
         Result: {
             /** @description whether the content differs from the existing file. Present for sl.update. */
             changed?: boolean;
-            /** @description the complete AML file content, validated in memory */
-            content: string;
             /** @description what to do next, if any */
             hints?: string[];
             /** @description what was generated or whether the model is already up to date */

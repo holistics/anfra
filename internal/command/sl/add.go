@@ -13,6 +13,12 @@ import (
 )
 
 // Add adds to the semantic layer by generating AML from the table in the catalog.
+//
+// It reads the warehouse tables that ingest put in the catalog, which only the
+// anfra-node of a running anfra serve keeps, in memory. So it works only against
+// the server ingest ran on: a one-shot CLI ingest's catalog ends with its
+// sidecars, and a restarted server has none until ingest runs again. This is
+// intended.
 var Add = command.Define(command.Def[AddInput, Result]{
 	Name:  "sl.add",
 	Short: "Add a table to the semantic layer",
