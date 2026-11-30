@@ -40,7 +40,7 @@ To decide: whether one description can serve both, rewritten (the outcome first,
 
 ## Third-party license notices in releases
 
-anfra's releases ship other projects' code inside their binaries, on every OS, with none of their license notices. Checked on 2026-11-24 ([windows-canal-build.md, Licenses](../research/windows-canal-build.md#licenses)):
+anfra's releases ship other projects' code inside their binaries, on every OS, with none of their license notices. Checked on 2026-11-24 ([anfra on Windows, Licenses](../implementations/windows.md#licenses)):
 
 - anfra has `LICENSE` (Apache-2.0) and a `NOTICE` with only its own copyright. The release (`.github/workflows/build_release.yml`) ships the gzipped binary alone; the Docker image only labels `licenses=Apache-2.0`.
 - canal has no `LICENSE` or `NOTICE`. anfra-node (holistics-core `apps/anfra-node`) has no `LICENSE` and no `license` in `package.json`.
