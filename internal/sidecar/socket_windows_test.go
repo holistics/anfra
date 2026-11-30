@@ -23,7 +23,13 @@ func checkPrivate(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := sd.String(), "D:P(A;OICI;FA;;;"+user.User.Sid.String()+")"; got != want {
+	// Written by Windows too, which writes some accounts' SIDs short, such as LA
+	// for the built-in Administrator.
+	want, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sd.String(); got != want.String() {
 		t.Errorf("%s's access list = %s, want %s (this user only)", dir, got, want)
 	}
 }
