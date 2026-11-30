@@ -26,9 +26,13 @@ References, read when a step needs them:
   rows (a flagged point, a target line, a forecast) as the chart's own marks. Read it only when the
   design asks for annotations or the host installs a plugin that sets them. The kinds listed in a
   chart's `data-anfra-annotations` must be exactly the kinds its helper draws.
-- [references/example.html](references/example.html): a complete app in the default look: header
-  with page controls, KPI row with delta pills, and a trend beside its breakdown. Start a new file
-  from it, or from the closest app already in `apps/`.
+- [references/example.html](references/example.html): a complete app in the default look: a sticky
+  filter bar, KPI row with delta pills, a trend beside its breakdown, and tables, with a widget menu
+  on each block. Its shared CSS and JS load from the anfra UI kit (two tags on jsDelivr). Start a
+  new file from it, or from the closest app already in `apps/`.
+- [references/ui-kit.md](references/ui-kit.md): what the kit gives the example: the theme tokens,
+  the CSS classes and markup, and the JS functions with their arguments. **Read it at step 4 in the
+  default look**, before you adapt the example.
 - The SDK docs, for what these references don't cover: look it up with [](../anfra-docs/).
 
 ## 1. Learn the datasets
@@ -105,9 +109,13 @@ An app must look finished without the user asking: native controls, default butt
 text are not acceptable.
 
 - **Default anfra style:** start from [references/example.html](references/example.html) and follow
-  app-design.md. The example applies anfra's tokens to [Basecoat UI](https://basecoatui.com), a
-  plain HTML/CSS component library, and already has the type scale, 32px controls, cards, chart
-  theme and tooltips. Keep them, and spend your effort on the plan.
+  app-design.md and [references/ui-kit.md](references/ui-kit.md). The look comes from the anfra UI
+  kit, which applies anfra's tokens to [Basecoat UI](https://basecoatui.com), a plain HTML/CSS
+  component library: the type scale, 32px controls, cards, chart theme, tooltips and states. Keep
+  the example's two kit tags, with their hashes, and its Basecoat, Inter and ECharts tags. To
+  restyle, override the kit's CSS variables in your own `<style>`. Use the kit's components rather
+  than writing them again, and don't fetch or read the kit's files: ui-kit.md says what they hold.
+  Spend your effort on the plan.
 - **Their own design:** take its colors, type and layout from what they gave.
 - **Creative:** you choose the palette, type, density and chart style. Write the direction into
   the plan first (a tradition to borrow from, a palette drawn from the data's domain, one move
@@ -131,7 +139,7 @@ direction, and the floors below.
 In every look:
 
 - **Write plain HTML, CSS and JS, with Basecoat for the components** (pinned CDN CSS and JS, as in
-  the example). Don't bring in a framework or its component kit (React, Vue, shadcn), because the
+  the example, with the anfra UI kit's CSS and JS on top in the default look). Don't bring in a framework or its component kit (React, Vue, shadcn), because the
   app is one HTML file with no build step, and the example and these references assume none.
 - **Controls are Basecoat's, as in the example:** never a native `<select>`. Several picks stay one
   32px line of removable chips (the example's multi-select) rather than the combobox's chips, which
@@ -197,7 +205,9 @@ skeleton: declare everything, `subscribe` a render function, `execute()`, then w
 clicks to set state and `execute()` again. Keep its two layers apart: the look (styles, markup,
 chart theme) and the SDK wiring. Lay the page out in the plan's order.
 
-Delete what the plan doesn't use from the example, markup and script together. Script left without
+Delete what the plan doesn't use from the example, markup and script together: a block's markup,
+its query, its render code and the kit calls that wire it (a table, a leaderboard, a widget menu).
+Keep the kit's two tags, which are the look. Script left without
 its markup throws on `null` before `execute()`, so the page shows skeletons forever. Markup left
 without its script is a control that does nothing. Replace the example's header comment with one
 line on the page's purpose and the plan's decisions (the lead, the defaults, what was left out), so
@@ -233,13 +243,15 @@ for it:
   call: when the library is missing (`typeof echarts === 'undefined'`), the render function
   returns early and the next notification draws.
 - `localStorage`, `sessionStorage` and cookies throw: keep state in variables. This includes
-  Basecoat's theme switcher, which stores the mode. Follow `prefers-color-scheme`, or the host's
-  own mode with `Anfra.theme` ([references/api.md](references/api.md#environment)), instead. Set
-  the `dark` class in `<head>`, as the example does, or a dark-mode reader sees a white flash on
-  every reload. If the repo's instructions set dark mode another way (a `data-theme` attribute),
-  follow them, and keep the `dark` class in step with it, because Basecoat and the tokens key off
-  `.dark`. When you follow `Anfra.theme`, toggle the class in its listener too
-  (`classList.toggle('dark', theme.scheme === 'dark')`).
+  Basecoat's theme switcher, which stores the mode. In the default look the page follows the host's
+  mode, `Anfra.theme` ([references/api.md](references/api.md#environment)), and is light until the
+  host says: `data-theme="light"` on `<html>`, as in the example, which the kit sets from
+  `Anfra.theme` and keeps in step. Never use `prefers-color-scheme` there, because the host's mode
+  and the reader's system setting differ. In another look, follow `Anfra.theme` or
+  `prefers-color-scheme`, and set the mode in `<head>` so a dark-mode reader sees no white flash on
+  every reload. If the repo's instructions set dark mode another way, follow them, and keep the
+  `dark` class in step with it (`classList.toggle('dark', theme.scheme === 'dark')`), because
+  Basecoat keys off `.dark`.
 - Forms, popups, navigation, `<iframe>` and `<base>` are blocked: use buttons and `change`
   listeners, never `<form>`.
 - **The app is its one HTML file: nothing it loads may be a file of the repo.** No relative `src`
@@ -275,7 +287,7 @@ host's toolbar, so keep every app render-safe: chart entry animations off (EChar
 `animation: false`), images and web fonts from servers that send CORS headers (jsDelivr, Google
 Fonts), and `preserveDrawingBuffer: true` on a WebGL chart.
 
-Render each query's states, each in the block's loaded size, as the example's `renderStatus()` does:
+Render each query's states, each in the block's loaded size, as the kit's `renderStatus()` does (the example calls it):
 loading (a skeleton), updating (the old result, dimmed), empty (the empty scope in words, never a
 bare zero), and error. Render an error by who must act, as
 [references/api.md](references/api.md#errors) shows: no access or sign in again for `forbidden` and
