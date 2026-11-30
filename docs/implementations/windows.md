@@ -15,8 +15,8 @@ The change spans three repos, because anfra embeds two sidecars built elsewhere:
 
 | Topic | Decision | Why |
 |---|---|---|
-| Sidecar transport | Unix sockets, as on the other platforms. No fallback | Windows 10 1803+ has AF_UNIX, and anfra, Bun and canal's gRPC all used it unchanged on Windows 11 ([findings](../research/windows-sidecar-transport.md)) |
-| DuckDB on Windows | canal links DuckDB's own `duckdb.dll`, shipped beside `anfra-canal.exe` | MotherDuck's extension has no MinGW build, so a static MinGW canal can't load it ([findings](../research/windows-canal-build.md)) |
+| Sidecar transport | Unix sockets, as on the other platforms. No fallback | Windows 10 1803+ has AF_UNIX, and anfra, Bun and canal's gRPC all used it unchanged on Windows 11 ([research](#sidecar-transport-unix-sockets-on-windows)) |
+| DuckDB on Windows | canal links DuckDB's own `duckdb.dll`, shipped beside `anfra-canal.exe` | MotherDuck's extension has no MinGW build, so a static MinGW canal can't load it ([research](#motherduck-and-the-dll-build)) |
 | License notice | `anfra-windows-x64.zip` carries DuckDB's MIT license in `THIRD_PARTY_NOTICES.txt` | Shipping the DLL needs it. Notices for every platform are in the [backlog](../todos/backlog.md#third-party-license-notices-in-releases) |
 | Download | `anfra-windows-x64.zip`, with `anfra.exe` at its top | Windows opens a `.zip` with a double-click. Linux and macOS keep their `.gz` |
 | Checksums | `anfra update` checks `SHA256SUMS` on every platform, and `install.ps1` does too | Windows binaries are unsigned at first, so the checksum is what proves a download is the release's |
@@ -158,3 +158,83 @@ macOS's binaries are unsigned too: `install.sh` clears their quarantine flag ins
 6. The sites, which deploy on merge: holistics/anfra-docs (the Installation page, the Quick start, the coding-agent pages) and holistics/anfra-landing (the home page's Windows tab, the install notes, `llms.txt`). Not before step 5, because they give `https://anfra.ai/install.ps1`.
 
 How the release builds and publishes Windows is in [releases](../designs/release.md#the-first-release-with-windows).
+
+## Research
+
+The checks run on a real Windows machine (Windows 11 25H2, x64) before the work started, and what they decided. Each check program ran on Linux first, so a failure on Windows was Windows'.
+
+### Sidecar transport: Unix sockets on Windows
+
+anfra talks to its sidecars over Unix sockets (AF_UNIX), a socket file in a private folder (`internal/sidecar/socket.go`): anfra → anfra-node (HTTP JSON-RPC, `node:http` in Bun), anfra → canal-query (HTTP), and canal-query → canal-lake (Arrow Flight over gRPC, address `unix:` + `CANAL_LAKE_SOCKET`). The question was whether they can keep doing so on Windows.
+
+Bun's source says yes: on Windows, `listen(path)` makes a real AF_UNIX socket for a normal file path, and a named pipe only for a `\\.\pipe\` name (Bun's `src/bun.js/api/bun/socket.zig` and `packages/bun-usockets/src/bsd.c`). Go has supported AF_UNIX on Windows since Go 1.12. Named pipes are best avoided: Bun's named-pipe code has known crashes on Windows. Five checks confirmed it, with no code change in any repo:
+
+| Check | Result |
+|---|---|
+| anfra → anfra-node: Bun's `node:http` on a socket at a `C:\` path, reached by anfra's Go dialer (`GET /health`, one JSON-RPC call) | Pass. A real AF_UNIX socket, which Go's `os.Lstat` reports as `ModeSocket` |
+| canal-query → canal-lake: grpc-go with `unix:C:\Users\…\canal-lake.sock`, through canal's own `lakeclient` | Pass, with the address exactly as canal builds it |
+| canal's `Listen` over a socket file left by a crash, and its refusal to delete a file that isn't a socket (canal's own tests) | Pass |
+| Socket path length (AF_UNIX allows 108 bytes) | Pass for realistic profiles: the limit falls between 102 and 110 bytes, so a profile folder name of up to about 45 characters fits. Windows account names are at most 20; accented letters count two or three bytes each. Past the limit, the error is `bind: invalid argument` |
+| anfra-node's stdin watchdog: the host closes stdin, exits without stopping it, or is killed with `taskkill /F` | Pass in all three: anfra-node exits. Bun sees Windows' anonymous pipe as a pipe, so it can't be orphaned while anfra starts it with stdin as a pipe. Its parent-PID check never fires on Windows, and never misfires |
+
+Rechecked later with Bun 1.4.4, the release's: the socket, the watchdog and a stale socket file all pass again.
+
+### Stopping a sidecar with Ctrl-Break
+
+Windows has no SIGTERM, so anfra stops a sidecar with Ctrl-Break: Go delivers it to canal as `os.Interrupt`, and Bun to anfra-node as `SIGBREAK`. Ctrl-Break only reaches processes on the sender's console, so it depends on whether anfra has one:
+
+| anfra | The sidecar starts with | Ctrl-Break sent | The sidecar |
+|---|---|---|---|
+| has a console | `CREATE_NEW_PROCESS_GROUP`, sharing anfra's console | directly | stops cleanly, at once |
+| has a console | its own hidden console (`CREATE_NO_WINDOW`) | directly | not reached |
+| has no console (started by an agent, detached) | `CREATE_NEW_PROCESS_GROUP` | directly | fails: "The handle is invalid" |
+| has no console | its own hidden console | after anfra attaches to the sidecar's console (`AttachConsole`), then leaves it | stops cleanly, at once |
+
+So `internal/sidecar` shares anfra's console when it has one, and otherwise gives each sidecar a hidden console that it attaches to, one stop at a time. Whether anfra has a console is read with `GetConsoleCP`: `GetConsoleWindow` said "none" from WSL, where Ctrl-Break still worked. Without a `SIGBREAK` handler, anfra-node ended at once with `0xC000013A` and skipped its shutdown: hence its handler (holistics/holistics-core#3379).
+
+### canal on Windows
+
+`anfra-canal` is Go with C code built through cgo: DuckDB (Holistics' `duckdb-go` fork over the official `duckdb-go-bindings`), Arrow's C interface, and the Oracle driver godror. It builds and works on Windows with **no change to canal's code**, given the right toolchain:
+
+- **The toolchain must be the one DuckDB's Windows library was built with:** MinGW-Builds GCC 14.2.0, posix threads, SEH, **UCRT** (read from the library: `strings libduckdb_static.a | grep 'GCC: '`). Ubuntu's MinGW (GCC 13, MSVCRT) compiles everything, then fails to link on 5 symbols that only UCRT has (`__stdio_common_vswprintf`, `__imp___tzname`…), and its C++ library is a version behind. A DuckDB upgrade may move to a newer toolchain: read it again then.
+- **It needs only Windows' own DLLs** (`KERNEL32`, `WS2_32`, `RstrtMgr` and UCRT's `api-ms-win-crt-*`). The Go bindings link MinGW's runtimes statically, so anfra embeds and unpacks canal as one file, with no Visual C++ Redistributable.
+- **canal's own tests pass on Windows as on Linux:** its DuckDB tests, 12 of 12 (with canal-lake serving the cache, as canal's CI runs them; Arrow streaming included), and canal-lake's, 46 pass and 1 skip.
+- **End to end,** started the way anfra starts it, on a Unix socket in `%TEMP%`: `/health`, a streamed DuckDB query in anfra's request format, and Ctrl-Break, after which canal shuts down and removes its socket.
+- **Oracle** needs Oracle's Instant Client DLLs on Windows, as on other platforms.
+
+### MotherDuck and the DLL build
+
+The static MinGW build of canal can't use **MotherDuck**: DuckDB downloads extensions for its own platform, a MinGW-built DuckDB is `windows_amd64_mingw`, and MotherDuck publishes its extension only for `windows_amd64`, DuckDB built with Microsoft's compiler (MSVC). DuckDB's own `json` and `icu` exist for both.
+
+| `extensions.duckdb.org/<version>/<platform>/motherduck.duckdb_extension.gz` | `windows_amd64_mingw` | `windows_amd64` |
+|---|---|---|
+| v1.5.6 (canal's DuckDB), v1.4.3, v1.3.2, v1.2.2 | 404 | 200 |
+
+An MSVC-built extension can't load into a MinGW-built DuckDB: their C++ code doesn't mix. So canal links **DuckDB's official MSVC-built `duckdb.dll`** through DuckDB's C API, which works across compilers: the bindings' `duckdb_use_lib` build tag links `-lduckdb` (`cgo_dynamic.go`), with `CGO_LDFLAGS=-L<folder>`. That DuckDB is `windows_amd64`.
+
+| Check | Static (MinGW) build | DLL build |
+|---|---|---|
+| canal's DuckDB tests | 12 of 12 | 12 of 12 |
+| canal-lake's tests | 46 pass, 1 skip | 46 pass, 1 skip |
+| End to end, with Ctrl-Break | pass | pass |
+| `INSTALL motherduck` / `LOAD motherduck` | fails: HTTP 404 for `windows_amd64_mingw` | loads |
+| A live, read-only MotherDuck query | fails the same way | answers |
+| Files | `anfra-canal.exe`, 231 MB | `anfra-canal.exe`, 164 MB, and `duckdb.dll`, 37 MB |
+
+`duckdb.dll` links Microsoft's C++ runtime into itself, so it too needs only Windows' own DLLs. Holistics' `duckdb-go` fork changes Go code only, on DuckDB's C API, so it works against the official DLL. Two ways that don't work:
+
+- **Cross-compiling the DLL build from Linux** with Ubuntu's MinGW: it builds, then crashes on its first query, mixing the MSVCRT in canal with the Microsoft runtime in `duckdb.dll`. The DLL build needs a UCRT MinGW too: a Windows runner, as canal's Windows row uses.
+- **Leaving `duckdb.dll` for users to install:**
+
+  | `duckdb.dll` | canal |
+  |---|---|
+  | none where Windows looks | can't start, not even `--version` (`0xC0000135`): every query fails, not only MotherDuck |
+  | an older one, v1.4.3 | can't start (`0xC0000139`, entry point not found) |
+  | a newer one, v2.0.1 | starts silently on the wrong DuckDB, then MotherDuck refuses that version |
+  | v1.5.6, the bindings' own | works |
+
+  So anfra ships the matching DLL itself, embedded beside canal, and canal's Windows build fails when the DLL's version and the bindings' differ.
+
+### Licenses
+
+Shipping DuckDB's `duckdb.dll` means shipping its MIT license notice, which `anfra-windows-x64.zip` does (`THIRD_PARTY_NOTICES.txt`). But every platform's anfra embeds other projects' code: DuckDB inside canal, Apache Arrow (whose `NOTICE` should be passed on), godror and ODPI-C, Bun's runtime with WebKit's JavaScriptCore, and hundreds of Go and npm modules. Linux and macOS releases ship none of their notices yet ([backlog](../todos/backlog.md#third-party-license-notices-in-releases)).

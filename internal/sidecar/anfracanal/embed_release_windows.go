@@ -10,8 +10,9 @@ import (
 
 // Release builds embed anfra-canal, and on Windows DuckDB's own duckdb.dll,
 // which it loads: the MotherDuck extension exists only for DuckDB's MSVC build
-// (docs/research/windows-canal-build.md). The build pipeline drops both at
-// assets/anfra-canal and assets/duckdb.dll before `go build -tags embed_sidecar`.
+// (docs/implementations/windows.md, "MotherDuck and the DLL build"). The build
+// pipeline drops both at assets/anfra-canal and assets/duckdb.dll before
+// `go build -tags embed_sidecar`.
 //
 //go:embed assets/anfra-canal
 var embedded []byte
