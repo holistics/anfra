@@ -23,10 +23,21 @@ The change spans three repos, because anfra embeds two sidecars built elsewhere:
 | Signing | Unsigned at first | `install.ps1` and `anfra update` download without the browser's "from the internet" mark, so SmartScreen doesn't block them. A browser download warns once |
 | Install | `install.ps1` only, run as `irm … \| iex` | PowerShell's default execution policy refuses a downloaded `.ps1` file, but not a script piped to `iex` |
 | Supported Windows | Windows 10 22H2 and Windows 11, x64 | anfra needs Windows 10 1803 or later, but a narrower promise keeps old Windows bugs from becoming upkeep |
-| CPU | x64 only. On ARM, `install.ps1` installs x64, which Windows runs emulated | A native arm64 canal needs DuckDB 2.0 first |
+| CPU | x64 only. On ARM, `install.ps1` installs x64, which Windows runs emulated | A native arm64 canal needs DuckDB 2.0 first ([why](#why-theres-no-arm64-build)) |
 | Builds | Each repo builds Windows natively, on its own runner, like its other platforms | Each sidecar's release then tests its Windows binary where it runs |
 | Tests | `GOOS=windows go vet ./...` on every pull request, and `go test` on a Windows runner for the packages whose code differs there | Nobody develops anfra on Windows, so a Windows break must show in the pull request that causes it |
 | Line endings | publish and pull read text files as LF. `anfra init` writes `.gitattributes` | A file saved with CRLF on Windows publishes only when it really changed, and merges cleanly |
+
+### Why there's no arm64 build
+
+Windows on ARM PCs (Snapdragon laptops, Surface Pro) run the x64 build through Windows' own emulation. It works, and is slower. A native `windows-arm64` build needs work in every repo, and one of them can't start yet:
+
+- **anfra-canal, the blocker.** canal is on DuckDB 1.5.6 (`duckdb-go-bindings v0.10506.0`), whose bindings have no Windows arm64 library. They can link DuckDB's official Windows arm64 builds only from `v0.20001.0`, DuckDB 2.0.1. So canal moves to DuckDB 2.0 first, then builds natively on an arm64 Windows runner, with the same `duckdb.dll` approach as x64.
+- **anfra-node.** Bun builds for `bun-windows-arm64`, with a retest of the socket and the stop on Windows arm64. `@holistics/aml` ships no `win32-arm64` native add-on, so anfra-node would fall back to its WASM build, which compiles more slowly, unless aml adds one.
+- **anfra.** Pure Go: `windows-arm64` in the release's target list, `internal/update`'s `assetName` and `install.ps1`.
+- **CI.** An arm64 Windows runner for canal's and anfra-node's builds, and for anfra's Windows tests.
+
+Revisit when canal is on DuckDB 2.0, or when people on Windows on ARM say the emulated build is too slow.
 
 ## Where it stands
 
