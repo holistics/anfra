@@ -139,7 +139,7 @@ So sign before a wide launch or selling to companies, or as soon as someone repo
 3. **Sign:**
    - `anfra.exe`;
    - the sidecars, `anfra-canal.exe` and `anfra-node.exe`, which are unpacked and run from `%USERPROFILE%\.anfra\sidecars`. Sign them in anfra's release, after downloading them and before embedding them, so one signing setup covers all three. Or sign them in canal's and holistics-core's own releases.
-   - `duckdb.dll`, unless DuckDB already signs it.
+   - Not `duckdb.dll`: DuckDB signs it already (v1.5.6: "Stichting DuckDB Foundation"). Check again when the DLL's version moves.
 4. **Add the step to `build_release.yml`,** before the `.zip` and `SHA256SUMS` are made, so the checksums cover the signed files. The release builds on Linux, and Microsoft's `signtool` is Windows-only: sign with `jsign`, which runs on Linux and supports Azure Trusted Signing, or in a small Windows job. Timestamp every signature, so it stays valid after its certificate expires.
 5. **Check it in CI:** `signtool verify /pa`, or `Get-AuthenticodeSignature`, so a release that failed to sign fails, rather than shipping unsigned.
 6. **Test a signed `anfra-node.exe` first.** Bun keeps a compiled program's code at the end of its `.exe`, and a signature is written there too. Check the signed program still runs before signing the sidecars.
