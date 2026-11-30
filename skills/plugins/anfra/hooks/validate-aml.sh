@@ -18,9 +18,10 @@ input=$(cat)
 files=$(
   {
     printf '%s' "$input" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
-    printf '%s' "$input" | grep -oE '\*\*\* (Add File|Update File|Move to): [^"\\]*' \
+    # A header ends at the patch's next line (\n): an escaped backslash (\\) is part of a path.
+    printf '%s' "$input" | grep -oE '\*\*\* (Add File|Update File|Move to): ([^"\\]|\\\\)*' \
       | sed 's/^\*\*\* [A-Za-z ]*: //'
-  } | grep '\.aml$' | sort -u
+  } | sed 's/\\\(["\\/]\)/\1/g' | grep '\.aml$' | sort -u # a JSON string's escapes read back: a Windows path comes as C:\\Users\\...
 )
 
 [ -n "$files" ] || exit 0

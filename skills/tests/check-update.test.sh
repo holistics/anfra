@@ -71,6 +71,12 @@ fake "$newer"
 check "not in an anfra repo: silent" '' "$(run "$tmp/elsewhere")"
 check "not in an anfra repo: anfra not run" '' "$( [ -e "$tmp/ran" ] && echo ran)"
 
+# A path's backslashes come JSON-escaped (\\), as every Windows path's do: the hook
+# must read them back, or it never finds the repo.
+mkdir -p "$tmp/back\\slash/.anfra"
+fake "$newer"
+check "a path with a backslash: the repo is found" 'anfra 0.5.0 is available' "$(run "$(printf '%s' "$tmp/back\\slash" | sed 's/\\/\\\\/g')")"
+
 rm -f "$tmp/bin/anfra"
 check "anfra not installed: silent" '' "$(run "$tmp/repo")"
 
