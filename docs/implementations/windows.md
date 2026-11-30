@@ -53,7 +53,7 @@ Revisit when canal is on DuckDB 2.0, or when people on Windows on ARM say the em
 | anfra-canal's Windows build, against `duckdb.dll` | canal, `build_and_release_binaries.yml` | In review: holistics/canal#138 |
 | anfra-node's Windows build, and its shutdown on Ctrl-Break | holistics-core, `anfra_node_build_release.yml`, `apps/anfra-node` | In review: holistics/holistics-core#3379 |
 | The skills on Windows: their hooks, and PowerShell lines to install, query and hash | anfra, `skills/` | Done |
-| The install docs: anfra's README, anfra.ai's Installation page and its other install lines, the landing page | anfra; holistics/anfra-docs; holistics/anfra-landing | anfra's done; the two sites in progress |
+| The install docs: anfra's README, anfra.ai's Installation page and its other install lines, the landing page | anfra; holistics/anfra-docs; holistics/anfra-landing | Done: anfra's in #172; the two sites in draft PRs, holistics/anfra-docs#64 and holistics/anfra-landing#69, not merged before the first Windows release |
 
 Checked by hand on Windows 11 for each piece, with the workflows' own steps where there's a workflow. What only GitHub can run, the Windows runners and the releases, hasn't run yet.
 
