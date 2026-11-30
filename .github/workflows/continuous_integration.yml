@@ -188,7 +188,7 @@ jobs:
   windows:
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    runs-on: windows-2022
+    runs-on: blacksmith-4vcpu-windows-2025
     env:
       # Tests run anfra's commands, whose background update check would start the
       # test program again.
@@ -209,7 +209,7 @@ jobs:
   # same files skips both.
   go-passed:
     needs: [changes, go, windows]
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/record-pass
