@@ -39,8 +39,15 @@ func IsOwnerOnly(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// Compared as Windows writes both: it writes some accounts' SIDs short, such
+	// as LA for the built-in Administrator.
+	want, err := windows.SecurityDescriptorFromString(ownerOnly(sid))
+	if err != nil {
+		return false, err
+	}
 	head, entries, _ := strings.Cut(sd.String(), "(") // D:P<flags>(A;;FA;;;<sid>)
-	return strings.HasPrefix(head, "D:P") && "("+entries == "(A;;FA;;;"+sid+")", nil
+	_, wantEntries, _ := strings.Cut(want.String(), "(")
+	return strings.HasPrefix(head, "D:P") && entries == wantEntries, nil
 }
 
 func ownerOnly(sid string) string { return "D:P(A;;FA;;;" + sid + ")" }
