@@ -38,6 +38,8 @@ Which sidecar releases a release embeds is pinned in `manifest.yml`, alongside a
 - **Binaries** (`unpack_windows.go`). Windows runs only files named `.exe`, and can't replace or delete one while it runs. So each version unpacks to a folder of its own, `<ANFRA_HOME>\sidecars\<name>-<hash>\<name>.exe`. Pruning leaves a folder whose binary still runs, for a later prune. canal's folder also holds DuckDB's own `duckdb.dll`, which a Windows release embeds beside anfra-canal (`anfracanal/embed_release_windows.go`), and the hash covers it: canal on Windows is built against that DLL, the build the MotherDuck extension exists for ([findings](../research/windows-canal-build.md)).
 - **The console's server** (`cmd/anfra/console_server_windows.go`) starts on the console's own console, in its own process group, and is stopped with Ctrl-Break when the session ends. Closing the terminal ends it too.
 
+How Windows differs across anfra, and what to keep in mind when changing it: [anfra on Windows](../implementations/windows.md#keeping-it-working).
+
 **Known gap:** a sidecar that exits is not restarted. Every later call that needs it fails with `sidecar_unavailable` until anfra restarts. canal-lake is the exception: the query cache starts it again the next time a query needs it.
 
 ## Environment

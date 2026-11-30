@@ -22,6 +22,7 @@ The change spans three repos, because anfra embeds two sidecars built elsewhere:
 | Checksums | `anfra update` checks `SHA256SUMS` on every platform, and `install.ps1` does too | Windows binaries are unsigned at first, so the checksum is what proves a download is the release's |
 | Signing | Unsigned at first | `install.ps1` and `anfra update` download without the browser's "from the internet" mark, so SmartScreen doesn't block them. A browser download warns once |
 | Install | `install.ps1` only, run as `irm … \| iex` | PowerShell's default execution policy refuses a downloaded `.ps1` file, but not a script piped to `iex` |
+| Supported Windows | Windows 10 22H2 and Windows 11, x64 | anfra needs Windows 10 1803 or later, but a narrower promise keeps old Windows bugs from becoming upkeep |
 | CPU | x64 only. On ARM, `install.ps1` installs x64, which Windows runs emulated | A native arm64 canal needs DuckDB 2.0 first |
 | Builds | Each repo builds Windows natively, on its own runner, like its other platforms | Each sidecar's release then tests its Windows binary where it runs |
 | Tests | `GOOS=windows go vet ./...` on every pull request, and `go test` on a Windows runner for the packages whose code differs there | Nobody develops anfra on Windows, so a Windows break must show in the pull request that causes it |
@@ -40,7 +41,8 @@ The change spans three repos, because anfra embeds two sidecars built elsewhere:
 | The Windows checks on pull requests | anfra, `continuous_integration.yml` | Done, not yet run on GitHub |
 | anfra-canal's Windows build, against `duckdb.dll` | canal, `build_and_release_binaries.yml` | In review: holistics/canal#138 |
 | anfra-node's Windows build, and its shutdown on Ctrl-Break | holistics-core, `anfra_node_build_release.yml`, `apps/anfra-node` | In review: holistics/holistics-core#3379 |
-| The skills' hooks on Windows, the skills' PowerShell commands, the install docs | anfra, `skills/`, README, anfra.ai | Not started |
+| The skills on Windows: their hooks, and PowerShell lines to install, query and hash | anfra, `skills/` | Done |
+| The install docs: anfra's README, anfra.ai's Installation page and its other install lines, the landing page | anfra; holistics/anfra-docs; holistics/anfra-landing | anfra's done; the two sites in progress |
 
 Checked by hand on Windows 11 for each piece, with the workflows' own steps where there's a workflow. What only GitHub can run, the Windows runners and the releases, hasn't run yet.
 
@@ -67,7 +69,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 
 - **Go's `os.SameFile` on Windows reads a file's ID by its path, the first time it's asked.** Take the `os.Stat` of a file you'll compare later, and compare it at once, or after a rename you're comparing the new file with itself (`cmd/anfra/console.go`, `anfraFileAt`).
 - **A test that runs anfra's commands can start the test program again,** through the background update check: each copy runs every test, and Windows ran out of memory. `cmd/anfra`'s `TestMain` sets `ANFRA_NO_UPDATE_NOTIFIER`. Keep it.
-- **Windows PowerShell 5.1 drops the `"` inside an argument** it passes to a program, so `anfra query '... == "x"'` arrives without them. Docs and skills for PowerShell pass a query through stdin.
+- **Windows PowerShell 5.1 drops the `"` inside an argument** it passes to a program, so `anfra query '... == "x"'` arrives without them. And it pipes text that isn't ASCII as `?`, unless `[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)` is set first. Docs and skills for PowerShell pass a query through stdin.
 - **PowerShell's default execution policy refuses a downloaded `.ps1` file.** Docs give `irm https://anfra.ai/install.ps1 | iex`, never `.\install.ps1`. A `.ps1` hook must be run with `-ExecutionPolicy Bypass`.
 - **`install.ps1` runs in the user's own PowerShell window,** through `iex`: an `exit` would close it. Keep it ASCII, and say what failed with `return`, not `exit`.
 - **Writing the user's PATH with `[Environment]::SetEnvironmentVariable` expands it,** turning `%USERPROFILE%\...` entries into fixed paths. `install.ps1` writes the registry value as stored, keeping its type.
@@ -92,9 +94,8 @@ Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `
 
 ## What's left
 
-- **The skills.** Their hooks parse a hook's JSON with `sed`, which leaves Windows paths with doubled backslashes, so they likely do nothing on Windows. And Windows PowerShell 5.1 drops the `"` inside an argument, so an agent passing AQL as an argument (`'... == "Hardware"'`) sends a different query: in PowerShell, the skills should pipe it in through stdin, which `anfra query` reads.
-- **The install docs:** a Windows block in the README, a Windows section on anfra.ai's Installation page, and the Cloudflare redirect for `anfra.ai/install.ps1`, like `install.sh`'s.
-- **Which Windows versions are supported.** anfra needs Windows 10 1803 or later. The docs should state a narrower promise, such as Windows 10 22H2 and Windows 11.
+- **Codex's hooks on Windows** haven't been checked. Claude Code runs the skills' `sh` hooks there, through Git Bash (checked 2026-11-30: the AML check reported a broken file after an edit).
+- **The install docs on anfra.ai:** the Installation page and the site's other install lines (holistics/anfra-docs), the landing page (holistics/anfra-landing), and the Cloudflare redirect for `anfra.ai/install.ps1`, like `install.sh`'s.
 - **A clean-machine install,** with the first real release.
 - **Dropping `duckdb.dll`, if MotherDuck allows it.** The DLL is there only because MotherDuck publishes its DuckDB extension for `windows_amd64` (Microsoft's compiler) and not for `windows_amd64_mingw`. A DuckDB we build with MinGW wouldn't help: DuckDB's own bindings already ship one, which is canal's static Windows build, and it asks for the MinGW extension. MotherDuck's extension is closed source, so only MotherDuck can build that. If they publish a `windows_amd64_mingw` build, canal's Windows row can go back to the static build, with one file and no DLL: drop the DLL download and the `duckdb_use_lib` tag in canal, and the DLL in anfra's release and `embed_release_windows.go`. Worth asking them.
 
