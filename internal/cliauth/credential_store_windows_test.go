@@ -67,18 +67,28 @@ func TestCredentialsSavedPrivate(t *testing.T) {
 	assertPrivateFile(t, filepath.Join(home, "credentials.json"))
 }
 
-// A file others can read is refused, with how to fix it.
+// A file others can read, change, or change the access list of is refused,
+// with how to fix it.
 func TestCredentialsRefusedWhenShared(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("ANFRA_HOME", home)
-	if err := save(t, "one"); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(home, "credentials.json")
-	setDACL(t, path, "D:P(A;;FA;;;"+currentUserSID(t)+")(A;;FR;;;WD)") // + Everyone: read
-	err := save(t, "two")
-	if err == nil || !strings.Contains(err.Error(), "icacls") {
-		t.Errorf("got %v, want a refusal that says how to fix it with icacls", err)
+	for _, c := range []struct{ name, right string }{
+		{"read", "FR"},
+		{"write", "FW"},
+		{"change its access list", "WD"},
+		{"take it over", "WO"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("ANFRA_HOME", home)
+			if err := save(t, "one"); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(home, "credentials.json")
+			setDACL(t, path, "D:P(A;;FA;;;"+currentUserSID(t)+")(A;;"+c.right+";;;WD)") // + Everyone (WD)
+			err := save(t, "two")
+			if err == nil || !strings.Contains(err.Error(), "icacls") {
+				t.Errorf("got %v, want a refusal that says how to fix it with icacls", err)
+			}
+		})
 	}
 }
 
