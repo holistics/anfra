@@ -73,7 +73,29 @@ export function tokensRead (css: string): string[] {
   return [...new Set([...css.matchAll(/var\((--anfra-[\w-]+)\)/g)].map((match) => match[1]!))];
 }
 
+/**
+ * The type tokens the class layer doesn't read, which a plugin's own styles do (a title, a heading,
+ * a mono label), as the theme's tokens give them where the page has none.
+ */
+const TYPE_FALLBACKS: Readonly<Record<string, string>> = {
+  '--anfra-type-title': '600 1.25rem/1.75rem var(--anfra-font)',
+  '--anfra-type-heading': '600 0.875rem/1.25rem var(--anfra-font)',
+  '--anfra-type-mono-label': '400 0.75rem/1rem var(--anfra-font-mono)',
+};
+
+/**
+ * `css` with each anfra-design token it reads falling back to the theme's tokens, so a tab's or a
+ * frame body's own styles can take type and radii from anfra-design (`font: var(--anfra-type-label)`,
+ * `border-radius: var(--anfra-radius-lg)`) in any host.
+ */
+export function withTokenFallbacks (css: string): string {
+  return css.replace(/var\((--anfra-[\w-]+)\)/g, (whole, name: string) => {
+    const fallback = FALLBACKS[name] ?? TYPE_FALLBACKS[name];
+    return fallback ? `var(${name}, ${fallback})` : whole;
+  });
+}
+
 /** The class layer, each token it reads falling back as `FALLBACKS` says. */
-export const COMPONENT_STYLES = COMPONENTS.replace(/var\((--anfra-[\w-]+)\)/g, (whole, name: string) => (FALLBACKS[name] ? `var(${name}, ${FALLBACKS[name]})` : whole));
+export const COMPONENT_STYLES = withTokenFallbacks(COMPONENTS);
 
 export { COMPONENTS };

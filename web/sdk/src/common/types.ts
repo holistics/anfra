@@ -7,6 +7,7 @@
  */
 import type { components } from '../api/schema';
 import type { FilterAggregation } from './aggregations';
+import type { DataAppError } from './errors';
 
 type Schemas = components['schemas'];
 
@@ -951,6 +952,83 @@ export interface ExportResult {
   expiresAt: Date;
   /** What the backend's result cache did for the export's query. Absent when it didn't use one. */
   cache?: QueryCacheResult;
+}
+
+/** The size of a series' buckets, as anomaly detection reads it from the dates between them. */
+export type AnomalyGrain = 'day' | 'week' | 'month' | 'quarter' | 'year';
+
+/** One bucket anomaly detection found unusual, as `query.anomalies.summary` lists it. */
+export interface UnusualBucket {
+  /** The bucket's period, as the query's rows carry it. */
+  at: string;
+  /** The measure's value in the bucket, as the rows carry it. */
+  value: string;
+  /** Whether the value is above or below the bucket's expected range. */
+  direction: 'above' | 'below';
+  /** How many usual swings the value is from its expected value. */
+  swings: number;
+  /** A swing back right after an unusual bucket the other way: the series returning, not a new event. */
+  rebound: boolean;
+}
+
+/** What `query.anomalies` found on the query's current result: what an app's own controls show. */
+export interface AnomalySummary {
+  /** The measure checked: its column in the result. */
+  measure: string;
+  /** The buckets' size, when the dates say it. */
+  grain?: AnomalyGrain;
+  /** What was found, in a few words, for a button: "6 unusual weeks", "Nothing unusual", "Not enough history". */
+  label: string;
+  /** Why no bucket could be judged: too little history, or a series that never moved. */
+  unjudged?: 'history' | 'flat';
+  /** The unusual buckets, earliest first. */
+  unusual: UnusualBucket[];
+  /** The unusual buckets by kind: a rebound counts as a rebound only, not as above or below. */
+  counts: { above: number, below: number, rebounds: number };
+}
+
+/** Where a query's anomaly detection is: off, checking a result, done, or failed. */
+export type AnomalyStatus = 'off' | 'checking' | 'ready' | 'failed';
+
+/** `query.anomalies`, from the `anomalies` plugin: unusual values in a query that is one series over time. */
+export interface QueryAnomalies {
+  /** Whether the query's current result is one series over time (one date dimension, number measures), which can be checked. */
+  readonly available: boolean;
+  /** The measures that can be checked: their columns in the result. */
+  readonly measures: readonly string[];
+  /**
+   * `off` until `detect()`. `checking` while the check's query runs, for the first result or a new
+   * one (a filter, a refresh), `ready` once it answers, and `failed` when it can't.
+   */
+  readonly status: AnomalyStatus;
+  /** What the last check found. Kept while a new result is checked, so the app's count doesn't flicker. */
+  readonly summary: AnomalySummary | undefined;
+  /** Why the last check failed, when `status` is `failed`. */
+  readonly error: DataAppError | undefined;
+  /**
+   * Turn detection on for one measure (the only one, unless named), and check the current result
+   * with the detect-anomaly skill's query: the measure over the whole series, from its first
+   * bucket, with the chart's filters but not its date range. Resolves with what it found in the
+   * chart's dates; rejects when the check fails. It stays on, so each new result is checked again,
+   * until `clear()`. The unusual buckets and the expected range become annotations the chart draws.
+   */
+  detect: (options?: { measure?: string }) => Promise<AnomalySummary>;
+  /** Turn detection off: its annotations go, and the panel showing them closes. */
+  clear: () => void;
+  /**
+   * Open the host's panel at the Anomalies tab, on this query. With `at`, an unusual bucket's period
+   * as the rows carry it (a click on its mark), the panel opens at that bucket's details. Call it from
+   * the reader's click. Whether it opened.
+   */
+  showDetails: (options?: { at?: string }) => Promise<boolean>;
+  /**
+   * The unusual bucket the reader has open in the host's panel, its period as the rows carry it;
+   * undefined while none is. Draw it highlighted on the chart (its column shaded, its mark larger),
+   * so the reader sees which bucket the panel explains.
+   */
+  readonly selected: string | undefined;
+  /** Hear each change of `status`, `summary`, `error` or `selected`, to draw the app's controls and the highlight again. Returns the function that stops it. */
+  subscribe: (listener: () => void) => () => void;
 }
 
 /**

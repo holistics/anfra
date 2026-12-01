@@ -139,6 +139,25 @@ export function bareNames (condition: string): Set<string> {
 }
 
 /**
+ * The fields a condition reads by their model (`orders.status`), outside its literals, each as
+ * `model.field`. A function (`orders.total(`) is not one.
+ */
+export function fieldNames (condition: string): Set<string> {
+  const names = new Set<string>();
+  for (let i = 0; i < condition.length;) {
+    const next = skipLiteral(condition, i);
+    if (next !== i) { i = next; continue; }
+    IDENTIFIER.lastIndex = i;
+    const model = IDENTIFIER.exec(condition);
+    if (!model || (i > 0 && /[A-Za-z0-9_.]/.test(condition[i - 1]))) { i += 1; continue; }
+    const field = condition.slice(i + model[0].length).match(/^\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)(\s*\()?/);
+    if (field && !field[2]) names.add(`${model[0]}.${field[1]}`);
+    i += model[0].length + (field ? field[0].length : 0);
+  }
+  return names;
+}
+
+/**
  * The conditions of the explore's own `filters { }`, each as written, its comments taken out;
  * empty when it has none.
  */

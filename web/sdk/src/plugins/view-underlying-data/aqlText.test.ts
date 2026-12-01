@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { bareNames, exploreFilters, preambleOf } from './aqlText';
+import {
+  bareNames, exploreFilters, fieldNames, preambleOf,
+} from './aqlText';
 
 describe('preambleOf', () => {
   it('is what comes before the explore, and nothing when the explore comes first', () => {
@@ -50,5 +52,12 @@ describe('bareNames', () => {
   it('is the names that are neither a model, a field nor a function, outside strings', () => {
     expect([...bareNames("st == 'paid' and orders.status != \"x\" and sum(orders.amount) > n")]).toEqual(['st', 'and', 'n']);
     expect([...bareNames('orders.created_at matches @(last quarter)')]).toEqual(['matches']);
+  });
+});
+
+describe('fieldNames', () => {
+  it('is the fields read by their model, whole, outside strings and not functions', () => {
+    expect([...fieldNames("orders.created_at_utc >= @2026-01-01 and orders.status != 'orders.created_at'")]).toEqual(['orders.created_at_utc', 'orders.status']);
+    expect([...fieldNames('sum(orders.amount) > 0 or orders . country == "VN" or orders.total(x)')]).toEqual(['orders.amount', 'orders.country']);
   });
 });
