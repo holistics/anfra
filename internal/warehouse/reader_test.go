@@ -53,29 +53,31 @@ func TestReadSnapshot(t *testing.T) {
 		t.Fatalf("queries = %v", calls)
 	}
 
-	name := FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ORDERS"}
-	view := FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ACTIVE_ORDERS"}
-	if !reflect.DeepEqual(snapshot.Tables, []Table{{FQName: name, Kind: "table", Description: "Order facts"}, {FQName: view, Kind: "view"}}) {
-		t.Fatalf("tables = %+v", snapshot.Tables)
-	}
-	if len(snapshot.Columns) != 3 || snapshot.Columns[2].Table != view || snapshot.Columns[0].DataType != "NUMBER" {
-		t.Fatalf("columns = %+v", snapshot.Columns)
-	}
-
-	want := []Constraint{
-		{ColumnRef: ColumnRef{Table: name, Column: "ID"}, Name: "PK_ORDERS", Type: "PRIMARY KEY", OrdinalPosition: 1},
-		{ColumnRef: ColumnRef{Table: name, Column: "LINE"}, Name: "PK_ORDERS", Type: "PRIMARY KEY", OrdinalPosition: 2},
+	want := []Table{
 		{
-			ColumnRef: ColumnRef{Table: name, Column: "CUSTOMER_ID"}, Name: "FK_CUSTOMER", Type: "FOREIGN KEY", OrdinalPosition: 1,
-			References: &ColumnRef{Table: FQName{Catalog: "CRM", Schema: "PUBLIC", Name: "CUSTOMERS"}, Column: "ID"},
+			FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ORDERS"}, Kind: "table", Description: "Order facts",
+			Columns: []Column{{Name: "ID", DataType: "NUMBER"}, {Name: "CUSTOMER_ID", DataType: "NUMBER"}},
+			Constraints: []Constraint{
+				{Column: "ID", Name: "PK_ORDERS", Type: "PRIMARY KEY", OrdinalPosition: 1},
+				{Column: "LINE", Name: "PK_ORDERS", Type: "PRIMARY KEY", OrdinalPosition: 2},
+				{
+					Column: "CUSTOMER_ID", Name: "FK_CUSTOMER", Type: "FOREIGN KEY", OrdinalPosition: 1,
+					References: &ColumnRef{Table: FQName{Catalog: "CRM", Schema: "PUBLIC", Name: "CUSTOMERS"}, Column: "ID"},
+				},
+			},
+		},
+		{
+			FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ACTIVE_ORDERS"}, Kind: "view",
+			Columns: []Column{{Name: "ID", DataType: "NUMBER"}},
 		},
 	}
-	if !reflect.DeepEqual(snapshot.Constraints, want) || len(snapshot.Warnings) != 0 {
-		t.Fatalf("constraints = %+v, warnings = %v", snapshot.Constraints, snapshot.Warnings)
+	if !reflect.DeepEqual(snapshot.Tables, want) || len(snapshot.Warnings) != 0 {
+		t.Fatalf("tables = %+v, warnings = %v", snapshot.Tables, snapshot.Warnings)
 	}
 
 	encoded, err := jsonkit.Marshal(snapshot)
-	if err != nil || !strings.Contains(string(encoded), `"constraints"`) || !strings.Contains(string(encoded), `"catalog":"ANALYTICS"`) {
+	// A table without keys still sends its constraints, as [].
+	if err != nil || !strings.Contains(string(encoded), `"constraints":[]`) || !strings.Contains(string(encoded), `"catalog":"ANALYTICS"`) {
 		t.Fatalf("wire = %s, %v", encoded, err)
 	}
 }
@@ -88,11 +90,33 @@ func TestParseSkipsMalformedRows(t *testing.T) {
 
 	snapshot := parse([]Row{{"database_name": "ANALYTICS", "schema_name": "PUBLIC"}}, []Row{column}, []Row{key}, []Row{foreign})
 
-	if len(snapshot.Tables)+len(snapshot.Columns)+len(snapshot.Constraints) != 0 || len(snapshot.Warnings) != 4 {
+	if len(snapshot.Tables) != 0 || len(snapshot.Warnings) != 4 {
 		t.Fatalf("snapshot = %+v", snapshot)
 	}
 	if !strings.Contains(snapshot.Warnings[3], `FOREIGN KEY row "ANALYTICS.PUBLIC.ORDERS.CUSTOMER_ID" because "fk_name"`) {
 		t.Errorf("warnings = %q", snapshot.Warnings)
+	}
+}
+
+func TestParseSkipsRowsOfAnUnreadTable(t *testing.T) {
+	primary := Row{"database_name": "ANALYTICS", "schema_name": "PUBLIC", "table_name": "NEW_ORDERS", "column_name": "ID", "key_sequence": "1", "constraint_name": "PK"}
+	foreign := Row{
+		"fk_database_name": "ANALYTICS", "fk_schema_name": "PUBLIC", "fk_table_name": "NEW_ORDERS", "fk_column_name": "CUSTOMER_ID", "fk_name": "FK", "key_sequence": "1",
+		"pk_database_name": "ANALYTICS", "pk_schema_name": "PUBLIC", "pk_table_name": "ORDERS", "pk_column_name": "ID",
+	}
+
+	snapshot := parse([]Row{tableRow("ORDERS", "table")}, []Row{columnRow("ORDERS", "ID"), columnRow("NEW_ORDERS", "ID")}, []Row{primary}, []Row{foreign})
+
+	if len(snapshot.Tables) != 1 || len(snapshot.Tables[0].Columns) != 1 || len(snapshot.Tables[0].Constraints) != 0 {
+		t.Fatalf("tables = %+v", snapshot.Tables)
+	}
+	want := []string{
+		`Skipped column row "PUBLIC.NEW_ORDERS.ID" because its table was not among the tables read. If the table was created during ingest, run ingest again.`,
+		`Skipped PRIMARY KEY row "PUBLIC.NEW_ORDERS.ID" because its table was not among the tables read. If the table was created during ingest, run ingest again.`,
+		`Skipped FOREIGN KEY row "ANALYTICS.PUBLIC.NEW_ORDERS.CUSTOMER_ID" because its table was not among the tables read. If the table was created during ingest, run ingest again.`,
+	}
+	if !reflect.DeepEqual(snapshot.Warnings, want) {
+		t.Fatalf("warnings = %q", snapshot.Warnings)
 	}
 }
 

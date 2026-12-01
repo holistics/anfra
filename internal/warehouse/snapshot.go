@@ -1,5 +1,5 @@
-// Package warehouse holds a data source's SchemaSnapshot: the tables, views,
-// columns and constraints that ingest reads from its warehouse.
+// Package warehouse holds a data source's SchemaSnapshot: the tables and views
+// that ingest reads from its warehouse, each with its columns and constraints.
 package warehouse
 
 // FQName identifies a table in its source by the levels of information_schema,
@@ -15,15 +15,19 @@ type FQName struct {
 	Name    string `json:"name"`
 }
 
+// Table is a table or a view with its columns and constraints, which name it
+// only by being in it.
 type Table struct {
 	FQName FQName `json:"fqname"`
 	// Kind is "table", or "view" for a view or a materialized view.
 	Kind        string `json:"kind"`
 	Description string `json:"description,omitempty"`
+	// Columns are in the order the warehouse declares them.
+	Columns     []Column     `json:"columns"`
+	Constraints []Constraint `json:"constraints"`
 }
 
 type Column struct {
-	Table       FQName `json:"table"`
 	Name        string `json:"name"`
 	DataType    string `json:"dataType"`
 	Description string `json:"description,omitempty"`
@@ -34,9 +38,10 @@ type ColumnRef struct {
 	Column string `json:"column"`
 }
 
-// Constraint describes one ordered column of a key and, for a foreign key, its target.
+// Constraint describes one ordered column of its table's key and, for a
+// foreign key, the column it refers to.
 type Constraint struct {
-	ColumnRef
+	Column          string     `json:"column"`
 	Name            string     `json:"name"`
 	Type            string     `json:"type"`
 	OrdinalPosition int        `json:"ordinalPosition"`
@@ -46,8 +51,6 @@ type Constraint struct {
 // SchemaSnapshot is one data source's schema as ingest read it. Warnings name
 // the rows a reader skipped.
 type SchemaSnapshot struct {
-	Tables      []Table      `json:"tables"`
-	Columns     []Column     `json:"columns"`
-	Constraints []Constraint `json:"constraints"`
-	Warnings    []string     `json:"warnings,omitempty"`
+	Tables   []Table  `json:"tables"`
+	Warnings []string `json:"warnings,omitempty"`
 }

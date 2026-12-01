@@ -163,7 +163,7 @@ func TestReadSnapshotsReadsTheFirstSourceOfEachWarehouseAndSkipsOneThatFails(t *
 		t.Fatalf("sources = %+v", result)
 	}
 	snapshot := result[1].Snapshot
-	if len(snapshot.Tables) != 1 || snapshot.Tables[0].Kind != "view" || len(snapshot.Constraints) != 1 || snapshot.Constraints[0].OrdinalPosition != 1 {
+	if len(snapshot.Tables) != 1 || snapshot.Tables[0].Kind != "view" || len(snapshot.Tables[0].Constraints) != 1 || snapshot.Tables[0].Constraints[0].OrdinalPosition != 1 {
 		t.Fatalf("snowflake snapshot = %+v", snapshot)
 	}
 	if len(sql) != 8 || !strings.HasPrefix(sql[6], "snowflake: SHOW PRIMARY KEYS IN DATABASE") || !strings.HasPrefix(sql[7], "snowflake: SHOW IMPORTED KEYS IN DATABASE") {

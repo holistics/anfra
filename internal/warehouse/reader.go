@@ -31,8 +31,9 @@ type SchemaReader struct {
 }
 
 // Read runs the four schema queries through query and parses their rows into a
-// snapshot. A query failure discards the snapshot. Malformed rows are skipped
-// with warnings.
+// snapshot: its tables, each holding the columns and key columns whose rows
+// name it. A query failure discards the snapshot. Malformed rows, and rows of a
+// table the tables query didn't return, are skipped with warnings.
 func (r SchemaReader) Read(ctx context.Context, query QueryFunc) (SchemaSnapshot, error) {
 	var rows [4][]Row
 	for i, sql := range []string{r.Tables, r.Columns, r.PrimaryKeys, r.ForeignKeys} {
@@ -60,18 +61,42 @@ func parse(tables, columns, primaryKeys, foreignKeys []Row) SchemaSnapshot {
 		}
 	}
 
+	// The rows of the other queries go to the table they name. A row whose table
+	// the tables query didn't return is skipped: the table may have been created
+	// after that query ran, or its own row skipped.
+	byName := make(map[FQName]*Table, len(snapshot.Tables))
+	for i := range snapshot.Tables {
+		byName[snapshot.Tables[i].FQName] = &snapshot.Tables[i]
+	}
+	tableOf := func(row Row, label, prefix string) *Table {
+		table := byName[fqname(row, prefix)]
+		if table == nil {
+			name := row.name([]string{prefix + "database_name", prefix + "schema_name", prefix + "table_name", prefix + "column_name"})
+			snapshot.Warnings = append(snapshot.Warnings, fmt.Sprintf(
+				"Skipped %s row %q because its table was not among the tables read. If the table was created during ingest, run ingest again.", label, name))
+		}
+
+		return table
+	}
+
 	for _, row := range columns {
-		if row.Complete("column", &snapshot.Warnings, "database_name", "schema_name", "table_name", "column_name", "data_type") {
-			snapshot.Columns = append(snapshot.Columns, Column{
-				Table: fqname(row, ""), Name: row.Text("column_name"),
-				DataType: row.Text("data_type"), Description: row.Text("description"),
+		if !row.Complete("column", &snapshot.Warnings, "database_name", "schema_name", "table_name", "column_name", "data_type") {
+			continue
+		}
+		if table := tableOf(row, "column", ""); table != nil {
+			table.Columns = append(table.Columns, Column{
+				Name: row.Text("column_name"), DataType: row.Text("data_type"), Description: row.Text("description"),
 			})
 		}
 	}
 
 	for _, row := range primaryKeys {
-		if key, ok := keyColumn(row, "", "constraint_name", "PRIMARY KEY", &snapshot.Warnings); ok {
-			snapshot.Constraints = append(snapshot.Constraints, key)
+		key, ok := keyColumn(row, "", "constraint_name", "PRIMARY KEY", &snapshot.Warnings)
+		if !ok {
+			continue
+		}
+		if table := tableOf(row, "PRIMARY KEY", ""); table != nil {
+			table.Constraints = append(table.Constraints, key)
 		}
 	}
 	for _, row := range foreignKeys {
@@ -79,16 +104,21 @@ func parse(tables, columns, primaryKeys, foreignKeys []Row) SchemaSnapshot {
 		if !ok || !row.Complete("foreign key", &snapshot.Warnings, "pk_database_name", "pk_schema_name", "pk_table_name", "pk_column_name") {
 			continue
 		}
-		// A foreign key may point into another database, which the row names.
+		table := tableOf(row, "FOREIGN KEY", "fk_")
+		if table == nil {
+			continue
+		}
+		// A foreign key may point into another database, which the row names, so
+		// the table it refers to need not be in the snapshot.
 		key.References = &ColumnRef{Table: fqname(row, "pk_"), Column: row.Text("pk_column_name")}
-		snapshot.Constraints = append(snapshot.Constraints, key)
+		table.Constraints = append(table.Constraints, key)
 	}
 
 	return snapshot
 }
 
 // keyColumn reads one column of a key from a key query's row, whose columns for
-// the key's own table carry prefix.
+// the key's own table carry prefix. The key's table is the caller's to find.
 func keyColumn(row Row, prefix, nameKey, keyType string, warnings *[]string) (Constraint, bool) {
 	if !row.Complete(keyType, warnings, prefix+"database_name", prefix+"schema_name", prefix+"table_name", prefix+"column_name", nameKey) {
 		return Constraint{}, false
@@ -100,8 +130,7 @@ func keyColumn(row Row, prefix, nameKey, keyType string, warnings *[]string) (Co
 		return Constraint{}, false
 	}
 	return Constraint{
-		ColumnRef: ColumnRef{Table: fqname(row, prefix), Column: row.Text(prefix + "column_name")},
-		Name:      row.Text(nameKey), Type: keyType, OrdinalPosition: position,
+		Column: row.Text(prefix + "column_name"), Name: row.Text(nameKey), Type: keyType, OrdinalPosition: position,
 	}, true
 }
 

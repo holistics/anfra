@@ -57,8 +57,10 @@ func TestRunPassesSourceAndSnapshotsToRPC(t *testing.T) {
 	dataSources := []anfranode.CatalogDataSource{{
 		Name: "warehouse", DBType: "postgresql",
 		Snapshot: warehouse.SchemaSnapshot{
-			Tables:  []warehouse.Table{{FQName: warehouse.FQName{Catalog: "analytics", Schema: "public", Name: "orders"}, Kind: "table"}},
-			Columns: []warehouse.Column{}, Constraints: []warehouse.Constraint{},
+			Tables: []warehouse.Table{{
+				FQName: warehouse.FQName{Catalog: "analytics", Schema: "public", Name: "orders"}, Kind: "table",
+				Columns: []warehouse.Column{{Name: "id", DataType: "bigint"}}, Constraints: []warehouse.Constraint{},
+			}},
 		},
 	}}
 
