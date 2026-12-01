@@ -66,7 +66,9 @@ func Read(ctx context.Context, definition []byte, datasets map[string]DatasetDes
 	if ctx.Err() != nil {
 		return DeclarationResult{}, ctx.Err()
 	}
-	if len(res.Apps) == 0 {
+	// After another problem, an app may have been lost with it: a limit keeps none of what its own
+	// script declared, and a throw skips the rest of its script.
+	if len(res.Apps) == 0 && res.Complete() {
 		res.Problems = append(res.Problems, DeclarationProblem{Kind: NoApp, Message: "The definition creates no app: none of its scripts calls Anfra.createApp."})
 	}
 	return res, nil
