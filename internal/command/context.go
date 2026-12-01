@@ -165,7 +165,7 @@ func (cc CommandContext) ResolveDataSources() (datasource.DataSources, error) {
 	if !ok {
 		return nil, fmt.Errorf("repo %s keeps no data_sources.yml: its host supplies its data sources (Invocation.DataSources)", cc.Repo)
 	}
-	sources, err := datasource.Load(local.ConfigDir)
+	sources, err := datasource.Load(local)
 	if err != nil {
 		return nil, fmt.Errorf("load data sources: %w", err)
 	}

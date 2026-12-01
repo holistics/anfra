@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/holistics/anfra/internal/repo"
 )
 
 // A data source's settings are read as written, beside its connection; one
@@ -27,21 +29,29 @@ func TestLoadSettings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(yml), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	set, err := Load(dir)
+	set, err := Load(repo.Local{Dir: dir, ConfigDir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := set["warehouse"].Settings; s["statement_timeout_ms"] != 60000 || s["require_ssl"] != true || len(s) != 2 {
+	warehouse, err := set.DataSource("warehouse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := warehouse.Settings; s["statement_timeout_ms"] != 60000 || s["require_ssl"] != true || len(s) != 2 {
 		t.Errorf("warehouse settings = %v", s)
 	}
-	if s := set["archive"].Settings; s != nil {
+	archive, err := set.DataSource("archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := archive.Settings; s != nil {
 		t.Errorf("archive settings = %v, want none", s)
 	}
 }
 
 // Without data_sources.yml, Load says how to make it.
 func TestLoadMissing(t *testing.T) {
-	if _, err := Load(t.TempDir()); err == nil || !strings.Contains(err.Error(), "Run `anfra init --data-sources`") {
+	if _, err := Load(repo.Local{Dir: t.TempDir(), ConfigDir: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "Run `anfra init --data-sources`") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -57,11 +67,15 @@ func TestLoadIdentity(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(yml), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		set, err := Load(dir)
+		set, err := Load(repo.Local{Dir: dir, ConfigDir: dir})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return set["w"].Identity
+		ds, err := set.DataSource("w")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ds.Identity
 	}
 	const conn = "      host: db\n      user: anfra\n      password: secret\n      dbname: shop\n"
 	base := load(conn, "")

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,12 +48,17 @@ func offerDataSourcesToOrg(ctx context.Context, m *mdCopy, dir string, create bo
 		t.Warn("data_sources_not_checked", "Not checking the org's data sources: %v", errMessage(err))
 		return nil
 	}
-	if len(local) == 0 {
+	if local == nil {
+		return nil
+	}
+	dialects, err := local.Dialects(ctx)
+	if err != nil {
+		t.Warn("data_sources_not_checked", "Not checking the org's data sources: %v", errMessage(err))
 		return nil
 	}
 	have, err := c.ListDataSources(ctx)
 	if cloudapi.IsForbidden(err) {
-		names := strings.Join(slices.Sorted(maps.Keys(local)), ", ")
+		names := strings.Join(local.Names(), ", ")
 		t.Warn("data_sources_not_checked", "Not checking the org's data sources: listing them needs permission to query data sources.")
 		t.Hint("Ask an org admin to check the org has %s.", names)
 		return nil
@@ -69,12 +73,20 @@ func offerDataSourcesToOrg(ctx context.Context, m *mdCopy, dir string, create bo
 
 	var missing, files []datasource.DataSource
 	var skipped []string
-	for _, name := range slices.Sorted(maps.Keys(local)) {
-		l := local[name]
+	for _, d := range dialects {
+		name := d.Name
 		if r, ok := byName[name]; ok {
-			if r.Type != l.DBType && !sameSQL[[2]string{l.DBType, r.Type}] {
-				t.Warn("data_source_type_differs", "Data source %s is %s here and %s on the org: the org's models compile to %s's SQL.", name, l.DBType, r.Type, r.Type)
+			if r.Type != d.DBType && !sameSQL[[2]string{d.DBType, r.Type}] {
+				t.Warn("data_source_type_differs", "Data source %s is %s here and %s on the org: the org's models compile to %s's SQL.", name, d.DBType, r.Type, r.Type)
 			}
+			continue
+		}
+		// Only a data source the org lacks is resolved: one whose variables
+		// aren't set here can't be offered, but doesn't stop the others.
+		l, err := local.DataSource(name)
+		if err != nil {
+			t.Warn("data_source_not_offered", "Data source %s can't be offered to the org: %v", name, errMessage(err))
+			skipped = append(skipped, name)
 			continue
 		}
 		if localOnly[l.DBType] {
@@ -205,16 +217,16 @@ func createDataSource(ctx context.Context, c *cloudapi.Client, d datasource.Data
 	return true, nil
 }
 
-// localDataSources is the repo's data_sources.yml here, by name; none when it
-// has no such file.
-func localDataSources(dir string) (datasource.Set, error) {
+// localDataSources is the repo's data_sources.yml here; nil when it has no
+// such file.
+func localDataSources(dir string) (*datasource.File, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	configDir := repo.Resolve(abs).ConfigDir
-	if _, err := os.Stat(filepath.Join(configDir, datasource.FileName)); errors.Is(err, fs.ErrNotExist) {
+	local := repo.Resolve(abs)
+	if _, err := os.Stat(filepath.Join(local.ConfigDir, datasource.FileName)); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	return datasource.Load(configDir)
+	return datasource.Load(local)
 }

@@ -32,6 +32,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [sidecars](designs/sidecars.md) | The sidecars' lifecycle: embedding, spawning, shutdown, caches, what passes between processes. |
 | [publish and pull](designs/publish.md) | The CLI's side of publishing: `anfra pull`, publishes that name their base, the sync state, the flows, and what the CLI needs from the org's server (proposal). |
 | [treemerge](designs/treemerge.md) | Merging three versions of a repo's files, and of one file's text: what it owns, its flows, conflicts and markers, its architecture (proposal). |
+| [environment variables in data sources](designs/data-sources-env.md) | `${VAR}` references in `data_sources.yml`, read from the environment and `.env`; `\|fromjson`; resolving per data source; what `anfra init` and `anfra publish` do. |
 | [MotherDuck copy](designs/motherduck-copy.md) | `anfra publish` offering to copy a DuckDB data source to MotherDuck, through MotherDuck's CLI, with a token of the org's own. |
 | [release](designs/release.md) | From `manifest.yml` to a release, through a release candidate anfra Cloud runs first: binaries, the Docker image, versions, updates. |
 | [CI](designs/ci.md) | Checks run only for the areas a change touches; why that's safe without a merge queue (push CI on `main`, tagging only what passed); hourly full runs; the plan. |
