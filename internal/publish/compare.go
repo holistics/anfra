@@ -48,8 +48,32 @@ func compare(ctx context.Context, client *cloudapi.Client, settings orgSettings,
 	if c.base == "" {
 		c.baseTree = treemerge.Tree{}
 	}
+	c.baseTree, c.live = asLocal(c.baseTree, c.local), asLocal(c.live, c.local)
 	c.paths = treemerge.Classify(c.baseTree, c.local.Files(), c.live)
 	return c, nil
+}
+
+// asLocal is tree with each file the org stores as the folder's text with CRLF
+// line breaks named by the folder's own blob id. The folder hashes its files
+// with LF line breaks (workdir.AsPublished), so such a file would otherwise
+// read as changed on one side, and conflict on every line once the other side
+// changed it too.
+func asLocal(tree treemerge.Tree, local workdir.Tree) treemerge.Tree {
+	var out treemerge.Tree
+	for p, id := range tree {
+		mine := local.Files()[p]
+		if mine == "" || mine == id || !local.SameText(p, id) {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(tree)
+		}
+		out[p] = mine
+	}
+	if out == nil {
+		return tree
+	}
+	return out
 }
 
 // unselected refuses a file on disk at a path the base or the org has, that

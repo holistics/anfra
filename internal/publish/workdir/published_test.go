@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // A text file's CRLF line breaks read as LF; a lone CR, and a binary file,
@@ -53,5 +55,40 @@ func TestReadHashesAsPublished(t *testing.T) {
 	content, err := b.ReadBlob(t.Context(), b.Files()["models/a.aml"])
 	if err != nil || string(content) != "Model a {\n}\n" {
 		t.Errorf("ReadBlob: %q, %v; want the LF content", content, err)
+	}
+}
+
+// SameText knows the folder's file in the blob an org stores with CRLF line
+// breaks, and in its own blob; not in another text, a binary file's, or a path
+// the folder doesn't have.
+func TestSameText(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{"models/a.aml": "x\ny\n", "apps/logo.png": "PNG\x00\n1"}
+	for p, c := range files {
+		path := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(c), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, path, content string
+		want                bool
+	}{
+		{"its own blob", "models/a.aml", "x\ny\n", true},
+		{"its text with CRLF", "models/a.aml", "x\r\ny\r\n", true},
+		{"another text with CRLF", "models/a.aml", "x\r\nY\r\n", false},
+		{"a binary file's CRLF", "apps/logo.png", "PNG\x00\r\n1", false},
+		{"a path the folder doesn't have", "models/b.aml", "x\ny\n", false},
+	} {
+		if got := tree.SameText(c.path, repoformat.BlobID([]byte(c.content))); got != c.want {
+			t.Errorf("%s: SameText = %v, want %v", c.name, got, c.want)
+		}
 	}
 }
