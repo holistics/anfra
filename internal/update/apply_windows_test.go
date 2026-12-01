@@ -46,11 +46,15 @@ func TestApplyRefusesAZipWithoutAnfra(t *testing.T) {
 }
 
 // Leftovers of earlier updates (.anfra.exe.old*) go before an update; one still
-// in use (an older anfra serve) stays, and the update goes ahead anyway.
+// in use (an older anfra serve) stays, and the update goes ahead anyway. The
+// folder's [ ] would be a pattern to Glob.
 func TestApplyAroundLeftoverOldBinaries(t *testing.T) {
 	asset := packAsset(t, []byte("new"))
 	r := fakeRelease(t, asset, sumOf(asset)+"  "+assetFile(t)+"\n")
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "bin[1]")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(dir, "anfra.exe")
 	for name, content := range map[string]string{"anfra.exe": "old", ".anfra.exe.old": "in use", ".anfra.exe.old-1": "stale"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o755); err != nil { //nolint:gosec // G306: stand-ins for executables

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -28,9 +29,13 @@ func oldSavePath(target string) string {
 	}
 	dir, base := filepath.Split(target)
 	usual := filepath.Join(dir, "."+base+".old")
-	leftovers, _ := filepath.Glob(usual + "*")
+	entries, _ := os.ReadDir(dir) // not Glob: the path may hold [ or *
 	inUse := false
-	for _, l := range leftovers {
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "."+base+".old") {
+			continue
+		}
+		l := filepath.Join(dir, e.Name())
 		if os.Remove(l) != nil && l == usual {
 			inUse = true
 		}
