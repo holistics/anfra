@@ -2,46 +2,42 @@ package anfranode
 
 import "context"
 
-// SLResult is the generated AML and warnings from a semantic-layer operation.
-type SLResult struct {
-	ModelName string   `json:"modelName"`
-	Path      string   `json:"path"`
-	Content   string   `json:"content"`
-	Warnings  []string `json:"warnings"`
-	Changed   *bool    `json:"changed,omitempty"`
-}
-
-// SLAddRequest selects a table, or a view, of an ingested Postgres or Snowflake data source.
-type SLAddRequest struct {
+// SLGenerateRequest selects the models to generate AML for: Tables of the
+// ingested Postgres or Snowflake DataSource, each as a new model, or Models,
+// the repo's existing table models, each from its table. Set Tables or Models,
+// not both.
+type SLGenerateRequest struct {
 	Context    CatalogContext `json:"context"`
-	Table      string         `json:"table"`
-	DataSource string         `json:"dataSource"`
+	DataSource string         `json:"dataSource,omitempty"`
+	Tables     []string       `json:"tables,omitempty"`
+	Models     []string       `json:"models,omitempty"`
 }
 
-// SLAdd adds to the semantic layer by generating AML from the table in the catalog.
-func (c *Client) SLAdd(ctx context.Context, req SLAddRequest) (SLResult, error) {
-	var result SLResult
+// SLGeneratedModel is one model's generated AML file, which the caller writes.
+type SLGeneratedModel struct {
+	ModelName string `json:"modelName"`
+	Path      string `json:"path"`
+	Content   string `json:"content"`
+	// Changed is whether Content differs from the file at Path. A new model's
+	// file does not exist yet, so it is changed.
+	Changed  bool     `json:"changed"`
+	Warnings []string `json:"warnings"`
+}
+
+// SLGenerateResult is the generated models, in the order of the tables or
+// models requested.
+type SLGenerateResult struct {
+	Models []SLGeneratedModel `json:"models"`
+}
+
+// SLGenerate generates the semantic layer's AML from the tables in the
+// catalog, without writing the repo.
+func (c *Client) SLGenerate(ctx context.Context, req SLGenerateRequest) (SLGenerateResult, error) {
+	var result SLGenerateResult
 	if err := req.Context.check(); err != nil {
 		return result, err
 	}
 
-	err := c.Call(ctx, "sl.add", req, &result)
-	return result, err
-}
-
-// SLUpdateRequest identifies an existing table model, using dots or :: in its FQN.
-type SLUpdateRequest struct {
-	Context   CatalogContext `json:"context"`
-	ModelName string         `json:"modelName"`
-}
-
-// SLUpdate updates the semantic layer by generating AML without writing the repo.
-func (c *Client) SLUpdate(ctx context.Context, req SLUpdateRequest) (SLResult, error) {
-	var result SLResult
-	if err := req.Context.check(); err != nil {
-		return result, err
-	}
-
-	err := c.Call(ctx, "sl.update", req, &result)
+	err := c.Call(ctx, "sl.generate", req, &result)
 	return result, err
 }

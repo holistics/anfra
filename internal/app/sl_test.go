@@ -22,10 +22,15 @@ import (
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
+// generated is anfra-node's sl.generate answer of one model.
+func generated(model anfranode.SLGeneratedModel) anfranode.SLGenerateResult {
+	return anfranode.SLGenerateResult{Models: []anfranode.SLGeneratedModel{model}}
+}
+
 func TestSLAddReportsManagedRepoWriteFailure(t *testing.T) {
 	var node fakeNode
-	want := anfranode.SLResult{ModelName: "public_orders", Path: "models/public_orders.model.aml", Content: "Model public_orders {}", Warnings: []string{}}
-	srv := node.serve(t, want)
+	want := anfranode.SLGeneratedModel{ModelName: "public_orders", Path: "models/public_orders.model.aml", Content: "Model public_orders {}", Changed: true, Warnings: []string{}}
+	srv := node.serve(t, generated(want))
 	cc := command.CommandContext{
 		Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)},
 		Repo:    managedRepo(t), DataPerms: dataperm.Ungoverned(),
@@ -35,25 +40,27 @@ func TestSLAddReportsManagedRepoWriteFailure(t *testing.T) {
 	if !errors.Is(err, repo.WriteFailed) || !strings.Contains(apperr.From(err).Response("").Message, want.Path) {
 		t.Fatalf("write failure = %v", err)
 	}
-	if len(node.calls) != 1 || node.calls[0] != "sl.add" {
+	if len(node.calls) != 1 || node.calls[0] != "sl.generate" {
 		t.Fatalf("calls = %v", node.calls)
 	}
 
 	params := node.params[0]
 	ctx := params["context"].(map[string]any)
-	if params["table"] != "public.orders" || params["dataSource"] != "warehouse" || ctx["revision"] == nil || ctx["dataSources"] != nil {
+	tables, _ := params["tables"].([]any)
+	if len(tables) != 1 || tables[0] != "public.orders" || params["dataSource"] != "warehouse" || params["models"] != nil ||
+		ctx["revision"] == nil || ctx["dataSources"] != nil {
 		t.Fatalf("params = %+v", params)
 	}
 }
 
 func TestSLWritesGeneratedContentToTheLocalRepo(t *testing.T) {
 	local := repo.Resolve(t.TempDir())
-	file := anfranode.SLResult{ModelName: "orders", Path: "models/orders.model.aml", Content: "Model orders {}\n"}
-	path := filepath.Join(local.Dir, file.Path)
+	model := anfranode.SLGeneratedModel{ModelName: "orders", Path: "models/orders.model.aml", Content: "Model orders {}\n", Changed: true}
+	path := filepath.Join(local.Dir, model.Path)
 	run := func(name, args string) {
 		t.Helper()
 		var node fakeNode
-		srv := node.serve(t, file)
+		srv := node.serve(t, generated(model))
 		cc := command.CommandContext{
 			Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)},
 			Repo:    local.Repo(), AllowLocalRepo: true, DataPerms: dataperm.Ungoverned(),
@@ -64,22 +71,20 @@ func TestSLWritesGeneratedContentToTheLocalRepo(t *testing.T) {
 		}
 		got := answer.(sl.Result)
 		content, err := os.ReadFile(path)
-		if err != nil || string(content) != file.Content || got.Path != file.Path {
+		if err != nil || string(content) != model.Content || got.Path != model.Path {
 			t.Fatalf("%s: result %+v, file %q, read error %v", name, got, content, err)
 		}
 	}
 	run("sl.add", `{"table":"public.orders","data_source":"warehouse"}`)
 
-	changed := true
-	file.Changed = &changed
-	file.Content = "// updated\n" + file.Content
+	model.Content = "// updated\n" + model.Content
 	run("sl.update", `{"model_name":"orders"}`)
 
 	past := time.Unix(1000, 0)
 	if err := os.Chtimes(path, past, past); err != nil {
 		t.Fatal(err)
 	}
-	changed = false
+	model.Changed = false
 	run("sl.update", `{"model_name":"orders"}`)
 	info, err := os.Stat(path)
 	if err != nil || !info.ModTime().Equal(past) {
@@ -87,49 +92,68 @@ func TestSLWritesGeneratedContentToTheLocalRepo(t *testing.T) {
 	}
 }
 
-func TestSLUpdateRequiresChanged(t *testing.T) {
-	local := repo.Resolve(t.TempDir())
-	var node fakeNode
-	srv := node.serve(t, anfranode.SLResult{Path: "orders.aml", Content: "Model orders {}"})
-	cc := command.CommandContext{
-		Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)},
-		Repo:    local.Repo(), AllowLocalRepo: true, DataPerms: dataperm.Ungoverned(),
-	}
-	if _, err := Invoke(t.Context(), cc, "sl.update", []byte(`{"model_name":"orders"}`)); err == nil {
-		t.Fatal("accepted an update without changed")
-	}
-	if entries, err := os.ReadDir(local.Dir); err != nil || len(entries) != 0 {
-		t.Fatalf("repo after invalid updates = %v, %v", entries, err)
+// Each command asks for one model, so any other number of models is anfra-node's
+// fault, and nothing is written.
+func TestSLRefusesAnAnswerOfOtherThanOneModel(t *testing.T) {
+	model := anfranode.SLGeneratedModel{ModelName: "orders", Path: "orders.aml", Content: "Model orders {}", Changed: true}
+	for _, answer := range []anfranode.SLGenerateResult{{}, {Models: []anfranode.SLGeneratedModel{model, model}}} {
+		for name, args := range map[string]string{
+			"sl.add":    `{"table":"public.orders","data_source":"warehouse"}`,
+			"sl.update": `{"model_name":"orders"}`,
+		} {
+			local := repo.Resolve(t.TempDir())
+			var node fakeNode
+			srv := node.serve(t, answer)
+			cc := command.CommandContext{
+				Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)},
+				Repo:    local.Repo(), AllowLocalRepo: true, DataPerms: dataperm.Ungoverned(),
+			}
+			if _, err := Invoke(t.Context(), cc, name, []byte(args)); err == nil {
+				t.Fatalf("%s accepted %d models", name, len(answer.Models))
+			}
+			if entries, err := os.ReadDir(local.Dir); err != nil || len(entries) != 0 {
+				t.Fatalf("%s: repo after %d models = %v, %v", name, len(answer.Models), entries, err)
+			}
+		}
 	}
 }
 
-func TestSLAddMapsMissingEntityToItsArgument(t *testing.T) {
-	for param, field := range map[string]string{"dataSource": "data_source", "table": "table"} {
-		t.Run(field, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_ = jsonkit.MarshalWrite(w, map[string]any{"jsonrpc": "2.0", "id": 1, "error": map[string]any{
-					"code": -32602, "message": "Data source \"warehouse\" is not in the catalog. Run ingest first.", "data": map[string]any{"code": "invalid_input", "path": param},
-				}})
-			}))
-			defer srv.Close()
+// refusingNode answers every call with anfra-node's refusal of the param at path.
+func refusingNode(t *testing.T, path string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = jsonkit.MarshalWrite(w, map[string]any{"jsonrpc": "2.0", "id": 1, "error": map[string]any{
+			"code": -32602, "message": "The param is refused.", "data": map[string]any{"code": "invalid_input", "path": path},
+		}})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
 
+func TestSLMapsARefusedParamToItsArgument(t *testing.T) {
+	for _, tc := range []struct{ command, args, param, field string }{
+		{"sl.add", `{"table":"public.orders","data_source":"warehouse"}`, "dataSource", "data_source"},
+		{"sl.add", `{"table":"public.orders","data_source":"warehouse"}`, "tables[0]", "table"},
+		{"sl.update", `{"model_name":"sales.orders"}`, "models[0]", "model_name"},
+	} {
+		t.Run(tc.command+" "+tc.param, func(t *testing.T) {
+			srv := refusingNode(t, tc.param)
 			cc := command.CommandContext{Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)}, Repo: managedRepo(t), DataPerms: dataperm.Ungoverned()}
 
-			_, err := Invoke(context.Background(), cc, "sl.add", []byte(`{"table":"public.orders","data_source":"warehouse"}`))
+			_, err := Invoke(context.Background(), cc, tc.command, []byte(tc.args))
 
 			details, ok := apperr.DetailsOf(err, apperr.ValidationFailed)
-			if !ok || len(details.Violations) != 1 || details.Violations[0].Field != field {
+			if !ok || len(details.Violations) != 1 || details.Violations[0].Field != tc.field {
 				t.Fatalf("error = %v", err)
 			}
 		})
 	}
 }
 
-func TestSLUpdateUsesManagedSourceAndMapsItsArgument(t *testing.T) {
+func TestSLUpdateUsesManagedSource(t *testing.T) {
 	var node fakeNode
-	changed := false
-	want := anfranode.SLResult{ModelName: "sales.orders", Path: "models/orders.model.aml", Content: "Model orders {}", Changed: &changed}
-	srv := node.serve(t, want)
+	want := anfranode.SLGeneratedModel{ModelName: "sales.orders", Path: "models/orders.model.aml", Content: "Model orders {}"}
+	srv := node.serve(t, generated(want))
 	cc := command.CommandContext{Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)}, Repo: managedRepo(t), DataPerms: dataperm.Ungoverned()}
 
 	result, err := Invoke(context.Background(), cc, "sl.update", []byte(`{"model_name":"sales::orders"}`))
@@ -141,26 +165,13 @@ func TestSLUpdateUsesManagedSourceAndMapsItsArgument(t *testing.T) {
 	if !ok || file.Changed == nil || *file.Changed || file.Path != want.Path {
 		t.Fatalf("file = %+v", result)
 	}
-	if len(node.calls) != 1 || node.calls[0] != "sl.update" || node.params[0]["modelName"] != "sales::orders" {
+	params := node.params[0]
+	models, _ := params["models"].([]any)
+	if len(node.calls) != 1 || node.calls[0] != "sl.generate" || len(models) != 1 || models[0] != "sales::orders" || params["tables"] != nil {
 		t.Fatalf("calls = %v, params = %+v", node.calls, node.params)
 	}
-	if node.params[0]["context"].(map[string]any)["revision"] == nil {
+	if params["context"].(map[string]any)["revision"] == nil {
 		t.Fatal("missing managed revision")
-	}
-
-	failed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = jsonkit.MarshalWrite(w, map[string]any{"jsonrpc": "2.0", "id": 1, "error": map[string]any{
-			"code": -32602, "message": "The model is missing.", "data": map[string]any{"code": "invalid_input", "path": "modelName"},
-		}})
-	}))
-	defer failed.Close()
-
-	cc.Clients.Node = anfranode.NewClientHTTP(failed.URL)
-	_, err = Invoke(context.Background(), cc, "sl.update", []byte(`{"model_name":"sales.orders"}`))
-
-	details, ok := apperr.DetailsOf(err, apperr.ValidationFailed)
-	if !ok || len(details.Violations) != 1 || details.Violations[0].Field != "model_name" {
-		t.Fatalf("error = %v", err)
 	}
 }
 

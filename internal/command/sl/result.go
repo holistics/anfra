@@ -18,18 +18,18 @@ type Result struct {
 	Hints       []string `json:"hints,omitempty" doc:"what to do next, if any"`
 }
 
-func newResult(result anfranode.SLResult, written bool) Result {
-	message := fmt.Sprintf("Model %q is up to date.", result.ModelName)
+func newResult(model anfranode.SLGeneratedModel, written bool) Result {
+	message := fmt.Sprintf("Model %q is up to date.", model.ModelName)
 	if written {
-		message = fmt.Sprintf("Wrote model %q to %q.", result.ModelName, result.Path)
+		message = fmt.Sprintf("Wrote model %q to %q.", model.ModelName, model.Path)
 	}
 
-	warnings := result.Warnings
+	warnings := model.Warnings
 	if warnings == nil {
 		warnings = []string{}
 	}
 
-	return Result{Message: message, ModelName: result.ModelName, Path: result.Path, WarningList: warnings, Changed: result.Changed}
+	return Result{Message: message, ModelName: model.ModelName, Path: model.Path, WarningList: warnings}
 }
 
 // Warnings lets pretty output report conversion warnings on stderr.

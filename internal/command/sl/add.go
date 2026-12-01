@@ -33,22 +33,19 @@ var Add = command.Define(command.Def[AddInput, Result]{
 			return Result{}, err
 		}
 
-		result, err := cc.Clients.Node.SLAdd(ctx, anfranode.SLAddRequest{
-			Context: anfranode.CatalogContextOf(cc.Repo, ""), Table: in.Table, DataSource: in.DataSource,
-		})
+		model, err := generateModel(ctx, cc, anfranode.SLGenerateRequest{
+			Context: anfranode.CatalogContextOf(cc.Repo, ""), DataSource: in.DataSource, Tables: []string{in.Table},
+		}, anfranode.ArgMap{"dataSource": "data_source", "tables[0]": "table"})
 		if err != nil {
-			if v, ok := anfranode.Violation(err, anfranode.ArgMap{"table": "table", "dataSource": "data_source"}); ok {
-				return Result{}, apperr.EncapsulateWith(err, apperr.ValidationFailed, v.Message, apperr.Violate(v))
-			}
 			return Result{}, err
 		}
 
-		writes := cc.Repo.WriteFiles([]repo.File{{Path: result.Path, Content: result.Content}})
+		writes := cc.Repo.WriteFiles([]repo.File{{Path: model.Path, Content: model.Content}})
 		if err := writes[0].Err; err != nil {
 			return Result{}, err
 		}
 
-		return newResult(result, true), nil
+		return newResult(model, true), nil
 	},
 })
 

@@ -2,7 +2,6 @@ package sl
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -29,27 +28,23 @@ var Update = command.Define(command.Def[UpdateInput, Result]{
 			return Result{}, err
 		}
 
-		result, err := cc.Clients.Node.SLUpdate(ctx, anfranode.SLUpdateRequest{
-			Context: anfranode.CatalogContextOf(cc.Repo, ""), ModelName: in.ModelName,
-		})
+		model, err := generateModel(ctx, cc, anfranode.SLGenerateRequest{
+			Context: anfranode.CatalogContextOf(cc.Repo, ""), Models: []string{in.ModelName},
+		}, anfranode.ArgMap{"models[0]": "model_name"})
 		if err != nil {
-			if v, ok := anfranode.Violation(err, anfranode.ArgMap{"modelName": "model_name"}); ok {
-				return Result{}, apperr.EncapsulateWith(err, apperr.ValidationFailed, v.Message, apperr.Violate(v))
-			}
 			return Result{}, err
 		}
-		if result.Changed == nil {
-			return Result{}, errors.New("the model update did not report whether its content changed")
-		}
 
-		if *result.Changed {
-			writes := cc.Repo.WriteFiles([]repo.File{{Path: result.Path, Content: result.Content}})
+		if model.Changed {
+			writes := cc.Repo.WriteFiles([]repo.File{{Path: model.Path, Content: model.Content}})
 			if err := writes[0].Err; err != nil {
 				return Result{}, err
 			}
 		}
 
-		return newResult(result, *result.Changed), nil
+		result := newResult(model, model.Changed)
+		result.Changed = &model.Changed
+		return result, nil
 	},
 })
 
