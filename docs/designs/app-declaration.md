@@ -46,7 +46,7 @@ The reader is `{ id: 0, name: '', email: '', role: '', timezone: 'UTC' }`, with 
 
 Timers, query results and clicks never happen. An app that adds or changes queries while a reader uses it declares only what it has at the start; a data explorer, for example, declares none.
 
-The definition's scripts and load events run under one time budget (2s), which QuickJS's compile and the SDK's setup before them don't count against, and under one memory cap (128 MiB for QuickJS's allocations, 256 MiB for the instance). Hitting either is a `limit` problem, and the answer keeps what was declared before it. A run costs about 30ms. The first in a process also compiles QuickJS, which takes about 400ms, so a platform that doesn't keep the process alive pays it every time.
+The definition's scripts and load events run under one time budget (2s), which QuickJS's compile and the SDK's setup before them don't count against, and under one memory cap (128 MiB for QuickJS's allocations, 256 MiB for the instance). Hitting either is a `limit` problem, and the answer keeps what was declared before it. A run costs about 10ms plus the definition's own scripts: each instance loads the SDK entry as QuickJS bytecode, compiled once per process, rather than parsing it again. The first run in a process also compiles QuickJS and the SDK entry, which takes about 500ms, so a platform that doesn't keep the process alive pays it every time.
 
 ## The answer
 

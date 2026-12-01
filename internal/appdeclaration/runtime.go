@@ -1,6 +1,7 @@
 package appdeclaration
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/binary"
@@ -30,6 +31,9 @@ const (
 	memoryPages = 4096
 )
 
+// sdkFile is the name the SDK entry runs as, in an error's stack.
+const sdkFile = "anfra-declaration.js"
+
 // thrownGlobal is where a script's uncaught exception is left for the SDK entry to read.
 const thrownGlobal = "__anfraThrown"
 
@@ -37,15 +41,19 @@ const thrownGlobal = "__anfraThrown"
 const (
 	evalGlobal      = 0
 	evalModule      = 1
+	evalCompileOnly = 1 << 5
+	objectBytecode  = 1 // JS_WRITE_OBJ_BYTECODE and JS_READ_OBJ_BYTECODE
 	exceptionTag    = 6
 	promiseRejected = 2
 	sizeBytes       = 4
 )
 
-// engine is QuickJS compiled once per process; each run instantiates it afresh.
+// engine is QuickJS compiled once per process, with the SDK entry compiled to its bytecode once
+// too; each run instantiates it afresh and loads the bytecode, rather than parsing the entry again.
 type engine struct {
 	runtime wazero.Runtime
 	module  wazero.CompiledModule
+	sdk     []byte
 }
 
 var loadEngine = sync.OnceValues(func() (*engine, error) {
@@ -60,8 +68,47 @@ var loadEngine = sync.OnceValues(func() (*engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("compile QuickJS: %w", err)
 	}
-	return &engine{runtime: runtime, module: module}, nil
+	e := &engine{runtime: runtime, module: module}
+	if e.sdk, err = e.compileSDK(ctx); err != nil {
+		return nil, fmt.Errorf("compile the SDK: %w", err)
+	}
+	return e, nil
 })
+
+// compileSDK is the SDK entry as QuickJS bytecode, compiled in an instance of its own. Bytecode is
+// only ever read back by the same QuickJS build, and only ours: QuickJS doesn't verify it.
+func (e *engine) compileSDK(ctx context.Context) ([]byte, error) {
+	v, err := e.instantiate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer v.close(ctx)
+	fn, thrown, err := v.compile(ctx, sdkScript, sdkFile)
+	if err != nil {
+		return nil, err
+	}
+	if thrown {
+		return nil, errors.New("the SDK entry doesn't parse")
+	}
+	size, err := v.call(ctx, "malloc", sizeBytes)
+	if err != nil {
+		return nil, err
+	}
+	ptr, err := v.call(ctx, "JS_WriteObject", v.jsctx, size, fn, objectBytecode)
+	if err != nil {
+		return nil, err
+	}
+	mem := v.module.Memory()
+	n, ok := mem.Read(uint32(size), sizeBytes)
+	if ptr == 0 || size == 0 || !ok {
+		return nil, errors.New("QuickJS is out of memory")
+	}
+	code, ok := mem.Read(uint32(ptr), binary.LittleEndian.Uint32(n))
+	if !ok {
+		return nil, errors.New("QuickJS returned bytecode outside its memory")
+	}
+	return bytes.Clone(code), nil
+}
 
 // vm is one instance of QuickJS-NG, its own memory, with no filesystem, network, arguments or
 // environment: only a clock. Its context has the language's built-ins and nothing of quickjs-libc
@@ -72,11 +119,7 @@ type vm struct {
 	jsctx  uint64 // its JSContext*
 }
 
-func newVM(ctx context.Context) (*vm, error) {
-	e, err := loadEngine()
-	if err != nil {
-		return nil, err
-	}
+func (e *engine) instantiate(ctx context.Context) (*vm, error) {
 	module, err := e.runtime.InstantiateModule(ctx, e.module, wazero.NewModuleConfig().
 		WithName("").
 		WithStartFunctions("_initialize").
@@ -152,6 +195,55 @@ func (v *vm) evaluate(ctx context.Context, source, file string, flags uint64) (v
 	return value, false, v.drain(ctx)
 }
 
+// compile parses source, named file, into a function without running it.
+func (v *vm) compile(ctx context.Context, source, file string) (fn uint64, thrown bool, err error) {
+	code, err := v.cstring(ctx, source)
+	if err != nil {
+		return 0, false, err
+	}
+	name, err := v.cstring(ctx, file)
+	if err != nil {
+		return 0, false, err
+	}
+	if fn, err = v.call(ctx, "JS_Eval", v.jsctx, code, uint64(len(source)), name, evalGlobal|evalCompileOnly); err != nil {
+		return 0, false, err
+	}
+	return fn, fn>>32 == exceptionTag, nil
+}
+
+// load runs the SDK entry from its bytecode, as exec runs source: it must not throw.
+func (v *vm) load(ctx context.Context, bytecode []byte) error {
+	buf, err := v.call(ctx, "malloc", uint64(len(bytecode)))
+	if err != nil {
+		return err
+	}
+	if buf == 0 || !v.module.Memory().Write(uint32(buf), bytecode) {
+		return errors.New("QuickJS is out of memory")
+	}
+	fn, err := v.call(ctx, "JS_ReadObject", v.jsctx, buf, uint64(len(bytecode)), objectBytecode)
+	if err != nil {
+		return err
+	}
+	if fn>>32 != exceptionTag {
+		value, err := v.call(ctx, "JS_EvalFunction", v.jsctx, fn)
+		if err != nil {
+			return err
+		}
+		if value>>32 != exceptionTag {
+			return v.drain(ctx)
+		}
+	}
+	exception, err := v.call(ctx, "JS_GetException", v.jsctx)
+	if err != nil {
+		return err
+	}
+	text, err := v.string(ctx, exception)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("the SDK entry threw: %s", text)
+}
+
 // drain runs the pending jobs (promise reactions, queueMicrotask's) until there are none.
 func (v *vm) drain(ctx context.Context) error {
 	for {
@@ -214,7 +306,7 @@ func (v *vm) exec(ctx context.Context, source string) error {
 // evalString evaluates the run's own code, whose completion value is a string, and returns it.
 // That it throws is an error.
 func (v *vm) evalString(ctx context.Context, source string) (string, error) {
-	value, thrown, err := v.evaluate(ctx, source, "anfra-declaration.js", evalGlobal)
+	value, thrown, err := v.evaluate(ctx, source, sdkFile, evalGlobal)
 	if err != nil {
 		return "", err
 	}
