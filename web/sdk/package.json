@@ -52,7 +52,7 @@
     "@holistics:registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "tsup && node scripts/ambient.mjs",
+    "build": "tsup && node scripts/ambient.mjs && node scripts/declaration.mjs",
     "test": "TZ=\"Asia/Kuala_Lumpur\" vitest run",
     "test:watch": "TZ=\"Asia/Kuala_Lumpur\" vitest watch",
     "typecheck": "tsc --noEmit",

@@ -73,8 +73,8 @@ in_area() {
     ;;
   web) # the SDK, the design package and the frontend: typecheck, build, tests
     case "$file" in
-    # The SDK's types come from the contract.
-    web/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc | api/openapi.yaml) return 0 ;;
+    # The SDK's types come from the contract, and its build writes the declaration's SDK entry.
+    web/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc | api/openapi.yaml | shared/declaration/sdk.js) return 0 ;;
     esac
     ;;
   skills) # pnpm skills:check

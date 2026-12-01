@@ -155,13 +155,16 @@ api-static:
 	scripts/openapi.sh diff
 
 # The SDK's type declarations, which the frontend's typecheck reads (web/sdk/dist), are the one
-# thing the static half builds.
+# thing the static half builds. The build also writes the SDK entry anfra embeds to read a Data
+# App's declaration (shared/declaration/sdk.js), committed so `go build` alone works.
 web-static:
 	pnpm --filter @holistics/anfra-sdk generate >/dev/null
 	@git diff --exit-code --quiet -- web/sdk/src/api/schema.d.ts \
 		|| { echo "web/sdk/src/api/schema.d.ts was stale: it is regenerated now, commit it"; exit 1; }
 	pnpm --filter @holistics/anfra-sdk typecheck
 	pnpm build:sdk >/dev/null
+	@git diff --exit-code --quiet -- shared/declaration/sdk.js \
+		|| { echo "shared/declaration/sdk.js was stale: the SDK's build rebuilt it, commit it"; exit 1; }
 	pnpm --filter anfra-appserve typecheck
 
 # The build a release embeds, then the tests: the frontend's import the built SDK.
