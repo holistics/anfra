@@ -8,7 +8,7 @@
 import type { ColumnMeta, QueryRequest } from '../../common/types';
 import {
   bareNames, exploreFilters, fieldNames, preambleOf,
-} from '../view-underlying-data/aqlText';
+} from '../shared/aqlText';
 import { DEFAULT_K, GRAINS, type Grain } from './detect';
 
 /** The query to send, the date field and grain it groups by; or why the chart can't be checked. */

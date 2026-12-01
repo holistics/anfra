@@ -5,7 +5,7 @@ import { numberTypes, textTypes } from '../../app/testSupport';
 import {
   candidates, entryLabel, NO_DATA, plan, visibleDimensions,
 } from './model';
-import { preambleOf } from './aqlText';
+import { preambleOf } from '../shared/aqlText';
 
 const dataset: DatasetDescriptor = {
   id: 'shop',

@@ -1,5 +1,5 @@
 /**
- * The little of a query's AQL text the plugin reads: what it declares before its `explore`, and
+ * The little of a query's AQL text plugins read (view underlying data, anomalies): what it declares before its `explore`, and
  * the conditions of the explore's own `filters { }`. Not a parser (the SDK parses no AQL, docs/adr/0001):
  * a scan that knows strings, `//` comments, `@(...)` dates and bracket depth, enough to find those
  * blocks and split a block at its commas. What it can't read, it leaves out.
