@@ -35,8 +35,8 @@ chart split by a second dimension, or one by category, can't be checked.
   flicker.
 - `query.anomalies.summary` is what the last check found, or `undefined` while detection is off.
 - `query.anomalies.error` is why the last check failed, when `status` is `failed`.
-- `query.anomalies.subscribe(listener)` calls `listener` on each change of `status`, `summary` or
-  `error`, and returns the function that stops it. Draw the controls again in it: a check that
+- `query.anomalies.subscribe(listener)` calls `listener` on each change of `status`, `summary`,
+  `error` or `selected`, and returns the function that stops it. Draw the controls again in it: a check that
   finishes after a filter change doesn't go through your own click handler.
 - `query.anomalies.clear()` turns detection off. Its marks go, and the Anomalies panel closes if it
   shows them.

@@ -98,6 +98,9 @@ export function periodLabel (at: string, grain: Grain | undefined): string {
 /** A value with its thousands separated, to at most two decimals: "278,322", "3.42". */
 export const formatValue = (value: number): string => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
 
+/** A change with its sign, as `formatValue` writes the value: "+1,234", "−56.5". */
+export const formatChange = (value: number): string => `${value < 0 ? '−' : '+'}${formatValue(Math.abs(value))}`;
+
 /** A multiple of the usual swing, to one decimal with no trailing ".0": "5.6", "7". */
 export const swingMultiple = (z: number): string => String(Math.round(Math.abs(z) * 10) / 10);
 
