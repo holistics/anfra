@@ -10,7 +10,7 @@ import { PLUGIN_VERSION } from '../version';
 import setup from 'anfra-sdk:setup/anomalies';
 import body from 'anfra-sdk:body/anomalies';
 import { invalidRequest } from '../../common/errors';
-import { loadPicks, MAX_PICKS, savePicks } from './state';
+import { loadPicks, MAX_PICKS, savePicks } from './picks';
 
 /** The longest name of a dataset or a field. */
 const MAX_NAME = 200;

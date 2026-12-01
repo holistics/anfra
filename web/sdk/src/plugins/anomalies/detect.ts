@@ -43,7 +43,24 @@ export interface Bucket {
   direction?: 'above' | 'below';
   /** An unusual bucket right after an unusual one the other way: the series returning, not a new event. */
   rebound?: boolean;
+  /** The bucket before it in the whole series, and its value (null when it has none): the net change a breakdown splits. */
+  previousAt?: string;
+  previous?: number | null;
 }
+
+/**
+ * A bucket detection flagged: its value, expected value, range and swing are all known. Apps read it
+ * as an `UnusualBucket`, in the rows' own strings and the reader's words (`value`, `swings`).
+ */
+export type FlaggedBucket = Bucket & {
+  actual: number;
+  expected: number;
+  lower: number;
+  upper: number;
+  z: number;
+  verdict: 'unusual';
+  direction: 'above' | 'below';
+};
 
 export interface Detection {
   /** How many usual swings away counts as unusual. */
@@ -52,7 +69,7 @@ export interface Detection {
   /** The buckets in the chart's window, earliest first. */
   buckets: Bucket[];
   /** The unusual buckets in the window, earliest first. */
-  unusual: Bucket[];
+  unusual: FlaggedBucket[];
   counts: { above: number, below: number, rebounds: number, assessed: number };
   /** Every value is zero or more, so a range below zero is shown from zero. */
   nonNegative: boolean;
@@ -158,7 +175,7 @@ function bucketOf (row: SkillRow, position: number): Bucket {
   if (row.z !== null) bucket.z = row.z;
   if (row.actual === null) bucket.reason = 'missing';
   else if (position < LEAD_IN) bucket.reason = 'history';
-  else if (row.verdict === 'unusual' && row.z !== null) {
+  else if (row.verdict === 'unusual' && row.z !== null && row.expected !== null && row.lower !== null && row.upper !== null) {
     bucket.verdict = 'unusual';
     bucket.direction = row.z > 0 ? 'above' : 'below';
   } else if (row.verdict === 'normal') bucket.verdict = 'normal';
@@ -190,7 +207,9 @@ export function detectAnomalies (rows: readonly SkillRow[], options: {
   // A rebound is judged against the bucket before it in the whole series, which may be off the chart.
   all.forEach((bucket, at) => {
     const before = all[at - 1];
-    if (bucket.verdict === 'unusual' && before?.verdict === 'unusual' && before.direction !== bucket.direction) bucket.rebound = true;
+    if (!before) return;
+    Object.assign(bucket, { previousAt: before.at, previous: before.actual });
+    if (bucket.verdict === 'unusual' && before.verdict === 'unusual' && before.direction !== bucket.direction) bucket.rebound = true;
   });
 
   const shown = all.filter((bucket) => {
@@ -205,7 +224,7 @@ export function detectAnomalies (rows: readonly SkillRow[], options: {
     else if (bucket.direction === 'above') counts.above += 1;
     else counts.below += 1;
   }
-  const unusual = shown.filter((bucket) => bucket.verdict === 'unusual');
+  const unusual = shown.filter((bucket): bucket is FlaggedBucket => bucket.verdict === 'unusual');
   const assessed = shown.filter((bucket) => bucket.verdict !== 'not-assessed');
   const widened = assessed.length >= 6 && unusual.length > 0 && assessed.indexOf(unusual[0]) < assessed.length / 3;
   const settled = all.filter((bucket) => bucket.actual !== null && bucket.reason !== 'in-progress');

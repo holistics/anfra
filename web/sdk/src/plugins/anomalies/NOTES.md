@@ -108,7 +108,7 @@ Left for a decision:
 
 1. **The detect-anomaly skill's first change.** On this engine, the first week's previous value is treated as 0, so the first change is the whole first value. That change stays in every later spread, so early ranges are too wide, and "No change to judge" (a spread of 0) can never appear. A fix would skip the first change, by computing it only when the previous value isn't null.
 2. **Should rebounds be flagged at all?** The algorithm is unchanged for now, and the UI marks rebounds as secondary. Raised by Vy, Di and Thống (S1).
-3. **Which week the breakdown compares with.** The plugin and the skill use the week just before. Thống suggested the nearest normal week, since the week before can itself be unusual (I6). The change would be in one place: `previousOf` in `frame.ts`.
+3. **Which week the breakdown compares with.** The plugin and the skill use the week just before. Thống suggested the nearest normal week, since the week before can itself be unusual (I6). The change would be in one place: `previousOf` in `breakdowns.ts`.
 4. **Rates in a breakdown.** When a rate's parts aren't clear, the skill says to ask the user, but a panel can't. The plugin checks whether the values add up to the total in both weeks, and shows "Shares are approximate" when they don't. Is that the rule we want?
 5. **Who picks the fields.** The design's phase 1 has the reader pick them, and the plugin does the same. The skill picks the top 3 itself, which code can't reproduce. Automatic picking (phase 2) needs a dependency graph.
 6. **"Spread broadly" note.** The skill flags a change with no dominant value, but gives no threshold. The plugin doesn't show this note.
