@@ -1,6 +1,5 @@
 // The lucide icon appserve draws for the icon name a plugin's command or tab gives.
 import {
-  Activity,
   ChevronsRight,
   Code,
   Copy,
@@ -41,7 +40,6 @@ const tabIcons: Record<string, Component> = {
   lineage: GitFork,
   tree: ListTree,
   code: Code,
-  anomalies: Activity,
 };
 /** A panel tab's icon; a tab naming one appserve doesn't draw has none. */
 export const tabIcon = (tab: Tab): Component | undefined => known(tabIcons, tab.icon);

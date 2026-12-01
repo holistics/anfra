@@ -484,9 +484,15 @@ function popover (root: ShadowRoot, options: PopoverOptions): () => void {
   win.addEventListener('scroll', schedule, true);
   win.addEventListener('resize', schedule);
   if (options.dismiss === 'outside') doc.addEventListener('pointerdown', onOutside, true);
+  // Content that grows or shrinks (a view that changes, a list that opens) is placed again, so it
+  // stays in the viewport and on its side of the anchor.
+  const Observer = (win as Window & typeof globalThis).ResizeObserver;
+  const resized = typeof Observer === 'function' ? new Observer(schedule) : undefined;
+  resized?.observe(box);
   function close (): void {
     if (closed) return;
     closed = true;
+    resized?.disconnect();
     doc.removeEventListener('keydown', onKey, true);
     win.removeEventListener('scroll', schedule, true);
     win.removeEventListener('resize', schedule);

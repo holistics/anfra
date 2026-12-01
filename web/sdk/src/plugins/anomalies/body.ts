@@ -1,5 +1,5 @@
-// `anomalies`' frame body: the two modals the Details view opens, built as their own script
-// (`anfra-sdk:body/anomalies`), which a frame runs the first time a reader opens one.
+// `anomalies`' frame body: the panel (./panel.ts) and the modals it opens, built as their own
+// script (`anfra-sdk:body/anomalies`), which a frame runs the first time a reader opens the panel.
 // - "How this week was flagged": the three steps with this bucket's own numbers, a step list on
 //   the left and the selected step's working on the right, with a small chart in a slot of fixed
 //   size, so switching steps never resizes the modal.
@@ -14,6 +14,7 @@ import { TOKEN_STYLES, tokenize, type Lang } from '../inspect/model/highlight';
 import type { FieldGroup } from './breakdown';
 import type { Explanation } from './explain';
 import { formatValue, grainWord, periodLabel, swingMultiple } from './findings';
+import { drawPanel } from './panel';
 
 const FG = 'var(--anfra-color-fg, oklch(0.201 0.022 301.1))';
 const WEAK = 'var(--anfra-color-fg-weak, oklch(0.392 0.021 304.3))';
@@ -462,4 +463,6 @@ export function fieldPicker (root: ShadowRoot, input: FieldPickerInput): void {
   refresh();
 }
 
-export default { explainView, queryView, fieldPicker };
+export default {
+  panel: drawPanel, explainView, queryView, fieldPicker,
+};
