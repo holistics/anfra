@@ -1,0 +1,166 @@
+// Package declaration reads a Data App's declaration: what its definition declares when it runs
+// (its title and settings, its queries, controls and mappings), exactly as App.toJSON() returns it
+// in a running page, without a browser or a host.
+//
+// It runs the definition's inline scripts against the SDK, built from web/sdk with a backend that
+// runs nothing, in QuickJS compiled to WebAssembly inside this process. The scripts reach nothing
+// but what the run gives them: no network, no filesystem. See docs/designs/app-declaration.md.
+//
+// It reads no repo: a platform calls Read on a revision's file, without the file on disk.
+package declaration
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/holistics/anfra/shared/jsonkit"
+)
+
+// DeclarationResult is what a definition declares: one declaration per app it creates, and what kept the
+// declaration from being complete.
+type DeclarationResult struct {
+	Apps     []map[string]any     `json:"apps" doc:"each app the definition creates, in creation order, as its App.toJSON() returns it: its title and settings, queries, filters, date drills, and mappings"`
+	Problems []DeclarationProblem `json:"problems" doc:"what may have kept the declaration from being complete: a script that threw, a limit the run hit, or no app at all. Empty when the declaration is complete."`
+}
+
+// Complete reports whether nothing kept the declaration from being whole. A permission decided on
+// an incomplete one should fail closed.
+func (r DeclarationResult) Complete() bool { return len(r.Problems) == 0 }
+
+// DeclarationProblem is something that may have kept a declaration from being complete.
+type DeclarationProblem struct {
+	Kind    ProblemKind `json:"kind" enum:"script_error,limit,no_app" doc:"\"script_error\": a script threw, and what it would have declared after that is missing. \"limit\": the run took too long or used too much memory, and was stopped. \"no_app\": the definition creates no app."`
+	Message string      `json:"message"`
+	Line    int         `json:"line,omitzero" doc:"the line in the definition the script threw from, when it is known"`
+}
+
+// ProblemKind is what kind of thing kept a declaration from being complete.
+type ProblemKind string
+
+const (
+	ScriptError ProblemKind = "script_error"
+	Limit       ProblemKind = "limit"
+	NoApp       ProblemKind = "no_app"
+)
+
+// Read runs a definition and returns what its apps declare, as the SDK checks it against datasets:
+// a query on a dataset or a field that isn't there throws, as it would in a browser. The
+// definition's scripts and events are stopped after timeBudget, or when it uses more than memoryLimit, and then its result has what was
+// declared before that. An error means the run could not take place at all.
+func Read(ctx context.Context, definition []byte, datasets map[string]DatasetDescriptor) (DeclarationResult, error) {
+	descriptors, err := jsonkit.Marshal(datasets)
+	if err != nil {
+		return DeclarationResult{}, fmt.Errorf("encode the datasets: %w", err)
+	}
+	page, err := newPage(ctx, descriptors)
+	if err != nil {
+		return DeclarationResult{}, err
+	}
+	defer page.close(context.WithoutCancel(ctx))
+
+	// The budget is the definition's: QuickJS's compile and the SDK's setup, before, are anfra's.
+	runCtx, cancel := context.WithTimeout(ctx, timeBudget)
+	defer cancel()
+	res := page.run(runCtx, scriptsOf(definition))
+	if ctx.Err() != nil {
+		return DeclarationResult{}, ctx.Err()
+	}
+	if len(res.Apps) == 0 {
+		res.Problems = append(res.Problems, DeclarationProblem{Kind: NoApp, Message: "The definition creates no app: none of its scripts calls Anfra.createApp."})
+	}
+	return res, nil
+}
+
+// page is a definition's page: a vm with the SDK entry evaluated and provisioned.
+type page struct {
+	vm *vm
+}
+
+func newPage(ctx context.Context, datasets []byte) (*page, error) {
+	v, err := newVM(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := v.exec(ctx, sdkScript); err != nil {
+		v.close(ctx)
+		return nil, fmt.Errorf("evaluate the SDK: %w", err)
+	}
+	// JSON is a JavaScript expression.
+	if err := v.exec(ctx, "__anfraDeclaration.setup("+string(datasets)+")"); err != nil {
+		v.close(ctx)
+		return nil, fmt.Errorf("provision the SDK: %w", err)
+	}
+	return &page{vm: v}, nil
+}
+
+func (p *page) close(ctx context.Context) { p.vm.close(ctx) }
+
+// definitionFile is the name each of the definition's scripts runs as, so an error's stack names
+// the line it threw from (web/sdk/src/declaration).
+const definitionFile = "definition.html"
+
+// run runs the definition's scripts, as a browser runs a page's, then fires its load events, and
+// reads what its apps declare. A limit stops it with what was declared before.
+func (p *page) run(ctx context.Context, scripts []script) DeclarationResult {
+	var last DeclarationResult
+	step := func(do func() error) bool {
+		res, err := DeclarationResult{}, do()
+		if err == nil {
+			res, err = p.read(ctx)
+		}
+		if err != nil {
+			last.Problems = append(last.Problems, limitOf(ctx))
+			return false
+		}
+		last = res
+		return true
+	}
+	for _, s := range scripts {
+		if !step(func() error { return p.runScript(ctx, s) }) {
+			return last
+		}
+	}
+	for _, event := range []string{"DOMContentLoaded", "load"} {
+		if !step(func() error { return p.fire(ctx, event) }) {
+			return last
+		}
+	}
+	return last
+}
+
+func (p *page) runScript(ctx context.Context, s script) error {
+	// Padded to its line, so an error's line is the definition's.
+	source := strings.Repeat("\n", s.line-1) + s.source
+	thrown, err := p.vm.eval(ctx, source, definitionFile, s.module)
+	if err != nil || !thrown {
+		return err
+	}
+	return p.vm.exec(ctx, "__anfraDeclaration.thrown(globalThis."+thrownGlobal+")")
+}
+
+func (p *page) fire(ctx context.Context, event string) error {
+	return p.vm.exec(ctx, "__anfraDeclaration.fire('"+event+"')")
+}
+
+func (p *page) read(ctx context.Context) (DeclarationResult, error) {
+	out, err := p.vm.evalString(ctx, "__anfraDeclaration.read()")
+	if err != nil {
+		return DeclarationResult{}, err
+	}
+	var res DeclarationResult
+	if err := jsonkit.Unmarshal([]byte(out), &res); err != nil {
+		return DeclarationResult{}, fmt.Errorf("read the declaration: %w", err)
+	}
+	return res, nil
+}
+
+// limitOf is the problem a run that stopped with an error stopped on: it ran out of time, or the
+// wasm trapped, or the run's own code failed after the definition's, which QuickJS does when the
+// definition runs it out of stack or memory.
+func limitOf(ctx context.Context) DeclarationProblem {
+	if ctx.Err() != nil {
+		return DeclarationProblem{Kind: Limit, Message: fmt.Sprintf("The definition's scripts ran for longer than %s, so the run was stopped.", timeBudget)}
+	}
+	return DeclarationProblem{Kind: Limit, Message: "The definition ran out of stack or memory, so the run was stopped."}
+}

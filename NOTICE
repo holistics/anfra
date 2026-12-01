@@ -1,2 +1,7 @@
 Anfra
 Copyright 2026-present Holistics Software Pte Ltd
+
+This product includes QuickJS-NG (https://github.com/quickjs-ng/quickjs),
+compiled to WebAssembly, under the MIT License: Copyright (c) 2017-2024
+Fabrice Bellard, Copyright (c) 2017-2024 Charlie Gordon, Copyright (c)
+2023-2025 Ben Noordhuis, Copyright (c) 2023-2025 Saúl Ibarra Corretgé.
