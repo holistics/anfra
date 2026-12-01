@@ -35,6 +35,8 @@ func TestMain(m *testing.M) {
 		signal.Notify(c, os.Interrupt)
 		<-c
 		os.Exit(0)
+	case "exit": // a sidecar that crashed
+		os.Exit(1)
 	case "no-console": // an anfra started with no console, stopping a sidecar like canal
 		os.Exit(stopWithoutConsole())
 	case "host": // an anfra that starts a sidecar, says its pid, and waits to be killed
@@ -97,6 +99,20 @@ func TestCloseStdinPipeLast(t *testing.T) {
 		t.Error("its stdin closed before it was stopped")
 	default:
 		t.Errorf("exit code %d, want 0 (a clean stop)", code)
+	}
+}
+
+// A sidecar that already exited gets no Ctrl-Break: its pid may be another
+// process's now.
+func TestCloseAfterExitSendsNothing(t *testing.T) {
+	p := startHelper(t, "exit", false)
+	<-p.Done()
+	var sent []uint32
+	ctrlBreak = func(pid uint32) error { sent = append(sent, pid); return nil }
+	t.Cleanup(func() { ctrlBreak = sendCtrlBreak })
+	p.Close(context.Background())
+	if len(sent) > 0 {
+		t.Errorf("sent Ctrl-Break to %v, which had already exited", sent)
 	}
 }
 
