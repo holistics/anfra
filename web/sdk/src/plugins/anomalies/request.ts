@@ -5,16 +5,24 @@
  * the start of the series, and the chart shows only its own window of it. Sent as a variant of the
  * chart's query, through `core.submitQuery`.
  */
-import type { ColumnMeta, QueryRequest } from '../../common/types';
+import type { BackendQueryResult, ColumnMeta, QueryRequest } from '../../common/types';
 import {
   bareNames, exploreFilters, fieldNames, preambleOf,
 } from '../shared/aqlText';
-import { DEFAULT_K, GRAINS, type Grain } from './detect';
+import {
+  DEFAULT_K, GRAINS, type Grain, type SkillRow,
+} from './detect';
 
 /** The query to send, the date field and grain it groups by; or why the chart can't be checked. */
-export type DetectionPlan =
-  | { request: QueryRequest, time: string, grain: Grain, scope: ChartScope }
-  | { refused: string };
+export type DetectionPlan = MeasurePlan | { refused: string };
+
+/** The skill's query for one measure of a chart, and the date field and grain it groups by. */
+export interface MeasurePlan {
+  request: QueryRequest;
+  time: string;
+  grain: Grain;
+  scope: ChartScope;
+}
 
 /**
  * What narrows the chart, but not its dates: the check's query keeps it, and so does a breakdown's.
@@ -202,4 +210,30 @@ export function comparisonRequest (scope: ChartScope, options: { time: string, g
     '  }',
     '}',
   ].join('\n'));
+}
+
+/**
+ * One measure's rows of the skill's query, by their columns' names, which end in `suffix` in a query
+ * of several measures (`columnSuffix`); a number the query had none for is null.
+ */
+export function skillRows (answer: BackendQueryResult, suffix = ''): SkillRow[] {
+  const at = (name: string) => answer.columns.findIndex((column) => column.name === name);
+  const bucket = at('bucket');
+  const [actual, expected, lower, upper, z, verdict] = ['actual', 'expected', 'lower_bound', 'upper_bound', 'z_score', 'verdict'].map((name) => at(`${name}${suffix}`));
+  const num = (value: unknown) => {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  };
+  return answer.values
+    .filter((row) => row[bucket] !== null && row[bucket] !== undefined)
+    .map((row) => ({
+      bucket: String(row[bucket]),
+      actual: num(row[actual]),
+      expected: num(row[expected]),
+      lower: num(row[lower]),
+      upper: num(row[upper]),
+      z: num(row[z]),
+      verdict: String(row[verdict] ?? 'not assessed'),
+    }));
 }

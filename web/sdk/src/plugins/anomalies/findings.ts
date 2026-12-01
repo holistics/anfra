@@ -1,37 +1,14 @@
 /**
- * What one query's detection found, as the panel shows it: the series it judged, and its unusual
- * buckets. Also the words the chart's annotations and the panel both write about it, so they say
- * the same thing.
+ * What detection found in one measure of a chart, as the panel shows it: the series it judged, and
+ * its unusual buckets. Also the words the chart's annotations and the panel both write about it, so
+ * they say the same thing.
  */
-import { periodTime, type Grain } from './detect';
-
-export interface ReportedBucket {
-  at: string;
-  actual: number;
-  expected: number;
-  lower: number;
-  upper: number;
-  /** Usual swings from the expected value, signed. */
-  z: number;
-  rebound: boolean;
-  /** The bucket before it in the series, and its value (null when it has none): the net change a breakdown splits. */
-  previousAt?: string;
-  previous?: number | null;
-}
+import { periodTime, type FlaggedBucket, type Grain } from './detect';
 
 export interface Findings {
-  /** The query's app, by its index in the frame, and the query's name. */
-  app: number;
-  query: string;
-  /** The block's label on the page, or the query's name. */
-  title: string;
   /** The measure judged: its column, and its label. */
   measure: string;
   measureLabel: string;
-  /** The dataset the chart queries: the reader's picks of fields to break a change down by are kept by it. */
-  dataset?: string;
-  /** The date field the series is by (`orders.ordered_at`): a filter on it narrows the chart's window, not the check. */
-  timeField?: string;
   grain?: Grain;
   /** The first and the last bucket of the series. */
   from: string;
@@ -47,7 +24,7 @@ export interface Findings {
   /** Ranges are shown from zero. */
   nonNegative: boolean;
   /** Earliest first. */
-  unusual: ReportedBucket[];
+  unusual: FlaggedBucket[];
   /** Buckets with no row in the series, and the first of them. */
   missing: number;
   firstMissing?: string;
@@ -108,6 +85,6 @@ export const swingMultiple = (z: number): string => String(Math.round(Math.abs(z
  * The detail a chart's tooltip shows for an unusual bucket, beside its label: which way it moved, and
  * how far, as the panel's rows say it ("↑ 5.6× usual swing"). The panel explains the rest.
  */
-export function unusualDetail (bucket: Pick<ReportedBucket, 'z'>): string {
+export function unusualDetail (bucket: Pick<FlaggedBucket, 'z'>): string {
   return `${bucket.z > 0 ? '↑' : '↓'} ${swingMultiple(bucket.z)}× usual swing`;
 }

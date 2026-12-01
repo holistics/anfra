@@ -24,9 +24,9 @@ import { withTokenFallbacks } from '../inspect/components';
 import {
   contributionOf, keyFinding, netChange, shareLabel, type FieldContribution, type NetChange, type ValueChange,
 } from './contribution';
-import { LEAD_IN, type Grain } from './detect';
+import { LEAD_IN, type FlaggedBucket, type Grain } from './detect';
 import {
-  formatChange, formatValue, grainWord, periodLabel, statusLabel, swingMultiple, type Findings, type ReportedBucket,
+  formatChange, formatValue, grainWord, periodLabel, statusLabel, swingMultiple, type Findings,
 } from './findings';
 import type { Breakdown, PanelState, Sort } from './state';
 
@@ -146,7 +146,7 @@ export function gaugeReach (findings: Pick<Findings, 'k' | 'unusual'>): number {
 const at = (swings: number, reach: number) => `${(((swings + reach) / (2 * reach)) * 100).toFixed(2)}%`;
 
 /** A row's gauge: the expected range (k swings either side), the expected value, and the bucket's value, in usual swings. */
-function gauge (doc: Document, findings: Findings, bucket: ReportedBucket, reach: number): HTMLElement {
+function gauge (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: number): HTMLElement {
   const lower = findings.nonNegative ? Math.max(0, bucket.lower) : bucket.lower;
   const range = `${formatValue(lower)} to ${formatValue(bucket.upper)}`;
   const side = bucket.z > 0 ? 'above' : 'below';
@@ -162,7 +162,7 @@ function gauge (doc: Document, findings: Findings, bucket: ReportedBucket, reach
   () => [`Expected range ${range}, around ${formatValue(bucket.expected)}`]);
 }
 
-function row (doc: Document, findings: Findings, bucket: ReportedBucket, reach: number, open: (at: string) => void): HTMLElement {
+function row (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: number, open: (at: string) => void): HTMLElement {
   const arrow = bucket.z > 0 ? '↑' : '↓';
   return h(doc, 'li', {
     class: 'bucket',
@@ -214,13 +214,13 @@ function method (doc: Document, findings: Findings): Children {
  * period comparison) narrows nothing, so it isn't one. Nor is a control on the series' dates: it
  * sets the chart's window, not the check, whose baseline reaches back to the start of the series.
  */
-export function filtersOf (app: InspectedApp | undefined, findings: Pick<Findings, 'query' | 'timeField'>): string[] {
-  if (!app || !Object.hasOwn(app.queries, findings.query)) return [];
+export function filtersOf (app: InspectedApp | undefined, chart: ChartPlace): string[] {
+  if (!app || !Object.hasOwn(app.queries, chart.query)) return [];
   const transforms = (control: string) => app.controls[control]?.appliedCondition?.operator.startsWith('transform_') ?? false;
-  return queryInputs(app, findings.query)
+  return queryInputs(app, chart.query)
     .filter((input) => input.kind !== 'declared' && isActive(input))
     .filter((input) => input.kind !== 'control' || !transforms(input.source))
-    .filter((input) => findings.timeField === undefined || input.field !== findings.timeField)
+    .filter((input) => chart.timeField === undefined || input.field !== chart.timeField)
     .map((input) => `${input.source} ${input.value}`);
 }
 
@@ -340,7 +340,7 @@ const along = (value: number, from: number, to: number) => (((value - from) / (t
  * A bucket's value against its expected range, in the measure's own values: the range as a band
  * with its edges named, the expected value as a tick, the value as a dot.
  */
-function valueGauge (doc: Document, findings: Findings, bucket: ReportedBucket): HTMLElement {
+function valueGauge (doc: Document, findings: Findings, bucket: FlaggedBucket): HTMLElement {
   const lower = findings.nonNegative ? Math.max(0, bucket.lower) : bucket.lower;
   const low = Math.min(lower, bucket.actual);
   const high = Math.max(bucket.upper, bucket.actual);
@@ -437,7 +437,6 @@ function valueBars (doc: Document, findings: Findings, contribution: FieldContri
 /** The skill's notes on a field, each when it applies: offsets, new or gone values, and a net change smaller than one value's. */
 function fieldNotes (doc: Document, findings: Findings, contribution: FieldContribution, comparison: { previousAt: string, at: string }, change: string): HTMLElement | undefined {
   const { values } = contribution;
-  const drivers = values.filter((value) => value.impact === 'driver');
   const offsets = values.filter((value) => value.impact === 'offset');
   const notes: string[] = [];
   if (offsets.length) notes.push(`${names(offsets)} moved the other way, offsetting part of the ${change}`);
@@ -456,7 +455,7 @@ function fieldNotes (doc: Document, findings: Findings, contribution: FieldContr
  * picked gets a page: its values as bars of their change, ranked as the analyze-contribution skill
  * ranks them, with the skill's notes.
  */
-function behindView (doc: Document, findings: Findings, bucket: ReportedBucket, breakdown: Breakdown | undefined, expanded: ReadonlySet<string>, nav: BehindNav): HTMLElement {
+function behindView (doc: Document, findings: Findings, bucket: FlaggedBucket, breakdown: Breakdown | undefined, expanded: ReadonlySet<string>, nav: BehindNav): HTMLElement {
   const one = grainWord(findings.grain);
   const details = h(doc, 'details', {
     class: 'behind', 'data-key': 'behind', ...(nav.open ? { open: '' } : {}),
@@ -551,7 +550,7 @@ interface BucketNav {
 }
 
 /** One unusual bucket: back to the list, the bucket and its pager, its value against its range, and the ways into the numbers. */
-function bucketView (doc: Document, filters: readonly string[], findings: Findings, bucket: ReportedBucket, sort: Sort, nav: BucketNav): Children {
+function bucketView (doc: Document, filters: readonly string[], findings: Findings, bucket: FlaggedBucket, sort: Sort, nav: BucketNav): Children {
   const one = grainWord(findings.grain);
   const many = grainWord(findings.grain, 2);
   const list = ordered(findings, sort);
@@ -602,10 +601,21 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
   ];
 }
 
+/**
+ * Where a chart's findings come from: its query's name, and the date field its series is by
+ * (`orders.ordered_at`), whose filters narrow the chart's window, not the check.
+ */
+export interface ChartPlace {
+  query: string;
+  timeField: string | undefined;
+}
+
 /** What the panel is given: the chart's findings and state, and the frame half's actions on them. */
 export interface PanelInput {
   /** The chart's findings now; undefined once its detection stopped. */
   findings: () => Findings | undefined;
+  /** Where the chart is: its query, and the date field its series is by. */
+  chart: ChartPlace;
   /** The chart's app as it is now, for the filters it runs with. */
   app: () => InspectedApp | undefined;
   /** What the panel keeps while the chart's detection is on, across the popover closing and opening. */
@@ -638,7 +648,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     type: 'button', class: 'a-button close', 'data-variant': 'ghost', 'data-size': 'icon-sm', 'data-key': 'close', 'aria-label': 'Close', 'data-tip': 'Close', onclick: input.close,
   }, icon(doc, 'close', 14));
 
-  let current: { findings: Findings, bucket: ReportedBucket } | undefined;
+  let current: { findings: Findings, bucket: FlaggedBucket } | undefined;
   let redraw = () => {};
 
   const open = (at: string) => {
@@ -656,7 +666,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     if (next) open(next.at);
   };
 
-  const behindOf = (findings: Findings, bucket: ReportedBucket) => {
+  const behindOf = (findings: Findings, bucket: FlaggedBucket) => {
     let { breakdown } = state;
     if (breakdown && breakdown.at !== bucket.at) breakdown = undefined;
     // The check ran again (the filters changed) and the bucket is still unusual: break it down afresh.
@@ -706,7 +716,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
         h(doc, 'p', { class: 'line' }, 'Detection is off for this chart'),
       ];
     }
-    const filters = filtersOf(input.app(), findings);
+    const filters = filtersOf(input.app(), input.chart);
     if (bucket) {
       return bucketView(doc, filters, findings, bucket, state.sort, {
         back, step, explain: () => input.explain(bucket.at), queryData: () => input.queryData(bucket.at), behind: behindOf(findings, bucket), close: closeButton(),

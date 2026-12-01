@@ -388,7 +388,7 @@ export function fieldPicker (root: ShadowRoot, input: FieldPickerInput): void {
   if (input.catalog.length === 0) {
     list.append(h(doc, 'p', { class: 'empty' }, "This chart's dataset has no text fields to break it down by"));
   }
-  for (const [index, group] of input.catalog.entries()) {
+  for (const group of input.catalog) {
     const countElement = h(doc, 'span', { class: 'fp-count' });
     counts.push({ group, element: countElement });
     const details = h(doc, 'details', { class: 'fp-group', 'data-model': group.model },

@@ -6,9 +6,6 @@ import type { Findings } from './findings';
 import { panelState, type Breakdown } from './state';
 import type { Comparison } from './breakdown';
 const findings = (query: string, overrides: Partial<Findings> = {}): Findings => ({
-  app: 0,
-  query,
-  title: query === 'revenue' ? 'Revenue over time' : 'Orders',
   measure: query,
   measureLabel: query === 'revenue' ? 'Revenue' : 'Orders',
   grain: 'week',
@@ -20,9 +17,15 @@ const findings = (query: string, overrides: Partial<Findings> = {}): Findings =>
   nonNegative: true,
   missing: 0,
   unusual: [
-    { at: '2026-01-12', actual: 278322, expected: 230000, lower: 205000, upper: 255000, z: 5.6, rebound: false },
-    { at: '2026-01-19', actual: 226341, expected: 270000, lower: 245000, upper: 295000, z: -3.8, rebound: true },
-    { at: '2026-06-01', actual: 176828, expected: 240000, lower: 215000, upper: 265000, z: -4.2, rebound: false },
+    {
+      at: '2026-01-12', actual: 278322, expected: 230000, lower: 205000, upper: 255000, z: 5.6, verdict: 'unusual', direction: 'above', rebound: false,
+    },
+    {
+      at: '2026-01-19', actual: 226341, expected: 270000, lower: 245000, upper: 295000, z: -3.8, verdict: 'unusual', direction: 'below', rebound: true,
+    },
+    {
+      at: '2026-06-01', actual: 176828, expected: 240000, lower: 215000, upper: 265000, z: -4.2, verdict: 'unusual', direction: 'below', rebound: false,
+    },
   ],
   ...overrides,
 });
@@ -41,6 +44,7 @@ function mountPanel (initial: Findings | undefined) {
   const changed = () => listeners.forEach((listener) => listener());
   const dispose = drawPanel(root, {
     findings: () => current,
+    chart: { query: 'revenue', timeField: undefined },
     app: () => undefined,
     state,
     subscribe: (listener) => {
@@ -178,11 +182,11 @@ describe('the Anomalies panel', () => {
         month: { kind: 'dateDrill', condition: { operator: 'transform_date_drill', values: ['datetrunc week'] }, appliedCondition: { operator: 'transform_date_drill', values: ['datetrunc week'] }, isDirty: false },
       } as typeof base.controls,
     });
-    const filters = filtersOf(app, { query: 'revenue' });
+    const filters = filtersOf(app, { query: 'revenue', timeField: undefined });
     expect(filters).toHaveLength(1);
     expect(filters[0]).toMatch(/^region .*EU/);
-    expect(filtersOf(app, { query: 'gone' })).toEqual([]);
-    expect(filtersOf(undefined, { query: 'revenue' })).toEqual([]);
+    expect(filtersOf(app, { query: 'gone', timeField: undefined })).toEqual([]);
+    expect(filtersOf(undefined, { query: 'revenue', timeField: undefined })).toEqual([]);
     // A filter on the series' own dates sets the chart's window, not the check: it isn't listed.
     expect(filtersOf(app, { query: 'revenue', timeField: 'orders.region' })).toEqual([]);
   });
@@ -289,7 +293,7 @@ describe('the Anomalies panel', () => {
       })),
     };
     const withPrevious = (overrides: Partial<Findings> = {}) => {
-      const base = findings('revenue', { dataset: 'sales', ...overrides });
+      const base = findings('revenue', overrides);
       return {
         ...base,
         unusual: base.unusual.map((bucket, at) => (at === 0 ? { ...bucket, previousAt: '2026-01-05', previous: 228322 } : bucket)),
@@ -377,7 +381,8 @@ describe('the Anomalies panel', () => {
       panel.changed();
       expect(panel.root.querySelector('.value-changes')).not.toBeNull();
 
-      panel.report(withPrevious({ title: 'Revenue in VN' }));
+      // A new check: the findings are new, though they say the same.
+      panel.report(withPrevious());
       await settle();
       expect(panel.asked.run).toEqual([['2026-01-12', ['orders.region']]]);
     });

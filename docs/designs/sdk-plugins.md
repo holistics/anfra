@@ -315,7 +315,7 @@ A plugin outside the SDK is the same object, `{ name, version, requires, host, f
 | The bridge, both sides | `common/bridge.ts`, `common/endpoint.ts` |
 | The frame's kernel: bootstrap, the kernel plugins get, the layer | `app/bootstrap.ts`, `app/kernel.ts`, `app/layer.ts`, `app/extensions.ts` |
 | Types registry | `app/pluginTypes.ts` |
-| anfra's plugins | `plugins/<name>/index.ts` (host half), `frame.ts` (setup), `body.ts`; `inspect`'s tabs in `plugins/inspect/tabs/`, what they derive in `plugins/inspect/model/` |
+| anfra's plugins | `plugins/<name>/index.ts` (host half), `frame.ts` (setup), `body.ts`; `inspect`'s tabs in `plugins/inspect/tabs/`, what they derive in `plugins/inspect/model/`; what several plugins share (AQL text, code highlighting) in `plugins/shared/` |
 | Contributions, the panel, the theme | `host/contributions.ts`, `host/panel.ts`, `common/theme.ts`, `common/shortcut.ts`; the frame's side in `app/inspection.ts` and `app/bootstrap.ts` |
 | How a frame half is built: the SDK's own, and anyone's | `tsup.config.ts`, `build/index.ts` |
 | Testing helpers | `testing/` |
