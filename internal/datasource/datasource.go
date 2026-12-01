@@ -10,12 +10,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -42,7 +38,7 @@ type DataSource struct {
 	// cache's key holds it (docs/designs/query-cache.md#keys). Whoever loads
 	// the data sources sets it, and changes it whenever access changes:
 	// another warehouse user, role, project, or the viewer under OAuth
-	// passthrough. It never holds a credential. Load sets ConnectionIdentity's.
+	// passthrough. It never holds a credential. A File sets ConnectionIdentity's.
 	// A platform sets one stable across what doesn't change access, such as a
 	// rotated secret. Empty, a query on it runs uncached.
 	//
@@ -66,28 +62,6 @@ func ConnectionIdentity(connection map[string]any) (string, error) {
 	return "conn1:" + hex.EncodeToString(sum[:]), nil
 }
 
-// first-cut schema (connection keys map straight to canal's dbconfig):
-//
-//	data_sources:
-//	  demo:
-//	    type: postgresql
-//	    connection:
-//	      host: localhost
-//	      port: 5432
-//	      user: anfra
-//	      password: anfra
-//	      dbname: anfra
-//	    settings:
-//	      statement_timeout_ms: 60000
-//	      require_ssl: true
-type fileSchema struct {
-	DataSources map[string]struct {
-		Type       string         `yaml:"type"`
-		Connection map[string]any `yaml:"connection"`
-		Settings   map[string]any `yaml:"settings"`
-	} `yaml:"data_sources"`
-}
-
 // Dialect is a data source as compiling needs it: its name and its type (the SQL
 // dialect). No connection.
 type Dialect struct {
@@ -102,7 +76,7 @@ type Dialect struct {
 //
 // A host serving a managed repo implements it over its own store: Dialects is
 // metadata, and Connection is where one data source's connection is retrieved.
-// A local repo's is its data_sources.yml (Load).
+// A local repo's is its data_sources.yml (Load, a File).
 type DataSources interface {
 	// Dialects is the data sources the caller may compile against, by name and
 	// type.
@@ -145,8 +119,9 @@ func (m DataPermMode) String() string {
 // ErrUnknown is Connection's answer for a name the repo has no data source by.
 var ErrUnknown = errors.New("no such data source")
 
-// Set is data sources held in memory, by name: what data_sources.yml loads into,
-// or what a host that already holds them all passes. It is a DataSources.
+// Set is data sources held in memory, by name, as a host that already holds
+// them all passes them. It is a DataSources. A repo's data_sources.yml is a
+// File instead (Load).
 type Set map[string]DataSource
 
 // Dialects is every data source in s, sorted by name.
@@ -167,37 +142,4 @@ func (s Set) Connection(_ context.Context, name string, _ DataPermMode) (DataSou
 		return DataSource{}, fmt.Errorf("%w: %q", ErrUnknown, name)
 	}
 	return ds, nil
-}
-
-// Load reads <configDir>/data_sources.yml into a Set.
-func Load(configDir string) (Set, error) {
-	path := filepath.Join(configDir, FileName)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("%s doesn't exist. Run `anfra init --data-sources` to create it, then fill in your database's connection", path)
-		}
-		return nil, err
-	}
-
-	var parsed fileSchema
-	if err := yaml.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
-	}
-
-	out := make(Set, len(parsed.DataSources))
-	for name, ds := range parsed.DataSources {
-		if ds.Type == "" {
-			return nil, fmt.Errorf("data source %q in %s is missing `type`", name, path)
-		}
-		identity, err := ConnectionIdentity(ds.Connection)
-		if err != nil {
-			return nil, fmt.Errorf("data source %q in %s: %w", name, path, err)
-		}
-		out[name] = DataSource{Name: name, DBType: ds.Type, Connection: ds.Connection, Settings: ds.Settings, Identity: identity}
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("%s has no data sources", path)
-	}
-	return out, nil
 }

@@ -101,6 +101,52 @@ func TestPublishWarnsAboutDuckDB(t *testing.T) {
 	}
 }
 
+// A data source the org lacks whose variables aren't set here can't be
+// offered: it is warned about, and the others are still offered. One the org
+// has is never resolved, so its variables needn't be set. The org gets the
+// values, not the references.
+func TestPublishSkipsDataSourcesWithUnsetVariables(t *testing.T) {
+	t.Setenv("ANFRA_TEST_WAREHOUSE_PASSWORD", "hunter2")
+	s, url := newServer(t)
+	s.sources["events"] = "bigquery"
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"a.aml": "a", ".anfra/data_sources.yml": `data_sources:
+  warehouse:
+    type: postgresql
+    connection:
+      host: db.example.com
+      password: ${ANFRA_TEST_WAREHOUSE_PASSWORD}
+  dev:
+    type: postgresql
+    connection:
+      host: ${ANFRA_TEST_DEV_HOST}
+  events:
+    type: bigquery
+    connection:
+      project: ${ANFRA_TEST_EVENTS_PROJECT}
+`})
+
+	ask := &script{t: t, answers: []string{"yes"}}
+	_, errOut, err := run(t, dir, Options{SetOrg: url}, ask.ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ask.asked) != 1 || !strings.HasPrefix(ask.asked[0], "Data source warehouse") {
+		t.Errorf("asked %q, want warehouse alone", ask.asked)
+	}
+	if got := s.created["warehouse"]; got["password"] != "hunter2" {
+		t.Errorf("warehouse created as %v", got)
+	}
+	if !strings.Contains(errOut, "data_source_not_offered: Data source dev can't be offered to the org") ||
+		!strings.Contains(errOut, "ANFRA_TEST_DEV_HOST, which isn't set") ||
+		!strings.Contains(errOut, "Queries on the models using dev fail until the org has them") {
+		t.Errorf("said %q", errOut)
+	}
+	if strings.Contains(errOut, "ANFRA_TEST_EVENTS_PROJECT") {
+		t.Errorf("events, which the org has, was resolved: %q", errOut)
+	}
+}
+
 // One the server cannot reach is created when the person chooses to.
 func TestPublishCreatesAnUnreachableDataSourceWhenChosen(t *testing.T) {
 	s, url := newServer(t)
