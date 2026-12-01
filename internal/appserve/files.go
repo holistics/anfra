@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
@@ -59,38 +60,11 @@ func Catalog(repoDir string) []Entry {
 	return entries
 }
 
-// appFile is the file a path under apps/ names, or "" when it names none: outside apps/, a
-// dot-file or under a dot-directory, or not a regular file.
-func appFile(repoDir, rel string) string {
-	// Resolved, so a repo reached through a symlink (macOS's /var, say) still matches its files.
-	apps, err := filepath.EvalSymlinks(filepath.Join(repoDir, "apps"))
-	if err != nil {
-		return ""
-	}
-	if apps, err = filepath.Abs(apps); err != nil {
-		return ""
-	}
-	for _, part := range strings.Split(rel, "/") {
-		if part == "" || strings.HasPrefix(part, ".") {
-			return ""
-		}
-	}
-	file, err := filepath.EvalSymlinks(filepath.Join(apps, filepath.FromSlash(rel)))
-	if err != nil || !strings.HasPrefix(file, apps+string(os.PathSeparator)) {
-		return ""
-	}
-	// Confined above: under apps/, through symlinks too, no dot-entries.
-	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() { //nolint:gosec // G703: confined to apps/
-		return ""
-	}
-	return file
-}
-
 // file serves a file under apps/: a Data App definition, as written, or what it refers to (an
 // image, a script). Never run as the API's origin: a page opened from here is sandboxed, so author
 // code reaches the API only through a host's bridge.
 func (s *Server) file(w http.ResponseWriter, r *http.Request, rel string) {
-	file := appFile(s.opts.RepoDir, rel)
+	file := repo.AppFile(s.opts.RepoDir, rel)
 	if file == "" {
 		http.NotFound(w, r)
 		return
@@ -98,5 +72,5 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request, rel string) {
 	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
-	http.ServeFile(w, r, file)
+	http.ServeFile(w, r, file) //nolint:gosec // G703: repo.AppFile confines it to apps/
 }

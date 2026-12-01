@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/httpkit"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -254,11 +255,11 @@ func (s *Server) log(w http.ResponseWriter, r *http.Request) {
 // here rather than taken from the page: the lines after it are the file as it was then. A path
 // that names no Data App's file is not logged.
 func (s *Server) logMounted(ctx context.Context, logger *slog.Logger, path string) {
-	file := appFile(s.opts.RepoDir, path)
+	file := repo.AppFile(s.opts.RepoDir, path)
 	if file == "" {
 		return
 	}
-	info, err := os.Stat(file) //nolint:gosec // G703: appFile confines it to apps/
+	info, err := os.Stat(file) //nolint:gosec // G703: repo.AppFile confines it to apps/
 	if err != nil {
 		return
 	}

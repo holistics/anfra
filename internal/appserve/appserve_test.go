@@ -16,8 +16,8 @@ import (
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
-// repo is a repo with Data Apps: two at the top, one in a folder, plus what the tree leaves out.
-func repo(t *testing.T) string {
+// repoWithApps is a repo with Data Apps: two at the top, one in a folder, plus what the tree leaves out.
+func repoWithApps(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
@@ -52,7 +52,7 @@ func get(h http.Handler, path string) *httptest.ResponseRecorder {
 // The tree: folders first, then Data Apps, each alphabetical; a Data App labelled by its <title>,
 // else its file name; folders without Data Apps, and dot-entries, left out.
 func TestCatalog(t *testing.T) {
-	got, _ := jsonkit.Marshal(Catalog(repo(t)))
+	got, _ := jsonkit.Marshal(Catalog(repoWithApps(t)))
 	want := `[{"kind":"folder","path":"team","name":"team","children":[{"kind":"app","path":"team/overview.html","label":"Team"}]},` +
 		`{"kind":"app","path":"sales.html","label":"Sales & Returns"},{"kind":"app","path":"untitled.html","label":"untitled.html"}]`
 	if string(got) != want {
@@ -65,7 +65,7 @@ func TestCatalog(t *testing.T) {
 
 // A file under apps/ is served sandboxed, never sniffed; nothing outside apps/, nothing hidden.
 func TestFiles(t *testing.T) {
-	dir := repo(t)
+	dir := repoWithApps(t)
 	if err := os.Symlink(filepath.Join(dir, ".anfra", "data_sources.yml"), filepath.Join(dir, "apps", "leak.html")); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestPages(t *testing.T) {
 		"index.html":      {Data: []byte("<!doctype html><title>Data Apps</title>")},
 		"assets/app-1.js": {Data: []byte("console.log(1)")},
 	}
-	s := newServer(Options{RepoDir: repo(t)}, built)
+	s := newServer(Options{RepoDir: repoWithApps(t)}, built)
 	for _, path := range []string{"/", "/apps", "/apps/sales", "/apps/team/overview"} {
 		w := get(s, path)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<title>Data Apps</title>") {
@@ -128,7 +128,7 @@ func TestPages(t *testing.T) {
 		t.Errorf("an asset: %d %q", w.Code, w.Body)
 	}
 
-	none := newServer(Options{RepoDir: repo(t)}, nil)
+	none := newServer(Options{RepoDir: repoWithApps(t)}, nil)
 	if w := get(none, "/apps/sales"); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "pnpm build:web") {
 		t.Errorf("no frontend: %d %q", w.Code, w.Body)
 	}
@@ -139,7 +139,7 @@ func TestPages(t *testing.T) {
 
 // Under a dev frontend, a page is the same page on the dev server; the backend's routes stay here.
 func TestDevFrontend(t *testing.T) {
-	s := newServer(Options{RepoDir: repo(t), DevFrontendURL: "http://127.0.0.1:5173/"}, nil)
+	s := newServer(Options{RepoDir: repoWithApps(t), DevFrontendURL: "http://127.0.0.1:5173/"}, nil)
 	if !s.FrontendBuilt() {
 		t.Error("a dev frontend: not built")
 	}
@@ -166,7 +166,7 @@ func TestDevFrontend(t *testing.T) {
 
 func TestContext(t *testing.T) {
 	t.Setenv("TZ", "Asia/Ho_Chi_Minh")
-	dir := repo(t)
+	dir := repoWithApps(t)
 	var got Context
 	if err := jsonkit.UnmarshalRead(get(New(Options{RepoDir: dir, Watch: true}), "/appserve/context").Body, &got); err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestContext(t *testing.T) {
 // The page sends its Data Apps' reports only when they are logged: not without an app logger
 // (ANFRA_NO_APP_LOGS).
 func TestContextAppLogs(t *testing.T) {
-	dir := repo(t)
+	dir := repoWithApps(t)
 	for _, tc := range []struct {
 		logger *slog.Logger
 		want   bool
@@ -198,7 +198,7 @@ func TestContextAppLogs(t *testing.T) {
 }
 
 func TestContextAllowOrigins(t *testing.T) {
-	dir := repo(t)
+	dir := repoWithApps(t)
 	conf := filepath.Join(dir, ".anfra", "config.yml")
 	read := func() Context {
 		t.Helper()
@@ -228,7 +228,7 @@ func TestContextAllowOrigins(t *testing.T) {
 // The plugins are core's and those the merged settings leave on: config.yml, with the member's
 // config.local.yml over it. Settings it cannot use leave core's alone.
 func TestContextPlugins(t *testing.T) {
-	dir := repo(t)
+	dir := repoWithApps(t)
 	write := func(name, content string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, ".anfra", name), []byte(content), 0o600); err != nil {
@@ -265,7 +265,7 @@ func TestContextPlugins(t *testing.T) {
 }
 
 func TestUnknownRoutes(t *testing.T) {
-	s := New(Options{RepoDir: repo(t)})
+	s := New(Options{RepoDir: repoWithApps(t)})
 	for _, path := range []string{"/appserve/nosuch", "/appserve/events"} { // events: no live reload
 		if w := get(s, path); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", path, w.Code)
@@ -280,7 +280,7 @@ func TestUnknownRoutes(t *testing.T) {
 
 // An event stream carries what is published, as Server-Sent Events, and ends on Close.
 func TestEvents(t *testing.T) {
-	s := New(Options{RepoDir: repo(t), Watch: true})
+	s := New(Options{RepoDir: repoWithApps(t), Watch: true})
 	srv := httptest.NewServer(s)
 	defer srv.Close()
 
@@ -348,7 +348,7 @@ func TestClassify(t *testing.T) {
 // Watching a repo: a burst of changes is one event of each kind; a directory made later is
 // watched too.
 func TestWatch(t *testing.T) {
-	dir := repo(t)
+	dir := repoWithApps(t)
 	s := New(Options{RepoDir: dir, Watch: true})
 	got := make(chan Event, 8)
 	ch := make(chan Event, 8)
@@ -412,7 +412,7 @@ func TestWatch(t *testing.T) {
 // Live reload watches the repo only while a Data App is open: the first event stream starts the
 // watcher, which hears a change, and the last one to close stops it, as Close does on shutdown.
 func TestLiveReloadWatchesOnlyWhileAStreamIsOpen(t *testing.T) {
-	dir := repo(t)
+	dir := repoWithApps(t)
 	s := New(Options{RepoDir: dir, Watch: true})
 	srv := httptest.NewServer(s)
 	defer srv.Close()
