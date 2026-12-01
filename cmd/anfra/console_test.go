@@ -54,7 +54,7 @@ func TestConsoleDispatch(t *testing.T) {
 		{entry: `console query`, act: actSay, msg: "ending it with ;;"},
 		{entry: `c query --lang sql`, act: actSay, msg: "ending it with ;"},
 		{entry: `\c search`, act: actSay, msg: "press Enter"},
-		{entry: `c init`, act: actSay, msg: "init takes no text to type. console <command> works with app declaration, query"},
+		{entry: `c init`, act: actSay, msg: "init takes no text to type. console <command> works with query"},
 		{entry: `c version`, act: actSay, msg: "version takes no text to type"},
 		{entry: `c sales`, act: actSay, msg: `\-d sales`},
 		{entry: `console`, act: actSay, msg: "Already at commands"},
@@ -203,7 +203,7 @@ func TestConsoleHelp(t *testing.T) {
 	var s consoleSession
 	s.setFlags("-d sales")
 	got := consoleHelp(&s, "/tmp/acme", "none")
-	for _, want := range []string{"Repo:  /tmp/acme\nMode:  commands\nFlags: -d sales (view all with \\--)\n", "Core commands:", "types its text directly: app declaration, query", "sets a flag"} {
+	for _, want := range []string{"Repo:  /tmp/acme\nMode:  commands\nFlags: -d sales (view all with \\--)\n", "Core commands:", "types its text directly: query", "sets a flag"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("command mode: missing %q in:\n%s", want, got)
 		}

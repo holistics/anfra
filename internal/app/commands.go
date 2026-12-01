@@ -2,7 +2,6 @@ package app
 
 import (
 	"github.com/holistics/anfra/internal/command"
-	"github.com/holistics/anfra/internal/command/appdeclaration"
 	"github.com/holistics/anfra/internal/command/cache"
 	"github.com/holistics/anfra/internal/command/catalog"
 	"github.com/holistics/anfra/internal/command/query"
@@ -26,7 +25,6 @@ var Commands = []command.Command{
 	catalog.Search,
 	catalog.Lineage,
 	show.Show,
-	appdeclaration.Declaration,
 	validate.Validate,
 	cache.Status,
 	cache.Clean,

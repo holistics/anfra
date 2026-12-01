@@ -59,10 +59,6 @@ func TestOnlyTheAPIPackagesAreExported(t *testing.T) {
 		// The three-way merge of a repo's files, and of one file's text.
 		"shared/textmerge": true,
 		"shared/treemerge": true,
-		// What a Data App declares, read by running its definition, for a platform
-		// deciding on an app at a revision without the file on disk
-		// (docs/designs/app-declaration.md).
-		"shared/declaration": true,
 	}
 
 	root, err := filepath.Abs("..")
@@ -108,7 +104,7 @@ func TestOnlyTheAPIPackagesAreExported(t *testing.T) {
 	for _, pkg := range exported {
 		if !allowed[pkg] {
 			t.Errorf("package %q is importable from outside this module; "+
-				"only engine, engine/querycache, engine/querycachetest and shared/{apperr,appstep,apptracing,apikit,declaration,httpkit,jsonkit,logkit,repoconfig,repoformat,requestid,routine,textmerge,treemerge} are meant to be. Move it under internal/, "+
+				"only engine, engine/querycache, engine/querycachetest and shared/{apperr,appstep,apptracing,apikit,httpkit,jsonkit,logkit,repoconfig,repoformat,requestid,routine,textmerge,treemerge} are meant to be. Move it under internal/, "+
 				"or add it here deliberately and accept that it is public API forever.", pkg)
 		}
 	}
