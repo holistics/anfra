@@ -203,7 +203,8 @@ jobs:
         run: |
           go test -count=1 \
             ./internal/sidecar/... ./internal/cliauth ./cmd/anfra ./internal/publish/... \
-            ./internal/exports ./internal/home ./internal/update ./internal/fileperm ./internal/robustio
+            ./internal/exports ./internal/home ./internal/update ./internal/fileperm ./internal/robustio \
+            ./internal/appserve
 
   # The go area passed when it passed on Linux and on Windows: a later run with the
   # same files skips both.

@@ -84,6 +84,13 @@ func appFile(repoDir, rel string) string {
 	if err != nil || !strings.HasPrefix(file, apps+string(os.PathSeparator)) {
 		return ""
 	}
+	// Again on the file's real name: Windows opens a file by its short name
+	// too, which has no dot (SECRET~1 for .secret).
+	for _, part := range strings.Split(strings.TrimPrefix(file, apps+string(os.PathSeparator)), string(os.PathSeparator)) {
+		if strings.HasPrefix(part, ".") {
+			return ""
+		}
+	}
 	// Confined above: under apps/, through symlinks too, no dot-entries.
 	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() { //nolint:gosec // G703: confined to apps/
 		return ""
