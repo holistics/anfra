@@ -24,7 +24,7 @@ import { withTokenFallbacks } from '../inspect/components';
 import {
   contributionOf, keyFinding, netChange, shareLabel, type FieldContribution, type NetChange, type ValueChange,
 } from './contribution';
-import type { Grain } from './detect';
+import { LEAD_IN, type Grain } from './detect';
 import {
   formatValue, grainWord, periodLabel, statusLabel, swingMultiple, type Findings, type ReportedBucket,
 } from './findings';
@@ -200,7 +200,7 @@ function method (doc: Document, findings: Findings): Children {
     h(doc, 'h4', {}, 'Limits'),
     h(doc, 'ul', {},
       h(doc, 'li', {}, `The baseline reaches back to the first ${one} of the series. The chart's date range sets only which ${many} are shown.`),
-      h(doc, 'li', {}, `The first 3 ${many} of the series have no range, because there is too little history before them`),
+      h(doc, 'li', {}, `The first ${LEAD_IN} ${many} of the series aren't judged, because there is too little history before them`),
       findings.widenedBy && h(doc, 'li', {}, `The flag in ${label(findings.widenedBy)} widened the expected range for every ${one} after it, so milder changes later may not be flagged`),
       findings.seasonal
         ? h(doc, 'li', {}, `Flags fall in ${findings.seasonal} of different years. There is no seasonal term, so this may be a yearly pattern rather than a surprise.`)
@@ -252,7 +252,7 @@ function summaryLine (doc: Document, findings: Findings): Children {
   const one = grainWord(findings.grain);
   const many = grainWord(findings.grain, 2);
   if (findings.unjudged === 'history') {
-    return h(doc, 'p', { class: 'line' }, `Detection needs at least 4 ${many} in a row, and the chart has ${findings.assessed + findings.notAssessed}. Widen its date range to check it.`);
+    return h(doc, 'p', { class: 'line' }, `Detection needs at least ${LEAD_IN + 1} ${many} in a row, and the chart has ${findings.assessed + findings.notAssessed}. Widen its date range to check it.`);
   }
   if (findings.unjudged === 'flat') {
     const value = findings.flatValue !== undefined ? ` at ${formatValue(findings.flatValue)}` : '';

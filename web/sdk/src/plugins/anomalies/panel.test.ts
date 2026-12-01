@@ -124,7 +124,7 @@ describe('the Anomalies panel', () => {
       unusual: [], unjudged: 'history', assessed: 0, notAssessed: 3,
     }));
     expect(text(root, '.headline')).toEqual(['Not enough history']);
-    expect(text(root, '.line')).toEqual(['Detection needs at least 4 weeks in a row, and the chart has 3. Widen its date range to check it.']);
+    expect(text(root, '.line')).toEqual(['Detection needs at least 7 weeks in a row, and the chart has 3. Widen its date range to check it.']);
     expect(root.textContent).not.toMatch(/0 unusual/);
   });
 
