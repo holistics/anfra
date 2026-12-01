@@ -21,6 +21,7 @@ This note records where the `anomalies` plugin differs from its design, what is 
 | Where the panel lives | A floating card of its own | A compact popover anchored to the chart's block, which the SDK draws in the frame's plugin layer (`kernel.popover`), as anfra-host-example's Ask AI card is anchored | Decided 1 Dec 2026: not a tab in the host's side panel, and no new SDK surface. The popover is the SDK's existing surface for UI about the page's content, so it works in every host. Its limits are in section 5 |
 | Where detection runs | The skill's query | The skill's AQL, run on the server as a variant of the chart's query | Matches the skill. An earlier version computed in the browser from the chart's rows and was changed |
 | Which history the check uses | The baseline reaches back to the start of the series. The page's dates set only what shows | The same. Filters on the chart's date field are dropped, matched by the exact field name. Every other filter is kept | Matches. See section 5 for the cases this can't handle |
+| A chart of several measures | Not covered: the prototype's charts have one measure each | `detect()` checks every measure, up to 5, in one query: each measure's part of the skill's query side by side, each judged on its own. Query & data shows a measure's own rows and its own part as a query of its own, and the SQL of the query that ran, for all of them. The panel stays as it is for one measure, and shows one at a time: the app offers each measure from its controls (a count per measure, calling `showDetails({ measure })`), and a mark's click opens its own measure. Every measure's marks show; the expected range shows for the measure the panel shows only. The count button's label counts a week unusual in two measures once | Decided 1 Dec 2026, with the panel unchanged rather than given a tab per measure, so the plugin's component needs no new UI. Joint detection across measures (a week unusual because two measures moved together) is a different method, and isn't planned. A measure split by a dimension (a line per channel) is the next step: the skill's query can partition its windows by that dimension |
 | The breakdown's results | One field per page. The bars show the difference, and hovering one shows a table | The same, with the first 8 values and then Show all | Matches. The bars are drawn as the panel's own, not as an ECharts chart |
 
 ## 2. In the design, not built yet
@@ -72,7 +73,7 @@ Aligned in the same pass:
   - The hover table names the value.
 - **Picker:** the title reads "Choose fields to break down by". The footer has "N selected", a Clear that hides at 0, and a bordered Cancel beside a filled Break down. The count pills show only for ticked fields, and "No fields match" shows for an empty search.
 - **Apps:** the count button reads "Detecting…" while a check runs.
-- **The open week on the chart:** `query.anomalies.selected` names the week open in the panel, and the skill's `drawSelected` shades its column, labels it with its period and value, and draws its dot larger. The panel clears it when the reader goes back to the list or closes the panel, and keeps it while one of its modals is open.
+- **The open week on the chart:** `query.anomalies.selected` names the week open in the panel, and its measure, and the skill's `drawSelected` shades its column, labels it with its period and value, and draws its dot larger. The panel clears it when the reader goes back to the list or closes the panel, and keeps it while one of its modals is open.
 
 ### Type and spacing, measured
 
@@ -128,6 +129,9 @@ Left for a decision:
 - **A date range inside the measure stays.** If the chart's measure or one of its metrics filters dates itself, the check reuses it as written, and the history is cut short.
 - **Mixed conditions are dropped whole.** A condition like `date > X or country = 'VN'` is dropped, country part included, so that no date range gets back into the check.
 - **Breakdown cost.** Each picked field runs one query, on top of the check.
+- **Several measures, one query.** Every measure checked is in one query, so it fails or succeeds as a whole, and a measure added or dropped makes a new query the server's cache hasn't seen. Its SQL covers every measure: the server compiles no SQL for one measure's part alone.
+- **More measures, more false alarms.** Each measure is judged at k = 3 on its own, with no correction for checking several. A chart of 5 measures flags a usual week by chance more often than a chart of one. The cap of 5 keeps this in bounds.
+- **A measure the check can't reuse fails the check.** A measure worked out in the query with no AQL to reuse refuses the whole check, with its name in the error. Name the other measures with `detect({ measures })` to check them.
 - **Which fields the picker offers.** Only text fields of the models the dataset's active relationships join to the chart's date field's model. A field of an unjoined model couldn't split the measure.
 - **ID fields.** The field picker offers every text field the reader can see. The dataset metadata has no flag for an ID, so IDs can't be left out.
 - **Picks live on the host.** The app's frame is sandboxed without storage, so the host half keeps the reader's picks in the host page's storage, by dataset (`anomalies.picks`).

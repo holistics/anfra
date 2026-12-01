@@ -957,8 +957,10 @@ export interface ExportResult {
 /** The size of a series' buckets, as anomaly detection reads it from the dates between them. */
 export type AnomalyGrain = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
-/** One bucket anomaly detection found unusual, as `query.anomalies.summary` lists it. */
+/** One bucket anomaly detection found unusual in one measure, as `query.anomalies.summary` lists it. */
 export interface UnusualBucket {
+  /** The measure unusual in the bucket: its column in the result. */
+  measure: string;
   /** The bucket's period, as the query's rows carry it. */
   at: string;
   /** The measure's value in the bucket, as the rows carry it. */
@@ -973,17 +975,20 @@ export interface UnusualBucket {
 
 /** What `query.anomalies` found on the query's current result: what an app's own controls show. */
 export interface AnomalySummary {
-  /** The measure checked: its column in the result. */
-  measure: string;
+  /** The measures checked: their columns in the result, each judged as a series of its own. */
+  measures: string[];
   /** The buckets' size, when the dates say it. */
   grain?: AnomalyGrain;
-  /** What was found, in a few words, for a button: "6 unusual weeks", "Nothing unusual", "Not enough history". */
+  /**
+   * What was found, in a few words, for a button: "6 unusual weeks", "Nothing unusual", "Not enough
+   * history". A bucket unusual in several measures counts once.
+   */
   label: string;
-  /** Why no bucket could be judged: too little history, or a series that never moved. */
+  /** Why no bucket of any measure could be judged: too little history, or series that never moved. */
   unjudged?: 'history' | 'flat';
-  /** The unusual buckets, earliest first. */
+  /** The unusual buckets, earliest first, and in the order of `measures` within a bucket: a bucket unusual in two measures is listed for each. */
   unusual: UnusualBucket[];
-  /** The unusual buckets by kind: a rebound counts as a rebound only, not as above or below. */
+  /** The unusual buckets by kind, over every measure: a rebound counts as a rebound only, not as above or below. */
   counts: { above: number, below: number, rebounds: number };
 }
 
@@ -1006,29 +1011,33 @@ export interface QueryAnomalies {
   /** Why the last check failed, when `status` is `failed`. */
   readonly error: DataAppError | undefined;
   /**
-   * Turn detection on for one measure (the only one, unless named), and check the current result
-   * with the detect-anomaly skill's query: the measure over the whole series, from its first
-   * bucket, with the chart's filters but not its date range. Resolves with what it found in the
-   * chart's dates; rejects when the check fails. It stays on, so each new result is checked again,
-   * until `clear()`. The unusual buckets and the expected range become annotations the chart draws.
+   * Turn detection on for the query's measures (all of them, up to 5, unless named), and check the
+   * current result with the detect-anomaly skill's query, one query for every measure: each measure
+   * over the whole series, from its first bucket, with the chart's filters but not its date range.
+   * Each measure is judged on its own. Resolves with what it found in the chart's dates; rejects when the
+   * check fails. It stays on, so each new result is checked again, until `clear()`. The unusual
+   * buckets and the expected range become annotations the chart draws.
    */
-  detect: (options?: { measure?: string }) => Promise<AnomalySummary>;
+  detect: (options?: { measures?: readonly string[] }) => Promise<AnomalySummary>;
   /** Turn detection off: its annotations go, and the Anomalies panel showing them closes. */
   clear: () => void;
   /**
    * Open the Anomalies panel on this query: a popover listing what the last check found, which the
    * SDK draws over the page beside the query's block (or its marked element), following it as the
-   * page scrolls. With `at`, an unusual bucket's period as the rows carry it (a click on its mark), it opens at
-   * that bucket's details. Call it from the reader's click. Whether it opened: not before a check
-   * has finished.
+   * page scrolls. It shows one measure: `measure`, or the first with an unusual bucket. On a chart
+   * of several, offer each from the app's controls. With `at`, an unusual bucket's period as the
+   * rows carry it (a click on its mark), it opens at that bucket's details, in `measure`, or the
+   * first measure unusual in it. Call it from the reader's click. Whether it opened: not before a
+   * check has finished, nor for a measure not checked.
    */
-  showDetails: (options?: { at?: string }) => Promise<boolean>;
+  showDetails: (options?: { at?: string, measure?: string }) => Promise<boolean>;
   /**
-   * The unusual bucket the reader has open in the Anomalies panel, its period as the rows carry it;
-   * undefined while none is. Draw it highlighted on the chart (its column shaded, its mark larger),
-   * so the reader sees which bucket the panel explains.
+   * The unusual bucket the reader has open in the Anomalies panel, one of `summary.unusual`: its
+   * measure, and its period as the rows carry it. Undefined while none is. Draw it highlighted on
+   * the chart (its column shaded, its mark on the measure's series larger), so the reader sees which
+   * bucket the panel explains.
    */
-  readonly selected: string | undefined;
+  readonly selected: UnusualBucket | undefined;
   /** Hear each change of `status`, `summary`, `error` or `selected`, to draw the app's controls and the highlight again. Returns the function that stops it. */
   subscribe: (listener: () => void) => () => void;
 }

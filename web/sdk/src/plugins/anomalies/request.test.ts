@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnMeta, QueryRequest } from '../../common/types';
-import { comparisonRequest, detectionAql, detectionPlan } from './request';
+import {
+  combinedDetectionRequest, comparisonRequest, detectionAql, detectionPlan,
+} from './request';
 
 const period = {
   name: 'period', fieldName: 'ordered_at', modelId: 'orders', label: 'Ordered At', adhoc: false, isMeasure: false, semantic_type: 'date',
@@ -30,6 +32,35 @@ describe('detectionAql', () => {
     expect(aql).toContain('bucket: orders.ordered_at | week()');
     // No time filter: the baseline reaches the start of the series.
     expect(aql).not.toContain('filters {');
+  });
+});
+
+describe('combinedDetectionRequest', () => {
+  const planOf = (measure: ColumnMeta) => {
+    const plan = detectionPlan(chart({}, { filters: [{ field: 'orders.country', operator: 'is', values: ['VN'] }] }), period, measure, 'week');
+    if ('refused' in plan) throw new Error(plan.refused);
+    return plan;
+  };
+
+  it('is one measure\'s own query for one measure', () => {
+    const plan = planOf(revenue);
+    expect(combinedDetectionRequest([plan])).toEqual(plan.request);
+  });
+
+  it('checks several measures in one query, each one\'s part as its own query has it, its names numbered', () => {
+    const orders = { ...revenue, name: 'orders', fieldName: 'order_count', expression: 'order_count' } as ColumnMeta;
+    const plans = [planOf(revenue), planOf(orders)];
+    const request = combinedDetectionRequest(plans);
+    expect(request.input).toEqual(plans[0].request.input);
+    expect(request.aql).toContain('metric anomaly_1_actual     = revenue;');
+    expect(request.aql).toContain('metric anomaly_2_actual     = order_count;');
+    expect(request.aql).toContain('metric anomaly_2_prev       = window_avg(anomaly_2_actual, -1..-1, order: orders.ordered_at | week() | asc(), partition: [])');
+    expect(request.aql).toContain('actual_1: anomaly_1_actual,');
+    expect(request.aql).toContain('verdict_2: anomaly_2_verdict\n');
+    // Each measure's part is its own query's, renamed.
+    const own = plans[1].request.aql.split('\n').filter((line) => line.startsWith('metric') || line.startsWith('  when') || line.startsWith('  else') || line === ');');
+    const part = own.map((line) => line.replace(/anomaly_/g, 'anomaly_2_'));
+    expect(request.aql.split('\n')).toEqual(expect.arrayContaining(part));
   });
 });
 
