@@ -80,11 +80,15 @@ type page struct {
 }
 
 func newPage(ctx context.Context, datasets []byte) (*page, error) {
-	v, err := newVM(ctx)
+	e, err := loadEngine()
 	if err != nil {
 		return nil, err
 	}
-	if err := v.exec(ctx, sdkScript); err != nil {
+	v, err := e.instantiate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := v.load(ctx, e.sdk); err != nil {
 		v.close(ctx)
 		return nil, fmt.Errorf("evaluate the SDK: %w", err)
 	}
