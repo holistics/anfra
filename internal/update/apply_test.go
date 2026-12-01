@@ -13,7 +13,7 @@ import (
 )
 
 // fakeRelease serves asset under its name, and sums as the release's
-// SHA256SUMS ("" for none), and answers the Release that points at them.
+// SHA256SUMS ("" for none, "unavailable" for a GitHub error), and answers the Release that points at them.
 func fakeRelease(t *testing.T, asset []byte, sums string) *Release {
 	t.Helper()
 	name := assetFile(t)
@@ -22,8 +22,12 @@ func fakeRelease(t *testing.T, asset []byte, sums string) *Release {
 		case "/dl/v9.0.0/" + name:
 			_, _ = w.Write(asset)
 		case "/dl/v9.0.0/SHA256SUMS":
-			if sums == "" {
+			switch sums {
+			case "":
 				http.NotFound(w, r)
+				return
+			case "unavailable":
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
 				return
 			}
 			_, _ = w.Write([]byte(sums))
@@ -107,5 +111,16 @@ func TestApplyRefusesWhatItCantCheck(t *testing.T) {
 			}
 			checkNoDownloadLeft(t, tmp)
 		})
+	}
+}
+
+// GitHub failing to answer for SHA256SUMS is GitHub unreachable, not a
+// release without checksums.
+func TestApplyChecksumsUnreachable(t *testing.T) {
+	r := fakeRelease(t, packAsset(t, []byte("new")), "unavailable")
+	path, _ := target(t)
+	err := applyTo(context.Background(), r, nil, path)
+	if err == nil || !strings.Contains(err.Error(), "503") || strings.Contains(err.Error(), "no checksum") {
+		t.Fatalf("got %v, want GitHub's 503 named, not \"no checksum\"", err)
 	}
 }
