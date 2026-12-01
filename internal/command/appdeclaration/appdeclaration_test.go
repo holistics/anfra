@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/holistics/anfra/internal/app"
+	decl "github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/command/appdeclaration"
 	"github.com/holistics/anfra/internal/dataperm"
@@ -18,7 +19,6 @@ import (
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
-	"github.com/holistics/anfra/shared/declaration"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -61,14 +61,14 @@ func serving(t *testing.T, shown anfranode.ShowResult, files map[string]string) 
 	}
 }
 
-func declare(t *testing.T, cc command.CommandContext, path string) (declaration.DeclarationResult, error) {
+func declare(t *testing.T, cc command.CommandContext, path string) (decl.Result, error) {
 	t.Helper()
 	input, _ := jsonkit.Marshal(map[string]string{"path": path})
 	out, err := app.Invoke(context.Background(), cc, "app.declaration", input)
 	if err != nil {
-		return declaration.DeclarationResult{}, err
+		return decl.Result{}, err
 	}
-	res, ok := out.(declaration.DeclarationResult)
+	res, ok := out.(decl.Result)
 	if !ok {
 		t.Fatalf("app.declaration answered a %T", out)
 	}
@@ -103,7 +103,7 @@ func TestADeclarationWithAProblemIsNotValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Problems) != 1 || res.Problems[0].Kind != declaration.ScriptError || res.Problems[0].Line != 2 {
+	if len(res.Problems) != 1 || res.Problems[0].Kind != decl.ScriptError || res.Problems[0].Line != 2 {
 		t.Fatalf("problems: %+v", res.Problems)
 	}
 	if valid, _ := appdeclaration.Declaration.Valid(res); valid {

@@ -1,4 +1,4 @@
-package declaration
+package appdeclaration
 
 import (
 	"context"

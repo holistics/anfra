@@ -1,4 +1,4 @@
-package declaration_test
+package appdeclaration_test
 
 import (
 	"context"
@@ -11,30 +11,30 @@ import (
 	"testing"
 	"time"
 
-	"github.com/holistics/anfra/shared/declaration"
+	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
-var sales = map[string]declaration.DatasetDescriptor{
+var sales = map[string]appdeclaration.DatasetDescriptor{
 	"sales": {
 		ID:   "sales",
 		Name: "sales",
-		DataModels: []declaration.DataModel{{
+		DataModels: []appdeclaration.DataModel{{
 			ID:   "orders",
 			Name: "orders",
-			Fields: []declaration.Field{
+			Fields: []appdeclaration.Field{
 				{Name: "amount", Type: "number"},
 				{Name: "status", Type: "text"},
 				{Name: "created_at", Type: "date"},
 			},
 		}},
-		Metrics: []declaration.Metric{},
+		Metrics: []appdeclaration.Metric{},
 	},
 }
 
-func read(t *testing.T, definition string) declaration.DeclarationResult {
+func read(t *testing.T, definition string) appdeclaration.Result {
 	t.Helper()
-	res, err := declaration.Read(context.Background(), []byte(definition), sales)
+	res, err := appdeclaration.Read(context.Background(), []byte(definition), sales)
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestAnUnknownDatasetThrowsWhereItIsDeclared(t *testing.T) {
   app.createQuery('unknown', { dataset: 'marketing', aql: 'marketing' });
 </script>`)
 
-	if len(res.Problems) != 1 || res.Problems[0].Kind != declaration.ScriptError || res.Problems[0].Line != 5 {
+	if len(res.Problems) != 1 || res.Problems[0].Kind != appdeclaration.ScriptError || res.Problems[0].Line != 5 {
 		t.Fatalf("problems: %+v", res.Problems)
 	}
 	if got := asJSON(t, res.Apps[0]["queries"]); got != `{"known":{"aql":"sales","dataset":"sales"}}` {
@@ -126,7 +126,7 @@ func TestAnInfiniteLoopIsALimitThatKeepsWhatWasDeclared(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 4*time.Second {
 		t.Errorf("the run took %s", elapsed)
 	}
-	if len(res.Problems) != 1 || res.Problems[0].Kind != declaration.Limit {
+	if len(res.Problems) != 1 || res.Problems[0].Kind != appdeclaration.Limit {
 		t.Fatalf("problems: %+v", res.Problems)
 	}
 	if len(res.Apps) != 1 || res.Apps[0]["title"] != "Before the loop" {
@@ -140,7 +140,7 @@ func TestALimitInTheScriptThatCreatesTheAppIsOnlyALimit(t *testing.T) {
   while (true) {}
 </script>`)
 
-	if len(res.Problems) != 1 || res.Problems[0].Kind != declaration.Limit {
+	if len(res.Problems) != 1 || res.Problems[0].Kind != appdeclaration.Limit {
 		t.Fatalf("problems: %+v", res.Problems)
 	}
 }
@@ -154,7 +154,7 @@ func TestAMemoryBombIsALimit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			res := read(t, `<script>Anfra.createApp({ title: 'Before the bomb' });</script><script>`+bomb+`</script>`)
 
-			if len(res.Problems) == 0 || res.Problems[0].Kind != declaration.Limit {
+			if len(res.Problems) == 0 || res.Problems[0].Kind != appdeclaration.Limit {
 				t.Fatalf("problems: %+v", res.Problems)
 			}
 			if len(res.Apps) != 1 {
@@ -167,7 +167,7 @@ func TestAMemoryBombIsALimit(t *testing.T) {
 func TestADefinitionWithNoAppHasNoDeclaration(t *testing.T) {
 	res := read(t, `<p>Nothing here.</p><script>document.title = 'Not an app';</script>`)
 
-	if len(res.Apps) != 0 || len(res.Problems) != 1 || res.Problems[0].Kind != declaration.NoApp {
+	if len(res.Apps) != 0 || len(res.Problems) != 1 || res.Problems[0].Kind != appdeclaration.NoApp {
 		t.Fatalf("result: %s", asJSON(t, res))
 	}
 }

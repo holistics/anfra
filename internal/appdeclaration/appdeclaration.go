@@ -1,4 +1,4 @@
-// Package declaration reads a Data App's declaration: what its definition declares when it runs
+// Package appdeclaration reads a Data App's declaration: what its definition declares when it runs
 // (its title and settings, its queries, controls and mappings), exactly as App.toJSON() returns it
 // in a running page, without a browser or a host.
 //
@@ -7,7 +7,7 @@
 // but what the run gives them: no network, no filesystem. See docs/designs/app-declaration.md.
 //
 // It reads no repo: a platform calls Read on a revision's file, without the file on disk.
-package declaration
+package appdeclaration
 
 import (
 	"context"
@@ -17,19 +17,19 @@ import (
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
-// DeclarationResult is what a definition declares: one declaration per app it creates, and what kept the
+// Result is what a definition declares: one declaration per app it creates, and what kept the
 // declaration from being complete.
-type DeclarationResult struct {
-	Apps     []map[string]any     `json:"apps" doc:"each app the definition creates, in creation order, as its App.toJSON() returns it: its title and settings, queries, filters, date drills, and mappings"`
-	Problems []DeclarationProblem `json:"problems" doc:"what may have kept the declaration from being complete: a script that threw, a limit the run hit, or no app at all. Empty when the declaration is complete."`
+type Result struct {
+	Apps     []map[string]any `json:"apps" doc:"each app the definition creates, in creation order, as its App.toJSON() returns it: its title and settings, queries, filters, date drills, and mappings"`
+	Problems []Problem        `json:"problems" doc:"what may have kept the declaration from being complete: a script that threw, a limit the run hit, or no app at all. Empty when the declaration is complete."`
 }
 
 // Complete reports whether nothing kept the declaration from being whole. A permission decided on
 // an incomplete one should fail closed.
-func (r DeclarationResult) Complete() bool { return len(r.Problems) == 0 }
+func (r Result) Complete() bool { return len(r.Problems) == 0 }
 
-// DeclarationProblem is something that may have kept a declaration from being complete.
-type DeclarationProblem struct {
+// Problem is something that may have kept a declaration from being complete.
+type Problem struct {
 	Kind    ProblemKind `json:"kind" enum:"script_error,limit,no_app" doc:"\"script_error\": a script threw, and what it would have declared after that is missing. \"limit\": the run took too long or used too much memory, and was stopped. \"no_app\": the definition creates no app."`
 	Message string      `json:"message"`
 	Line    int         `json:"line,omitzero" doc:"the line in the definition the script threw from, when it is known"`
@@ -48,14 +48,14 @@ const (
 // a query on a dataset or a field that isn't there throws, as it would in a browser. The
 // definition's scripts and events are stopped after timeBudget, or when it uses more than memoryLimit, and then its result has what was
 // declared before that. An error means the run could not take place at all.
-func Read(ctx context.Context, definition []byte, datasets map[string]DatasetDescriptor) (DeclarationResult, error) {
+func Read(ctx context.Context, definition []byte, datasets map[string]DatasetDescriptor) (Result, error) {
 	descriptors, err := jsonkit.Marshal(datasets)
 	if err != nil {
-		return DeclarationResult{}, fmt.Errorf("encode the datasets: %w", err)
+		return Result{}, fmt.Errorf("encode the datasets: %w", err)
 	}
 	page, err := newPage(ctx, descriptors)
 	if err != nil {
-		return DeclarationResult{}, err
+		return Result{}, err
 	}
 	defer page.close(context.WithoutCancel(ctx))
 
@@ -64,12 +64,12 @@ func Read(ctx context.Context, definition []byte, datasets map[string]DatasetDes
 	defer cancel()
 	res := page.run(runCtx, scriptsOf(definition))
 	if ctx.Err() != nil {
-		return DeclarationResult{}, ctx.Err()
+		return Result{}, ctx.Err()
 	}
 	// After another problem, an app may have been lost with it: a limit keeps none of what its own
 	// script declared, and a throw skips the rest of its script.
 	if len(res.Apps) == 0 && res.Complete() {
-		res.Problems = append(res.Problems, DeclarationProblem{Kind: NoApp, Message: "The definition creates no app: none of its scripts calls Anfra.createApp."})
+		res.Problems = append(res.Problems, Problem{Kind: NoApp, Message: "The definition creates no app: none of its scripts calls Anfra.createApp."})
 	}
 	return res, nil
 }
@@ -104,10 +104,10 @@ const definitionFile = "definition.html"
 
 // run runs the definition's scripts, as a browser runs a page's, then fires its load events, and
 // reads what its apps declare. A limit stops it with what was declared before.
-func (p *page) run(ctx context.Context, scripts []script) DeclarationResult {
-	var last DeclarationResult
+func (p *page) run(ctx context.Context, scripts []script) Result {
+	var last Result
 	step := func(do func() error) bool {
-		res, err := DeclarationResult{}, do()
+		res, err := Result{}, do()
 		if err == nil {
 			res, err = p.read(ctx)
 		}
@@ -145,14 +145,14 @@ func (p *page) fire(ctx context.Context, event string) error {
 	return p.vm.exec(ctx, "__anfraDeclaration.fire('"+event+"')")
 }
 
-func (p *page) read(ctx context.Context) (DeclarationResult, error) {
+func (p *page) read(ctx context.Context) (Result, error) {
 	out, err := p.vm.evalString(ctx, "__anfraDeclaration.read()")
 	if err != nil {
-		return DeclarationResult{}, err
+		return Result{}, err
 	}
-	var res DeclarationResult
+	var res Result
 	if err := jsonkit.Unmarshal([]byte(out), &res); err != nil {
-		return DeclarationResult{}, fmt.Errorf("read the declaration: %w", err)
+		return Result{}, fmt.Errorf("read the declaration: %w", err)
 	}
 	return res, nil
 }
@@ -160,9 +160,9 @@ func (p *page) read(ctx context.Context) (DeclarationResult, error) {
 // limitOf is the problem a run that stopped with an error stopped on: it ran out of time, or the
 // wasm trapped, or the run's own code failed after the definition's, which QuickJS does when the
 // definition runs it out of stack or memory.
-func limitOf(ctx context.Context) DeclarationProblem {
+func limitOf(ctx context.Context) Problem {
 	if ctx.Err() != nil {
-		return DeclarationProblem{Kind: Limit, Message: fmt.Sprintf("The definition's scripts ran for longer than %s, so the run was stopped.", timeBudget)}
+		return Problem{Kind: Limit, Message: fmt.Sprintf("The definition's scripts ran for longer than %s, so the run was stopped.", timeBudget)}
 	}
-	return DeclarationProblem{Kind: Limit, Message: "The definition ran out of stack or memory, so the run was stopped."}
+	return Problem{Kind: Limit, Message: "The definition ran out of stack or memory, so the run was stopped."}
 }

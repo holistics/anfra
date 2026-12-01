@@ -11,15 +11,15 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/holistics/anfra/internal/aml"
+	decl "github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
-	"github.com/holistics/anfra/shared/declaration"
 )
 
 // Declaration answers what a Data App declares.
-var Declaration = command.Define(command.Def[DeclarationInput, declaration.DeclarationResult]{
+var Declaration = command.Define(command.Def[DeclarationInput, decl.Result]{
 	Name:  "app.declaration",
 	Short: "Show what a Data App declares: its queries, filters and mappings, as its definition creates them",
 	Long: "Show what a Data App declares: its queries, filters and mappings, as its definition creates them.\n\n" +
@@ -38,27 +38,27 @@ var Declaration = command.Define(command.Def[DeclarationInput, declaration.Decla
 		return in
 	},
 	Check: DeclarationInput.check,
-	Run: func(ctx context.Context, cc command.CommandContext, in DeclarationInput) (declaration.DeclarationResult, error) {
+	Run: func(ctx context.Context, cc command.CommandContext, in DeclarationInput) (decl.Result, error) {
 		local, ok := cc.Repo.Local()
 		if !ok {
-			return declaration.DeclarationResult{}, apperr.New(apperr.NotFound, fmt.Sprintf(
+			return decl.Result{}, apperr.New(apperr.NotFound, fmt.Sprintf(
 				"Can't read %s, because repo %s has no folder on this machine. Its platform reads a definition at a revision instead.", in.Path, cc.Repo))
 		}
 		file := repo.AppFile(local.Dir, in.Path)
 		if file == "" {
-			return declaration.DeclarationResult{}, apperr.New(apperr.NotFound, fmt.Sprintf("No Data App at apps/%s.", in.Path))
+			return decl.Result{}, apperr.New(apperr.NotFound, fmt.Sprintf("No Data App at apps/%s.", in.Path))
 		}
 		definition, err := os.ReadFile(file) //nolint:gosec // G304: repo.AppFile confines it to apps/
 		if err != nil {
-			return declaration.DeclarationResult{}, fmt.Errorf("read the Data App: %w", err)
+			return decl.Result{}, fmt.Errorf("read the Data App: %w", err)
 		}
 		datasets, err := descriptors(ctx, cc)
 		if err != nil {
-			return declaration.DeclarationResult{}, err
+			return decl.Result{}, err
 		}
-		return declaration.Read(ctx, definition, datasets)
+		return decl.Read(ctx, definition, datasets)
 	},
-	Valid: declaration.DeclarationResult.Complete,
+	Valid: decl.Result.Complete,
 })
 
 // DeclarationInput names the Data App whose declaration to show.
@@ -85,7 +85,7 @@ func (in DeclarationInput) check() error {
 
 // descriptors are the repo's datasets as a Data App is provisioned with them: each that show can
 // show in full, as the SDK's toDescriptor builds it from show (web/sdk/src/api/datasets.ts).
-func descriptors(ctx context.Context, cc command.CommandContext) (map[string]declaration.DatasetDescriptor, error) {
+func descriptors(ctx context.Context, cc command.CommandContext) (map[string]decl.DatasetDescriptor, error) {
 	if err := command.RequireSidecars(cc, command.Sidecars{Node: true}); err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func descriptors(ctx context.Context, cc command.CommandContext) (map[string]dec
 	if shown.Object.Repo == nil {
 		return nil, fmt.Errorf("show answered a dataset, not the repo")
 	}
-	datasets := map[string]declaration.DatasetDescriptor{}
+	datasets := map[string]decl.DatasetDescriptor{}
 	for _, d := range shown.Object.Repo.Datasets {
 		if d.Models != nil {
 			datasets[d.Fqn] = descriptorOf(d)
@@ -109,12 +109,12 @@ func descriptors(ctx context.Context, cc command.CommandContext) (map[string]dec
 	return datasets, nil
 }
 
-func descriptorOf(d anfranode.ShowDataset) declaration.DatasetDescriptor {
-	out := declaration.DatasetDescriptor{ID: d.Fqn, Name: d.Fqn, Label: d.Label, DataModels: []declaration.DataModel{}, Metrics: []declaration.Metric{}}
+func descriptorOf(d anfranode.ShowDataset) decl.DatasetDescriptor {
+	out := decl.DatasetDescriptor{ID: d.Fqn, Name: d.Fqn, Label: d.Label, DataModels: []decl.DataModel{}, Metrics: []decl.Metric{}}
 	for _, m := range d.Models {
-		model := declaration.DataModel{ID: m.Fqn, Name: m.Fqn, Label: m.Label, Fields: []declaration.Field{}}
+		model := decl.DataModel{ID: m.Fqn, Name: m.Fqn, Label: m.Label, Fields: []decl.Field{}}
 		for _, f := range m.Fields {
-			model.Fields = append(model.Fields, declaration.Field{
+			model.Fields = append(model.Fields, decl.Field{
 				Name: f.Name, Label: f.Label, Type: f.Type,
 				IsCustomMeasure: f.Role == "measure", DefinedInDataset: f.DefinedInDataset,
 				IsHidden: f.Hidden, IsParam: f.Role == "param",
@@ -123,10 +123,10 @@ func descriptorOf(d anfranode.ShowDataset) declaration.DatasetDescriptor {
 		out.DataModels = append(out.DataModels, model)
 	}
 	for _, m := range d.Metrics {
-		out.Metrics = append(out.Metrics, declaration.Metric{Name: m.Name, Label: m.Label, Type: m.Type})
+		out.Metrics = append(out.Metrics, decl.Metric{Name: m.Name, Label: m.Label, Type: m.Type})
 	}
 	for _, r := range d.Relationships {
-		out.Relationships = append(out.Relationships, declaration.Relationship{
+		out.Relationships = append(out.Relationships, decl.Relationship{
 			Name: r.Name, From: r.From, To: r.To, Type: r.Type, Active: r.Active, Direction: r.Direction,
 		})
 	}

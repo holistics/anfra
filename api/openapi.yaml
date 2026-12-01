@@ -254,44 +254,6 @@ components:
       required:
         - path
       type: object
-    DeclarationProblem:
-      additionalProperties: false
-      properties:
-        kind:
-          description: "\"script_error\": a script threw, and what it would have declared after that is missing. \"limit\": the run took too long or used too much memory, and was stopped. \"no_app\": the definition creates no app."
-          enum:
-            - script_error
-            - limit
-            - no_app
-          type: string
-        line:
-          description: the line in the definition the script threw from, when it is known
-          format: int64
-          type: integer
-        message:
-          type: string
-      required:
-        - kind
-        - message
-      type: object
-    DeclarationResult:
-      additionalProperties: false
-      properties:
-        apps:
-          description: "each app the definition creates, in creation order, as its App.toJSON() returns it: its title and settings, queries, filters, date drills, and mappings"
-          items:
-            additionalProperties: {}
-            type: object
-          type: array
-        problems:
-          description: "what may have kept the declaration from being complete: a script that threw, a limit the run hit, or no app at all. Empty when the declaration is complete."
-          items:
-            $ref: "#/components/schemas/DeclarationProblem"
-          type: array
-      required:
-        - apps
-        - problems
-      type: object
     Diagram:
       additionalProperties: false
       properties:
@@ -1020,6 +982,26 @@ components:
         - rows
         - columns
       type: object
+    Problem:
+      additionalProperties: false
+      properties:
+        kind:
+          description: "\"script_error\": a script threw, and what it would have declared after that is missing. \"limit\": the run took too long or used too much memory, and was stopped. \"no_app\": the definition creates no app."
+          enum:
+            - script_error
+            - limit
+            - no_app
+          type: string
+        line:
+          description: the line in the definition the script threw from, when it is known
+          format: int64
+          type: integer
+        message:
+          type: string
+      required:
+        - kind
+        - message
+      type: object
     QueryCacheCleaned:
       additionalProperties: false
       properties:
@@ -1682,6 +1664,24 @@ components:
         - message
         - request_id
       type: object
+    Result:
+      additionalProperties: false
+      properties:
+        apps:
+          description: "each app the definition creates, in creation order, as its App.toJSON() returns it: its title and settings, queries, filters, date drills, and mappings"
+          items:
+            additionalProperties: {}
+            type: object
+          type: array
+        problems:
+          description: "what may have kept the declaration from being complete: a script that threw, a limit the run hit, or no app at all. Empty when the declaration is complete."
+          items:
+            $ref: "#/components/schemas/Problem"
+          type: array
+      required:
+        - apps
+        - problems
+      type: object
     ResultLimit:
       additionalProperties: false
       properties:
@@ -2199,7 +2199,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DeclarationResult"
+                $ref: "#/components/schemas/Result"
           description: OK
         "400":
           content:
