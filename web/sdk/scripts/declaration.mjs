@@ -16,4 +16,13 @@ await build({
   keepNames: true,
   legalComments: 'none',
   logLevel: 'warning',
+  // The declaration never reads the SDK's version, and a release bumps it without rebuilding this
+  // file: carrying it would leave the committed sdk.js stale after every release.
+  plugins: [{
+    name: 'no-version',
+    setup(b) {
+      b.onResolve({ filter: /\/package\.json$/ }, () => ({ path: 'version', namespace: 'no-version' }));
+      b.onLoad({ filter: /.*/, namespace: 'no-version' }, () => ({ contents: 'export const version = "0.0.0";' }));
+    },
+  }],
 });
