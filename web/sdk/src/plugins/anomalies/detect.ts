@@ -99,6 +99,32 @@ export function grainOf (times: readonly number[]): Grain | undefined {
   return undefined;
 }
 
+/**
+ * How far `timeZone`'s clocks are ahead of UTC at the instant `at`, in ms; 0 for no zone, or one
+ * `Intl` doesn't know.
+ */
+function zoneOffset (timeZone: string | undefined, at: number): number {
+  if (!timeZone) return 0;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+    }).formatToParts(new Date(at));
+    const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    return Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second')) - Math.floor(at / 1000) * 1000;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * The instant a wall-clock time in `timeZone` falls on: a bucket's period is the query's local date,
+ * written as if it were UTC. Read twice, so a time near a change of clocks takes the offset it has.
+ */
+export function zonedInstant (wall: number, timeZone: string | undefined): number {
+  const first = wall - zoneOffset(timeZone, wall);
+  return wall - zoneOffset(timeZone, first);
+}
+
 /** When the bucket that starts at `time` ends: the next one's start. */
 export function bucketEnd (time: number, grain: Grain): number {
   const date = new Date(time);
@@ -146,17 +172,18 @@ function bucketOf (row: SkillRow, position: number): Bucket {
  * What detection found in the chart's window, from the skill's rows for the whole series, oldest
  * first. `inWindow` says whether a bucket's time is one the chart shows (every bucket, when absent).
  * `now` decides whether the series' last bucket is still in progress: a partial period would read
- * as a false drop, so it gets no verdict.
+ * as a false drop, so it gets no verdict. The bucket ends at midnight in `timeZone`, the query's,
+ * since its dates are the query's local dates; in UTC without one.
  */
 export function detectAnomalies (rows: readonly SkillRow[], options: {
-  grain: Grain, k?: number, now?: number, inWindow?: (time: number) => boolean,
+  grain: Grain, k?: number, now?: number, timeZone?: string, inWindow?: (time: number) => boolean,
 }): Detection {
   const { grain } = options;
   const k = options.k ?? DEFAULT_K;
   const all = rows.map((row, position) => bucketOf(row, position));
   const last = all[all.length - 1];
   const lastTime = last && periodTime(last.at);
-  if (last && lastTime !== undefined && options.now !== undefined && bucketEnd(lastTime, grain) > options.now && last.actual !== null) {
+  if (last && lastTime !== undefined && options.now !== undefined && zonedInstant(bucketEnd(lastTime, grain), options.timeZone) > options.now && last.actual !== null) {
     Object.assign(last, { verdict: 'not-assessed', reason: 'in-progress' });
     delete last.direction;
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bucketEnd, detectAnomalies, grainOf, periodTime, shownLower, type SkillRow,
+  bucketEnd, detectAnomalies, grainOf, periodTime, shownLower, zonedInstant, type SkillRow,
 } from './detect';
 
 const WEEK = 7 * 86_400_000;
@@ -77,6 +77,27 @@ describe('detectAnomalies', () => {
     const lastStart = START + 7 * WEEK;
     expect(detectAnomalies(series, { grain: 'week', now: lastStart + 86_400_000 }).buckets[7]).toMatchObject({ verdict: 'not-assessed', reason: 'in-progress' });
     expect(detectAnomalies(series, { grain: 'week', now: lastStart + 8 * 86_400_000 }).buckets[7].verdict).toBe('unusual');
+  });
+
+  it('ends the last bucket at midnight in the query\'s timezone, not in UTC', () => {
+    const series = rows([100, 100, 100, 100, 100, 100, 100, 10], { 7: -6 });
+    const end = START + 8 * WEEK;
+    const at = (now: number, timeZone?: string) => detectAnomalies(series, { grain: 'week', now, timeZone }).buckets[7];
+    // Two hours past midnight UTC: the week is over in UTC and in Ho Chi Minh City, not yet in New York.
+    expect(at(end + 2 * 3_600_000).verdict).toBe('unusual');
+    expect(at(end + 2 * 3_600_000, 'America/New_York')).toMatchObject({ verdict: 'not-assessed', reason: 'in-progress' });
+    expect(at(end + 6 * 3_600_000, 'America/New_York').verdict).toBe('unusual');
+    expect(at(end - 2 * 3_600_000, 'Asia/Ho_Chi_Minh').verdict).toBe('unusual');
+  });
+
+  it('reads a wall-clock time in a timezone as its instant, across a change of clocks', () => {
+    const wall = Date.UTC(2026, 11, 2);
+    expect(zonedInstant(wall, 'America/New_York')).toBe(Date.UTC(2026, 11, 2, 5));
+    expect(zonedInstant(wall, 'Asia/Ho_Chi_Minh')).toBe(Date.UTC(2026, 11, 1, 17));
+    // New York's clocks went forward on 8 Mar 2026: midnight after it is 4:00 UTC.
+    expect(zonedInstant(Date.UTC(2026, 2, 9), 'America/New_York')).toBe(Date.UTC(2026, 2, 9, 4));
+    expect(zonedInstant(wall, undefined)).toBe(wall);
+    expect(zonedInstant(wall, 'Not/AZone')).toBe(wall);
   });
 
   it('gives a row with no value no verdict', () => {
