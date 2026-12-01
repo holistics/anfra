@@ -1,4 +1,4 @@
-package declaration
+package appdeclaration
 
 // DatasetDescriptor is a dataset as the SDK takes it (web/sdk's DatasetDescriptor): what a
 // definition's queries and controls are checked against. A dataset and a model are named by their

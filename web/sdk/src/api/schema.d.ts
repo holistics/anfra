@@ -430,27 +430,6 @@ export interface components {
             /** @description the Data App's definition, relative to the repo's apps/ folder and with its .html, such as "sales/dashboard.html" */
             path: string;
         };
-        DeclarationProblem: {
-            /**
-             * @description "script_error": a script threw, and what it would have declared after that is missing. "limit": the run took too long or used too much memory, and was stopped. "no_app": the definition creates no app.
-             * @enum {string}
-             */
-            kind: "script_error" | "limit" | "no_app";
-            /**
-             * Format: int64
-             * @description the line in the definition the script threw from, when it is known
-             */
-            line?: number;
-            message: string;
-        };
-        DeclarationResult: {
-            /** @description each app the definition creates, in creation order, as its App.toJSON() returns it: its title and settings, queries, filters, date drills, and mappings */
-            apps: {
-                [key: string]: unknown;
-            }[];
-            /** @description what may have kept the declaration from being complete: a script that threw, a limit the run hit, or no app at all. Empty when the declaration is complete. */
-            problems: components["schemas"]["DeclarationProblem"][];
-        };
         Diagram: {
             /** @description every card, in layer order */
             cards: components["schemas"]["DiagramCard"][];
@@ -802,6 +781,19 @@ export interface components {
              * @description how many rows the pivot's grid has, in all of its pages, the grand total not counted
              */
             rows: number;
+        };
+        Problem: {
+            /**
+             * @description "script_error": a script threw, and what it would have declared after that is missing. "limit": the run took too long or used too much memory, and was stopped. "no_app": the definition creates no app.
+             * @enum {string}
+             */
+            kind: "script_error" | "limit" | "no_app";
+            /**
+             * Format: int64
+             * @description the line in the definition the script threw from, when it is known
+             */
+            line?: number;
+            message: string;
         };
         QueryCacheCleaned: {
             /**
@@ -1198,6 +1190,14 @@ export interface components {
             /** Format: int64 */
             status?: number;
         };
+        Result: {
+            /** @description each app the definition creates, in creation order, as its App.toJSON() returns it: its title and settings, queries, filters, date drills, and mappings */
+            apps: {
+                [key: string]: unknown;
+            }[];
+            /** @description what may have kept the declaration from being complete: a script that threw, a limit the run hit, or no app at all. Empty when the declaration is complete. */
+            problems: components["schemas"]["Problem"][];
+        };
         ResultLimit: {
             /** Format: int64 */
             max_bytes?: number;
@@ -1488,7 +1488,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeclarationResult"];
+                    "application/json": components["schemas"]["Result"];
                 };
             };
             /** @description invalid_request */

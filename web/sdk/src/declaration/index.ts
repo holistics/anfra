@@ -1,5 +1,5 @@
 // What anfra evaluates, before a definition's scripts, to read the definition's declaration without
-// a browser or a host (shared/declaration, docs/designs/app-declaration.md). Built as one classic
+// a browser or a host (internal/appdeclaration, docs/designs/app-declaration.md). Built as one classic
 // script that leaves these exports in `__anfraDeclaration`.
 import { createSdk, type Sdk } from '../app/sdk';
 import { installSandbox } from '../app/sandbox';
@@ -22,7 +22,7 @@ const IDLE: Backend = {
   fieldSuggestions: async () => [],
 };
 
-/** A stack frame in a definition's script, which the run names `definition.html` (shared/declaration). */
+/** A stack frame in a definition's script, which the run names `definition.html` (internal/appdeclaration). */
 const DEFINITION_FRAME = /definition\.html:(\d+)/;
 
 interface Problem {
