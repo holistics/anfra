@@ -85,6 +85,11 @@ var specs = map[Key]Spec{
 		Description: "Readers can list the rows behind a point on a chart, from its menu",
 		Default:     true,
 	},
+	PluginKey("anomalies"): {
+		Label:       "Anomalies",
+		Description: "Data apps can check a chart over time for unusual values, marked on the chart and listed in the panel",
+		Default:     true,
+	},
 	PluginKey("render"): {
 		Label:       "Render",
 		Description: "Data apps can save a picture of themselves, or of a part, as a PNG or PDF file for the reader",

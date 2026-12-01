@@ -8,7 +8,7 @@ import type { TabContext } from '../../host/contributions';
 import type { Panel } from '../../host/panel';
 import { LINEAGE_TAB } from './model/types';
 import type { QueryFilterSource } from './model/inputs';
-import { tokenize, type Lang } from './model/highlight';
+import { TOKEN_STYLES, tokenize, type Lang } from './model/highlight';
 import { plural } from './model/format';
 import { LEVELS, TRUST_LEVELS, type Trust } from './model/trust';
 import { ICONS, type IconName } from '@holistics/anfra-design/icons';
@@ -659,15 +659,13 @@ code.wrap { overflow-wrap: anywhere; }
 .code-corner { position: absolute; top: 2px; right: 2px; }
 .code-text { margin: 0; max-height: 240px; overflow: auto; padding: 8px 10px; font-size: 12px; line-height: 1.5; background: var(--subtle); }
 .code-empty { margin: 0; padding: 8px 10px; font-size: 12px; color: var(--anfra-color-muted); background: var(--subtle); }
-.tok-kw { color: light-dark(oklch(0.491 0.241 292.6), oklch(0.811 0.101 293.6)); font-weight: 600; } .tok-str { color: light-dark(oklch(0.508 0.105 165.6), oklch(0.845 0.13 165)); }
-.tok-key { color: light-dark(oklch(0.511 0.086 186.4), oklch(0.855 0.125 181.1)); }
+${TOKEN_STYLES}
 /* An AQL string, shown across its lines: the text stays the JSON, escapes and all, so a copy of
    it is too; the line breaks and the indent under its key are generated, which a copy leaves out. */
 .json-nl { opacity: 0.45; }
 .json-br::after { content: "\\A" attr(data-indent); white-space: pre; }
 /* The indent every line of the AQL shares: kept in the text, so the copy is exact, but not shown. */
 .json-dedent { font-size: 0; }
-.tok-num { color: light-dark(oklch(0.555 0.146 49), oklch(0.879 0.153 91.6)); } .tok-com { color: var(--anfra-color-muted); font-style: italic; } .tok-fn { color: light-dark(oklch(0.488 0.217 264.4), oklch(0.809 0.096 251.8)); }
 /* Tables */
 .table-wrap { overflow: auto; max-height: 320px; border: 1px solid var(--anfra-color-border); border-radius: 6px; }
 table { border-collapse: collapse; font-size: 12px; width: max-content; min-width: 100%; }
