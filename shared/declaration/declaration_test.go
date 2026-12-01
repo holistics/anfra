@@ -133,6 +133,17 @@ func TestAnInfiniteLoopIsALimitThatKeepsWhatWasDeclared(t *testing.T) {
 	}
 }
 
+func TestALimitInTheScriptThatCreatesTheAppIsOnlyALimit(t *testing.T) {
+	res := read(t, `<script>
+  Anfra.createApp({ title: 'Lost with its script' });
+  while (true) {}
+</script>`)
+
+	if len(res.Problems) != 1 || res.Problems[0].Kind != declaration.Limit {
+		t.Fatalf("problems: %+v", res.Problems)
+	}
+}
+
 func TestAMemoryBombIsALimit(t *testing.T) {
 	for name, bomb := range map[string]string{
 		"strings": `let a = []; while (true) a.push('x'.repeat(1e6) + a.length);`,

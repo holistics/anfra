@@ -42,7 +42,7 @@ The reader is `{ id: 0, name: '', email: '', role: '', timezone: 'UTC' }`, with 
 1. Find the definition's scripts with an HTML tokenizer, as a browser does. Inline classic scripts run first, in document order, then module scripts. A script with `src` is skipped, and so are a data block (`type="application/json"`), a `nomodule` script and a script in a `<template>`.
 2. Run each one, padded to its line so an error's stack names the line in the definition. A script that throws stops only itself, as in a browser, and becomes a `script_error` with that line. So does a module's rejection, and an event listener or a `queueMicrotask` callback that throws. An unhandled promise rejection is not reported.
 3. Drain microtasks after each script. Fire `DOMContentLoaded` on the document and the window, then `load` on the window, once each, draining microtasks after each.
-4. Read `toJSON()` from every app the SDK created, in creation order. It is read after every step too, so a run stopped by a limit answers what was declared before it.
+4. Read `toJSON()` from every app the SDK created, in creation order. It is read after every step too, so a run stopped by a limit answers what was declared before the script or event it stopped in, and loses what that one declared. `no_app` is reported only when nothing else went wrong, since a limit or a throw may have taken the app with it.
 
 Timers, query results and clicks never happen. An app that adds or changes queries while a reader uses it declares only what it has at the start; a data explorer, for example, declares none.
 
