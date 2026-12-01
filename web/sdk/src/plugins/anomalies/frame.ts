@@ -321,7 +321,9 @@ export default function setup (kernel: FrameKernel): void {
       const time = periodTime(row.bucket);
       return time !== undefined && shown.has(time) ? { ...row, bucket: shown.get(time)! } : row;
     });
-    const detection = detectAnomalies(rows, { grain: plan.grain, now: Date.now(), inWindow: (time) => shown.has(time) });
+    const detection = detectAnomalies(rows, {
+      grain: plan.grain, now: Date.now(), timeZone: plan.scope.input.timezone, inWindow: (time) => shown.has(time),
+    });
     const { buckets } = detection;
     const last = buckets[buckets.length - 1];
     const assessedFrom = buckets.find((bucket) => bucket.verdict !== 'not-assessed');
