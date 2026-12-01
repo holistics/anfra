@@ -54,7 +54,6 @@ The panel was compared with the prototype's code on 27 Nov 2026. These differenc
 | Picker focus | The search box takes focus | The kernel focuses the modal's close button | A way for modal content to take focus, in the kernel |
 | The step charts in Details | ECharts minis with axes, gridlines and tooltips, in the app's chart colours | Plain SVG with no axes or hover | A chart library in the frame body, or richer SVG |
 | Step 1 legend | Two keys, the previous and this week, in two columns | A third key for the expected value's dashed line | A copy and layout decision |
-| Copy buttons | AQL and SQL each have a copy button | None | Clipboard access from the sandboxed frame needs checking |
 | Query & data columns | "Low", "High", "× off" | "Lower bound", "Upper bound", "Usual swings off" | Kept on purpose: these read more plainly |
 | A rate's change | "↑ 1.2 points week over week" | A % change of the value | The measure's format |
 | Picker head | A dataset badge beside the title, and a cube icon on each model | Neither | The same label option as the modal head |
@@ -128,6 +127,8 @@ Left for a decision:
 
 - **A date range on another date field stays.** Only filters on the chart's own date field are dropped. A range on a different date field still narrows the check's history.
 - **A date range inside the measure stays.** If the chart's measure or one of its metrics filters dates itself, the check reuses it as written, and the history is cut short.
+- **Filters on the chart's own names are dropped.** A condition that names something only the chart declares, such as `revenue > 100` on its measure's alias, has no meaning in the check's query, so it is dropped and the check sees more rows than the chart. The panel's filter list still shows it.
+- **No `anomaly_flag` column.** The skill's query has one, a 1 or 0 for its own chart. The plugin draws with annotations from `verdict`, so it leaves the column out.
 - **Mixed conditions are dropped whole.** A condition like `date > X or country = 'VN'` is dropped, country part included, so that no date range gets back into the check.
 - **Breakdown cost.** Each picked field runs one query, on top of the check.
 - **Several measures, one query.** Every measure checked is in one query, so it fails or succeeds as a whole, and a measure added or dropped makes a new query the server's cache hasn't seen. Its SQL covers every measure: the server compiles no SQL for one measure's part alone.

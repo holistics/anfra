@@ -1039,7 +1039,7 @@ export interface QueryAnomalies {
    */
   readonly selected: UnusualBucket | undefined;
   /** Hear each change of `status`, `summary`, `error` or `selected`, to draw the app's controls and the highlight again. Returns the function that stops it. */
-  subscribe: (listener: () => void) => () => void;
+  subscribe: (listener: () => void) => Unsubscribe;
 }
 
 /**

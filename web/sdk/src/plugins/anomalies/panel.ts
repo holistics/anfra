@@ -1,7 +1,7 @@
 /**
- * The Anomalies panel: what detection found on one chart, in a popover docked to the frame's right
- * edge, which the frame half opens (`showDetails()`). A header (the measure, the dates checked and the filters applied),
- * the count as the one focal point, and a row per unusual bucket with a gauge of how many usual
+ * The Anomalies panel: what detection found in one measure of a chart, in a popover beside the
+ * chart, which the frame half opens (`showDetails()`). A header (the measure, the dates checked and
+ * the filters applied), the count as the one focal point, and a row per unusual bucket with a gauge of how many usual
  * swings it is from its expected value.
  *
  * A row opens its bucket's details: a back link to the list, the bucket with a pager through the
@@ -26,7 +26,7 @@ import {
 } from './contribution';
 import { LEAD_IN, type Grain } from './detect';
 import {
-  formatValue, grainWord, periodLabel, statusLabel, swingMultiple, type Findings, type ReportedBucket,
+  formatChange, formatValue, grainWord, periodLabel, statusLabel, swingMultiple, type Findings, type ReportedBucket,
 } from './findings';
 import type { Breakdown, PanelState, Sort } from './state';
 
@@ -380,7 +380,6 @@ const OVER: Record<Grain, string> = {
   day: 'day over day', week: 'week over week', month: 'month over month', quarter: 'quarter over quarter', year: 'year over year',
 };
 
-const signed = (value: number) => `${value < 0 ? '−' : '+'}${formatValue(Math.abs(value))}`;
 const valueName = (value: ValueChange) => value.value ?? 'No value';
 
 /** A share of the net change as words: "85% of the increase", or "2.3× the net increase". */
@@ -426,11 +425,11 @@ function valueBars (doc: Document, findings: Findings, contribution: FieldContri
       h(doc, 'span', { class: 'bar-name' }, valueName(value)),
       h(doc, 'span', { class: 'bar-track' },
         h(doc, 'span', { class: 'change-bar', style: `${value.delta < 0 ? 'right: 50%' : 'left: 50%'}; width: ${width}%` })),
-      h(doc, 'span', { class: 'bar-delta' }, signed(value.delta)));
+      h(doc, 'span', { class: 'bar-delta' }, formatChange(value.delta)));
     return tip(item, () => h(doc, 'table', { class: 'bar-tip' }, h(doc, 'caption', {}, valueName(value)), h(doc, 'tbody', {},
       h(doc, 'tr', {}, h(doc, 'th', {}, periodLabel(comparison.previousAt, findings.grain)), h(doc, 'td', {}, cell(value.previous))),
       h(doc, 'tr', {}, h(doc, 'th', {}, periodLabel(comparison.at, findings.grain)), h(doc, 'td', {}, cell(value.current))),
-      h(doc, 'tr', { class: 'rule' }, h(doc, 'th', {}, 'Change'), h(doc, 'td', {}, signed(value.delta))),
+      h(doc, 'tr', { class: 'rule' }, h(doc, 'th', {}, 'Change'), h(doc, 'td', {}, formatChange(value.delta))),
       h(doc, 'tr', {}, h(doc, 'th', {}, `Share of the ${change}`), h(doc, 'td', {}, shareCell(value.share))))));
   }));
 }

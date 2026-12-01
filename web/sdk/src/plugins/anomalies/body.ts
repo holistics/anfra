@@ -13,7 +13,9 @@ import { COMPONENT_STYLES, withTokenFallbacks } from '../inspect/components';
 import { TOKEN_STYLES, tokenize, type Lang } from '../inspect/model/highlight';
 import type { FieldGroup } from './breakdown';
 import type { Explanation } from './explain';
-import { formatValue, grainWord, periodLabel, swingMultiple } from './findings';
+import {
+  formatChange, formatValue, grainWord, periodLabel, swingMultiple,
+} from './findings';
 import { drawPanel } from './panel';
 
 const FG = 'var(--anfra-color-fg, oklch(0.201 0.022 301.1))';
@@ -113,7 +115,6 @@ function s (doc: Document, tag: string, attributes: Record<string, string | numb
   return element;
 }
 
-const signed = (value: number) => `${value < 0 ? '−' : '+'}${formatValue(Math.abs(value))}`;
 
 function legend (doc: Document, keys: [kind: string, color: string, label: string, value?: string][]): HTMLElement {
   return h(doc, 'div', { class: 'legend' }, ...keys.map(([kind, color, label, value]) => {
@@ -242,7 +243,7 @@ export function explainView (root: ShadowRoot, e: Explanation): void {
     calc(doc, [
       ['', 'Actual', formatValue(e.actual)],
       ['−', 'Expected value', formatValue(e.expected)],
-      ['=', 'Delta', signed(e.delta), 'result'],
+      ['=', 'Delta', formatChange(e.delta), 'result'],
       ['÷', 'Usual swing', formatValue(e.swing)],
       ['=', 'Usual swings off', `${swingMultiple(e.swings)}×`, 'result'],
     ]));

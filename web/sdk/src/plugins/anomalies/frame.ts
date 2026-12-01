@@ -38,7 +38,7 @@ import {
 } from './request';
 import { timeSeriesOf } from './series';
 import { explain } from './explain';
-import type { QueryData, FieldPickerInput } from './body';
+import type bodyExports from './body';
 import {
   comparisonOf, fieldCatalog, findField, type Comparison,
 } from './breakdown';
@@ -46,12 +46,7 @@ import type { PanelInput } from './panel';
 import { panelState, type Breakdown, type PanelState } from './state';
 
 /** What the frame body draws: the panel, and the modals it opens. */
-interface Body {
-  panel: (root: ShadowRoot, input: PanelInput) => () => void;
-  explainView: (root: ShadowRoot, explanation: NonNullable<ReturnType<typeof explain>>) => void;
-  queryView: (root: ShadowRoot, data: QueryData) => void;
-  fieldPicker: (root: ShadowRoot, input: FieldPickerInput) => void;
-}
+type Body = typeof bodyExports;
 
 /**
  * When a check ran, its rows and how long it took, as the Query & data modal says it: "Ran at 4:48
