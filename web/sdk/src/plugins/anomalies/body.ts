@@ -8,9 +8,9 @@
 // - "Break down by fields": the fields to break a change down by, the dataset's models as a folded
 //   tree with a search, and Clear, Cancel and Break down.
 // Framework-free DOM on the host's `--anfra-*` tokens; the charts are plain SVG.
-import { ICONS } from '@holistics/anfra-design/icons';
 import { COMPONENT_STYLES, withTokenFallbacks } from '../inspect/components';
-import { TOKEN_STYLES, tokenize, type Lang } from '../inspect/model/highlight';
+import { h, highlighted, icon } from '../inspect/view';
+import { TOKEN_STYLES } from '../shared/highlight';
 import type { FieldGroup } from './breakdown';
 import type { Explanation } from './explain';
 import {
@@ -101,15 +101,9 @@ pre { margin: 0; padding: 12px; font: var(--anfra-type-mono-label); line-height:
 /** anfra-design's class layer (buttons, tabs, inputs, badges), then the modals' own styles, each token falling back to the theme's. */
 const STYLESHEET = COMPONENT_STYLES + withTokenFallbacks(STYLES) + TOKEN_STYLES;
 
-function h (doc: Document, tag: string, attributes: Record<string, string> = {}, ...children: (Node | string | false | undefined)[]): HTMLElement {
-  const element = doc.createElement(tag);
-  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
-  for (const child of children) if (child !== false && child !== undefined) element.append(child);
-  return element;
-}
-
 const SVG = 'http://www.w3.org/2000/svg';
-function s (doc: Document, tag: string, attributes: Record<string, string | number>): SVGElement {
+/** An SVG element of the step charts, with its attributes. */
+function svgElement (doc: Document, tag: string, attributes: Record<string, string | number>): SVGElement {
   const element = doc.createElementNS(SVG, tag);
   for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, String(value));
   return element;
@@ -129,63 +123,64 @@ const ADVERB: Record<Explanation['grain'], string> = {
   day: 'daily', week: 'weekly', month: 'monthly', quarter: 'quarterly', year: 'yearly',
 };
 
-const W = 480;
-const H = 140;
+/** The step charts' drawing box, and the margin inside it. */
+const CHART_WIDTH = 480;
+const CHART_HEIGHT = 140;
 const PAD = 6;
 
 /** The Expected value step's chart: the series up to this bucket, the previous value and this one dotted, the expected value dashed. */
-function valuesChart (doc: Document, e: Explanation): HTMLElement {
-  const svg = s(doc, 'svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${e.measureLabel} up to ${periodLabel(e.at, e.grain)}` });
-  const all = [...e.values.map((v) => v.value), e.expected];
+function valuesChart (doc: Document, explanation: Explanation): HTMLElement {
+  const svg = svgElement(doc, 'svg', { viewBox: `0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`, role: 'img', 'aria-label': `${explanation.measureLabel} up to ${periodLabel(explanation.at, explanation.grain)}` });
+  const all = [...explanation.values.map((v) => v.value), explanation.expected];
   const low = Math.min(...all);
   const high = Math.max(...all);
-  const y = (value: number) => PAD + (1 - (value - low) / (high - low || 1)) * (H - 2 * PAD);
-  const x = (index: number) => PAD + (index / Math.max(1, e.values.length - 1)) * (W - 2 * PAD);
-  svg.append(s(doc, 'polyline', {
-    points: e.values.map((v, i) => `${x(i)},${y(v.value)}`).join(' '), fill: 'none', stroke: MUTED, 'stroke-width': 1.5,
+  const y = (value: number) => PAD + (1 - (value - low) / (high - low || 1)) * (CHART_HEIGHT - 2 * PAD);
+  const x = (index: number) => PAD + (index / Math.max(1, explanation.values.length - 1)) * (CHART_WIDTH - 2 * PAD);
+  svg.append(svgElement(doc, 'polyline', {
+    points: explanation.values.map((v, i) => `${x(i)},${y(v.value)}`).join(' '), fill: 'none', stroke: MUTED, 'stroke-width': 1.5,
   }));
-  const last = e.values.length - 1;
-  svg.append(s(doc, 'line', {
-    x1: x(Math.max(0, last - 1)), x2: x(last), y1: y(e.expected), y2: y(e.expected), stroke: FG, 'stroke-dasharray': '4 3', 'stroke-width': 1.5,
+  const last = explanation.values.length - 1;
+  svg.append(svgElement(doc, 'line', {
+    x1: x(Math.max(0, last - 1)), x2: x(last), y1: y(explanation.expected), y2: y(explanation.expected), stroke: FG, 'stroke-dasharray': '4 3', 'stroke-width': 1.5,
   }));
-  if (last >= 1) svg.append(s(doc, 'circle', { cx: x(last - 1), cy: y(e.previous), r: 5, fill: MUTED, stroke: 'var(--anfra-color-bg, #fff)', 'stroke-width': 2 }));
-  svg.append(s(doc, 'circle', { cx: x(last), cy: y(e.actual), r: 5, fill: DANGER, stroke: 'var(--anfra-color-bg, #fff)', 'stroke-width': 2 }));
-  const one = grainWord(e.grain);
-  return h(doc, 'div', { class: 'chart' }, h(doc, 'p', { class: 'chart-title' }, `${e.measureLabel} over time, up to this ${grainWord(e.grain)}`), svg as unknown as Node, legend(doc, [
-    ['dot', MUTED, `Previous ${one}`, formatValue(e.previous)],
-    ['dash', FG, 'Expected value', formatValue(e.expected)],
-    ['dot', DANGER, `This ${one}`, formatValue(e.actual)],
+  if (last >= 1) svg.append(svgElement(doc, 'circle', { cx: x(last - 1), cy: y(explanation.previous), r: 5, fill: MUTED, stroke: 'var(--anfra-color-bg, #fff)', 'stroke-width': 2 }));
+  svg.append(svgElement(doc, 'circle', { cx: x(last), cy: y(explanation.actual), r: 5, fill: DANGER, stroke: 'var(--anfra-color-bg, #fff)', 'stroke-width': 2 }));
+  const one = grainWord(explanation.grain);
+  return h(doc, 'div', { class: 'chart' }, h(doc, 'p', { class: 'chart-title' }, `${explanation.measureLabel} over time, up to this ${grainWord(explanation.grain)}`), svg as unknown as Node, legend(doc, [
+    ['dot', MUTED, `Previous ${one}`, formatValue(explanation.previous)],
+    ['dash', FG, 'Expected value', formatValue(explanation.expected)],
+    ['dot', DANGER, `This ${one}`, formatValue(explanation.actual)],
   ]));
 }
 
 /** The Expected range step's chart: each bucket's change, this one's in red, the average change, and ± k usual swings around it. */
-function changesChart (doc: Document, e: Explanation): HTMLElement {
-  const svg = s(doc, 'svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Each ${grainWord(e.grain)}'s change up to ${periodLabel(e.at, e.grain)}` });
-  const top = e.averageChange + e.k * e.swing;
-  const bottom = e.averageChange - e.k * e.swing;
-  const all = [...e.changes.map((c) => c.change), top, bottom, 0];
+function changesChart (doc: Document, explanation: Explanation): HTMLElement {
+  const svg = svgElement(doc, 'svg', { viewBox: `0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`, role: 'img', 'aria-label': `Each ${grainWord(explanation.grain)}'s change up to ${periodLabel(explanation.at, explanation.grain)}` });
+  const top = explanation.averageChange + explanation.k * explanation.swing;
+  const bottom = explanation.averageChange - explanation.k * explanation.swing;
+  const all = [...explanation.changes.map((c) => c.change), top, bottom, 0];
   const low = Math.min(...all);
   const high = Math.max(...all);
-  const y = (value: number) => PAD + (1 - (value - low) / (high - low || 1)) * (H - 2 * PAD);
-  const slot = (W - 2 * PAD) / Math.max(1, e.changes.length);
-  e.changes.forEach((c, i) => {
+  const y = (value: number) => PAD + (1 - (value - low) / (high - low || 1)) * (CHART_HEIGHT - 2 * PAD);
+  const slot = (CHART_WIDTH - 2 * PAD) / Math.max(1, explanation.changes.length);
+  explanation.changes.forEach((c, i) => {
     const y0 = y(0);
     const y1 = y(c.change);
-    svg.append(s(doc, 'rect', {
+    svg.append(svgElement(doc, 'rect', {
       x: PAD + i * slot + slot * 0.2, width: Math.max(1, slot * 0.6), y: Math.min(y0, y1), height: Math.max(1, Math.abs(y1 - y0)), rx: 1,
-      fill: i === e.changes.length - 1 ? DANGER : ACCENT, 'fill-opacity': i === e.changes.length - 1 ? 1 : 0.35,
+      fill: i === explanation.changes.length - 1 ? DANGER : ACCENT, 'fill-opacity': i === explanation.changes.length - 1 ? 1 : 0.35,
     }));
   });
-  const rule = (value: number, dashed: boolean) => s(doc, 'line', {
-    x1: PAD, x2: W - PAD, y1: y(value), y2: y(value), stroke: dashed ? MUTED : FG, 'stroke-width': 1, ...(dashed ? { 'stroke-dasharray': '4 3' } : {}),
+  const rule = (value: number, dashed: boolean) => svgElement(doc, 'line', {
+    x1: PAD, x2: CHART_WIDTH - PAD, y1: y(value), y2: y(value), stroke: dashed ? MUTED : FG, 'stroke-width': 1, ...(dashed ? { 'stroke-dasharray': '4 3' } : {}),
   });
-  svg.append(rule(e.averageChange, false), rule(top, true), rule(bottom, true));
-  const one = grainWord(e.grain);
-  return h(doc, 'div', { class: 'chart' }, h(doc, 'p', { class: 'chart-title' }, `Each ${grainWord(e.grain)}'s change, up to this ${grainWord(e.grain)}`), svg as unknown as Node, legend(doc, [
+  svg.append(rule(explanation.averageChange, false), rule(top, true), rule(bottom, true));
+  const one = grainWord(explanation.grain);
+  return h(doc, 'div', { class: 'chart' }, h(doc, 'p', { class: 'chart-title' }, `Each ${grainWord(explanation.grain)}'s change, up to this ${grainWord(explanation.grain)}`), svg as unknown as Node, legend(doc, [
     ['', ACCENT, `Each ${one}'s change`],
     ['', DANGER, `This ${one}'s change`],
     ['line', FG, 'Average change'],
-    ['dash', MUTED, `± ${e.k} usual swings`],
+    ['dash', MUTED, `± ${explanation.k} usual swings`],
   ]));
 }
 
@@ -196,13 +191,13 @@ function calc (doc: Document, rows: [op: string, label: string, value: string, k
 }
 
 /** "How this week was flagged": the three steps, the first selected. */
-export function explainView (root: ShadowRoot, e: Explanation): void {
+export function explainView (root: ShadowRoot, explanation: Explanation): void {
   const doc = root.ownerDocument;
-  const one = grainWord(e.grain);
-  const many = grainWord(e.grain, 2);
-  const m = e.measureLabel.toLowerCase();
-  const lower = e.nonNegative ? Math.max(0, e.lower) : e.lower;
-  const allowed = e.k * e.swing;
+  const one = grainWord(explanation.grain);
+  const many = grainWord(explanation.grain, 2);
+  const measure = explanation.measureLabel.toLowerCase();
+  const lower = explanation.nonNegative ? Math.max(0, explanation.lower) : explanation.lower;
+  const allowed = explanation.k * explanation.swing;
   const nav = h(doc, 'div', { class: 'cd-nav', role: 'tablist', 'aria-orientation': 'vertical' });
   const pane = h(doc, 'div', { class: 'cd-pane' });
   const items: { button: HTMLElement, panel: HTMLElement }[] = [];
@@ -222,35 +217,35 @@ export function explainView (root: ShadowRoot, e: Explanation): void {
     items.push({ button, panel });
   };
   step('Expected value', `Where this ${one} should land`,
-    h(doc, 'p', {}, `The previous ${one}'s ${m} plus the average ${ADVERB[e.grain]} change`),
+    h(doc, 'p', {}, `The previous ${one}'s ${measure} plus the average ${ADVERB[explanation.grain]} change`),
     calc(doc, [
-      ['', `Previous ${one}'s ${m}`, formatValue(e.previous)],
-      [e.averageChange < 0 ? '−' : '+', `Average ${ADVERB[e.grain]} change`, formatValue(Math.abs(e.averageChange))],
-      ['=', 'Expected value', formatValue(e.expected), 'result'],
+      ['', `Previous ${one}'s ${measure}`, formatValue(explanation.previous)],
+      [explanation.averageChange < 0 ? '−' : '+', `Average ${ADVERB[explanation.grain]} change`, formatValue(Math.abs(explanation.averageChange))],
+      ['=', 'Expected value', formatValue(explanation.expected), 'result'],
     ]),
-    valuesChart(doc, e));
+    valuesChart(doc, explanation));
   step('Expected range', `How far ${many} usually move`,
-    h(doc, 'p', {}, `The expected value ± ${e.k} usual swings. A usual swing (standard deviation) is how far ${many} usually land from the expected value.`),
+    h(doc, 'p', {}, `The expected value ± ${explanation.k} usual swings. A usual swing (standard deviation) is how far ${many} usually land from the expected value.`),
     calc(doc, [
-      ['', 'Usual swing', `± ${formatValue(e.swing)}`],
-      ['×', String(e.k), ''],
+      ['', 'Usual swing', `± ${formatValue(explanation.swing)}`],
+      ['×', String(explanation.k), ''],
       ['=', 'Allowed', `± ${formatValue(allowed)}`, 'result'],
-      ['', 'Expected range', `${formatValue(lower)} to ${formatValue(e.upper)}`, 'strong'],
+      ['', 'Expected range', `${formatValue(lower)} to ${formatValue(explanation.upper)}`, 'strong'],
     ]),
-    changesChart(doc, e));
+    changesChart(doc, explanation));
   step('Flag', `How far off this ${one} landed`,
-    h(doc, 'p', {}, `A usual ${one} is off by about ${formatValue(e.swing)} from expected. This ${one} was `, h(doc, 'b', {}, `${swingMultiple(e.swings)}×`), ' that'),
+    h(doc, 'p', {}, `A usual ${one} is off by about ${formatValue(explanation.swing)} from expected. This ${one} was `, h(doc, 'b', {}, `${swingMultiple(explanation.swings)}×`), ' that'),
     calc(doc, [
-      ['', 'Actual', formatValue(e.actual)],
-      ['−', 'Expected value', formatValue(e.expected)],
-      ['=', 'Delta', formatChange(e.delta), 'result'],
-      ['÷', 'Usual swing', formatValue(e.swing)],
-      ['=', 'Usual swings off', `${swingMultiple(e.swings)}×`, 'result'],
+      ['', 'Actual', formatValue(explanation.actual)],
+      ['−', 'Expected value', formatValue(explanation.expected)],
+      ['=', 'Delta', formatChange(explanation.delta), 'result'],
+      ['÷', 'Usual swing', formatValue(explanation.swing)],
+      ['=', 'Usual swings off', `${swingMultiple(explanation.swings)}×`, 'result'],
     ]));
   pick(0);
   root.append(
     h(doc, 'style', {}, STYLESHEET),
-    h(doc, 'p', { class: 'sub' }, `${e.measureLabel} · ${periodLabel(e.at, e.grain)}`),
+    h(doc, 'p', { class: 'sub' }, `${explanation.measureLabel} · ${periodLabel(explanation.at, explanation.grain)}`),
     h(doc, 'div', { class: 'cd' }, nav, pane),
   );
 }
@@ -268,20 +263,6 @@ export interface QueryData {
   label: (at: string) => string;
   /** When the check ran, its rows and how long it took: "Ran at 4:48 PM · 104 rows · 0.1 s". */
   ran: string;
-}
-
-/** An anfra-design icon (lucide's path data), drawn as the panel draws them. */
-function icon (doc: Document, name: 'copy' | 'check', size = 14): SVGElement {
-  const svg = s(doc, 'svg', {
-    viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
-  });
-  svg.append(s(doc, 'path', { d: ICONS[name] }));
-  return svg;
-}
-
-/** Code with its tokens coloured as the panel's code blocks colour them: text spans, never markup. */
-function codeView (doc: Document, code: string, lang: Lang): HTMLElement {
-  return h(doc, 'pre', { class: 'code' }, h(doc, 'code', {}, ...tokenize(code, lang).map((token) => (token.kind ? h(doc, 'span', { class: `tok-${token.kind}` }, token.text) : token.text))));
 }
 
 /**
@@ -326,8 +307,8 @@ export function queryView (root: ShadowRoot, data: QueryData): void {
   // Each tab: what it shows, and the code its copy button copies (none for the rows).
   const views: [string, () => Node, string | undefined][] = [
     ['Data', table, undefined],
-    ['AQL', () => codeView(doc, data.aql, 'aql'), data.aql],
-    ['SQL', () => (data.sql ? codeView(doc, data.sql, 'sql') : h(doc, 'p', { class: 'empty' }, "The server didn't return the SQL for this check")), data.sql],
+    ['AQL', () => highlighted(doc, data.aql, 'aql'), data.aql],
+    ['SQL', () => (data.sql ? highlighted(doc, data.sql, 'sql') : h(doc, 'p', { class: 'empty' }, "The server didn't return the SQL for this check")), data.sql],
   ];
   const copy = h(doc, 'button', { type: 'button', class: 'a-button copy', 'data-variant': 'ghost', 'data-size': 'icon-sm' }) as HTMLButtonElement;
   let shown = 0;

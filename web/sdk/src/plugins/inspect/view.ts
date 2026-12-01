@@ -8,7 +8,7 @@ import type { TabContext } from '../../host/contributions';
 import type { Panel } from '../../host/panel';
 import { LINEAGE_TAB } from './model/types';
 import type { QueryFilterSource } from './model/inputs';
-import { TOKEN_STYLES, tokenize, type Lang } from './model/highlight';
+import { TOKEN_STYLES, tokenize, type Lang } from '../shared/highlight';
 import { plural } from './model/format';
 import { LEVELS, TRUST_LEVELS, type Trust } from './model/trust';
 import { ICONS, type IconName } from '@holistics/anfra-design/icons';
