@@ -114,8 +114,12 @@ export function bucketEnd (time: number, grain: Grain): number {
   }
 }
 
-/** A bucket needs this many changes before it for a usual swing, the sample deviation of two: the series' opening buckets have too little history. */
-const LEAD_IN = 3;
+/**
+ * How many earlier buckets a bucket needs before it is judged, as the detect-anomaly skill says
+ * ("fewer than 6 earlier buckets" can't be decided). The skill's query gives a verdict from the 4th
+ * bucket, once two changes give a usual swing, but one swing from so few is too unsteady to judge by.
+ */
+export const LEAD_IN = 6;
 
 /** A row's bucket as the detection reads it, at its position in the series: the skill's verdict, and why there is none. */
 function bucketOf (row: SkillRow, position: number): Bucket {
@@ -127,12 +131,13 @@ function bucketOf (row: SkillRow, position: number): Bucket {
   }
   if (row.z !== null) bucket.z = row.z;
   if (row.actual === null) bucket.reason = 'missing';
+  else if (position < LEAD_IN) bucket.reason = 'history';
   else if (row.verdict === 'unusual' && row.z !== null) {
     bucket.verdict = 'unusual';
     bucket.direction = row.z > 0 ? 'above' : 'below';
   } else if (row.verdict === 'normal') bucket.verdict = 'normal';
   // Not assessed: too little history before it, or a baseline that never moved (its range is one value).
-  else if (position < LEAD_IN || row.expected === null || row.lower === null || row.upper === null) bucket.reason = 'history';
+  else if (row.expected === null || row.lower === null || row.upper === null) bucket.reason = 'history';
   else bucket.reason = row.lower === row.upper ? 'flat' : 'history';
   return bucket;
 }

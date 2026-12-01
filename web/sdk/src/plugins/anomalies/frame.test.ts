@@ -22,7 +22,8 @@ const weeks = (values: number[], from = 0) => values.map((value, at) => [weekAt(
 
 /**
  * What the skill's query answers for a series: `z` by week (normal elsewhere), a range around 100,
- * timestamps as the server writes them. Weeks before the 3rd are not assessed.
+ * timestamps as the server writes them. The query judges from the 4th week, though the plugin
+ * judges none before the 7th.
  */
 function skillAnswer (values: number[], z: Record<number, number> = {}) {
   return {
@@ -188,7 +189,7 @@ describe('query.anomalies', () => {
       ['Rebound', [{ week: weekAt(9) }]],
     ]);
     const band = query.annotations.find((annotation) => annotation.kind === 'series');
-    expect(band?.kind === 'series' && band.anchor.points.length).toBe(SPIKY.length - 3);
+    expect(band?.kind === 'series' && band.anchor.points.length).toBe(SPIKY.length - 6);
 
     await expect(anomalies().showDetails()).resolves.toBe(true);
     await flush();
@@ -208,7 +209,7 @@ describe('query.anomalies', () => {
   });
 
   it('draws the range only over the weeks the check judged, not the opening ones or one still in progress', async () => {
-    const values = [100, 101, 99, 100, 102];
+    const values = [100, 101, 99, 100, 102, 101, 99, 100];
     const { app, query, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks(values)], [() => {
       const answer = skillAnswer(values);
       // The opening weeks come back with a range all the same, as the skill's query writes them.
@@ -219,7 +220,7 @@ describe('query.anomalies', () => {
     await app.execute();
     await anomalies().detect();
     const band = query.annotations.find((annotation) => annotation.kind === 'series');
-    expect(band?.kind === 'series' && band.anchor.points.map((point) => point.at.week)).toEqual([weekAt(3), weekAt(4)]);
+    expect(band?.kind === 'series' && band.anchor.points.map((point) => point.at.week)).toEqual([weekAt(6), weekAt(7)]);
   });
 
   it('opens the panel beside the chart, only once a check has finished', async () => {
@@ -239,7 +240,7 @@ describe('query.anomalies', () => {
   });
 
   it('checks each new result again until cleared, then clears its annotations and closes the panel', async () => {
-    const calm = [100, 101, 100, 101, 100, 101];
+    const calm = [100, 101, 100, 101, 100, 101, 100, 101];
     const {
       app, query, anomalies,
     } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY), weeks(calm)], [() => skillAnswer(SPIKY, SPIKES), () => skillAnswer(calm)]);
@@ -276,11 +277,11 @@ describe('query.anomalies', () => {
   });
 
   describe('a query of several measures', () => {
-    // Orders jump in week 5; revenue in week 8, and returns in week 9.
-    const ORDERS = [10, 11, 10, 11, 10, 30, 11, 10, 11, 10, 11];
+    // Orders jump in week 6, the first one judged; revenue in week 8, and returns in week 9.
+    const ORDERS = [10, 11, 10, 11, 10, 11, 30, 11, 10, 11, 10];
     const several = () => frame([period, measure('revenue', 'Revenue'), measure('orders', 'Orders')], [
       weeks(SPIKY).map(([at, value], index) => [at, value, String(ORDERS[index])]),
-    ], [(request) => skillAnswerOf(request, { revenue: [SPIKY, SPIKES], orders: [ORDERS, { 5: 6.1 }] })]);
+    ], [(request) => skillAnswerOf(request, { revenue: [SPIKY, SPIKES], orders: [ORDERS, { 6: 6.1 }] })]);
 
     it('checks every measure in one query, each judged on its own, and sums them up', async () => {
       const {
@@ -297,7 +298,7 @@ describe('query.anomalies', () => {
         label: '3 unusual weeks',
         counts: { above: 2, below: 0, rebounds: 1 },
         unusual: [
-          { measure: 'orders', at: weekAt(5), value: '30' },
+          { measure: 'orders', at: weekAt(6), value: '30' },
           { measure: 'revenue', at: weekAt(8), value: '180' },
           { measure: 'revenue', at: weekAt(9), rebound: true },
         ],
@@ -343,12 +344,12 @@ describe('query.anomalies', () => {
       const { app, anomalies } = frame([period, measure('revenue', 'Revenue'), measure('orders', 'Orders')], [
         weeks(SPIKY).map(([at, value], index) => [at, value, String(ORDERS[index])]),
       ], [(request) => ({
-        ...skillAnswerOf(request, { revenue: [SPIKY, SPIKES], orders: [ORDERS, { 5: 6.1 }] }),
+        ...skillAnswerOf(request, { revenue: [SPIKY, SPIKES], orders: [ORDERS, { 6: 6.1 }] }),
         debug: { fromCache: false, executedAql: request.aql, executedSql: 'SELECT both' },
       })]);
       await app.execute();
       await anomalies().detect();
-      await anomalies().showDetails({ at: weekAt(5) });
+      await anomalies().showDetails({ at: weekAt(6) });
       await flush();
       press(panel(), '[data-key="query"]');
       await flush();
@@ -384,7 +385,7 @@ describe('query.anomalies', () => {
       expect(bands()).toEqual(['orders']);
       press(panel(), '.bucket');
       await flush();
-      expect(anomalies().selected).toMatchObject({ measure: 'orders', at: weekAt(5) });
+      expect(anomalies().selected).toMatchObject({ measure: 'orders', at: weekAt(6) });
 
       // A mark of revenue's: the panel shows revenue, at that week.
       await anomalies().showDetails({ at: weekAt(8) });
@@ -419,7 +420,7 @@ describe('query.anomalies', () => {
     expect(await anomalies().detect()).toMatchObject({ label: 'Not enough history', unjudged: 'history' });
     await anomalies().showDetails();
     await flush();
-    expect(panel()?.querySelector('.line')?.textContent).toContain('Detection needs at least 4 weeks in a row');
+    expect(panel()?.querySelector('.line')?.textContent).toContain('Detection needs at least 7 weeks in a row');
   });
 
   it('refuses before the query has run', async () => {
@@ -475,7 +476,7 @@ describe('query.anomalies', () => {
       await anomalies().showDetails();
       await flush();
       // The first 3 weeks have no range, so the chart is judged from the 4th.
-      expect(panel()?.querySelector('.notes p')?.textContent).toBe('Checked Revenue from 26 Jan 2026 onward. The weeks before it had too little history behind them.');
+      expect(panel()?.querySelector('.notes p')?.textContent).toBe('Checked Revenue from 16 Feb 2026 onward. The weeks before it had too little history behind them.');
       await anomalies().showDetails({ at: weekAt(8) });
       await flush();
       expect(panel()?.querySelector('.finding .sentence')?.textContent).toBe('Revenue increased from 101 to 180 between the week of 23 Feb 2026 and the week of 2 Mar 2026');

@@ -27,9 +27,9 @@ function rows (values: (number | null)[], z: Record<number, number> = {}, option
 
 describe('detectAnomalies', () => {
   it('takes the skill\'s verdicts, and the direction from the sign of its z score', () => {
-    const { buckets, unusual, counts } = detectAnomalies(rows([100, 110, 100, 110, 170, 100], { 4: 4.9 }), { grain: 'week' });
-    expect(buckets.map((bucket) => bucket.verdict)).toEqual(['not-assessed', 'not-assessed', 'not-assessed', 'normal', 'unusual', 'normal']);
-    expect(unusual.map((bucket) => [bucket.at, bucket.direction])).toEqual([[weekAt(4), 'above']]);
+    const { buckets, unusual, counts } = detectAnomalies(rows([100, 110, 100, 110, 100, 110, 100, 170, 100], { 7: 4.9 }), { grain: 'week' });
+    expect(buckets.map((bucket) => bucket.verdict)).toEqual([...Array(6).fill('not-assessed'), 'normal', 'unusual', 'normal']);
+    expect(unusual.map((bucket) => [bucket.at, bucket.direction])).toEqual([[weekAt(7), 'above']]);
     expect(counts).toEqual({
       above: 1, below: 0, rebounds: 0, assessed: 3,
     });
@@ -40,35 +40,43 @@ describe('detectAnomalies', () => {
     expect(buckets.map((bucket) => bucket.reason)).toEqual(['history', 'history', 'history']);
   });
 
+  it('judges no bucket with fewer than 6 earlier ones, as the skill says, whatever the query\'s verdict', () => {
+    // The skill's query gives a verdict from the 4th bucket; the 5th is unusual by it.
+    const { buckets, unusual } = detectAnomalies(rows([100, 100, 100, 100, 180, 100, 100], { 4: 5.6 }), { grain: 'week' });
+    expect(buckets.map((bucket) => bucket.reason)).toEqual([...Array(6).fill('history'), undefined]);
+    expect(buckets[6].verdict).toBe('normal');
+    expect(unusual).toEqual([]);
+  });
+
   it('reads a range of one value, after the opening buckets, as a series that never moved', () => {
-    const flat = [40, 40, 40, 40, 40].map((actual, at): SkillRow => ({
+    const flat = Array.from({ length: 8 }, () => 40).map((actual, at): SkillRow => ({
       bucket: weekAt(at), actual, expected: at ? 40 : null, lower: at ? 40 : null, upper: at ? 40 : null, z: null, verdict: 'not assessed',
     }));
     const detection = detectAnomalies(flat, { grain: 'week' });
-    expect(detection.buckets.map((bucket) => bucket.reason)).toEqual(['history', 'history', 'history', 'flat', 'flat']);
+    expect(detection.buckets.map((bucket) => bucket.reason)).toEqual([...Array(6).fill('history'), 'flat', 'flat']);
     expect(detection.unjudged).toBe('flat');
   });
 
   it('counts a swing back right after an unusual bucket as a rebound, not as above or below', () => {
-    const detection = detectAnomalies(rows([100, 100, 100, 100, 180, 100, 100], { 4: 5.6, 5: -3.8 }), { grain: 'week' });
+    const detection = detectAnomalies(rows([100, 100, 100, 100, 100, 100, 100, 180, 100, 100], { 7: 5.6, 8: -3.8 }), { grain: 'week' });
     expect(detection.unusual.map((bucket) => [bucket.direction, !!bucket.rebound])).toEqual([['above', false], ['below', true]]);
     expect(detection.counts).toMatchObject({ above: 1, below: 0, rebounds: 1 });
   });
 
   it('reports only the buckets the chart shows, but judges a rebound by the bucket before it off the chart', () => {
-    const series = rows([100, 100, 100, 100, 180, 100, 100, 100], { 4: 5.6, 5: -3.8 });
-    const fromWeek5 = START + 5 * WEEK;
-    const detection = detectAnomalies(series, { grain: 'week', inWindow: (time) => time >= fromWeek5 });
-    expect(detection.buckets.map((bucket) => bucket.at)).toEqual([weekAt(5), weekAt(6), weekAt(7)]);
-    expect(detection.unusual).toEqual([expect.objectContaining({ at: weekAt(5), rebound: true })]);
+    const series = rows([100, 100, 100, 100, 100, 100, 100, 180, 100, 100, 100], { 7: 5.6, 8: -3.8 });
+    const fromWeek8 = START + 8 * WEEK;
+    const detection = detectAnomalies(series, { grain: 'week', inWindow: (time) => time >= fromWeek8 });
+    expect(detection.buckets.map((bucket) => bucket.at)).toEqual([weekAt(8), weekAt(9), weekAt(10)]);
+    expect(detection.unusual).toEqual([expect.objectContaining({ at: weekAt(8), rebound: true })]);
     expect(detection.counts).toMatchObject({ above: 0, rebounds: 1, assessed: 3 });
   });
 
   it('leaves the series\' last bucket not assessed while it is still in progress', () => {
-    const series = rows([100, 100, 100, 100, 10], { 4: -6 });
-    const lastStart = START + 4 * WEEK;
-    expect(detectAnomalies(series, { grain: 'week', now: lastStart + 86_400_000 }).buckets[4]).toMatchObject({ verdict: 'not-assessed', reason: 'in-progress' });
-    expect(detectAnomalies(series, { grain: 'week', now: lastStart + 8 * 86_400_000 }).buckets[4].verdict).toBe('unusual');
+    const series = rows([100, 100, 100, 100, 100, 100, 100, 10], { 7: -6 });
+    const lastStart = START + 7 * WEEK;
+    expect(detectAnomalies(series, { grain: 'week', now: lastStart + 86_400_000 }).buckets[7]).toMatchObject({ verdict: 'not-assessed', reason: 'in-progress' });
+    expect(detectAnomalies(series, { grain: 'week', now: lastStart + 8 * 86_400_000 }).buckets[7].verdict).toBe('unusual');
   });
 
   it('gives a row with no value no verdict', () => {
@@ -105,9 +113,9 @@ describe('what a detection notes', () => {
   });
 
   it('names an early flag that widened every later range', () => {
-    const z = { 4: 5 };
+    const z = { 7: 5 };
     const series = rows(Array.from({ length: 14 }, () => 100), z);
-    expect(detectAnomalies(series, { grain: 'week' }).widenedBy).toBe(weekAt(4));
+    expect(detectAnomalies(series, { grain: 'week' }).widenedBy).toBe(weekAt(7));
     expect(detectAnomalies(rows(Array.from({ length: 14 }, () => 100), { 13: 5 }), { grain: 'week' }).widenedBy).toBeUndefined();
   });
 
@@ -119,7 +127,8 @@ describe('what a detection notes', () => {
 
   it('says why nothing was judged: too little history', () => {
     expect(detectAnomalies(rows([1, 2, 3]), { grain: 'week' }).unjudged).toBe('history');
-    expect(detectAnomalies(rows([100, 110, 100, 110]), { grain: 'week' }).unjudged).toBeUndefined();
+    expect(detectAnomalies(rows([100, 110, 100, 110, 100, 110]), { grain: 'week' }).unjudged).toBe('history');
+    expect(detectAnomalies(rows([100, 110, 100, 110, 100, 110, 100]), { grain: 'week' }).unjudged).toBeUndefined();
   });
 });
 
