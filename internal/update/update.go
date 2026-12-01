@@ -305,6 +305,12 @@ func checkSum(ctx context.Context, r *Release, sum string) error {
 		return clierr.Unreachablef(clierr.GitHub, err, "download %s's checksums: %v", r.Tag, err)
 	}
 	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound: // the release has no SHA256SUMS: refused below
+	default:
+		return clierr.Unreachablef(clierr.GitHub, nil, "download %s's checksums: GitHub returned %s", r.Tag, resp.Status)
+	}
 	if resp.StatusCode == http.StatusOK {
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if err != nil {
