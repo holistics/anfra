@@ -19,6 +19,9 @@ The public packages are `engine` and `shared/*` (`apperr`, `appstep`, `apptracin
 | `Ops()` | every command as an `apikit` op (`core.<command>`), to serve as it is |
 | `QueryOp`, `ShowOp`, … | refs to the ops a platform authorizes on, with their input types (`QueryRequestParams`, …), to mount them by |
 | `Describe()`, `Commands()`, `ErrorCodes()` | what there is, for a platform to publish and to test against |
+| `ReadAppDeclaration(ctx, inv, definition)` | what a Data App's definition declares, run in a sandbox ([app-declaration.md](app-declaration.md)) |
+
+`ReadAppDeclaration` is outside `Dispatch` on purpose, because it is not an op and nothing serves it: it takes a definition's bytes, which a managed repo has no file for, and a platform alone calls it. It refuses an `Invocation` as `Dispatch` does.
 
 The types (`Request`, `Response`, `Invocation`, `Repo`, `DataPerms`, …) are aliases of the internal ones, not wrappers: nothing converts between them, so nothing can drift.
 

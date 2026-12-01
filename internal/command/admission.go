@@ -20,20 +20,24 @@ var HostMistakes = []apperr.Code{errcode.DataPermsMissing, errcode.DataPermsUnen
 // is otherwise the handler's as it is, its canal-query client bound to its
 // tenant.
 var admission = apikit.Admission[CommandContext, CommandContext]{
-	Admit: func(_ context.Context, cc CommandContext) (CommandContext, error) {
-		if !cc.DataPerms.Decided() {
-			return CommandContext{}, ErrDataPermsMissing()
-		}
-		if _, local := cc.Repo.Local(); local && !cc.AllowLocalRepo {
-			return CommandContext{}, apperr.New(errcode.LocalRepoNotAllowed,
-				"repo "+cc.Repo.String()+" is a local directory, which this host does not allow: a platform serving "+
-					"managed repos builds them with ManagedRepo, and one that serves a directory sets AllowLocalRepo")
-		}
-		if cc.Clients.CanalQuery != nil {
-			cc.Clients.CanalQuery = cc.Clients.CanalQuery.ForTenant(cc.TenantID)
-		}
-		return cc, nil
-	},
+	Admit: Admit,
+}
+
+// Admit is admission as a function, for a caller that runs what a command runs on, outside
+// Dispatch: the invocation it may act on, or the refusal.
+func Admit(_ context.Context, cc CommandContext) (CommandContext, error) {
+	if !cc.DataPerms.Decided() {
+		return CommandContext{}, ErrDataPermsMissing()
+	}
+	if _, local := cc.Repo.Local(); local && !cc.AllowLocalRepo {
+		return CommandContext{}, apperr.New(errcode.LocalRepoNotAllowed,
+			"repo "+cc.Repo.String()+" is a local directory, which this host does not allow: a platform serving "+
+				"managed repos builds them with ManagedRepo, and one that serves a directory sets AllowLocalRepo")
+	}
+	if cc.Clients.CanalQuery != nil {
+		cc.Clients.CanalQuery = cc.Clients.CanalQuery.ForTenant(cc.TenantID)
+	}
+	return cc, nil
 }
 
 // ErrDataPermsMissing is the refusal of an invocation whose data permissions

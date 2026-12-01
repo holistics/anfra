@@ -14,7 +14,8 @@
 // Keeping the surface small is the point, not an accident. Everything the
 // engine knows how to do is reachable through Dispatch, and everything else
 // here exists only to build one call: connect to sidecars, open a repo, state
-// what the caller may see. If a symbol below is not needed for that, it should
+// what the caller may see. The one exception is ReadAppDeclaration, which is
+// not a command and nothing serves it. If a symbol below is not needed for that, it should
 // not be here — and if something in internal/ is needed and is not here, adding
 // it is a deliberate act rather than an import away.
 //
@@ -44,6 +45,7 @@ import (
 	"net/http"
 
 	"github.com/holistics/anfra/internal/app"
+	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/attribution"
 	"github.com/holistics/anfra/internal/command"
 	querycmd "github.com/holistics/anfra/internal/command/query"
@@ -467,4 +469,46 @@ func (f closerFunc) Close() error { return f() }
 // nothing runs until the host has said what the caller may see.
 func Dispatch(ctx context.Context, inv Invocation, req Request) (Response, error) {
 	return app.Dispatch(ctx, inv, req)
+}
+
+// AppDeclaration is what a Data App's definition declares: one declaration per app it creates,
+// as App.toJSON() returns it in a running page, and what kept it from being complete. A
+// permission decided on one with Problems should fail closed. See
+// docs/designs/app-declaration.md.
+type AppDeclaration = appdeclaration.Result
+
+// AppDeclarationProblem is something that may have kept an AppDeclaration from being complete.
+type AppDeclarationProblem = appdeclaration.Problem
+
+// AppDeclarationProblemKind is what kind of thing an AppDeclarationProblem is.
+type AppDeclarationProblemKind = appdeclaration.ProblemKind
+
+// The kinds of AppDeclarationProblem.
+const (
+	// AppScriptError: a script threw, and what it would have declared after that is missing.
+	AppScriptError = appdeclaration.ScriptError
+	// AppLimit: the run took too long or used too much memory, and was stopped.
+	AppLimit = appdeclaration.Limit
+	// AppNoApp: the definition creates no app.
+	AppNoApp = appdeclaration.NoApp
+)
+
+// ReadAppDeclaration runs a Data App definition and returns what its apps declare, against the
+// datasets of inv's repo.
+//
+// It takes the definition's bytes because a managed repo has no files in the engine: the
+// platform reads the blob at a revision. It runs the definition in a sandbox that reaches no
+// network or filesystem, and gets the datasets from anfra-node (show), so inv needs its Node
+// client. It refuses an Invocation as Dispatch does. A definition that declares less than it
+// should is an answer with Problems, not an error; an error means the run could not take place.
+func ReadAppDeclaration(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error) {
+	inv, err := command.Admit(ctx, inv)
+	if err != nil {
+		return AppDeclaration{}, err
+	}
+	datasets, err := appdeclaration.DatasetsOf(ctx, inv)
+	if err != nil {
+		return AppDeclaration{}, err
+	}
+	return appdeclaration.Read(ctx, definition, datasets)
 }

@@ -1,8 +1,8 @@
 # A Data App's declaration
 
-> Status: built. The `app.declaration` command, the `shared/declaration` package that runs a definition in a wasm sandbox, and the SDK entry it runs.
+> Status: built. `engine.ReadAppDeclaration`, the `internal/appdeclaration` package that runs a definition in a wasm sandbox, and the SDK entry it runs.
 
-A Data App's **declaration** is what it declares when its definition runs: its title and settings, its queries, controls and mappings. It is exactly what `App.toJSON()` returns in a running page, as plain data, with no state and no results. A platform needs it to decide things about an app before anyone opens it. Its first use is permissions: which datasets an app queries, and with what AQL.
+A Data App's **declaration** is what it declares when its definition runs: its title and settings, its queries, controls and mappings. It is exactly what `App.toJSON()` returns in a running page, as plain data, with no state and no results. A platform needs it to decide things about an app before anyone opens it. Its first use is permissions: which datasets an app queries, and with what AQL. Nothing in anfra serves it: it is a call a platform makes in Go, not a command, so the CLI, `anfra serve` and the MCP server have none.
 
 Listing apps doesn't need the declaration. `Catalog` keeps reading a definition's path and `<title>` only, and a caller asks for the declaration when it needs one.
 
@@ -46,54 +46,53 @@ The reader is `{ id: 0, name: '', email: '', role: '', timezone: 'UTC' }`, with 
 
 Timers, query results and clicks never happen. An app that adds or changes queries while a reader uses it declares only what it has at the start; a data explorer, for example, declares none.
 
-The definition's scripts and load events run under one time budget (2s), which QuickJS's compile and the SDK's setup before them don't count against, and under one memory cap (128 MiB for QuickJS's allocations, 256 MiB for the instance). Hitting either is a `limit` problem, and the answer keeps what was declared before it. A run costs about 30ms. The first in a process also compiles QuickJS, which takes about 400ms, so a CLI call pays it every time.
+The definition's scripts and load events run under one time budget (2s), which QuickJS's compile and the SDK's setup before them don't count against, and under one memory cap (128 MiB for QuickJS's allocations, 256 MiB for the instance). Hitting either is a `limit` problem, and the answer keeps what was declared before it. A run costs about 30ms. The first in a process also compiles QuickJS, which takes about 400ms, so a platform that doesn't keep the process alive pays it every time.
 
 ## The answer
 
 ```ts
-interface DeclarationResult {   // shared/declaration's DeclarationResult
+interface AppDeclaration {      // engine.AppDeclaration
   apps: AppJson[];          // App.toJSON(), one per app, in creation order
-  problems: DeclarationProblem[];
+  problems: AppDeclarationProblem[];
 }
 
-interface DeclarationProblem {
+interface AppDeclarationProblem {
   kind: 'script_error' | 'limit' | 'no_app';
   message: string;
   line?: number;            // 1-based, in the definition
 }
 ```
 
-A problem means the declaration may be partial. A caller deciding a permission on it should fail closed. The command's verdict is false when there are problems, so the CLI exits non-zero, and it still prints what it got.
+A problem means the declaration may be partial. A caller deciding a permission on it should fail closed: `Complete()` reports there are none.
 
-A missing file, a path outside `apps/` and an unavailable anfra-node are command errors, not problems.
+An Invocation the engine refuses (no `DataPerms`, a local repo not allowed) and an unavailable anfra-node are errors, not problems.
 
 `AppJson` drops what `toJSON()` drops: the app's `query.default` (cache and input defaults) isn't in it.
 
 ## Where it lives
 
 ```txt
-shared/declaration/                The run: Read, the wasm runtime, the embedded SDK entry (sdk.js). No repo I/O.
-internal/command/appdeclaration/   The app.declaration command: path → bytes, descriptors from show → Read.
-internal/repo/apps.go              AppFile, the confinement to apps/ that appserve and the command share.
-web/sdk/src/declaration/           The SDK entry the run evaluates: createSdk, the no-op backend, the stubs, the read.
+engine/                       ReadAppDeclaration, the public entry, and the aliases of its types.
+internal/appdeclaration/      The run: Read, the wasm runtime, the embedded SDK entry (sdk.js). DatasetsOf: the repo's datasets from show.
+web/sdk/src/declaration/      The SDK entry the run evaluates: createSdk, the no-op backend, the stubs, the read.
 ```
 
-`shared/declaration` sits outside `internal/` so that a platform embedding anfra can call it directly on a revision's file, without the file on disk:
+A platform calls the engine:
 
 ```go
-// Read runs a definition and returns what its apps declare.
-func Read(ctx context.Context, definition []byte, datasets map[string]DatasetDescriptor) (DeclarationResult, error)
+// ReadAppDeclaration runs a Data App definition and returns what its apps declare, against the datasets of inv's repo.
+func ReadAppDeclaration(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error)
 ```
 
-The command is `app.declaration`: `anfra app declaration <path>`, with the path relative to `apps/` and including its `.html` (`sales/dashboard.html`). It is confined the way appserve confines a path it serves, so no dot-entries and nothing outside `apps/`. It is read-only and idempotent, and like every core command it is served on the CLI, over HTTP and as an MCP tool. It needs anfra-node only for the descriptors, as `show` does.
+It takes bytes because a managed repo has no files in the engine: the platform reads the blob at a revision. It gets the datasets itself, from anfra-node's `show` on the Invocation's repo, so the Invocation needs its Node client. It is outside `Dispatch` on purpose, because it is not an op and nothing serves it, but it admits an Invocation as `Dispatch` does: undecided `DataPerms` and a local repo without `AllowLocalRepo` are refused.
 
 ## How it is built
 
-**QuickJS.** The wasm is QuickJS-NG's own WASI reactor build (`qjs-wasi-reactor.wasm` from its releases), which `github.com/aperturerobotics/go-quickjs-wasi-reactor` ships as a byte slice and nothing else. `shared/declaration` calls its C API through wazero directly: `JS_NewRuntime`, `JS_SetMemoryLimit`, `JS_NewContext`, `JS_Eval`, `JS_ExecutePendingJob`. The context has the language's built-ins and nothing of quickjs-libc, so no `std` or `os`, and no module loader, so every `import` fails. The instance gets a clock and nothing else from WASI: no preopened directory, arguments or environment.
+**QuickJS.** The wasm is QuickJS-NG's own WASI reactor build (`qjs-wasi-reactor.wasm` from its releases), which `github.com/aperturerobotics/go-quickjs-wasi-reactor` ships as a byte slice and nothing else. `internal/appdeclaration` calls its C API through wazero directly: `JS_NewRuntime`, `JS_SetMemoryLimit`, `JS_NewContext`, `JS_Eval`, `JS_ExecutePendingJob`. The context has the language's built-ins and nothing of quickjs-libc, so no `std` or `os`, and no module loader, so every `import` fails. The instance gets a clock and nothing else from WASI: no preopened directory, arguments or environment.
 
 `fastschema/qjs`, the first option, was rejected after a spike. It mounts the working directory into the sandbox and exposes `std` and `os`, and it applied neither its memory limit nor a time limit. goja wasn't needed.
 
-**The SDK entry.** `web/sdk/scripts/declaration.mjs` builds `web/sdk/src/declaration` as one classic script into `shared/declaration/sdk.js`, as part of the SDK's build. It is committed, so `go build` and the Go tests work alone. `make check` (web-static) fails when it is stale, as it does for the SDK's API types, so an SDK change is committed with its rebuilt entry. To rebuild it, run `pnpm build:sdk`.
+**The SDK entry.** `web/sdk/scripts/declaration.mjs` builds `web/sdk/src/declaration` as one classic script into `internal/appdeclaration/sdk.js`, as part of the SDK's build. It is committed, so `go build` and the Go tests work alone. `make check` (web-static) fails when it is stale, as it does for the SDK's API types, so an SDK change is committed with its rebuilt entry. To rebuild it, run `pnpm build:sdk`.
 
 The binary grows by about 5.8 MB: wazero, QuickJS's 1.5 MB of wasm and the 55 KB entry.
 
