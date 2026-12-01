@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/holistics/anfra/internal/home"
+	"github.com/holistics/anfra/internal/robustio"
 )
 
 // extractRuntime writes an embedded sidecar binary to anfra's folder, as
@@ -63,7 +64,7 @@ func writeOnce(path string, data []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp.Name(), path) //nolint:gosec // G703: anfra's own folder
+		err = robustio.Rename(tmp.Name(), path) // an antivirus may hold a new .exe for a moment
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name()) //nolint:gosec // G703: anfra's own folder
