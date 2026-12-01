@@ -4,6 +4,30 @@
  */
 
 export interface paths {
+    "/core.app.declaration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show what a Data App declares: its queries, filters and mappings, as its definition creates them
+         * @description Show what a Data App declares: its queries, filters and mappings, as its definition creates them.
+         *
+         *     It runs the definition's inline scripts in a sandbox, against the repo's datasets, as an anonymous reader whose queries never return, and returns each app's declaration as App.toJSON() returns it in a running page. External scripts aren't loaded, and timers, query results and clicks never happen, so an app that adds queries later declares only those it has at the start.
+         *
+         *     The declaration may be incomplete when a script throws, the run takes longer than 2s or uses too much memory, or the definition creates no app. Each of these is listed in problems, and makes the result invalid.
+         */
+        post: operations["core.app.declaration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/core.cache.clean": {
         parameters: {
             query?: never;
@@ -401,6 +425,31 @@ export interface components {
             };
             step: string;
             text: string;
+        };
+        DeclarationInput: {
+            /** @description the Data App's definition, relative to the repo's apps/ folder and with its .html, such as "sales/dashboard.html" */
+            path: string;
+        };
+        DeclarationProblem: {
+            /**
+             * @description "script_error": a script threw, and what it would have declared after that is missing. "limit": the run took too long or used too much memory, and was stopped. "no_app": the definition creates no app.
+             * @enum {string}
+             */
+            kind: "script_error" | "limit" | "no_app";
+            /**
+             * Format: int64
+             * @description the line in the definition the script threw from, when it is known
+             */
+            line?: number;
+            message: string;
+        };
+        DeclarationResult: {
+            /** @description each app the definition creates, in creation order, as its App.toJSON() returns it: its title and settings, queries, filters, date drills, and mappings */
+            apps: {
+                [key: string]: unknown;
+            }[];
+            /** @description what may have kept the declaration from being complete: a script that threw, a limit the run hit, or no app at all. Empty when the declaration is complete. */
+            problems: components["schemas"]["DeclarationProblem"][];
         };
         Diagram: {
             /** @description every card, in layer order */
@@ -1408,6 +1457,74 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "core.app.declaration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclarationInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeclarationResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarUnavailable"];
+                    };
+                };
+            };
+        };
+    };
     "core.cache.clean": {
         parameters: {
             query?: never;

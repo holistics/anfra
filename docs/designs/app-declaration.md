@@ -1,6 +1,6 @@
 # A Data App's declaration
 
-> Status: proposed, not built. The `app.declaration` command, the `shared/declaration` package that runs a definition in a wasm sandbox, and the SDK entry it runs.
+> Status: built. The `app.declaration` command, the `shared/declaration` package that runs a definition in a wasm sandbox, and the SDK entry it runs.
 
 A Data App's **declaration** is what it declares when its definition runs: its title and settings, its queries, controls and mappings. It is exactly what `App.toJSON()` returns in a running page, as plain data, with no state and no results. A platform needs it to decide things about an app before anyone opens it. Its first use is permissions: which datasets an app queries, and with what AQL.
 
@@ -16,7 +16,7 @@ Definitions are written by users, and a platform runs this on their behalf, so t
 - **Headless Chromium.** It is a sandbox, but too heavy to start for one CLI call, or for a platform's permission check.
 - **anfra-node.** It could host the run, but the SDK ships from this repo. Every SDK change would then need an anfra-node release, and then an embed bump, before the declaration matched it.
 
-anfra runs the definition in **QuickJS-ng compiled to WebAssembly, inside the Go binary, through wazero** (pure Go, no cgo). The script reaches only the host functions anfra gives it, so it has no network or filesystem by construction. Memory, run time and stack are capped. The SDK code it runs is built from `web/sdk` in the same build, so a declaration always matches the SDK of the anfra that read it.
+anfra runs the definition in **QuickJS-NG compiled to WebAssembly, inside the Go binary, through wazero** (pure Go, no cgo). The script reaches only what anfra gives it, so it has no network or filesystem by construction. Memory and run time are capped, and so is the stack, though not cleanly (see [Limits](#limits)). The SDK code it runs is built from `web/sdk` in the same build, so a declaration always matches the SDK of the anfra that read it.
 
 ## What the run sees
 
@@ -26,35 +26,37 @@ anfra runs the definition in **QuickJS-ng compiled to WebAssembly, inside the Go
 | Backend | The host runs `core.submitQuery`, and the other calls | A backend that runs nothing: `submitQuery` never settles, `fieldSuggestions` answers `[]` |
 | Datasets | The repo's descriptors | The same: the repo's real descriptors, from `show` |
 | Reader | The person viewing | A fixed neutral reader: no name, no permissions, no plugins |
-| `document`, `window` | A real DOM | Stubs whose lookups never return `null`: recursive Proxies, which unknown globals (a missing `echarts`) get too |
-| `Intl`, `AbortController`, `matchMedia`, `console`, `queueMicrotask` | The browser's | Minimal stand-ins |
+| `document`, `window` | A real DOM | `window` is the global, with its events. `document` has its events and `readyState`. Any other lookup is a value whose every property, call and `new` is another such value, and which reads as `''` or `0`: an element that is never `null`. An unknown global (a missing `echarts`) is one too. |
+| `Intl`, `AbortController`, `matchMedia`, `console`, `queueMicrotask` | The browser's | Minimal stand-ins. `console` prints nothing. |
 | Timers | Run | Recorded, never fired |
 | External `<script src>` | Fetched | Never fetched |
 
 Real descriptors matter because the SDK checks names when a definition declares. `createQuery` resolves its dataset, and a field-backed filter its field. An unknown one throws, as it would in a browser, and a `mapControl` type check behaves as it does live.
 
-Not fetching external scripts loses nothing the declaration needs. Definitions declare before they touch a CDN library, and the build-data-app skill teaches them to (basecoat loads with `defer`; `echarts` is guarded with `typeof`). A library that is missing throws only after the declaration is complete, and that throw is reported as a problem.
+Not fetching external scripts loses nothing the declaration needs. Definitions declare before they touch a CDN library, and the build-data-app skill teaches them to (basecoat loads with `defer`; `echarts` is guarded with `typeof`). A missing library reads as a stand-in, so code that calls it mostly runs through. What still throws, such as `JSON.parse` of an element's text, which reads as `''`, throws after the declaration is complete, and is reported as a problem.
+
+The reader is `{ id: 0, name: '', email: '', role: '', timezone: 'UTC' }`, with no permissions.
 
 ## The run
 
-1. Find the definition's scripts with an HTML parser, as a browser does. Inline classic scripts run first, in document order, then module scripts. A script with `src` is skipped.
-2. Run each one. A script that throws stops only itself, as in a browser, and becomes a `script_error` with its line in the definition.
-3. Drain microtasks. Fire `DOMContentLoaded` on the document and `load` on the window, once each. Drain microtasks again.
-4. Read `toJSON()` from every app the SDK created, in creation order.
+1. Find the definition's scripts with an HTML tokenizer, as a browser does. Inline classic scripts run first, in document order, then module scripts. A script with `src` is skipped, and so are a data block (`type="application/json"`), a `nomodule` script and a script in a `<template>`.
+2. Run each one, padded to its line so an error's stack names the line in the definition. A script that throws stops only itself, as in a browser, and becomes a `script_error` with that line. So does a module's rejection, and an event listener or a `queueMicrotask` callback that throws. An unhandled promise rejection is not reported.
+3. Drain microtasks after each script. Fire `DOMContentLoaded` on the document and the window, then `load` on the window, once each, draining microtasks after each.
+4. Read `toJSON()` from every app the SDK created, in creation order. It is read after every step too, so a run stopped by a limit answers what was declared before it.
 
 Timers, query results and clicks never happen. An app that adds or changes queries while a reader uses it declares only what it has at the start; a data explorer, for example, declares none.
 
-The whole run is under one time budget (about 2 s) and one memory cap. Hitting either is a `limit` problem, and the answer keeps what was declared before it.
+The definition's scripts and load events run under one time budget (2s), which QuickJS's compile and the SDK's setup before them don't count against, and under one memory cap (128 MiB for QuickJS's allocations, 256 MiB for the instance). Hitting either is a `limit` problem, and the answer keeps what was declared before it. A run costs about 30ms. The first in a process also compiles QuickJS, which takes about 400ms, so a CLI call pays it every time.
 
 ## The answer
 
 ```ts
-interface DeclarationResult {
+interface DeclarationResult {   // shared/declaration's DeclarationResult
   apps: AppJson[];          // App.toJSON(), one per app, in creation order
-  problems: Problem[];
+  problems: DeclarationProblem[];
 }
 
-interface Problem {
+interface DeclarationProblem {
   kind: 'script_error' | 'limit' | 'no_app';
   message: string;
   line?: number;            // 1-based, in the definition
@@ -70,8 +72,9 @@ A missing file, a path outside `apps/` and an unavailable anfra-node are command
 ## Where it lives
 
 ```txt
-shared/declaration/                The run: Read, the wasm runtime, the embedded SDK entry. No repo I/O.
+shared/declaration/                The run: Read, the wasm runtime, the embedded SDK entry (sdk.js). No repo I/O.
 internal/command/appdeclaration/   The app.declaration command: path → bytes, descriptors from show → Read.
+internal/repo/apps.go              AppFile, the confinement to apps/ that appserve and the command share.
 web/sdk/src/declaration/           The SDK entry the run evaluates: createSdk, the no-op backend, the stubs, the read.
 ```
 
@@ -79,13 +82,27 @@ web/sdk/src/declaration/           The SDK entry the run evaluates: createSdk, t
 
 ```go
 // Read runs a definition and returns what its apps declare.
-func Read(ctx context.Context, definition []byte, datasets map[string]DatasetDescriptor) (Result, error)
+func Read(ctx context.Context, definition []byte, datasets map[string]DatasetDescriptor) (DeclarationResult, error)
 ```
 
 The command is `app.declaration`: `anfra app declaration <path>`, with the path relative to `apps/` and including its `.html` (`sales/dashboard.html`). It is confined the way appserve confines a path it serves, so no dot-entries and nothing outside `apps/`. It is read-only and idempotent, and like every core command it is served on the CLI, over HTTP and as an MCP tool. It needs anfra-node only for the descriptors, as `show` does.
 
+## How it is built
+
+**QuickJS.** The wasm is QuickJS-NG's own WASI reactor build (`qjs-wasi-reactor.wasm` from its releases), which `github.com/aperturerobotics/go-quickjs-wasi-reactor` ships as a byte slice and nothing else. `shared/declaration` calls its C API through wazero directly: `JS_NewRuntime`, `JS_SetMemoryLimit`, `JS_NewContext`, `JS_Eval`, `JS_ExecutePendingJob`. The context has the language's built-ins and nothing of quickjs-libc, so no `std` or `os`, and no module loader, so every `import` fails. The instance gets a clock and nothing else from WASI: no preopened directory, arguments or environment.
+
+`fastschema/qjs`, the first option, was rejected after a spike. It mounts the working directory into the sandbox and exposes `std` and `os`, and it applied neither its memory limit nor a time limit. goja wasn't needed.
+
+**The SDK entry.** `web/sdk/scripts/declaration.mjs` builds `web/sdk/src/declaration` as one classic script into `shared/declaration/sdk.js`, as part of the SDK's build. It is committed, so `go build` and the Go tests work alone. `make check` (web-static) fails when it is stale, as it does for the SDK's API types, so an SDK change is committed with its rebuilt entry. To rebuild it, run `pnpm build:sdk`.
+
+The binary grows by about 5.8 MB: wazero, QuickJS's 1.5 MB of wasm and the 55 KB entry.
+
+## Limits
+
+- **The stack.** QuickJS-NG's wasm build has no stack check (it is compiled out under WASI), and it links a small stack below its static data. Recursion deeper than about 150 calls runs off the stack. Most often the wasm traps, which is a `limit`. Sometimes it first overwrites QuickJS's own data, and the run then fails in a way that is also reported as a `limit`. It stays inside the instance's memory, which nothing else shares. A QuickJS build of our own, linked with `--stack-first` and a larger stack, would fix it, at the cost of a wasi-sdk toolchain in the build.
+- **A declaration is what the definition chooses to declare here.** Code can tell the run from a browser, so a declaration is no proof of what the app does in a browser. A permission check on it decides for an honest definition. What the reader may query is still enforced where queries run.
+- **Stand-ins are truthy.** An element's `value` reads as `''`, but is an object, so `if (!value)` takes the other branch than in a browser.
+
 ## Open
 
-- **The QuickJS binding.** `fastschema/qjs` (QuickJS-ng on wazero, pre-1.0) or a thin wrapper of our own around a QuickJS-ng wasm build. The first spike measures startup per call, run time on the sample apps and the binary's size increase. goja is the fallback if the wasm is too costly. It has no ES modules, so the SDK entry must then stay a single classic script.
-- **How the SDK entry is built and embedded.** Either it is built by `make` like appserve's `dist`, or it is committed as a generated file so that `go build` alone works.
 - **Caching.** A declaration depends only on the definition's bytes, the descriptors and the anfra version. A platform can cache it per revision. The CLI doesn't cache.

@@ -1,0 +1,983 @@
+<!doctype html>
+<!--
+  Monster League balance room: one focused creature's win and pick rate across the year's patches,
+  its matchups by opposing type, how fast each region took it up, and the game's weekly activity.
+
+  Two layers:
+  - Design layer: the font and Basecoat links, the <style> block (an arena theme, dark and light),
+    the markup, and chartTheme().
+  - SDK wiring: everything in the last <script> that touches `app`, a query, a filter or a drill.
+-->
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Balance Room</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/index.css"
+    integrity="sha384-ZTIcl2CmY0wyM9ANOhomBco7rEUIlWztf6lGcLKCocKUrIgGCsfisuZyE+hadW8K" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/chakra-petch@5.2.7/700.css"
+    integrity="sha384-4gibFCbbUJ7bAnAH7wamnb6CjpvbPKIB03HFLYkVO0MaRqyLRjl4OBWAEbZm9jVr" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/basecoat-css@1.0.2/dist/basecoat.cdn.min.css"
+    integrity="sha384-XWKdrxzE2X33lI8Q03C9fIbqdLWV11whVNycR2/3bMNJY73EEQOa7rmN+SeiSCor" crossorigin="anonymous">
+  <script src="https://cdn.jsdelivr.net/npm/basecoat-css@1.0.2/dist/js/all.min.js"
+    integrity="sha384-rD2ZCuReXV7nIneJcn1lsTn6yOv87YARLQyUsemVAxrYYHdy5hcAW8XZEQxx87Dj" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"
+    integrity="sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD" crossorigin="anonymous"></script>
+  <style>
+    /* Arena theme. Light is the daytime stadium; dark (the OS setting) is the night arena. */
+    :root {
+      --background: #f3f1ec;
+      --foreground: #1a1c2c;
+      --card: #ffffff;
+      --card-foreground: #1a1c2c;
+      --popover: #ffffff;
+      --popover-foreground: #1a1c2c;
+      --primary: #c2830f;
+      --primary-foreground: #ffffff;
+      --secondary: #ebe8e1;
+      --secondary-foreground: #3a3d52;
+      --muted: #ebe8e1;
+      --muted-foreground: #5f6378;
+      --accent: #f6ead0;
+      --accent-foreground: #1a1c2c;
+      --border: rgba(26, 28, 44, 0.12);
+      --input: rgba(26, 28, 44, 0.2);
+      --ring: #c2830f;
+      --radius: 0.5rem;
+      --glow: rgba(194, 131, 15, 0.14);
+      --row-selected: #f6ead0;
+      --chart-text: #5f6378;
+      --chart-grid: #e4e1da;
+      --win: #1f9a6b;
+      --loss: #d4524a;
+      --pick: #5f6378;
+      --region-1: #c2830f; --region-2: #3d7bd9; --region-3: #1f9aa6; --region-4: #d4527a; --region-5: #7d7785;
+    }
+    .dark {
+      --background: #0b0d18;
+      --foreground: #e9ebf7;
+      --card: #141728;
+      --card-foreground: #e9ebf7;
+      --popover: #1b1f33;
+      --popover-foreground: #e9ebf7;
+      --primary: #f5b83d;
+      --primary-foreground: #0b0d18;
+      --secondary: #1f2338;
+      --secondary-foreground: #c9cce0;
+      --muted: #1f2338;
+      --muted-foreground: #8d92b0;
+      --accent: #2a2a3a;
+      --accent-foreground: #e9ebf7;
+      --border: rgba(255, 255, 255, 0.08);
+      --input: rgba(255, 255, 255, 0.14);
+      --ring: #f5b83d;
+      --glow: rgba(245, 184, 61, 0.12);
+      --row-selected: #2b2618;
+      --chart-text: #8d92b0;
+      --chart-grid: #232741;
+      --win: #4cd39b;
+      --loss: #ff7a6e;
+      --pick: #a3a8c6;
+      --region-1: #f5b83d; --region-2: #7aa8f2; --region-3: #4cc3cf; --region-4: #f07ea0; --region-5: #a39dab;
+    }
+
+    body {
+      font: 14px/20px "Inter Variable", Inter, system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      color: var(--foreground);
+      background:
+        radial-gradient(1200px 400px at 50% -120px, var(--glow), transparent 70%),
+        var(--background);
+      margin: 0; padding: 24px; max-width: 1360px; margin-inline: auto;
+    }
+    .display { font-family: "Chakra Petch", "Inter Variable", system-ui, sans-serif; font-weight: 700;
+               letter-spacing: 0.02em; text-transform: uppercase; }
+    .caption { font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
+    .btn, .input { height: 32px; font-size: 14px; }
+    .card { border-radius: 12px; box-shadow: none; position: relative; gap: 12px; padding-block: 16px; }
+    .card > header { padding-inline: 16px; display: flex; align-items: baseline; gap: 12px; }
+    .card > section { padding-inline: 16px; }
+    .card h2 { font-family: "Chakra Petch", system-ui, sans-serif; font-weight: 700; font-size: 14px;
+               line-height: 20px; letter-spacing: 0.06em; text-transform: uppercase; margin: 0; }
+    .card header .caption { margin-left: auto; text-align: right; }
+
+    /* Header: title and the three tiles. */
+    .masthead { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
+    .masthead .kicker { color: var(--primary); font-size: 12px; letter-spacing: 0.2em; }
+    .masthead h1 { font-size: 20px; line-height: 28px; margin: 0; }
+    .kpis { display: flex; gap: 12px; margin-left: auto; flex-wrap: wrap; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+           padding: 8px 16px; min-width: 140px; position: relative; }
+    .kpi .value { font-family: "Chakra Petch", system-ui, sans-serif; font-weight: 700; font-size: 20px; line-height: 28px; }
+
+    /* Filter bar: a row, and combobox dropdowns may overflow it. */
+    .card.filters { flex-direction: row; flex-wrap: wrap; gap: 16px; align-items: flex-end;
+                    justify-content: flex-start; padding: 12px 16px; margin-bottom: 16px; overflow: visible; }
+    .field-group { display: flex; flex-direction: column; gap: 8px; }
+    .field-group > label, .field-group > .caption { font-weight: 500; }
+    .spacer { flex: 1; }
+
+    /* Layout: the board on the left, the focus on the right. */
+    .arena { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .focus { display: grid; gap: 16px; }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 1100px) { .arena { grid-template-columns: 1fr; } }
+    @media (max-width: 760px) { .pair { grid-template-columns: 1fr; } body { padding: 16px; } }
+    .chart { height: 280px; }
+    .chart.tall { height: 300px; }
+
+    /* Roster board. */
+    .board-head, .board-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) 96px 56px;
+                              gap: 10px; align-items: center; padding: 6px 16px; }
+    .board-head { position: sticky; top: 0; background: var(--card); z-index: 1;
+                  border-bottom: 1px solid var(--border); }
+    .board-head button { all: unset; cursor: pointer; font-size: 12px; color: var(--muted-foreground);
+                         text-align: right; }
+    .board-head button:first-child { text-align: left; }
+    .board-head button[aria-sort] { color: var(--foreground); }
+    .board-head button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+    .board { max-height: 780px; overflow-y: auto; }
+    .board-search { padding: 0 16px 8px; }
+    .board-search .input { width: 100%; }
+    .board-none { padding: 24px 16px; text-align: center; color: var(--muted-foreground); }
+    .board-row { cursor: pointer; border-left: 3px solid transparent; }
+    .board-row[hidden] { display: none; }
+    .board-row:hover { background: var(--accent); }
+    .board-row[aria-selected="true"] { background: var(--row-selected); border-left-color: var(--primary); }
+    .board-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+    .icon { width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center; }
+    .icon svg { width: 26px; height: 26px; }
+    .who { min-width: 0; }
+    .who .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .who .meta { font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
+    .rarity-legendary { color: var(--primary); }
+    .wr { display: grid; gap: 2px; text-align: right; font-size: 12px; line-height: 16px; }
+    .wr .track { height: 6px; border-radius: 3px; background: var(--secondary); position: relative; overflow: hidden; }
+    .wr .track::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--muted-foreground); }
+    .wr .fill { position: absolute; top: 0; bottom: 0; }
+    .pr { text-align: right; font-size: 12px; color: var(--muted-foreground); }
+
+    /* Focus header. */
+    .hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; }
+    .hero .icon { width: 72px; height: 72px; border-radius: 16px; }
+    .hero .icon svg { width: 52px; height: 52px; }
+    .hero .title { font-size: 20px; line-height: 28px; }
+    .blurb { color: var(--muted-foreground); margin-top: 2px; text-wrap: pretty; }
+    .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+    .stats { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 16px; }
+    .stats th, .stats td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--border); }
+    .stats th:first-child, .stats td:first-child { text-align: left; }
+    .stats th { color: var(--muted-foreground); font-weight: 500; }
+    .stats td.changed-up { color: var(--win); font-weight: 600; }
+    .stats td.changed-down { color: var(--loss); font-weight: 600; }
+
+    .status { position: absolute; inset: 52px 16px 16px; display: none; align-items: center;
+              justify-content: center; background: color-mix(in oklab, var(--card) 85%, transparent); z-index: 2; }
+    .status.visible { display: flex; }
+    .status > * { width: 100%; }
+    .status .skeleton { height: 100%; min-height: 40px; border-radius: 10px; }
+    .status .empty { text-align: center; color: var(--muted-foreground); }
+    .kpi .status { inset: 0; border-radius: 12px; }
+
+    .timeline { display: flex; gap: 8px; flex-wrap: wrap; }
+    .timeline .patch { flex: 1 1 200px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+    .timeline .patch .display { color: var(--primary); }
+    footer.credits { margin-top: 24px; }
+    footer.credits a { color: inherit; }
+  </style>
+</head>
+<body>
+  <main data-anfra-container="page" data-anfra-label="Balance Room">
+    <div class="masthead" data-anfra-container="header" data-anfra-label="Header">
+      <div>
+        <div class="kicker display">Monster League</div>
+        <h1 class="display">Balance Room</h1>
+        <div class="caption">3v3 battles, Oct 2025 to Sep 2026</div>
+      </div>
+      <div class="kpis">
+        <div class="kpi" data-anfra-block="kpi-battles" data-anfra-label="Battles" data-anfra-query="kpis">
+          <div class="caption">Battles</div><div class="value" id="kpi-battles">–</div>
+          <div class="status" id="kpi-battles-status"></div>
+        </div>
+        <div class="kpi" data-anfra-block="kpi-players" data-anfra-label="Active players" data-anfra-query="kpis">
+          <div class="caption">Active players</div><div class="value" id="kpi-players">–</div>
+          <div class="status" id="kpi-players-status"></div>
+        </div>
+        <div class="kpi" data-anfra-block="kpi-duration" data-anfra-label="Average battle" data-anfra-query="kpis">
+          <div class="caption">Average battle</div><div class="value" id="kpi-duration">–</div>
+          <div class="status" id="kpi-duration-status"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card filters" data-anfra-container="controls" data-anfra-label="Controls">
+      <div class="field-group" data-anfra-block="patch-picker" data-anfra-label="Patch" data-anfra-control="patch">
+        <label for="patch-input">Patch</label>
+        <div id="patch-combobox" class="combobox" style="width: 220px" data-auto-highlight="true">
+          <input id="patch-input" type="text" role="combobox" placeholder="All patches" autocomplete="off"
+                 autocorrect="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="patch-listbox">
+          <div id="patch-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="patch-listbox" aria-orientation="vertical" aria-multiselectable="true"
+                 data-empty="No patches found."></div>
+          </div>
+          <input type="hidden" name="patch" value="[]">
+        </div>
+      </div>
+      <div class="field-group" data-anfra-block="region-picker" data-anfra-label="Region" data-anfra-control="region">
+        <label for="region-input">Region</label>
+        <div id="region-combobox" class="combobox" style="width: 260px" data-auto-highlight="true">
+          <input id="region-input" type="text" role="combobox" placeholder="All regions" autocomplete="off"
+                 autocorrect="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="region-listbox">
+          <div id="region-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="region-listbox" aria-orientation="vertical" aria-multiselectable="true"
+                 data-empty="No regions found."></div>
+          </div>
+          <input type="hidden" name="region" value="[]">
+        </div>
+      </div>
+      <div class="field-group" data-anfra-block="grain-picker" data-anfra-label="Grain" data-anfra-control="grain">
+        <span class="caption">Trend grain</span>
+        <div class="button-group" role="group" aria-label="Trend grain">
+          <button class="btn" data-variant="secondary" type="button" data-grain="week" aria-pressed="true">Week</button>
+          <button class="btn" data-variant="outline" type="button" data-grain="month" aria-pressed="false">Month</button>
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <div class="caption" style="max-width: 320px">
+        Patch and region narrow the board, matchups and tiles. The trends always span the year, with patches marked.
+      </div>
+    </div>
+
+    <div class="arena" data-anfra-container="arena" data-anfra-label="Arena">
+      <section class="card" data-anfra-block="roster" data-anfra-label="Creature board" style="padding-bottom: 0">
+        <header>
+          <h2>Creature board</h2>
+          <span class="caption" id="roster-count"></span>
+        </header>
+        <div class="board-search">
+          <input id="board-search" class="input" type="search" placeholder="Search by name, type or rarity"
+                 aria-label="Search creatures" aria-controls="board" autocomplete="off" spellcheck="false">
+        </div>
+        <div>
+          <div class="board-head" role="row">
+            <button type="button" data-sort="creature">Creature</button>
+            <span></span>
+            <button type="button" data-sort="win_rate" aria-sort="descending">Win rate ▾</button>
+            <button type="button" data-sort="pick_rate">Pick</button>
+          </div>
+          <div class="board" id="board" role="listbox" aria-label="Creatures" data-anfra-query="roster"></div>
+          <div class="board-none" id="board-none" hidden>No creature matches that search.</div>
+        </div>
+        <div class="status" id="roster-status"></div>
+      </section>
+
+      <div class="focus" data-anfra-container="focus" data-anfra-label="Focused creature">
+        <section class="card" data-anfra-block="profile" data-anfra-label="Profile and stats by patch">
+          <section class="hero">
+            <div class="icon" id="hero-icon"></div>
+            <div>
+              <div class="title display" id="hero-name">Pick a creature</div>
+              <div class="blurb" id="hero-blurb"></div>
+              <div class="badges" id="hero-badges"></div>
+            </div>
+          </section>
+          <section>
+            <table class="stats" data-anfra-query="profile">
+              <thead><tr><th>Patch</th><th>HP</th><th>Attack</th><th>Defense</th><th>Speed</th><th>Total</th></tr></thead>
+              <tbody id="profile-body"></tbody>
+            </table>
+            <div class="caption" style="margin-top: 6px">Stats as they stood in each patch; a change from the patch before is coloured.</div>
+          </section>
+          <div class="status" id="profile-status"></div>
+        </section>
+
+        <section class="card" data-anfra-block="meta" data-anfra-label="Win and pick rate over time">
+          <header>
+            <h2>Win rate and pick rate</h2>
+            <span class="caption">Pick rate: share of teams that fielded it</span>
+          </header>
+          <section><div id="meta" class="chart tall" data-anfra-query="meta patches"></div></section>
+          <div class="status" id="meta-status"></div>
+        </section>
+
+        <div class="pair" data-anfra-container="pair" data-anfra-label="Matchups and regions">
+          <section class="card" data-anfra-block="matchups" data-anfra-label="Matchups by opposing type">
+            <header>
+              <h2>Matchups</h2>
+              <span class="caption">Win rate against each opposing type</span>
+            </header>
+            <section><div id="matchups" class="chart" data-anfra-query="matchups types"></div></section>
+            <div class="status" id="matchups-status"></div>
+          </section>
+          <section class="card" data-anfra-block="regions" data-anfra-label="Pick rate by region">
+            <header>
+              <h2>Regions</h2>
+              <span class="caption">Monthly pick rate, every region</span>
+            </header>
+            <section><div id="regions" class="chart" data-anfra-query="regions"></div></section>
+            <div class="status" id="regions-status"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <section class="card" style="margin-top: 16px" data-anfra-block="activity" data-anfra-label="Game activity">
+      <header>
+        <h2>Game activity</h2>
+        <span class="caption">Battles (bars) and players who battled (line), whole game</span>
+      </header>
+      <section><div id="activity" class="chart" data-anfra-query="activity patches"></div></section>
+      <section><div class="timeline" id="timeline" data-anfra-query="patches"></div></section>
+      <div class="status" id="activity-status"></div>
+    </section>
+
+    <footer class="credits caption" id="credits"></footer>
+  </main>
+
+  <script>
+    // ---- Design layer: follow the OS light/dark setting (no storage: the frame is sandboxed). ----
+    const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => document.documentElement.classList.toggle('dark', darkQuery.matches);
+    applyTheme();
+
+    function chartTheme () {
+      const css = getComputedStyle(document.documentElement);
+      const get = (name) => css.getPropertyValue(name).trim();
+      return {
+        text: get('--chart-text'), grid: get('--chart-grid'), primary: get('--primary'),
+        win: get('--win'), loss: get('--loss'), pick: get('--pick'), card: get('--card'),
+        regions: [1, 2, 3, 4, 5].map((n) => get(`--region-${n}`)),
+      };
+    }
+
+    // ---- SDK wiring ----
+    const DS = 'monsterleague';
+    const app = Anfra.createApp({ title: 'Balance Room' });
+
+    // Counts are written as their metrics' definitions (battle_count, active_players, pick_count)
+    // rather than by name: a count of one model's field is what "View underlying data" can list
+    // the rows of; a dataset metric gets no entry.
+    const kpis = app.createQuery('kpis', { dataset: DS, aql: `
+      explore {
+        measures {
+          battles: count_distinct(ml_battle_picks.battle_id),
+          players: count_distinct(ml_battle_picks.player_id),
+          avg_duration: avg(ml_battles.duration_seconds)
+        }
+      }` });
+
+    const roster = app.createQuery('roster', { dataset: DS, aql: `
+      explore {
+        dimensions {
+          creature: ml_creatures.name,
+          type: ml_types.name,
+          color: ml_types.color_hex,
+          rarity: ml_creatures.rarity,
+          description: ml_creatures.description,
+          icon: ml_creatures.icon_svg,
+          author: ml_creatures.icon_author
+        }
+        measures { pick_rate: pick_rate, win_rate: win_rate, picks: count(ml_battle_picks.id) }
+        sorts { win_rate desc }
+      }` });
+
+    const meta = app.createQuery('meta', { dataset: DS, aql: `
+      explore {
+        dimensions { period: ml_battles.started_at | week() }
+        measures { win_rate: win_rate, pick_rate: pick_rate }
+        sorts { period asc }
+      }` });
+
+    const matchups = app.createQuery('matchups', { dataset: DS, aql: `
+      explore {
+        dimensions { opponent: ml_opposing_picks.opponent_type }
+        measures { win_rate: matchup_win_rate }
+        sorts { win_rate desc }
+      }` });
+
+    const regions = app.createQuery('regions', { dataset: DS, aql: `
+      explore {
+        dimensions { period: ml_battles.started_at | month(), region: ml_battles.region }
+        measures { pick_rate: pick_rate }
+        sorts { period asc }
+      }` });
+
+    const profile = app.createQuery('profile', { dataset: DS, aql: `
+      explore {
+        dimensions {
+          patch: ml_creature_stats_by_patch.patch_version,
+          hp: ml_creature_stats_by_patch.hp,
+          attack: ml_creature_stats_by_patch.attack,
+          defense: ml_creature_stats_by_patch.defense,
+          speed: ml_creature_stats_by_patch.speed,
+          total: ml_creature_stats_by_patch.stat_total
+        }
+        sorts { patch asc }
+      }` });
+
+    const activity = app.createQuery('activity', { dataset: DS, aql: `
+      explore {
+        dimensions { period: ml_battles.started_at | week() }
+        measures { players: count_distinct(ml_battle_picks.player_id), battles: count_distinct(ml_battle_picks.battle_id) }
+        sorts { period asc }
+      }` });
+
+    const patches = app.createQuery('patches', { dataset: DS, aql: `
+      explore {
+        dimensions { version: ml_patches.version, released_at: ml_patches.released_at, notes: ml_patches.notes }
+        sorts { version asc }
+      }` });
+
+    const types = app.createQuery('types', { dataset: DS, aql: `
+      explore { dimensions { name: ml_types.name, color: ml_types.color_hex } }` });
+
+    const patch = app.createFilter('patch', { dataset: DS, field: 'ml_patches.version', label: 'Patch' });
+    const region = app.createFilter('region', { dataset: DS, field: 'ml_battles.region', label: 'Region' });
+    const grain = app.createDateDrill('grain', { default: 'week' });
+
+    for (const q of [kpis, roster, matchups]) app.mapControl(patch, q, { field: 'ml_patches.version' });
+    for (const q of [kpis, roster, meta, matchups, activity]) app.mapControl(region, q, { field: 'ml_battles.region' });
+    for (const q of [meta, activity]) app.mapControl(grain, q, { field: 'ml_battles.started_at' });
+    for (const q of [meta, matchups, regions, profile]) app.mapCrossFilter(roster, q);
+
+    // ---- Rendering ----
+    const pct = new Intl.NumberFormat(undefined, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const count = new Intl.NumberFormat();
+    const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
+    const num = (v) => (v === null || v === undefined ? null : Number(v));
+    const toMs = (v) => {
+      const s = String(v).replace(' ', 'T');
+      return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+    };
+    const dayLabel = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+    const charts = {
+      meta: echarts.init(document.getElementById('meta')),
+      matchups: echarts.init(document.getElementById('matchups')),
+      regions: echarts.init(document.getElementById('regions')),
+      activity: echarts.init(document.getElementById('activity')),
+    };
+    const logged = new Set();
+    const drawn = new Map(); // chart name -> the result object it was last built from
+
+    function logFirstResult (query) {
+      if (query.state !== 'success' || logged.has(query.name)) return;
+      logged.add(query.name);
+      console.log(query.name, 'columns', query.result.columns, 'first row', query.result.rows[0],
+        'executed AQL', query.result.debug?.executedAql);
+    }
+
+    function renderStatus (query, elementId, emptyText) {
+      const el = document.getElementById(elementId);
+      el.replaceChildren();
+      if (query.state === 'executing' && !query.result) {
+        el.append(Object.assign(document.createElement('div'), { className: 'skeleton' }));
+      } else if (query.state === 'error') {
+        const alert = Object.assign(document.createElement('div'), { className: 'alert' });
+        alert.dataset.variant = 'destructive';
+        const title = document.createElement('h2');
+        title.textContent = "Couldn't load this";
+        const detail = document.createElement('section');
+        detail.textContent = query.error.message;
+        alert.append(title, detail);
+        el.append(alert);
+      } else if (query.state === 'success' && query.result.rows.length === 0) {
+        el.append(Object.assign(document.createElement('div'), { className: 'empty', textContent: emptyText }));
+      }
+      el.classList.toggle('visible', el.childElementCount > 0);
+    }
+
+    // Icons are stored as SVG text of paths only. Rebuild them from their path data rather than
+    // inserting the text as HTML.
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const iconCache = new Map();
+    function iconElement (svgText, color) {
+      if (!iconCache.has(svgText)) {
+        const doc = new DOMParser().parseFromString(svgText || '', 'image/svg+xml');
+        iconCache.set(svgText, [...doc.querySelectorAll('path')].map((p) => p.getAttribute('d')).filter(Boolean));
+      }
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 512 512');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('fill', color);
+      for (const d of iconCache.get(svgText)) {
+        const path = document.createElementNS(SVG_NS, 'path');
+        path.setAttribute('d', d);
+        svg.append(path);
+      }
+      return svg;
+    }
+    const tint = (hex, alpha) => `color-mix(in srgb, ${hex} ${alpha}%, transparent)`;
+    // A dark type colour (Shade) disappears on the night arena: lift it towards white there.
+    function readable (hex) {
+      if (!darkQuery.matches || !/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      if (0.2126 * r + 0.7152 * g + 0.0722 * b > 140) return hex;
+      const lift = (c) => Math.round(c + (255 - c) * 0.45).toString(16).padStart(2, '0');
+      return `#${lift(r)}${lift(g)}${lift(b)}`;
+    }
+
+    function typeColors () {
+      const map = new Map();
+      for (const row of types.result?.rows ?? []) map.set(row.name, row.color);
+      return map;
+    }
+
+    function patchMarks (theme) {
+      const rows = patches.result?.rows ?? [];
+      return {
+        silent: true, symbol: 'none',
+        lineStyle: { color: theme.primary, type: 'dashed', width: 1, opacity: 0.8 },
+        label: { color: theme.primary, formatter: (p) => p.name, position: 'insideEndTop', fontWeight: 600 },
+        data: rows.map((row) => ({ name: row.version, xAxis: toMs(row.released_at) })),
+      };
+    }
+
+    const axis = (theme) => ({
+      axisLabel: { color: theme.text },
+      axisLine: { lineStyle: { color: theme.grid } },
+      splitLine: { lineStyle: { color: theme.grid } },
+    });
+
+    // ---- Board ----
+    let sortKey = 'win_rate';
+    let sortDir = -1;
+    function sortedRoster () {
+      const rows = [...(roster.result?.rows ?? [])];
+      rows.sort((a, b) => sortKey === 'creature'
+        ? sortDir * a.creature.localeCompare(b.creature)
+        : sortDir * ((num(a[sortKey]) ?? -1) - (num(b[sortKey]) ?? -1)));
+      return rows;
+    }
+
+    function selectedCreature () {
+      return roster.selectedRows[0] ?? null;
+    }
+
+    function renderBoard () {
+      const board = document.getElementById('board');
+      const result = roster.result;
+      if (!result) return;
+      const selected = selectedCreature();
+      if (drawn.get('board') !== result || drawn.get('board-sort') !== `${sortKey}${sortDir}`) {
+        drawn.set('board', result);
+        drawn.set('board-sort', `${sortKey}${sortDir}`);
+        board.replaceChildren(...sortedRoster().map((row) => {
+          const el = document.createElement('div');
+          el.className = 'board-row';
+          el.setAttribute('role', 'option');
+          el.tabIndex = 0;
+          el.dataset.creature = row.creature;
+          el.title = row.description ?? '';
+          el.dataset.search = `${row.creature} ${row.type} ${row.rarity}`.toLowerCase();
+          el._row = row;
+          const icon = document.createElement('div');
+          icon.className = 'icon';
+          icon.style.background = tint(row.color, 18);
+          icon.append(iconElement(row.icon, readable(row.color)));
+          const who = document.createElement('div');
+          who.className = 'who';
+          who.innerHTML = '<div class="name"></div><div class="meta"></div>';
+          who.querySelector('.name').textContent = row.creature;
+          const metaLine = who.querySelector('.meta');
+          metaLine.textContent = `${row.type} · `;
+          const rarity = Object.assign(document.createElement('span'), { textContent: row.rarity });
+          if (row.rarity === 'legendary') rarity.className = 'rarity-legendary';
+          metaLine.append(rarity);
+          const wr = num(row.win_rate);
+          const wrEl = document.createElement('div');
+          wrEl.className = 'wr';
+          const label = Object.assign(document.createElement('span'), { textContent: wr === null ? '–' : pct.format(wr) });
+          const track = Object.assign(document.createElement('div'), { className: 'track' });
+          if (wr !== null) {
+            // The bar grows from the 50% line: 35% to 65% fills the track.
+            const offset = Math.max(-0.15, Math.min(0.15, wr - 0.5)) / 0.15 * 50;
+            const fill = Object.assign(document.createElement('div'), { className: 'fill' });
+            fill.style.background = wr >= 0.5 ? 'var(--win)' : 'var(--loss)';
+            fill.style.left = `${offset >= 0 ? 50 : 50 + offset}%`;
+            fill.style.width = `${Math.abs(offset)}%`;
+            track.append(fill);
+          }
+          wrEl.append(label, track);
+          const pr = Object.assign(document.createElement('div'), { className: 'pr' });
+          pr.textContent = row.pick_rate === null ? '–' : pct.format(row.pick_rate);
+          el.append(icon, who, wrEl, pr);
+          return el;
+        }));
+      }
+      applySearch();
+      for (const el of board.children) {
+        el.setAttribute('aria-selected', String(selected !== null && el.dataset.creature === selected.creature));
+      }
+      renderHero(selected);
+      renderCredits();
+    }
+
+    // The search only hides rows: the board keeps its order and the focus.
+    const searchInput = document.getElementById('board-search');
+    function applySearch () {
+      const terms = searchInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const rows = [...document.getElementById('board').children];
+      let shown = 0;
+      for (const el of rows) {
+        el.hidden = !terms.every((term) => el.dataset.search.includes(term));
+        if (!el.hidden) shown += 1;
+      }
+      document.getElementById('board-none').hidden = shown > 0 || rows.length === 0;
+      document.getElementById('roster-count').textContent = rows.length === 0 ? ''
+        : shown === rows.length ? `${rows.length} creatures` : `${shown} of ${rows.length} creatures`;
+    }
+    searchInput.addEventListener('input', applySearch);
+    searchInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { searchInput.value = ''; applySearch(); }
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        [...document.getElementById('board').children].find((el) => !el.hidden)?.focus();
+      }
+    });
+
+    function renderHero (row) {
+      const icon = document.getElementById('hero-icon');
+      const name = document.getElementById('hero-name');
+      const badges = document.getElementById('hero-badges');
+      document.getElementById('hero-blurb').textContent = row?.description ?? '';
+      icon.replaceChildren();
+      badges.replaceChildren();
+      if (!row) {
+        name.textContent = 'Pick a creature';
+        icon.style.background = 'var(--secondary)';
+        return;
+      }
+      icon.style.background = tint(row.color, 18);
+      icon.append(iconElement(row.icon, readable(row.color)));
+      name.textContent = row.creature;
+      const badge = (text, style) => {
+        const b = Object.assign(document.createElement('span'), { className: 'badge', textContent: text });
+        b.dataset.variant = 'outline';
+        if (style) Object.assign(b.style, style);
+        badges.append(b);
+      };
+      badge(row.type, { borderColor: readable(row.color), color: readable(row.color) });
+      badge(row.rarity);
+      badge(`Win ${pct.format(row.win_rate)}`);
+      badge(`Picked by ${pct.format(row.pick_rate)} of teams`);
+    }
+
+    function renderCredits () {
+      const authors = [...new Set((roster.result?.rows ?? []).map((row) => row.author))].sort();
+      const el = document.getElementById('credits');
+      if (authors.length === 0) return;
+      el.replaceChildren(`Creature icons by ${authors.join(', ')}, from `,
+        Object.assign(document.createElement('a'), { href: 'https://game-icons.net', textContent: 'game-icons.net', target: '_blank', rel: 'noopener' }),
+        ', licensed CC BY 3.0. Monster League is made-up data, generated by data/monsterleague.py.');
+    }
+
+    function renderProfile () {
+      const body = document.getElementById('profile-body');
+      const rows = profile.result?.rows ?? [];
+      const keys = ['hp', 'attack', 'defense', 'speed', 'total'];
+      body.replaceChildren(...rows.map((row, i) => {
+        const tr = document.createElement('tr');
+        tr.append(Object.assign(document.createElement('td'), { textContent: row.patch }));
+        for (const key of keys) {
+          const td = Object.assign(document.createElement('td'), { textContent: row[key] });
+          const before = i > 0 ? num(rows[i - 1][key]) : null;
+          if (before !== null && num(row[key]) !== before) td.className = num(row[key]) > before ? 'changed-up' : 'changed-down';
+          tr.append(td);
+        }
+        return tr;
+      }));
+    }
+
+    // ---- Charts ----
+    function renderMeta (theme) {
+      if (!meta.result) return;
+      const rows = meta.result.rows;
+      const focus = selectedCreature();
+      const color = focus ? readable(focus.color) : theme.primary;
+      charts.meta.setOption({
+        animation: false,
+        textStyle: { color: theme.text },
+        grid: { left: 8, right: 8, top: 44, bottom: 8, containLabel: true },
+        legend: { top: 0, right: 0, textStyle: { color: theme.text }, itemWidth: 16, itemHeight: 3 },
+        tooltip: { trigger: 'axis', valueFormatter: (v) => (v === null || v === undefined ? '–' : pct.format(v)),
+                   axisPointer: { label: { formatter: (p) => dayLabel(p.value) } } },
+        xAxis: { type: 'time', ...axis(theme), splitLine: { show: false } },
+        yAxis: [
+          { type: 'value', min: (v) => Math.min(0.3, Math.floor(v.min * 20) / 20), max: (v) => Math.max(0.7, Math.ceil(v.max * 20) / 20),
+            axisLabel: { color: theme.text, formatter: (v) => pct.format(v) }, splitLine: axis(theme).splitLine },
+          { type: 'value', min: 0,
+            axisLabel: { color: theme.text, formatter: (v) => pct.format(v) }, splitLine: { show: false } },
+        ],
+        series: [
+          { name: 'Win rate', type: 'line', showSymbol: false, smooth: 0.3, yAxisIndex: 0,
+            lineStyle: { color, width: 2.5 }, itemStyle: { color },
+            data: rows.map((row) => [toMs(row.period), num(row.win_rate)]),
+            markLine: patchMarks(theme) },
+          { name: 'Pick rate', type: 'line', showSymbol: false, smooth: 0.3, yAxisIndex: 1,
+            lineStyle: { color: theme.pick, width: 1.5, type: 'dashed' }, itemStyle: { color: theme.pick },
+            areaStyle: { color: theme.pick, opacity: 0.08 },
+            data: rows.map((row) => [toMs(row.period), num(row.pick_rate)]) },
+        ],
+      }, { replaceMerge: ['series'] });
+    }
+
+    function renderMatchups (theme) {
+      if (!matchups.result) return;
+      const rows = [...matchups.result.rows].reverse(); // best at the top of a horizontal bar chart
+      const colors = typeColors();
+      charts.matchups.setOption({
+        animation: false,
+        textStyle: { color: theme.text },
+        grid: { left: 8, right: 48, top: 8, bottom: 8, containLabel: true },
+        tooltip: { trigger: 'item', formatter: (p) => `${p.name}: ${pct.format(p.value)}` },
+        xAxis: { type: 'value', min: 0.3, max: 0.75, axisLabel: { color: theme.text, formatter: (v) => pct.format(v) },
+                 splitLine: axis(theme).splitLine },
+        yAxis: { type: 'category', data: rows.map((row) => row.opponent), ...axis(theme) },
+        series: [{
+          type: 'bar', barMaxWidth: 18,
+          data: rows.map((row) => ({ value: num(row.win_rate), itemStyle: { color: readable(colors.get(row.opponent) ?? theme.pick), borderRadius: [0, 4, 4, 0] } })),
+          label: { show: true, position: 'right', color: theme.text, formatter: (p) => pct.format(p.value) },
+          markLine: { silent: true, symbol: 'none', label: { show: false },
+                      lineStyle: { color: theme.text, type: 'solid', opacity: 0.6 }, data: [{ xAxis: 0.5 }] },
+        }],
+      }, { replaceMerge: ['series'] });
+    }
+
+    function renderRegions (theme) {
+      if (!regions.result) return;
+      const byRegion = new Map();
+      for (const row of regions.result.rows) {
+        if (!byRegion.has(row.region)) byRegion.set(row.region, []);
+        byRegion.get(row.region).push([toMs(row.period), num(row.pick_rate)]);
+      }
+      const names = [...byRegion.keys()].sort();
+      charts.regions.setOption({
+        animation: false,
+        textStyle: { color: theme.text },
+        grid: { left: 8, right: 16, top: 56, bottom: 8, containLabel: true },
+        legend: { top: 0, left: 0, textStyle: { color: theme.text }, itemWidth: 12, itemHeight: 3 },
+        tooltip: { trigger: 'axis', valueFormatter: (v) => (v === null || v === undefined ? '–' : pct.format(v)),
+                   axisPointer: { label: { formatter: (p) => new Date(p.value).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }) } } },
+        xAxis: { type: 'time', ...axis(theme), axisLabel: { color: theme.text, hideOverlap: true }, splitNumber: 4, splitLine: { show: false } },
+        yAxis: { type: 'value', min: 0, axisLabel: { color: theme.text, formatter: (v) => pct.format(v) }, splitLine: axis(theme).splitLine },
+        series: names.map((name, i) => ({
+          name, type: 'line', showSymbol: false, smooth: 0.3,
+          lineStyle: { color: theme.regions[i % theme.regions.length], width: name === 'Asia' ? 2.5 : 1.5 },
+          itemStyle: { color: theme.regions[i % theme.regions.length] },
+          data: byRegion.get(name),
+        })),
+      }, { replaceMerge: ['series'] });
+    }
+
+    function renderActivity (theme) {
+      if (!activity.result) return;
+      const rows = activity.result.rows;
+      charts.activity.setOption({
+        animation: false,
+        textStyle: { color: theme.text },
+        grid: { left: 8, right: 8, top: 44, bottom: 8, containLabel: true },
+        legend: { top: 0, right: 0, textStyle: { color: theme.text }, itemWidth: 12, itemHeight: 8 },
+        tooltip: { trigger: 'axis', valueFormatter: (v) => (v === null || v === undefined ? '–' : count.format(v)),
+                   axisPointer: { label: { formatter: (p) => dayLabel(p.value) } } },
+        xAxis: { type: 'time', ...axis(theme), splitLine: { show: false } },
+        yAxis: [
+          { type: 'value',
+            axisLabel: { color: theme.text, formatter: (v) => compact.format(v) }, splitLine: axis(theme).splitLine },
+          { type: 'value',
+            axisLabel: { color: theme.text, formatter: (v) => compact.format(v) }, splitLine: { show: false } },
+        ],
+        series: [
+          { name: 'Battles', type: 'bar', yAxisIndex: 0, barMaxWidth: 10,
+            itemStyle: { color: theme.pick, opacity: 0.45, borderRadius: [2, 2, 0, 0] },
+            data: rows.map((row) => [toMs(row.period), num(row.battles)]), markLine: patchMarks(theme) },
+          { name: 'Players', type: 'line', yAxisIndex: 1, showSymbol: false, smooth: 0.3,
+            lineStyle: { color: theme.primary, width: 2.5 }, itemStyle: { color: theme.primary },
+            data: rows.map((row) => [toMs(row.period), num(row.players)]) },
+        ],
+      }, { replaceMerge: ['series'] });
+    }
+
+    function renderTimeline () {
+      const rows = patches.result?.rows ?? [];
+      document.getElementById('timeline').replaceChildren(...rows.map((row) => {
+        const el = Object.assign(document.createElement('div'), { className: 'patch' });
+        const head = Object.assign(document.createElement('div'), { className: 'display', textContent: `Patch ${row.version}` });
+        const when = Object.assign(document.createElement('div'), { className: 'caption', textContent: dayLabel(toMs(row.released_at)) });
+        const notes = Object.assign(document.createElement('div'), { textContent: row.notes });
+        el.append(head, when, notes);
+        return el;
+      }));
+    }
+
+    function renderKpis () {
+      for (const id of ['battles', 'players', 'duration']) renderStatus(kpis, `kpi-${id}-status`, 'None');
+      const row = kpis.result?.rows[0];
+      if (!row) return;
+      document.getElementById('kpi-battles').textContent = count.format(row.battles);
+      document.getElementById('kpi-players').textContent = count.format(row.players);
+      const secs = Math.round(num(row.avg_duration) ?? 0);
+      document.getElementById('kpi-duration').textContent = row.avg_duration === null ? '–' : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, '0')}s`;
+    }
+
+    // Charts rebuild only when their result changed; a theme change forces it.
+    function changed (name, query, force) {
+      if (!query.result) return false;
+      if (!force && drawn.get(name) === query.result) return false;
+      drawn.set(name, query.result);
+      return true;
+    }
+
+    let autoPicked = false;
+    function render (force = false) {
+      for (const q of [kpis, roster, meta, matchups, regions, profile, activity, patches, types]) logFirstResult(q);
+      renderStatus(roster, 'roster-status', 'No creatures battled under these filters');
+      renderStatus(meta, 'meta-status', 'No battles for this creature');
+      renderStatus(matchups, 'matchups-status', 'No matchups under these filters');
+      renderStatus(regions, 'regions-status', 'No battles for this creature');
+      renderStatus(profile, 'profile-status', 'No stats for this creature');
+      renderStatus(activity, 'activity-status', 'No battles under these filters');
+      renderKpis();
+
+      // Open on Solwyrm, the launch meta's story: the charts need one creature in focus.
+      if (!autoPicked && roster.state === 'success' && roster.result.rows.length) {
+        autoPicked = true;
+        const start = roster.result.rows.find((row) => row.creature === 'Solwyrm') ?? roster.result.rows[0];
+        roster.select([start], { fields: ['creature'] });
+        app.execute();
+        return;
+      }
+
+      const theme = chartTheme();
+      if (force) drawn.delete('board');
+      renderBoard();
+      if (changed('profile', profile, force)) renderProfile();
+      // The meta line takes the focused creature's colour, so it redraws on a new focus too.
+      const focusKey = selectedCreature()?.creature;
+      if (changed('meta', meta, force) || drawn.get('meta-focus') !== focusKey || changed('meta-patches', patches, false)) {
+        drawn.set('meta-focus', focusKey);
+        renderMeta(theme);
+      }
+      if (changed('matchups', matchups, force) || changed('matchups-types', types, false)) renderMatchups(theme);
+      if (changed('regions', regions, force)) renderRegions(theme);
+      if (changed('activity', activity, force) || changed('activity-patches', patches, false)) renderActivity(theme);
+      if (changed('timeline', patches, force)) renderTimeline();
+    }
+
+    app.subscribe(() => render());
+    darkQuery.addEventListener('change', () => { applyTheme(); render(true); });
+
+    // ---- Interaction ----
+    const board = document.getElementById('board');
+    function focusRow (el) {
+      if (!el?._row) return;
+      roster.select([el._row], { fields: ['creature'] });
+      app.execute();
+    }
+    board.addEventListener('click', (event) => focusRow(event.target.closest('.board-row')));
+
+    // ---- The menu on a data point ----
+    // A right-click hands the host the rows under the pointer (query.menu), for what its plugins
+    // offer there: "View underlying data" lists the battle picks behind a count. Rates (win and
+    // pick rate) are ratios no rows add up to, so their charts report nothing and keep the
+    // browser's menu.
+
+    // A creature on the board: its picks, under the patch and region filters.
+    board.addEventListener('contextmenu', (event) => {
+      const row = event.target.closest('.board-row')?._row;
+      if (row) roster.menu(event, row, { fields: ['creature'], measure: 'picks' });
+    });
+
+    // A KPI tile: the battles, players or durations behind the headline number.
+    const KPI_MEASURES = { 'kpi-battles': 'battles', 'kpi-players': 'players', 'kpi-duration': 'avg_duration' };
+    for (const [block, measure] of Object.entries(KPI_MEASURES)) {
+      document.querySelector(`[data-anfra-block="${block}"]`).addEventListener('contextmenu', (event) => {
+        const row = kpis.result?.rows[0];
+        if (row) kpis.menu(event, row, { measure });
+      });
+    }
+
+    // The activity chart: the period under the pointer. A bar and the line share it, so no measure
+    // is named and the menu offers both: battles and players.
+    charts.activity.getZr().on('contextmenu', (e) => {
+      const rows = activity.result?.rows ?? [];
+      if (!rows.length || !charts.activity.containPixel('grid', [e.offsetX, e.offsetY])) return;
+      const [at] = charts.activity.convertFromPixel({ gridIndex: 0 }, [e.offsetX, e.offsetY]);
+      const nearest = rows.reduce((best, row) => (Math.abs(toMs(row.period) - at) < Math.abs(toMs(best.period) - at) ? row : best));
+      activity.menu(e.event, nearest);
+    });
+    board.addEventListener('keydown', (event) => {
+      const row = event.target.closest('.board-row');
+      if (!row) return;
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); focusRow(row); }
+      const step = (from, dir) => {
+        let el = dir > 0 ? from.nextElementSibling : from.previousElementSibling;
+        while (el?.hidden) el = dir > 0 ? el.nextElementSibling : el.previousElementSibling;
+        return el;
+      };
+      if (event.key === 'ArrowDown') { event.preventDefault(); step(row, 1)?.focus(); }
+      if (event.key === 'ArrowUp') { event.preventDefault(); (step(row, -1) ?? searchInput).focus(); }
+    });
+
+    document.querySelectorAll('[data-sort]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const key = button.dataset.sort;
+        sortDir = key === sortKey ? -sortDir : (key === 'creature' ? 1 : -1);
+        sortKey = key;
+        document.querySelectorAll('[data-sort]').forEach((other) => {
+          const on = other === button;
+          const base = other.textContent.replace(/ [▾▴]$/, '');
+          other.textContent = on ? `${base} ${sortDir < 0 ? '▾' : '▴'}` : base;
+          if (on) other.setAttribute('aria-sort', sortDir < 0 ? 'descending' : 'ascending');
+          else other.removeAttribute('aria-sort');
+        });
+        renderBoard();
+      });
+    });
+
+    // Patch and region multi-selects. Basecoat initializes comboboxes on DOMContentLoaded.
+    const domReady = document.readyState === 'loading'
+      ? new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve))
+      : Promise.resolve();
+    function wireCombobox (filter, boxId, listId) {
+      const box = document.getElementById(boxId);
+      const list = document.getElementById(listId);
+      Promise.all([filter.loadOptions(), domReady]).then(([options]) => {
+        list.replaceChildren(...[...options].sort().map((value) => {
+          const option = document.createElement('div');
+          option.setAttribute('role', 'option');
+          option.dataset.value = String(value);
+          option.textContent = String(value);
+          return option;
+        }));
+        box.refresh();
+      }).catch((err) => console.error(`Could not load ${filter.name} options`, err));
+      box.addEventListener('change', (event) => {
+        const values = Array.isArray(event.detail.value) ? event.detail.value : [];
+        filter.setCondition({ operator: 'is', values });
+        app.execute();
+      });
+    }
+    wireCombobox(patch, 'patch-combobox', 'patch-listbox');
+    wireCombobox(region, 'region-combobox', 'region-listbox');
+
+    document.querySelectorAll('[data-grain]').forEach((button) => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('[data-grain]').forEach((other) => {
+          const on = other === button;
+          other.dataset.variant = on ? 'secondary' : 'outline';
+          other.setAttribute('aria-pressed', String(on));
+        });
+        grain.setGrain(button.dataset.grain);
+        app.execute();
+      });
+    });
+
+    window.addEventListener('resize', () => Object.values(charts).forEach((chart) => chart.resize()));
+
+    app.execute();
+  </script>
+</body>
+</html>

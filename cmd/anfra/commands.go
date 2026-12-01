@@ -74,6 +74,7 @@ func appCommands() []*cobra.Command {
 // subcommands': their one-line help.
 var groups = map[string]string{
 	"cache": "Manage the repo's caches",
+	"app":   "Read the repo's Data Apps",
 }
 
 func buildCobraCommand(c command.Command) *cobra.Command {
