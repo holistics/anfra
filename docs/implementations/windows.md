@@ -18,7 +18,7 @@ The change spans three repos, because anfra embeds two sidecars built elsewhere:
 | Sidecar transport | Unix sockets, as on the other platforms. No fallback | Windows 10 1803+ has AF_UNIX, and anfra, Bun and canal's gRPC all used it unchanged on Windows 11 ([research](#sidecar-transport-unix-sockets-on-windows)) |
 | DuckDB on Windows | canal links DuckDB's own `duckdb.dll`, shipped beside `anfra-canal.exe` | MotherDuck's extension has no MinGW build, so a static MinGW canal can't load it ([research](#motherduck-and-the-dll-build)) |
 | Unpacking sidecars | A folder per version: `%USERPROFILE%\.anfra\sidecars\<name>-<hash>\<name>.exe`, with `duckdb.dll` beside `anfra-canal.exe`. Unused versions are removed when the next one unpacks (`internal/sidecar/unpack_windows.go`) | Every platform names a sidecar version by a hash of its contents, so an anfra still running an older version keeps it while a newer anfra unpacks its own. Windows can't replace a running `.exe`. Windows adds the folder because canal finds `duckdb.dll` only by that exact name, in its own folder, so each version needs a folder for its DLL. And Windows runs only files named `.exe`, which keeps each program's name plain. A fixed folder would fail after every update while an older anfra runs; renaming the DLL per version would stop canal finding it |
-| License notice | `anfra-windows-x64.zip` carries DuckDB's MIT license in `THIRD_PARTY_NOTICES.txt` | Shipping the DLL needs it. Notices for every platform are in the [backlog](../todos/backlog.md#third-party-license-notices-in-releases) |
+| License notice | `anfra-windows-x64.zip` carries DuckDB's MIT license in `THIRD_PARTY_NOTICES.txt` | DuckDB's MIT license asks that its notice go with every copy, and the DLL is a copy of DuckDB, shipped as DuckDB built it ([licenses](#licenses)). Notices for every platform are in the [backlog](../todos/backlog.md#third-party-license-notices-in-releases) |
 | Download | `anfra-windows-x64.zip`, with `anfra.exe` at its top | Windows opens a `.zip` with a double-click. Linux and macOS keep their `.gz` |
 | Checksums | `anfra update` checks `SHA256SUMS` on every platform, and `install.ps1` does too | It proves a download arrived whole: not cut short or changed on the way. Windows binaries are unsigned at first, so nothing else checks them |
 | Signing | Unsigned at first | `install.ps1` and `anfra update` download without the browser's "from the internet" mark, so SmartScreen doesn't block them. A browser download warns once ([signing, later](#code-signing-later)) |
@@ -50,13 +50,13 @@ Revisit when canal is on DuckDB 2.0, or when people on Windows on ARM say the em
 | The terminal: colours, Unicode, the console, typed answers | anfra, `cmd/anfra` | Done |
 | `anfra update`: the `.zip`, `SHA256SUMS` on every platform, the running file moved aside | anfra, `internal/update` | Done |
 | The release builds `anfra-windows-x64.zip`, and `install.ps1` installs it | anfra, `build_release.yml`, `install.ps1` | Done, not yet run on GitHub |
-| The Windows checks on pull requests | anfra, `continuous_integration.yml` | Done, not yet run on GitHub |
+| The Windows checks on pull requests | anfra, `continuous_integration.yml` | Done, running on #172 |
 | anfra-canal's Windows build, against `duckdb.dll` | canal, `build_and_release_binaries.yml` | In review: holistics/canal#138 |
 | anfra-node's Windows build, and its shutdown on Ctrl-Break | holistics-core, `anfra_node_build_release.yml`, `apps/anfra-node` | In review: holistics/holistics-core#3379 |
 | The skills on Windows: their hooks, and PowerShell lines to install, query and hash | anfra, `skills/` | Done |
 | The install docs: anfra's README, anfra.ai's Installation page and its other install lines, the landing page | anfra; holistics/anfra-docs; holistics/anfra-landing | Done: anfra's in #172; the two sites in draft PRs, holistics/anfra-docs#64 and holistics/anfra-landing#69, not merged before the first Windows release |
 
-Checked by hand on Windows 11 for each piece, with the workflows' own steps where there's a workflow. What only GitHub can run, the Windows runners and the releases, hasn't run yet.
+Checked by hand on Windows 11 for each piece, with the workflows' own steps where there's a workflow. The `windows` job runs on GitHub on every pull request that changes Go code. The releases, which only GitHub can run, haven't run with Windows yet.
 
 ## Keeping it working
 
@@ -103,11 +103,19 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 | A new skill, hook or doc page with shell commands | It works only in bash | None: review |
 | Signing, once added | An expired certificate stops releases | Not signed yet |
 
-Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `internal/cliauth`, `cmd/anfra`, `internal/publish`, `internal/exports`, `internal/home`, `internal/update`, `internal/fileperm` and `internal/robustio` fails the pull request (`GOOS=windows go vet`, and the `windows` job).
+Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `internal/cliauth`, `cmd/anfra`, `internal/publish`, `internal/exports`, `internal/home`, `internal/update`, `internal/fileperm`, `internal/robustio` and `internal/appserve` fails the pull request (`GOOS=windows go vet`, and the `windows` job).
 
 ## What's left
 
+- **canal's Windows build runs for every canal app,** not only `anfra-canal` (holistics/canal#138). A `query-v*` or `lake-v*` tag would build canal-query or canal-lake on Windows too, and a failure there blocks their release. Limit the Windows row to `anfra-canal` before merging.
+- **Windows 10 22H2 hasn't been tested.** The supported versions promise it, but anfra ran only on Windows 11 and Windows Server 2025. Test it, or promise Windows 11 only.
+- **PowerShell 7 hasn't been checked.** Every PowerShell line, in `install.ps1`, the docs and the skills, ran in Windows PowerShell 5.1 only.
 - **Codex's hooks on Windows** haven't been checked. Claude Code runs the skills' `sh` hooks there, through Git Bash (checked 2026-11-30: the AML check reported a broken file after an edit).
+- **Known gaps, found in review, not fixed yet:**
+  - `install.ps1` reports a failure as text only, so `$?` stays true and a script or agent can't tell the install failed. Every failed copy also says "anfra is running", even when the disk is full or access is denied.
+  - Publish can read a binary file with no zero byte in its first 8,000 bytes, such as some PDFs, as text, and turn its CRLF bytes into LF. On every platform.
+  - Pull writes two names that differ only in case, such as `A.aml` and `a.aml`, over each other on Windows, as on macOS.
+  - With `ANFRA_HOME` in a folder other users can open, such as `C:\anfra`, the login file's temporary copy is open to them for a moment before anfra makes it private. The default folder, in the user's profile, is private already.
 - **The install docs on anfra.ai,** written and waiting for the release ([Order of release](#order-of-release), steps 5 and 6).
 - **A clean-machine install,** with the first real release.
 - **Code signing,** before a wide launch or selling to companies ([Code signing, later](#code-signing-later)).
@@ -238,4 +246,11 @@ An MSVC-built extension can't load into a MinGW-built DuckDB: their C++ code doe
 
 ### Licenses
 
-Shipping DuckDB's `duckdb.dll` means shipping its MIT license notice, which `anfra-windows-x64.zip` does (`THIRD_PARTY_NOTICES.txt`). But every platform's anfra embeds other projects' code: DuckDB inside canal, Apache Arrow (whose `NOTICE` should be passed on), godror and ODPI-C, Bun's runtime with WebKit's JavaScriptCore, and hundreds of Go and npm modules. Linux and macOS releases ship none of their notices yet ([backlog](../todos/backlog.md#third-party-license-notices-in-releases)).
+Shipping DuckDB's `duckdb.dll` means shipping its MIT license notice, which `anfra-windows-x64.zip` does (`THIRD_PARTY_NOTICES.txt`):
+
+- DuckDB's [MIT license](https://github.com/duckdb/duckdb/blob/main/LICENSE) lets anyone pass DuckDB on, on one condition: "the above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software".
+- The DLL is such a copy: DuckDB's own file, unchanged, inside `anfra.exe` and unpacked beside canal.
+- DuckDB's download, `libduckdb-windows-amd64.zip`, holds no license file, so the notice doesn't come with the DLL. anfra has to add it.
+- Without it, anfra would pass DuckDB on outside its license's terms. DuckDB could ask anfra to stop, and a company checking what it installs may refuse a release that leaves out a notice.
+
+But every platform's anfra embeds other projects' code: DuckDB inside canal, Apache Arrow (whose `NOTICE` should be passed on), godror and ODPI-C, Bun's runtime with WebKit's JavaScriptCore, and hundreds of Go and npm modules. Linux and macOS releases ship none of their notices yet ([backlog](../todos/backlog.md#third-party-license-notices-in-releases)).
