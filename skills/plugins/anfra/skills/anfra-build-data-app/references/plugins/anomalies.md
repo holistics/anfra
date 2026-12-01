@@ -20,13 +20,15 @@ chart split by a second dimension, or one by category, can't be checked.
 
 ## Check, show, clear
 
-- `await query.anomalies.detect({ measure })` turns detection on for one measure and checks the
-  current result. `measure` is a column name from `measures`. Leave it out when the query has only
-  one measure. The check runs the detect-anomaly skill's query: the measure over the **whole
+- `await query.anomalies.detect()` turns detection on and checks the current result. It checks
+  every measure of the query, up to 5. To check only some, name them:
+  `detect({ measures: ['revenue'] })`, with column names from `measures`. The check runs the
+  detect-anomaly skill's query, one query for every measure: each measure over the **whole
   series**, from its first bucket, with the chart's filters but not its date range, so every bucket
-  on the chart is judged against all the history before it. It resolves with what it found in the
-  chart's dates, and rejects when the check fails. It also rejects with `invalid_request` when the
-  query can't be checked, has no result yet, or has several measures and none is named.
+  on the chart is judged against all the history before it. Each measure is judged on its own. It resolves with what it
+  found in the chart's dates, and rejects when the check fails. It also rejects with
+  `invalid_request` when the query can't be checked, has no result yet, names a measure it lacks, or
+  has more than 5 measures and none are named.
 - Detection stays on: each new result (a filter, a refresh) is checked again, until `clear()`.
 - `query.anomalies.status` is `off`, `checking` (the check's query is running), `ready` or
   `failed`. While a new result is checked, `summary` keeps the last one, so the count doesn't
@@ -44,14 +46,19 @@ chart split by a second dimension, or one by category, can't be checked.
   the chart's right side, its header controls too: the panel has its own close button, and Escape
   closes it. Call `showDetails()` from the reader's click, such as the count's.
   It resolves with whether the panel opened: it doesn't before the first check has finished.
-- `query.anomalies.selected` is the unusual bucket the reader has open in the panel, or `undefined`.
+  The panel shows one measure at a time. On a query of several, `showDetails({ measure })` opens it
+  on that measure, and `showDetails()` on the first measure with an unusual bucket. Offer each
+  measure from your controls: see [The controls](#the-controls).
+- `query.anomalies.selected` is the unusual bucket the reader has open in the panel, one of
+  `summary.unusual`, or `undefined`.
   Draw it highlighted: see [Highlight the open bucket](#highlight-the-open-bucket).
 - `await query.anomalies.showDetails({ at })` opens the panel at one unusual bucket's details: its
   value against its expected range, how it was flagged, the check's query and data, and what's behind
   its change from the bucket before: how it splits across the values of fields the reader picks (the dataset's text fields, with
   the query's filters). `at` is
-  the bucket's period as the rows carry it. Call it from a click on the bucket's mark, so the reader
-  can go from the chart straight to the reason:
+  the bucket's period as the rows carry it. On a query of several measures, it opens the first
+  measure unusual in that bucket, unless you name one with `measure`. Call it from a click on the
+  bucket's mark, so the reader can go from the chart straight to the reason:
 
   ```js
   // The helper draws the red dots silent, so take the click on the plot and map it to the column
@@ -79,7 +86,7 @@ chart split by a second dimension, or one by category, can't be checked.
     label: formatPeriod,
     format: (v) => money.format(v),
     hint: (notes, index) => (notes.some((note) => note.plugin === 'anomalies' && note.kind === 'mark')
-      ? (String(trend.result.rows[index]?.period) === trend.anomalies?.selected ? 'Explained in the panel' : 'Click to see why ›')
+      ? (String(trend.result.rows[index]?.period) === trend.anomalies?.selected?.at ? 'Explained in the panel' : 'Click to see why ›')
       : undefined),
   });
   ```
@@ -88,11 +95,11 @@ The summary:
 
 | Field | Means |
 | --- | --- |
-| `label` | What was found, in a few words, for the count button: `6 unusual weeks`, `Nothing unusual`, `Not enough history`, `No change to judge` |
-| `unusual` | The unusual buckets, earliest first: `{ at, value, direction, swings, rebound }`. `at` and `value` are as the rows carry them. `direction` is `above` or `below` the expected range. `swings` is how many usual swings the value is from its expected value. |
-| `counts` | `{ above, below, rebounds }`. A rebound counts only as a rebound. |
-| `unjudged` | `history` or `flat` when no bucket could be judged: too little history, or a series that never moved |
-| `measure`, `grain` | The measure checked, and the buckets' size (`day`, `week`, `month`, `quarter` or `year`) |
+| `label` | What was found, in a few words, for the count button: `6 unusual weeks`, `Nothing unusual`, `Not enough history`, `No change to judge`. A bucket unusual in several measures counts once. |
+| `unusual` | The unusual buckets, earliest first: `{ measure, at, value, direction, swings, rebound }`. A bucket unusual in two measures is listed once for each. `at` and `value` are as the rows carry them. `direction` is `above` or `below` the expected range. `swings` is how many usual swings the value is from its expected value. |
+| `counts` | `{ above, below, rebounds }`, over every measure. A rebound counts only as a rebound. |
+| `unjudged` | `history` or `flat` when no bucket of any measure could be judged: too little history, or series that never moved |
+| `measures`, `grain` | The measures checked, and the buckets' size (`day`, `week`, `month`, `quarter` or `year`) |
 
 A **rebound** is an unusual bucket right after an unusual one the other way: the series returning
 after a spike. The method measures change, so the return looks like a jump too.
@@ -100,8 +107,10 @@ after a spike. The method measures change, so the return looks like a jump too.
 ## The chart draws the marks
 
 Detection sets two kinds of annotation on the query: a `mark` (severity `critical`) on each unusual
-bucket, and a `series` with the expected range as bounds on the rows checked. Draw both with the
-chart's own marks, and declare them on the chart's element:
+bucket of each measure, and a `series` with the expected range as bounds on the rows checked. On a
+query of several measures, the range is the one of the measure the panel shows, and each mark's
+detail starts with its measure's label. Draw both with the chart's own marks, and declare them on
+the chart's element:
 
 ```html
 <div id="trend" data-anfra-query="trend" data-anfra-annotations="mark series"></div>
@@ -117,7 +126,8 @@ Put the controls in the chart's header, right-aligned, in this order:
 - Detection off: one quiet button, **Detect anomalies**, with its grid icon (`DETECT_ICON` below) and
   the tooltip `Check this chart for unusual values`.
 - Detection on: a quiet count button with a red dot and a chevron, showing `summary.label`, with
-  the tooltip `See details`. It calls `showDetails()`. Beside it, a text button **Clear anomalies**
+  the tooltip `See details`. It calls `showDetails()`. On a query of several measures, a count
+  button per measure instead. Beside it, a text button **Clear anomalies**
   with the tooltip `Remove the marks and close the panel`, which calls `clear()`.
 - Checking with no summary yet: the count button reads `Detecting…`, and can't be pressed.
 - Failed: the count button reads `Couldn't detect`, with `error.message` as its tooltip, and the
@@ -138,8 +148,11 @@ keyboard focus, and can't be styled. Style the tip, and keep the buttons' text o
 .anomaly-tools button { flex: none; white-space: nowrap; }
 ```
 
-For a query with several measures, let the reader pick the measure first (a small menu under
-Detect anomalies), or check the one the chart is about.
+For a query with several measures, `detect()` checks them all, and the panel shows one at a time.
+Draw a count per measure instead of the one count, such as `Vietnam · 2`, each opening
+`showDetails({ measure })`, so the reader can reach every measure's findings. `renderAnomalyControls`
+below does this when you pass the measures' labels. To check only the one the chart is about, pass
+`detect({ measures: [measure] })`.
 
 ```js
 // Detect anomalies' icon: a grid with three cells marked.
@@ -173,7 +186,8 @@ function controlTip (target, text) {
   for (const name of ['pointerleave', 'blur', 'click']) target.addEventListener(name, hide);
 }
 
-function renderAnomalyControls (query, host, measure) {
+// `labels`: the measures' names as the chart's legend writes them, for a count per measure.
+function renderAnomalyControls (query, host, labels = {}) {
   const anomalies = query.anomalies;
   host.replaceChildren();
   if (!Anfra.plugins.has('anomalies') || !anomalies?.available) return;
@@ -188,7 +202,7 @@ function renderAnomalyControls (query, host, measure) {
     if (onClick) b.onclick = onClick; else b.disabled = true;
     return b;
   };
-  const detect = () => anomalies.detect({ measure }).catch(() => { /* status says it failed */ });
+  const detect = () => anomalies.detect().catch(() => { /* status says it failed */ });
   const { status, summary, error } = anomalies;
   if (status === 'off') {
     host.append(button('Detect anomalies', 'Check this chart for unusual values', detect, 'anomaly-detect', DETECT_ICON));
@@ -201,15 +215,24 @@ function renderAnomalyControls (query, host, measure) {
     );
     return;
   }
-  const count = summary
-    ? button(summary.label, 'See details', () => anomalies.showDetails(), 'anomaly-count')
-    : button('Detecting…', 'Looking for unusual values on this chart', null, 'anomaly-count');
-  count.dataset.unusual = String((summary?.unusual.length ?? 0) > 0);
-  host.append(count, button('Clear anomalies', 'Remove the marks and close the panel', () => anomalies.clear(), 'anomaly-clear'));
+  const count = (label, tip, open, unusual) => {
+    const b = button(label, tip, open, 'anomaly-count');
+    b.dataset.unusual = String(unusual > 0);
+    return b;
+  };
+  const counts = !summary ? [count('Detecting…', 'Looking for unusual values on this chart', null, 0)]
+    : summary.measures.length === 1 ? [count(summary.label, 'See details', () => anomalies.showDetails(), summary.unusual.length)]
+    // Several measures: a count each, as the panel shows one at a time.
+      : summary.measures.map((measure) => {
+        const unusual = summary.unusual.filter((bucket) => bucket.measure === measure).length;
+        const label = labels[measure] ?? measure;
+        return count(`${label} · ${unusual}`, `See details for ${label}`, () => anomalies.showDetails({ measure }), unusual);
+      });
+  host.append(...counts, button('Clear anomalies', 'Remove the marks and close the panel', () => anomalies.clear(), 'anomaly-clear'));
 }
 
 // Once per query: draw the controls again on each change of detection.
-trend.anomalies?.subscribe(() => renderAnomalyControls(trend, trendTools, 'revenue'));
+trend.anomalies?.subscribe(() => renderAnomalyControls(trend, trendTools));
 ```
 
 Call it in the chart's render too, after `drawAnnotations`. Mark the controls
@@ -217,26 +240,28 @@ Call it in the chart's render too, after `drawAnnotations`. Mark the controls
 
 ## Highlight the open bucket
 
-While the reader has an unusual bucket open in the Anomalies panel, `query.anomalies.selected` is its
-period, as the rows carry it; otherwise it's `undefined`. Draw that bucket highlighted, so the reader
-sees which one the panel explains: shade its column, put its period and value above it, and draw its
-mark larger. It changes as the reader steps through the buckets, goes back to the list or closes the
+While the reader has an unusual bucket open in the Anomalies panel, `query.anomalies.selected` is
+that bucket: its `measure`, and its period `at`, as the rows carry it. Otherwise it's `undefined`.
+Draw that bucket highlighted, so the reader sees which one the panel explains: shade its column, put
+its period and the measure's value above it, and draw its mark on the measure's series larger. It changes as the reader steps through the buckets, goes back to the list or closes the
 panel, and `subscribe()` hears each change.
 
 ```js
 // The unusual bucket open in the Anomalies panel (query.anomalies.selected), highlighted on the chart:
 // its column shaded, its period and value above it, and its mark larger. Call it after
 // drawAnnotations, which replaces the chart's annotation series, and again on each change of
-// detection (anomalies.subscribe). `measure` is the series the check judges.
-function drawSelected (chart, query, { measure, label = String, format = String } = {}) {
+// detection (anomalies.subscribe). Each measure's series has the measure's column as its id;
+// `format` is given the measure too.
+function drawSelected (chart, query, { label = String, format = String } = {}) {
   const option = chart.getOption();
   if (!option?.series?.length || !Array.isArray(option.xAxis)) return;
-  const at = query.anomalies?.selected;
+  const { measure, at } = query.anomalies?.selected ?? {};
   const rows = query.result?.rows ?? [];
   const period = query.result?.columns.find((column) => !column.isMeasure)?.name;
   const index = at === undefined || !period ? -1 : rows.findIndex((row) => String(row[period]) === at);
   const value = index < 0 ? null : Number(rows[index][measure]);
-  const bar = option.series.find((series) => series.id === measure)?.type === 'bar';
+  const own = option.series.find((series) => series.id === measure);
+  const bar = own?.type === 'bar';
   // One bucket's width on the axis: the shade is a line that wide, since an area from a bucket to
   // itself has none on a line chart's axis.
   const x = (at) => chart.convertToPixel({ xAxisIndex: 0 }, at);
@@ -244,12 +269,12 @@ function drawSelected (chart, query, { measure, label = String, format = String 
   const red = getComputedStyle(document.documentElement).getPropertyValue('--annotation-critical').trim() || '#d92d20';
   chart.setOption({
     series: [{
-      id: 'annotation:selected', type: 'line', data: [], silent: true, z: 5,
+      id: 'annotation:selected', type: 'line', data: [], silent: true, z: 5, yAxisIndex: own?.yAxisIndex ?? 0,
       markLine: {
         silent: true, symbol: 'none',
         lineStyle: { color: 'rgba(124, 58, 237, 0.12)', width, type: 'solid', cap: 'butt' },
         label: {
-          show: true, position: 'end', distance: 4, formatter: () => `${label(at)} · ${format(value)}`,
+          show: true, position: 'end', distance: 4, formatter: () => `${label(at)} · ${format(value, measure)}`,
           color: '#5b21b6', fontSize: 11, fontWeight: 500, backgroundColor: '#ffffff', borderColor: 'rgba(124, 58, 237, 0.4)', borderWidth: 1, borderRadius: 9, padding: [2, 7],
         },
         data: index < 0 ? [] : [{ xAxis: index }],
@@ -270,7 +295,7 @@ the controls:
 
 ```js
 trend.anomalies?.subscribe(() => {
-  renderAnomalyControls(trend, trendTools, 'revenue');
-  drawSelected(trendChart, trend, { measure: 'revenue', label: formatPeriod, format: (v) => money.format(v) });
+  renderAnomalyControls(trend, trendTools);
+  drawSelected(trendChart, trend, { label: formatPeriod, format: (v) => money.format(v) });
 });
 ```

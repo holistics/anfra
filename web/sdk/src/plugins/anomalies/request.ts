@@ -32,42 +32,64 @@ export interface ChartScope {
 /** The words a condition may hold that aren't a name of the chart's own. */
 const KEYWORDS = new Set(['and', 'or', 'not', 'is', 'in', 'null', 'true', 'false', 'like', 'ilike', 'matches']);
 
+/** What `detectionAql` builds the skill's query from: the chart's preamble, date field, grain and filters, and the threshold. */
+interface SkillQueryParams {
+  preamble: string;
+  time: string;
+  grain: Grain;
+  k: number;
+  filters: readonly string[];
+}
+
 /**
- * The skill's query (its `references/method.md`), with its own names, so none meets one the chart
- * declares. The measure goes in a metric of its own, so a ratio or a query-local metric works.
+ * The names the skill's query gives one measure's columns, of the `count` it checks at once: as
+ * the skill names them for one (`actual`), with the measure's number after for several (`actual_2`).
  */
-export function detectionAql (options: { preamble: string, measure: string, time: string, grain: Grain, k: number, filters: readonly string[] }): string {
+export const columnSuffix = (index: number, count: number): string => (count === 1 ? '' : `_${index + 1}`);
+
+/** The skill's query over `measures`, their AQL each, with their metrics and columns named by `columnSuffix`. */
+function skillAql (params: SkillQueryParams, measures: readonly string[]): string {
   const {
-    preamble, measure, time, grain, k, filters,
-  } = options;
+    preamble, time, grain, k, filters,
+  } = params;
   const order = `order: ${time} | ${grain}() | asc(), partition: []`;
+  const names = measures.map((_, index) => columnSuffix(index, measures.length));
+  const metrics = measures.flatMap((measure, index) => {
+    const m = (name: string) => `anomaly${names[index]}_${name}`;
+    return [
+      `metric ${m('actual')}     = ${measure};`,
+      `metric ${m('prev')}       = window_avg(${m('actual')}, -1..-1, ${order});`,
+      `metric ${m('delta')}      = ${m('actual')} - ${m('prev')};`,
+      `metric ${m('avg_change')} = window_avg(${m('delta')}, ..-1, ${order});`,
+      `metric ${m('spread')}     = window_stdev(${m('delta')}, ..-1, ${order});`,
+      `metric ${m('expected')}   = ${m('prev')} + ${m('avg_change')};`,
+      `metric ${m('z')}          = safe_divide(${m('actual')} - ${m('expected')}, ${m('spread')});`,
+      `metric ${m('lower')}      = ${m('expected')} - ${k} * ${m('spread')};`,
+      `metric ${m('upper')}      = ${m('expected')} + ${k} * ${m('spread')};`,
+      `metric ${m('verdict')}    = case(`,
+      `  when: abs(${m('z')}) > ${k},  then: 'unusual',`,
+      `  when: abs(${m('z')}) >= 0, then: 'normal',`,
+      "  else: 'not assessed'",
+      ');',
+    ];
+  });
+  const columns = names.flatMap((name) => [
+    `actual${name}: anomaly${name}_actual`,
+    `expected${name}: anomaly${name}_expected`,
+    `lower_bound${name}: anomaly${name}_lower`,
+    `upper_bound${name}: anomaly${name}_upper`,
+    `z_score${name}: anomaly${name}_z`,
+    `verdict${name}: anomaly${name}_verdict`,
+  ]);
   return [
     ...(preamble ? [preamble] : []),
-    `metric anomaly_actual     = ${measure};`,
-    `metric anomaly_prev       = window_avg(anomaly_actual, -1..-1, ${order});`,
-    'metric anomaly_delta      = anomaly_actual - anomaly_prev;',
-    `metric anomaly_avg_change = window_avg(anomaly_delta, ..-1, ${order});`,
-    `metric anomaly_spread     = window_stdev(anomaly_delta, ..-1, ${order});`,
-    'metric anomaly_expected   = anomaly_prev + anomaly_avg_change;',
-    'metric anomaly_z          = safe_divide(anomaly_actual - anomaly_expected, anomaly_spread);',
-    `metric anomaly_lower      = anomaly_expected - ${k} * anomaly_spread;`,
-    `metric anomaly_upper      = anomaly_expected + ${k} * anomaly_spread;`,
-    'metric anomaly_verdict    = case(',
-    `  when: abs(anomaly_z) > ${k},  then: 'unusual',`,
-    "  when: abs(anomaly_z) >= 0, then: 'normal',",
-    "  else: 'not assessed'",
-    ');',
+    ...metrics,
     'explore {',
     '  dimensions {',
     `    bucket: ${time} | ${grain}()`,
     '  }',
     '  measures {',
-    '    actual: anomaly_actual,',
-    '    expected: anomaly_expected,',
-    '    lower_bound: anomaly_lower,',
-    '    upper_bound: anomaly_upper,',
-    '    z_score: anomaly_z,',
-    '    verdict: anomaly_verdict',
+    ...columns.map((column, at) => `    ${column}${at < columns.length - 1 ? ',' : ''}`),
     '  }',
     ...(filters.length ? ['  filters {', ...filters.map((filter, at) => `    ${filter}${at < filters.length - 1 ? ',' : ''}`), '  }'] : []),
     '  sorts {',
@@ -75,6 +97,14 @@ export function detectionAql (options: { preamble: string, measure: string, time
     '  }',
     '}',
   ].join('\n');
+}
+
+/**
+ * The skill's query (its `references/method.md`), with its own names, so none meets one the chart
+ * declares. The measure goes in a metric of its own, so a ratio or a query-local metric works.
+ */
+export function detectionAql (options: SkillQueryParams & { measure: string }): string {
+  return skillAql(options, [options.measure]);
 }
 
 /**
@@ -126,6 +156,19 @@ const requestOf = (scope: ChartScope, aql: string): QueryRequest => ({
   input: scope.input,
   ...(scope.cacheDuration ? { cacheDuration: scope.cacheDuration } : {}),
 });
+
+/**
+ * One query that checks every measure planned for a chart: each measure's part of the skill's
+ * query, as its own plan's query has it, side by side, its columns named by `columnSuffix`. The
+ * plans share the chart's scope and grain, and differ only in their measure. For one plan, its own
+ * query as it is.
+ */
+export function combinedDetectionRequest (plans: readonly { time: string, grain: Grain, scope: ChartScope }[], k = DEFAULT_K): QueryRequest {
+  const [first] = plans;
+  return requestOf(first.scope, skillAql({
+    preamble: first.scope.preamble, time: first.time, grain: first.grain, k, filters: first.scope.filters,
+  }, plans.map((plan) => plan.scope.measure)));
+}
 
 /** A date as an AQL literal: `@2026-09-07`, or with its time when it has one. */
 function dateLiteral (time: number): string {

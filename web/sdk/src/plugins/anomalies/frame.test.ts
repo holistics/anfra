@@ -36,9 +36,23 @@ function skillAnswer (values: number[], z: Record<number, number> = {}) {
   };
 }
 
+/**
+ * What the skill's query answers when it checks several measures at once: each measure's columns, by
+ * its AQL in the query, as `skillAnswer` answers for its series, named as the query names them.
+ */
+function skillAnswerOf (request: { aql: string }, series: Record<string, [number[], Record<number, number>?]>) {
+  const checked = [...request.aql.matchAll(/metric anomaly(_\d+)?_actual\s+= (\w+);/g)]
+    .map(([, suffix = '', name]) => ({ suffix, answer: skillAnswer(...series[name]) }));
+  const names = SKILL_COLUMNS.slice(1).map((column) => column.name);
+  return {
+    columns: [{ name: 'bucket' }, ...checked.flatMap(({ suffix }) => names.map((name) => ({ name: `${name}${suffix}` })))],
+    values: checked[0].answer.values.map((row, at) => [row[0], ...checked.flatMap(({ answer }) => answer.values[at].slice(1))]),
+  };
+}
+
 // Each test's frame lives on in the shared document, so each gets a query name of its own.
 let made = 0;
-function frame (columns: unknown[], runs: unknown[][][], checks: (() => unknown)[] = []) {
+function frame (columns: unknown[], runs: unknown[][][], checks: ((request: { aql: string }) => unknown)[] = []) {
   made += 1;
   const name = `revenue${made}`;
   // The chart draws both kinds the plugin sets, so the kernel needs no badge (and no UI body) for them.
@@ -76,9 +90,9 @@ function frame (columns: unknown[], runs: unknown[][][], checks: (() => unknown)
             values: [[`${weekAt(7)}T00:00:00Z`, 'VN', '60'], [`${weekAt(8)}T00:00:00Z`, 'VN', '140'], [`${weekAt(7)}T00:00:00Z`, 'SG', '41'], [`${weekAt(8)}T00:00:00Z`, 'SG', '40']],
           };
         }
-        if (request.aql.includes('anomaly_actual')) {
+        if (/anomaly(_\d+)?_actual/.test(request.aql)) {
           checkRequests.push(request);
-          return checks[Math.min(checked++, checks.length - 1)]();
+          return checks[Math.min(checked++, checks.length - 1)](request);
         }
         return { columns, values: runs[Math.min(run++, runs.length - 1)] };
       },
@@ -156,7 +170,7 @@ describe('query.anomalies', () => {
     expect(statuses).toEqual(['checking', 'ready']);
 
     expect(summary).toMatchObject({
-      measure: 'revenue',
+      measures: ['revenue'],
       grain: 'week',
       label: '2 unusual weeks',
       counts: { above: 1, below: 0, rebounds: 1 },
@@ -261,15 +275,142 @@ describe('query.anomalies', () => {
     expect(anomalies()).toMatchObject({ status: 'ready', error: undefined });
   });
 
-  it('asks which measure to check on a query with several, and checks the one named', async () => {
-    const { app, anomalies, checkRequests } = frame([period, measure('revenue', 'Revenue'), measure('orders', 'Orders')], [
-      weeks(SPIKY).map(([at, value]) => [at, value, '10']),
-    ], [() => skillAnswer(SPIKY, SPIKES)]);
-    await app.execute();
-    await expect(anomalies().detect()).rejects.toMatchObject({ code: 'invalid_request', message: expect.stringContaining('revenue, orders') });
-    await expect(anomalies().detect({ measure: 'refunds' })).rejects.toMatchObject({ code: 'invalid_request' });
-    await anomalies().detect({ measure: 'orders' });
-    expect(checkRequests[0].aql).toContain('metric anomaly_actual     = orders;');
+  describe('a query of several measures', () => {
+    // Orders jump in week 5; revenue in week 8, and returns in week 9.
+    const ORDERS = [10, 11, 10, 11, 10, 30, 11, 10, 11, 10, 11];
+    const several = () => frame([period, measure('revenue', 'Revenue'), measure('orders', 'Orders')], [
+      weeks(SPIKY).map(([at, value], index) => [at, value, String(ORDERS[index])]),
+    ], [(request) => skillAnswerOf(request, { revenue: [SPIKY, SPIKES], orders: [ORDERS, { 5: 6.1 }] })]);
+
+    it('checks every measure in one query, each judged on its own, and sums them up', async () => {
+      const {
+        app, query, anomalies, checkRequests,
+      } = several();
+      await app.execute();
+      const summary = await anomalies().detect();
+      expect(checkRequests).toHaveLength(1);
+      expect(checkRequests[0].aql).toContain('metric anomaly_1_actual     = revenue;');
+      expect(checkRequests[0].aql).toContain('metric anomaly_2_actual     = orders;');
+      expect(checkRequests[0].aql).toContain('verdict_2: anomaly_2_verdict');
+      expect(summary).toMatchObject({
+        measures: ['revenue', 'orders'],
+        label: '3 unusual weeks',
+        counts: { above: 2, below: 0, rebounds: 1 },
+        unusual: [
+          { measure: 'orders', at: weekAt(5), value: '30' },
+          { measure: 'revenue', at: weekAt(8), value: '180' },
+          { measure: 'revenue', at: weekAt(9), rebound: true },
+        ],
+      });
+      // Every measure's marks, each naming its measure; the expected range of one only.
+      const marks = query.annotations.flatMap((annotation) => (annotation.kind === 'mark' ? [annotation] : []));
+      expect(marks.map((mark) => [mark.anchor.measure, mark.detail])).toEqual([
+        ['revenue', 'Revenue ↑ 5.6× usual swing'],
+        ['revenue', 'Revenue ↓ 3.8× usual swing'],
+        ['orders', 'Orders ↑ 6.1× usual swing'],
+      ]);
+      expect(query.annotations.filter((annotation) => annotation.kind === 'series').map((band) => band.anchor.measure)).toEqual(['revenue']);
+    });
+
+    it('counts a week unusual in two measures once', async () => {
+      const { app, anomalies } = frame([period, measure('revenue', 'Revenue'), measure('orders', 'Orders')], [
+        weeks(SPIKY).map(([at, value]) => [at, value, value]),
+      ], [(request) => skillAnswerOf(request, { revenue: [SPIKY, { 8: 5.6 }], orders: [SPIKY, { 8: 5.6 }] })]);
+      await app.execute();
+      expect(await anomalies().detect()).toMatchObject({ label: '1 unusual week', unusual: [{ measure: 'revenue' }, { measure: 'orders' }] });
+    });
+
+    it('checks only the measures named, and refuses one the query lacks', async () => {
+      const { app, anomalies, checkRequests } = several();
+      await app.execute();
+      await expect(anomalies().detect({ measures: ['refunds'] })).rejects.toMatchObject({ code: 'invalid_request', message: expect.stringContaining('revenue, orders') });
+      await expect(anomalies().detect({ measures: [] })).rejects.toMatchObject({ code: 'invalid_request' });
+      expect(await anomalies().detect({ measures: ['orders'] })).toMatchObject({ measures: ['orders'], label: '1 unusual week' });
+      expect(checkRequests).toHaveLength(1);
+      expect(checkRequests[0].aql).toContain('metric anomaly_actual     = orders;');
+    });
+
+    it('fails as a whole when its query fails', async () => {
+      const { app, anomalies } = frame([period, measure('revenue', 'Revenue'), measure('orders', 'Orders')], [
+        weeks(SPIKY).map(([at, value]) => [at, value, '10']),
+      ], [() => { throw new Error('warehouse down'); }]);
+      await app.execute();
+      await expect(anomalies().detect()).rejects.toBeTruthy();
+      expect(anomalies()).toMatchObject({ status: 'failed', summary: undefined });
+    });
+
+    it('shows each measure\'s own rows and query in Query & data, and the SQL that ran for all', async () => {
+      const { app, anomalies } = frame([period, measure('revenue', 'Revenue'), measure('orders', 'Orders')], [
+        weeks(SPIKY).map(([at, value], index) => [at, value, String(ORDERS[index])]),
+      ], [(request) => ({
+        ...skillAnswerOf(request, { revenue: [SPIKY, SPIKES], orders: [ORDERS, { 5: 6.1 }] }),
+        debug: { fromCache: false, executedAql: request.aql, executedSql: 'SELECT both' },
+      })]);
+      await app.execute();
+      await anomalies().detect();
+      await anomalies().showDetails({ at: weekAt(5) });
+      await flush();
+      press(panel(), '[data-key="query"]');
+      await flush();
+      const { content } = modal();
+      expect(content!.querySelector('tr.on')?.textContent).toContain('30');
+      expect(content!.querySelector('.ran')?.textContent).toContain('checked with 1 other measure in one query');
+      press(content, '.a-tab:nth-child(2)');
+      const aql = content!.querySelector('.qd-body')?.textContent ?? '';
+      expect(aql).toContain('anomaly_actual     = orders;');
+      expect(aql).not.toContain('revenue');
+      press(content, '.a-tab:nth-child(3)');
+      expect(content!.querySelector('.qd-body')?.textContent).toContain('SELECT both');
+    });
+
+    it('shows one measure in the panel, the one the app asks for; a mark\'s click opens its measure, and the chart draws that one\'s range', async () => {
+      const { app, query, anomalies } = several();
+      await app.execute();
+      await anomalies().detect();
+      const bands = () => query.annotations.filter((annotation) => annotation.kind === 'series').map((band) => band.anchor.measure);
+      // The first measure with an unusual week, as the panel always drew: no tabs.
+      await anomalies().showDetails();
+      await flush();
+      expect(panel()?.querySelector('.period')?.textContent).toContain('Revenue:');
+      expect(panel()?.querySelector('.headline')?.textContent).toBe('2 unusual weeks');
+      expect(panel()?.querySelector('[role="tab"]')).toBeNull();
+
+      // The app's own control for orders: the panel opens again on it, and the range moves to its line.
+      await anomalies().showDetails({ measure: 'orders' });
+      await flush();
+      expect(panel()?.querySelector('.period')?.textContent).toContain('Orders:');
+      expect(panel()?.querySelector('.headline')?.textContent).toBe('1 unusual week');
+      expect(layer()?.querySelectorAll('.popover')).toHaveLength(1);
+      expect(bands()).toEqual(['orders']);
+      press(panel(), '.bucket');
+      await flush();
+      expect(anomalies().selected).toMatchObject({ measure: 'orders', at: weekAt(5) });
+
+      // A mark of revenue's: the panel shows revenue, at that week.
+      await anomalies().showDetails({ at: weekAt(8) });
+      await flush();
+      expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(8) });
+      expect(panel()?.querySelector('.week')?.textContent).toContain('2 Mar 2026');
+      expect(bands()).toEqual(['revenue']);
+      // With no week, a measure opens at its list, as showDetails() does.
+      await anomalies().showDetails({ measure: 'orders' });
+      await flush();
+      expect(panel()?.querySelectorAll('.bucket')).toHaveLength(1);
+      expect(anomalies().selected).toBeUndefined();
+      await expect(anomalies().showDetails({ measure: 'refunds' })).resolves.toBe(false);
+    });
+
+    it('closes a panel on a measure detection no longer checks', async () => {
+      const { app, anomalies } = several();
+      await app.execute();
+      await anomalies().detect();
+      await anomalies().showDetails({ measure: 'orders' });
+      await flush();
+      expect(panel()).toBeDefined();
+      await anomalies().detect({ measures: ['revenue'] });
+      await flush();
+      expect(panel()).toBeUndefined();
+    });
   });
 
   it('says when the series has too few weeks to check', async () => {
@@ -310,20 +451,20 @@ describe('query.anomalies', () => {
       await anomalies().showDetails({ at: weekAt(8) });
       await flush();
       expect(panel()?.querySelector('.week')?.textContent).toContain('2 Mar 2026');
-      expect(anomalies().selected).toBe(weekAt(8));
+      expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(8) });
       expect(heard).toBe(1);
       // Open already: a mark's click moves it to that bucket; the count's, to the list.
       await anomalies().showDetails({ at: weekAt(9) });
       await flush();
       expect(panel()?.querySelector('.week')?.textContent).toContain('9 Mar 2026');
-      expect(anomalies().selected).toBe(weekAt(9));
+      expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(9) });
       await anomalies().showDetails();
       await flush();
       expect(panel()?.querySelectorAll('.bucket')).toHaveLength(2);
       expect(anomalies().selected).toBeUndefined();
       press(panel(), '.bucket');
       await flush();
-      expect(anomalies().selected).toBe(weekAt(8));
+      expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(8) });
       press(panel(), '[data-key="close"]');
       await flush();
       expect(anomalies().selected).toBeUndefined();
@@ -348,7 +489,7 @@ describe('query.anomalies', () => {
       expect(title).toBe('How this week was flagged');
       expect(panel()).toBeUndefined();
       // The chart keeps the bucket highlighted while its modal is open.
-      expect(anomalies().selected).toBe(weekAt(8));
+      expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(8) });
       expect([...content!.querySelectorAll('.cd-item-t')].map((item) => item.textContent)).toEqual(['Expected value', 'Expected range', 'Flag']);
       expect(content!.querySelector('.sub')?.textContent).toBe('Revenue · 2 Mar 2026');
       // The skill's rows: previous 101, expected 100, range 70 to 130 (a swing of 10), actual 180.
@@ -362,7 +503,7 @@ describe('query.anomalies', () => {
       await flush();
       expect(modal().content).toBeUndefined();
       expect(panel()?.querySelector('.week')?.textContent).toContain('2 Mar 2026');
-      expect(anomalies().selected).toBe(weekAt(8));
+      expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(8) });
     });
 
     it('shows the check\'s rows, with the bucket\'s highlighted, and its AQL and SQL', async () => {
