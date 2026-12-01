@@ -1,7 +1,7 @@
 # Plugin: anomalies
 
 `query.anomalies`, from the `anomalies` plugin. It finds unusual values in a query that is one
-series over time, marks them on the query's chart, and lists them in the host's panel. It is there
+series over time, marks them on the query's chart, and lists them in a panel. It is there
 only where the host installed the plugin: check `Anfra.plugins.has('anomalies')` before offering it
 (see [api.md](../api.md#plugins)).
 
@@ -36,11 +36,14 @@ chart split by a second dimension, or one by category, can't be checked.
 - `query.anomalies.subscribe(listener)` calls `listener` on each change of `status`, `summary` or
   `error`, and returns the function that stops it. Draw the controls again in it: a check that
   finishes after a filter change doesn't go through your own click handler.
-- `query.anomalies.clear()` turns detection off. Its marks go, and the host's panel closes if it
+- `query.anomalies.clear()` turns detection off. Its marks go, and the Anomalies panel closes if it
   shows them.
-- `await query.anomalies.showDetails()` opens the host's panel at the Anomalies tab, on this query.
-  Call it from the reader's click: without one, the host doesn't open the panel. It resolves with
-  whether the panel opened.
+- `await query.anomalies.showDetails()` opens the Anomalies panel, on this query: a popover the SDK
+  draws over the page beside the block the chart is in (or the element marked `data-anfra-query`),
+  following it as the page scrolls. Beside a chart as wide as the page there's no room, so it covers
+  the chart's right side, its header controls too: the panel has its own close button, and Escape
+  closes it. Call `showDetails()` from the reader's click, such as the count's.
+  It resolves with whether the panel opened: it doesn't before the first check has finished.
 - `query.anomalies.selected` is the unusual bucket the reader has open in the panel, or `undefined`.
   Draw it highlighted: see [Highlight the open bucket](#highlight-the-open-bucket).
 - `await query.anomalies.showDetails({ at })` opens the panel at one unusual bucket's details: its
@@ -67,7 +70,7 @@ chart split by a second dimension, or one by category, can't be checked.
   ```
 
   Then say so in the point's tooltip, with `drawAnnotations`' `hint` (see
-  [annotations](../annotations.md)): `Click to see why ›`, or `Explained in the side panel` for the
+  [annotations](../annotations.md)): `Click to see why ›`, or `Explained in the panel` for the
   bucket the panel has open. The tooltip then reads: the period, the measure, its expected range,
   then **Unusual** (or **Rebound**) with how far it moved, such as `↑ 5.6× usual swing`, and the hint.
 
@@ -76,7 +79,7 @@ chart split by a second dimension, or one by category, can't be checked.
     label: formatPeriod,
     format: (v) => money.format(v),
     hint: (notes, index) => (notes.some((note) => note.plugin === 'anomalies' && note.kind === 'mark')
-      ? (String(trend.result.rows[index]?.period) === trend.anomalies?.selected ? 'Explained in the side panel' : 'Click to see why ›')
+      ? (String(trend.result.rows[index]?.period) === trend.anomalies?.selected ? 'Explained in the panel' : 'Click to see why ›')
       : undefined),
   });
   ```
@@ -214,14 +217,14 @@ Call it in the chart's render too, after `drawAnnotations`. Mark the controls
 
 ## Highlight the open bucket
 
-While the reader has an unusual bucket open in the host's panel, `query.anomalies.selected` is its
+While the reader has an unusual bucket open in the Anomalies panel, `query.anomalies.selected` is its
 period, as the rows carry it; otherwise it's `undefined`. Draw that bucket highlighted, so the reader
 sees which one the panel explains: shade its column, put its period and value above it, and draw its
 mark larger. It changes as the reader steps through the buckets, goes back to the list or closes the
 panel, and `subscribe()` hears each change.
 
 ```js
-// The unusual bucket open in the host's panel (query.anomalies.selected), highlighted on the chart:
+// The unusual bucket open in the Anomalies panel (query.anomalies.selected), highlighted on the chart:
 // its column shaded, its period and value above it, and its mark larger. Call it after
 // drawAnnotations, which replaces the chart's annotation series, and again on each change of
 // detection (anomalies.subscribe). `measure` is the series the check judges.

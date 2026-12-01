@@ -3,15 +3,21 @@
  * line, column, bar, area or combination chart). The app draws its own controls, as it does a
  * download button for `query.export()`: `available` says whether to offer Detect anomalies,
  * `detect()` turns detection on, `status` and `summary` are what its controls show, `showDetails()`
- * opens the panel's Anomalies tab, and `clear()` turns detection off.
+ * opens the Anomalies panel, and `clear()` turns detection off.
  *
  * While on, each result of the query is checked with the detect-anomaly skill's query
  * (./request.ts), sent as a variant of the query through `core.submitQuery`: the measure over the
  * whole series, with the chart's filters but not its date range. What it finds in the chart's dates
  * (./detect.ts) becomes annotations the chart draws, a `mark` on each unusual bucket and a `series`
- * band for the expected range, and a report for the panel.
+ * band for the expected range, and the findings the panel shows.
+ *
+ * The panel is a popover beside the chart, in the frame's plugin layer, drawn by the frame body
+ * (./panel.ts). Its Details, Query & data and Break down open modals in its place, since one popover
+ * or modal shows at a time, and it opens again as it was when the modal closes.
  */
 import type { FrameKernel } from '../../app/kernel';
+import type { PopoverInput } from '../../app/menu';
+import type { StructureNode } from '../../common/types';
 import type { App } from '../../app/app';
 import type { Query } from '../../app/query';
 import type {
@@ -23,7 +29,7 @@ import {
   bucketEnd, detectAnomalies, grainOf, periodTime, shownLower, type Detection, type Grain, type SkillRow,
 } from './detect';
 import {
-  periodLabel, statusLabel, unusualDetail, type Findings, type Report, type ReportedBucket,
+  periodLabel, statusLabel, unusualDetail, type Findings, type ReportedBucket,
 } from './findings';
 import { comparisonRequest, detectionPlan, type ChartScope } from './request';
 import { timeSeriesOf } from './series';
@@ -32,9 +38,12 @@ import type { QueryData, FieldPickerInput } from './body';
 import {
   comparisonOf, fieldCatalog, findField, type Comparison,
 } from './breakdown';
+import type { PanelInput } from './panel';
+import { panelState, type Breakdown, type PanelState } from './state';
 
-/** What the frame body draws: the Details view's two modals. */
+/** What the frame body draws: the panel, and the modals it opens. */
 interface Body {
+  panel: (root: ShadowRoot, input: PanelInput) => () => void;
   explainView: (root: ShadowRoot, explanation: NonNullable<ReturnType<typeof explain>>) => void;
   queryView: (root: ShadowRoot, data: QueryData) => void;
   fieldPicker: (root: ShadowRoot, input: FieldPickerInput) => void;
@@ -51,9 +60,6 @@ function ranLine (answer: BackendQueryResult, rows: number): string {
   return parts.join(' · ');
 }
 
-/** The panel's tab `showDetails()` opens. */
-export const DETAILS_TAB = 'anomalies.details';
-
 /** What the check's query is shown as, under the chart's query, in the host's request log. */
 const VARIANT = 'anomalies';
 
@@ -65,6 +71,8 @@ interface Watch {
   /** The result being checked, or last checked. */
   checked?: QueryResult;
   summary?: AnomalySummary;
+  /** What the last check found, for the panel. */
+  findings?: Findings;
   error?: DataAppError;
   /** The unusual bucket open in the panel, which the app draws highlighted. */
   selected?: string;
@@ -192,9 +200,19 @@ export default function setup (kernel: FrameKernel): void {
     try { listener(); } catch (err) { warn('a listener failed', err); }
   });
 
-  const report = (app: App, query: Query, findings: Findings | null, cleared = false) => {
-    const request: Report = { app: app.index, query: query.name, findings, ...(cleared ? { cleared } : {}) };
-    kernel.call('anomalies.report', request, undefined, { app: app.index, query: query.name }).catch((err: unknown) => warn('the panel was not told', err));
+  /** The panel's state per watched query, and what redraws the panel. */
+  const panels = new Map<Query, PanelState>();
+  const panelListeners = new Map<Query, Set<() => void>>();
+  const redrawPanel = (query: Query) => panelListeners.get(query)?.forEach((listener) => {
+    try { listener(); } catch (err) { warn('the panel failed to draw', err); }
+  });
+  const panelOf = (query: Query) => {
+    let state = panels.get(query);
+    if (!state) {
+      state = panelState();
+      panels.set(query, state);
+    }
+    return state;
   };
 
   /** The label the reader knows the chart by: its block's, or the query's name. */
@@ -253,7 +271,7 @@ export default function setup (kernel: FrameKernel): void {
     const last = buckets[buckets.length - 1];
     const assessedFrom = buckets.find((bucket) => bucket.verdict !== 'not-assessed');
     const flatValue = detection.unjudged === 'flat' ? buckets.find((bucket) => bucket.actual !== null)?.actual : undefined;
-    report(app, query, {
+    watch.findings = {
       app: app.index,
       query: query.name,
       title: titleOf(app, query),
@@ -277,7 +295,8 @@ export default function setup (kernel: FrameKernel): void {
       ...(detection.widenedBy ? { widenedBy: detection.widenedBy } : {}),
       ...(detection.unjudged ? { unjudged: detection.unjudged } : {}),
       ...(flatValue !== undefined && flatValue !== null ? { flatValue } : {}),
-    });
+    };
+    redrawPanel(query);
     watch.waiting.splice(0).forEach(({ resolve }) => resolve(watch.summary!));
     notify(query);
   }
@@ -317,11 +336,14 @@ export default function setup (kernel: FrameKernel): void {
     );
   }
 
-  /** Turn detection off for the query. `cleared`: the reader asked, so the panel showing it closes. */
-  function stop (app: App, query: Query, cleared = false): void {
+  /** Turn detection off for the query: its annotations go, and the panel showing it closes. */
+  function stop (app: App, query: Query): void {
     const watch = watched.get(query);
     if (!watch) return;
     watched.delete(query);
+    if (shown?.query === query) shown.close();
+    panels.get(query)?.breakdown?.controller.abort();
+    panels.delete(query);
     watch.controller?.abort();
     watch.waiting.splice(0).forEach(({ reject }) => reject(new AppError({
       code: 'cancelled', scope: 'client', message: `Anomaly detection on query '${query.name}' was turned off before its check finished.`, entity: query.name,
@@ -330,7 +352,6 @@ export default function setup (kernel: FrameKernel): void {
     if (result && !query.isRemoved) {
       try { kernel.annotate(query, [], { result }); } catch { /* the result went with the query */ }
     }
-    report(app, query, null, cleared);
     notify(query);
   }
 
@@ -396,12 +417,12 @@ export default function setup (kernel: FrameKernel): void {
     },
     clear () {
       const app = appOf(query);
-      if (app) stop(app, query, true);
+      if (app) stop(app, query);
     },
     showDetails (options = {}) {
       const app = appOf(query);
-      if (app && options.at !== undefined) kernel.emit('select', { app: app.index, query: query.name, at: String(options.at) });
-      return query.inspect({ tab: DETAILS_TAB });
+      if (!app) return Promise.resolve(false);
+      return openPanel(app, query, options.at === undefined ? null : String(options.at));
     },
     subscribe (listener) {
       const set = listeners.get(query) ?? new Set();
@@ -411,62 +432,121 @@ export default function setup (kernel: FrameKernel): void {
     },
   }));
 
-  /** The watched query a call from the panel names, with its last check; refused when it has none. */
-  const lastCheck = (request: unknown) => {
-    const { app: index, query: name, at } = (request ?? {}) as { app?: unknown, query?: unknown, at?: unknown };
-    if (!Number.isInteger(index) || typeof name !== 'string' || typeof at !== 'string') {
-      throw invalidRequest('The panel asked about a bucket without its app, query and period: { app, query, at }.');
-    }
-    const query = kernel.sdk.apps[index as number]?.queries[name];
-    const last = query && watched.get(query)?.last;
-    if (!query || !last) throw invalidRequest(`Query '${name}' has no anomaly check to show.`, name);
-    return {
-      app: index as number, query, at, last,
-    };
+  /** The query's last check, for the panel's modals; refused when it has none. */
+  const lastOf = (query: Query) => {
+    const last = watched.get(query)?.last;
+    if (!last) throw invalidRequest(`Query '${query.name}' has no anomaly check to show.`, query.name);
+    return last;
   };
 
-  // The panel's open bucket, for the app to draw highlighted: an unusual bucket's period, or null
-  // when the panel shows none of this chart's (back to the list, closed, another chart). Answers
-  // whether the highlight changed.
-  kernel.handle('highlight', (request) => {
-    const { app: index, query: name, at } = (request ?? {}) as { app?: unknown, query?: unknown, at?: unknown };
-    if (!Number.isInteger(index) || typeof name !== 'string' || (at !== null && typeof at !== 'string')) {
-      throw invalidRequest('The panel asked to highlight a bucket without its app, query and period (or null): { app, query, at }.');
-    }
-    const query = kernel.sdk.apps[index as number]?.queries[name];
-    const watch = query && watched.get(query);
-    if (!query || !watch) return false;
+  /** The panel's open bucket, for the app to draw highlighted: an unusual bucket's period, or null for none. */
+  function highlight (query: Query, at: string | null): void {
+    const watch = watched.get(query);
+    if (!watch) return;
     const next = at !== null && watch.summary?.unusual.some((bucket) => bucket.at === at) ? at : undefined;
-    if (next === watch.selected) return false;
+    if (next === watch.selected) return;
     if (next === undefined) delete watch.selected;
     else watch.selected = next;
     notify(query);
-    return true;
-  });
+  }
 
-  // The Details view's "Details": how the bucket was flagged, with its own numbers.
-  kernel.handle('explain', async (request) => {
-    const { app, query, at, last } = lastCheck(request);
+  /** The panel on screen: its query, and how to close it. `replacing`: one of its modals is opening in its place. */
+  let shown: { query: Query, close: () => void, replacing: boolean } | undefined;
+  /** Counts what the plugin opens, so a modal closing reopens the panel only when nothing of the plugin's opened since. */
+  let opens = 0;
+
+  /**
+   * Where the panel opens, as Ask AI's card does (anfra-host-example): beside the chart's block, or
+   * the chart itself when it is in none, following it as the page scrolls. The frame's top right
+   * corner when the page doesn't mark the query.
+   */
+  function anchorOf (app: App, query: Query): PopoverInput['anchor'] {
+    const structure = kernel.structure();
+    const find = (nodes: readonly StructureNode[], ancestors: StructureNode[]): { node: StructureNode, ancestors: StructureNode[] } | undefined => {
+      for (const node of nodes) {
+        if (node.kind === 'query' && node.app === app.index && node.name === query.name && node.problems.length === 0) return { node, ancestors };
+        const found = find(node.children, [...ancestors, node]);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const found = find(structure.nodes, []);
+    if (!found) return { x: realm.innerWidth - 8, y: 8 };
+    const blockAt = found.ancestors.map((node) => node.kind).lastIndexOf('block');
+    const node = blockAt >= 0 ? found.ancestors[blockAt] : found.node;
+    const ancestors = blockAt >= 0 ? found.ancestors.slice(0, blockAt) : found.ancestors;
+    const { x, y, width, height } = structure.elements.get(node.key)!.getBoundingClientRect();
+    return {
+      kind: 'node', node: { ...node, children: [] }, ancestors: ancestors.map((ancestor) => ({ ...ancestor, children: [] })), rect: { x, y, width, height },
+    };
+  }
+
+  /**
+   * Open the panel on the query: at `at`, an unusual bucket's period; at its list for null; as it was
+   * for `keep`. Already open on the query, it shows the bucket asked for. Whether it opened.
+   */
+  async function openPanel (app: App, query: Query, at: string | null | 'keep'): Promise<boolean> {
+    if (!watched.get(query)?.findings) return false;
+    const state = panelOf(query);
+    if (at !== 'keep') state.selected = at ?? undefined;
+    if (shown?.query === query) {
+      redrawPanel(query);
+      return true;
+    }
+    const body = await kernel.body<Body>();
+    if (!watched.get(query)?.findings) return false;
+    opens += 1;
+    const entry = { query, close: () => {}, replacing: false };
+    shown = entry;
+    const opened = await kernel.popover({
+      about: { app: app.index, query: query.name },
+      anchor: anchorOf(app, query),
+      closeButton: false,
+      mount: (root) => body.panel(root, inputOf(app, query, entry)),
+      onClose: () => {
+        if (shown === entry) shown = undefined;
+        // The reader closed it, not one of its modals: the chart has no bucket open.
+        if (!entry.replacing) highlight(query, null);
+      },
+    });
+    entry.close = opened.close;
+    if (shown !== entry) opened.close();
+    return true;
+  }
+
+  /** Open one of the panel's modals in its place, and the panel again, as it was, once the modal closes. */
+  async function overPanel (app: App, query: Query, open: (reopen: () => void) => Promise<unknown>): Promise<void> {
+    if (shown?.query === query) shown.replacing = true;
+    opens += 1;
+    const mine = opens;
+    await open(() => {
+      if (opens === mine && watched.has(query)) openPanel(app, query, 'keep').catch((err: unknown) => warn('the panel did not open again', err));
+    });
+  }
+
+  /** "Details": how the bucket was flagged, with its own numbers. */
+  async function explainBucket (app: App, query: Query, at: string): Promise<void> {
+    const last = lastOf(query);
     const explanation = explain(last.rows, at, {
       grain: last.grain, measureLabel: last.measureLabel, k: last.k, nonNegative: last.nonNegative,
     });
     if (!explanation) throw invalidRequest(`The check of query '${query.name}' has no judgement for ${at} to explain.`, query.name);
     const body = await kernel.body<Body>();
-    await kernel.modal({
-      title: `How this ${last.grain} was flagged`, size: 'lg', about: { app, query: query.name }, mount: (root) => body.explainView(root, explanation),
-    });
-    return null;
-  });
+    await overPanel(app, query, (reopen) => kernel.modal({
+      title: `How this ${last.grain} was flagged`, size: 'lg', about: { app: app.index, query: query.name }, mount: (root) => body.explainView(root, explanation), onClose: reopen,
+    }));
+  }
 
-  // The Details view's "Query & data": the check's rows, its AQL and its SQL.
-  kernel.handle('queryData', async (request) => {
-    const { app, query, at, last } = lastCheck(request);
+  /** "Query & data": the check's rows, its AQL and its SQL. */
+  async function showQueryData (app: App, query: Query, at: string): Promise<void> {
+    const last = lastOf(query);
     const grainName = `${last.grain[0].toUpperCase()}${last.grain.slice(1)}`;
     const body = await kernel.body<Body>();
-    await kernel.modal({
+    await overPanel(app, query, (reopen) => kernel.modal({
       title: 'Query & data',
       size: 'lg',
-      about: { app, query: query.name },
+      about: { app: app.index, query: query.name },
+      onClose: reopen,
       mount: (root) => body.queryView(root, {
         measureLabel: last.measureLabel,
         at,
@@ -481,9 +561,8 @@ export default function setup (kernel: FrameKernel): void {
         label: (bucket) => periodLabel(bucket, last.grain),
         ran: ranLine(last.answer, last.rows.length),
       }),
-    });
-    return null;
-  });
+    }));
+  }
 
   /** The bucket before `at` in the check's series, as the chart names it; refused when `at` is its first. */
   const previousOf = (last: NonNullable<Watch['last']>, at: string, name: string) => {
@@ -493,63 +572,119 @@ export default function setup (kernel: FrameKernel): void {
     return previous.bucket;
   };
 
-  // "Break down": the fields to break the change down by, picked in a modal. Answers the picks, in
-  // the order they were ticked, or null when the reader cancels.
-  kernel.handle('pickFields', async (request) => {
-    const { app, query, last } = lastCheck(request);
-    const picked = (request as { picked?: unknown }).picked;
+  /** One field of a breakdown: the measure in the bucket and the one before, by the field's values. */
+  async function compare (app: App, query: Query, at: string, field: string, signal: AbortSignal): Promise<Comparison> {
+    const last = lastOf(query);
     const catalog = fieldCatalog(kernel.sdk.datasets[last.scope.dataset], { time: last.time, input: last.scope.input });
-    const body = await kernel.body<Body>();
-    return new Promise<string[] | null>((resolve) => {
-      let opened: { close: () => void } | undefined;
-      let answered = false;
-      const answer = (fields: string[] | null) => {
-        if (answered) return;
-        answered = true;
-        resolve(fields);
-        opened?.close();
-      };
-      kernel.modal({
-        title: 'Choose fields to break down by',
-        size: 'md',
-        about: { app, query: query.name },
-        mount: (root) => body.fieldPicker(root, {
-          catalog,
-          picked: Array.isArray(picked) ? picked.filter((id): id is string => typeof id === 'string' && !!findField(catalog, id) && !findField(catalog, id)!.fixed) : [],
-          done: answer,
-        }),
-        onClose: () => answer(null),
-      }).then((modal) => {
-        opened = modal;
-        if (answered) modal.close();
-      }, () => answer(null));
-    });
-  });
-
-  // One field of a breakdown: the measure in the bucket and the one before, by the field's values.
-  kernel.handle('compare', async (request, signal) => {
-    const { app, query, at, last } = lastCheck(request);
-    const { field } = (request ?? {}) as { field?: unknown };
-    const catalog = fieldCatalog(kernel.sdk.datasets[last.scope.dataset], { time: last.time, input: last.scope.input });
-    const found = typeof field === 'string' ? findField(catalog, field) : undefined;
+    const found = findField(catalog, field);
     if (!found) throw invalidRequest(`Query '${query.name}' can't be broken down by ${JSON.stringify(field)}: name one of its dataset's text fields, as model.field.`, query.name);
     const previousAt = previousOf(last, at, query.name);
     // A field the chart holds to one value (its filters changed since it was picked) has nothing to split.
     if (found.fixed) {
       return {
         field: found.id, label: found.label, previousAt, at, segments: [], fixed: found.fixed,
-      } satisfies Comparison;
+      };
     }
     const from = periodTime(previousAt);
     const start = periodTime(at);
     if (from === undefined || start === undefined) throw invalidRequest(`The check of query '${query.name}' names its ${last.grain}s in a way the breakdown can't read: ${at}.`, query.name);
     const answer = await kernel.call<BackendQueryResult>('core.submitQuery', comparisonRequest(last.scope, {
       time: last.time, grain: last.grain, field: found.id, from, to: bucketEnd(start, last.grain),
-    }), signal, { app, query: query.name, variant: VARIANT });
+    }), signal, { app: app.index, query: query.name, variant: VARIANT });
     return comparisonOf(answer, {
       field: found.id, label: found.label, previousAt, at,
-    }) satisfies Comparison;
-  });
+    });
+  }
+
+  /** Break the bucket down by each field, one query each, into the panel's state. */
+  function run (app: App, query: Query, at: string, fields: string[]): void {
+    const findings = watched.get(query)?.findings;
+    if (!findings) return;
+    const state = panelOf(query);
+    state.breakdown?.controller.abort();
+    const controller = new AbortController();
+    const breakdown: Breakdown = {
+      findings, at, fields, page: 0, results: new Map(fields.map((field) => [field, { status: 'loading' }])), controller,
+    };
+    state.breakdown = breakdown;
+    state.expanded.clear();
+    redrawPanel(query);
+    for (const field of fields) {
+      compare(app, query, at, field, controller.signal).then(
+        (comparison) => { breakdown.results.set(field, { status: 'ready', comparison }); },
+        (err: unknown) => {
+          const message = err instanceof Error && err.message ? err.message : 'The comparison failed.';
+          breakdown.results.set(field, { status: 'failed', message: `Couldn't compare by this field. ${message}` });
+        },
+      ).finally(() => {
+        if (!controller.signal.aborted) redrawPanel(query);
+      });
+    }
+  }
+
+  /** The reader's last picks for the dataset, which the host keeps; none when it can't say. */
+  const picksOf = (dataset: string, fields?: string[]) => kernel.call<unknown>('anomalies.picks', { dataset, ...(fields ? { fields } : {}) })
+    .then((answer) => (Array.isArray(answer) ? answer.filter((id): id is string => typeof id === 'string') : []), () => []);
+
+  /** "Break down": pick the fields in a modal, ticked as last time, then break the bucket down by them. */
+  async function breakDown (app: App, query: Query, at: string): Promise<void> {
+    const last = lastOf(query);
+    const { dataset } = last.scope;
+    const catalog = fieldCatalog(kernel.sdk.datasets[dataset], { time: last.time, input: last.scope.input });
+    const [body, picked] = await Promise.all([kernel.body<Body>(), picksOf(dataset)]);
+    let modal: { close: () => void } | undefined;
+    let answered = false;
+    const done = (fields: string[] | null) => {
+      if (answered) return;
+      answered = true;
+      if (fields && fields.length > 0) {
+        picksOf(dataset, fields).catch(() => {});
+        run(app, query, at, fields);
+      }
+      modal?.close();
+    };
+    await overPanel(app, query, async (reopen) => {
+      modal = await kernel.modal({
+        title: 'Choose fields to break down by',
+        size: 'md',
+        about: { app: app.index, query: query.name },
+        mount: (root) => body.fieldPicker(root, {
+          catalog,
+          picked: picked.filter((id) => !!findField(catalog, id) && !findField(catalog, id)!.fixed),
+          done,
+        }),
+        onClose: () => {
+          done(null);
+          reopen();
+        },
+      });
+      if (answered) modal.close();
+    });
+  }
+
+  /** What the panel is given for the query: its findings and state, and these actions on them. */
+  function inputOf (app: App, query: Query, entry: { close: () => void }): PanelInput {
+    const failed = (what: string) => (err: unknown) => warn(`${what} failed`, err);
+    return {
+      findings: () => watched.get(query)?.findings,
+      app: () => {
+        try { return app.toInspectJSON(); } catch { return undefined; }
+      },
+      state: panelOf(query),
+      subscribe: (listener) => {
+        const set = panelListeners.get(query) ?? new Set();
+        set.add(listener);
+        panelListeners.set(query, set);
+        return () => { set.delete(listener); };
+      },
+      highlight: (at) => highlight(query, at),
+      explain: (at) => { explainBucket(app, query, at).catch(failed('Details')); },
+      queryData: (at) => { showQueryData(app, query, at).catch(failed('Query & data')); },
+      breakDown: (at) => { breakDown(app, query, at).catch(failed('Break down')); },
+      run: (at, fields) => run(app, query, at, fields),
+      close: () => entry.close(),
+    };
+  }
 
   kernel.onApp((app) => {
     app.subscribe(() => update(app));

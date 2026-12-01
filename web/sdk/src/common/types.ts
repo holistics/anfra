@@ -1013,16 +1013,18 @@ export interface QueryAnomalies {
    * until `clear()`. The unusual buckets and the expected range become annotations the chart draws.
    */
   detect: (options?: { measure?: string }) => Promise<AnomalySummary>;
-  /** Turn detection off: its annotations go, and the panel showing them closes. */
+  /** Turn detection off: its annotations go, and the Anomalies panel showing them closes. */
   clear: () => void;
   /**
-   * Open the host's panel at the Anomalies tab, on this query. With `at`, an unusual bucket's period
-   * as the rows carry it (a click on its mark), the panel opens at that bucket's details. Call it from
-   * the reader's click. Whether it opened.
+   * Open the Anomalies panel on this query: a popover listing what the last check found, which the
+   * SDK draws over the page beside the query's block (or its marked element), following it as the
+   * page scrolls. With `at`, an unusual bucket's period as the rows carry it (a click on its mark), it opens at
+   * that bucket's details. Call it from the reader's click. Whether it opened: not before a check
+   * has finished.
    */
   showDetails: (options?: { at?: string }) => Promise<boolean>;
   /**
-   * The unusual bucket the reader has open in the host's panel, its period as the rows carry it;
+   * The unusual bucket the reader has open in the Anomalies panel, its period as the rows carry it;
    * undefined while none is. Draw it highlighted on the chart (its column shaded, its mark larger),
    * so the reader sees which bucket the panel explains.
    */

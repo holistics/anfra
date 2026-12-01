@@ -18,7 +18,7 @@ This note records where the `anomalies` plugin differs from its design, what is 
 | What | Design | Plugin | Why |
 |---|---|---|---|
 | Chart controls | The plugin draws Detect anomalies, the count and Clear anomalies on each chart | Apps draw their own controls with `query.anomalies`, as they do a download button with `query.export()` | Decided: follow the Export plugin's pattern, so apps own their layout. The skill reference (`anfra-build-data-app/references/plugins/anomalies.md`) shows apps how to build the controls |
-| Where the panel lives | A floating card of its own | A tab ("Anomalies") in the host's plugin panel | The host owns its chrome, so a plugin's UI about the host goes in a host tab |
+| Where the panel lives | A floating card of its own | A compact popover anchored to the chart's block, which the SDK draws in the frame's plugin layer (`kernel.popover`), as anfra-host-example's Ask AI card is anchored | Decided 1 Dec 2026: not a tab in the host's side panel, and no new SDK surface. The popover is the SDK's existing surface for UI about the page's content, so it works in every host. Its limits are in section 5 |
 | Where detection runs | The skill's query | The skill's AQL, run on the server as a variant of the chart's query | Matches the skill. An earlier version computed in the browser from the chart's rows and was changed |
 | Which history the check uses | The baseline reaches back to the start of the series. The page's dates set only what shows | The same. Filters on the chart's date field are dropped, matched by the exact field name. Every other filter is kept | Matches. See section 5 for the cases this can't handle |
 | The breakdown's results | One field per page. The bars show the difference, and hovering one shows a table | The same, with the first 8 values and then Show all | Matches. The bars are drawn as the panel's own, not as an ECharts chart |
@@ -43,9 +43,9 @@ The panel was compared with the prototype's code on 27 Nov 2026. These differenc
 
 | Item | Prototype | Plugin | What it needs |
 |---|---|---|---|
-| A re-run in the panel | "Detecting…" shows while the check runs again after a filter change | The old findings show until the new ones arrive | A status in the report the frame sends to the panel |
+| A re-run in the panel | "Detecting…" shows while the check runs again after a filter change | The old findings show until the new ones arrive | The watch's status, which the panel can read now that both are in the frame |
 | A failed check in the panel | "Couldn't detect anomalies: <message>" | The panel keeps the last findings. Only the app's count button says "Couldn't detect" | The same status as the row above |
-| Row hover | Hovering or focusing a row highlights its point on the chart | No link from a row to the chart | A call from the panel to the frame, and an annotation state the app draws |
+| Row hover | Hovering or focusing a row highlights its point on the chart | No link from a row to the chart | An annotation state the app draws, set from the panel (both are in the frame now) |
 | Filters (i) | "Dashboard filters applied", one row per filter with its name and value, "All" when not set, at most 3 values then "+N more", and "Not" for an exclusion | "Filters applied", a list of the filters that are set | A small change in `filtersTip` |
 | Modal head | A mono label ("Details", "Query", "Breakdown"), a larger title, a muted "Revenue · Week of 5 Jan 2026" line, and an icon-only close with no rule under the head. Query & data is titled with the week's value | A plain title in a bordered head. The "measure · week" line sits in the body | A label and subtitle option on `kernel.modal`, in the kernel's shared modal (`app/ui/body.ts`) |
 | Modal close | The backdrop, the close button or Escape closes a modal | The close button or Escape | A backdrop click in the kernel's shared modal |
@@ -72,7 +72,7 @@ Aligned in the same pass:
   - The hover table names the value.
 - **Picker:** the title reads "Choose fields to break down by". The footer has "N selected", a Clear that hides at 0, and a bordered Cancel beside a filled Break down. The count pills show only for ticked fields, and "No fields match" shows for an empty search.
 - **Apps:** the count button reads "Detecting…" while a check runs.
-- **The open week on the chart:** `query.anomalies.selected` names the week open in the panel, and the skill's `drawSelected` shades its column, labels it with its period and value, and draws its dot larger. The panel clears it when the reader goes back to the list, closes the panel or opens another tab.
+- **The open week on the chart:** `query.anomalies.selected` names the week open in the panel, and the skill's `drawSelected` shades its column, labels it with its period and value, and draws its dot larger. The panel clears it when the reader goes back to the list or closes the panel, and keeps it while one of its modals is open.
 
 ### Type and spacing, measured
 
@@ -82,7 +82,7 @@ Fixed, so they now match the prototype and the anfra-design tokens:
 
 | What | Was | Now |
 |---|---|---|
-| Base text in the tab | 13px on a 1.45 line height, the shared panel's base | 14/20, the `body` token |
+| Base text in the panel | 13px on a 1.45 line height, the shared panel's base | 14/20, the `body` token |
 | "Anomaly detection" label | 10px, weight 600, because the shared panel also styles `.kind` | 12/16 mono, weight 400, the `mono-label` token, under a class of its own |
 | Counts, list heading, week line, "What's behind the change?" | Weight 400 or 600 | Weight 500, the `label` token |
 | Row values | Weight 500 | Weight 600 |
@@ -98,7 +98,7 @@ Left for a decision:
 | What | Prototype | Plugin | Why |
 |---|---|---|---|
 | The count ("6 unusual weeks") and the value in the details view | 24/36, the count in violet | 20/28, both in ink | 24/36 isn't on anfra-design's type scale. `AGENTS.md` says to add a size to the design package before using it. Ink for the count was decided earlier |
-| The shared panel's base size | Not applicable | 13px on a 1.45 line height, in `inspect/view.ts` | Every panel tab uses it, and it isn't on the scale either. This tab sets 14/20 for itself. Changing the shared base would change every tab |
+| The shared panel's base size | Not applicable | 13px on a 1.45 line height, in `inspect/view.ts` | Every inspect tab uses it, and it isn't on the scale either. The Anomalies panel draws with the same stylesheet and sets 14/20 for itself. Changing the shared base would change every tab |
 | Modal head | A mono label, a 20px title, a subtitle, no rule | A 14px title, weight 600, in a bordered bar | The kernel's shared modal (section 3) |
 
 ## 4. Open questions that need an owner
@@ -119,7 +119,7 @@ Left for a decision:
 1. **Marks on load.** Notion intends the marks to show without a click (F1). Today a reader or the app has to call `detect()`.
 2. **Other chart engines.** The skill's `drawAnnotations` helper draws on ECharts only (U7). Annotations themselves are engine-neutral.
 3. **Acting on a flag.** Marking a flag as a known event, sharing it, or adding a note (F6).
-4. **Copy review.** The design doc asks for copy to be proposed before it changes. The breakdown's sentences in `tab.ts` (`behindView`, `fieldNotes`) were adapted from the skill and haven't been reviewed. These include the overview line, the offsets, new and gone values, the share past 100% and the "approximate" note.
+4. **Copy review.** The design doc asks for copy to be proposed before it changes. The breakdown's sentences in `panel.ts` (`behindView`, `fieldNotes`) were adapted from the skill and haven't been reviewed. These include the overview line, the offsets, new and gone values, the share past 100% and the "approximate" note.
 5. **An API for default fields.** Whether apps can pass their own breakdown fields, and how (see `BD_DIMS` in section 2).
 
 ## 5. Known limits and bugs
@@ -130,7 +130,11 @@ Left for a decision:
 - **Breakdown cost.** Each picked field runs one query, on top of the check.
 - **Which fields the picker offers.** Only text fields of the models the dataset's active relationships join to the chart's date field's model. A field of an unjoined model couldn't split the measure.
 - **ID fields.** The field picker offers every text field the reader can see. The dataset metadata has no flag for an ID, so IDs can't be left out.
-- **Picks live on the host.** The app's frame is sandboxed without storage, so the panel keeps the reader's picks in the host's storage, by dataset.
+- **Picks live on the host.** The app's frame is sandboxed without storage, so the host half keeps the reader's picks in the host page's storage, by dataset (`anomalies.picks`).
+- **One popover or modal at a time.** Details, Query & data and Break down open modals in the panel's place, and the panel opens again as it was when the modal closes. Another plugin's popover or menu opened over the page closes the panel.
+- **The panel's size and place.** The panel is 340px wide, where the prototype's drawer is 440px, and as tall as its content, up to the frame's height. It opens beside the chart's block, on the right or else the left, and follows it as the page scrolls; the kernel's popover places it again as its content grows. Beside a chart as wide as the page there's no room, so it covers the chart's right side: the newest buckets and the app's controls in the chart's header sit under it until the reader closes it. Beside a narrower chart it covers the chart next to it.
+- **No outline.** Ask AI outlines its node while its card is open. The panel doesn't: the SDK's overlay tints the whole chart, which hides the highlighted bucket.
+- **No block, no anchor.** A chart in no block and with no `data-anfra-query` element gets the panel in the frame's top right corner.
 - **Console error on modals.** Opening any of the plugin's modals from the panel logs "focus-without-user-activation". The kernel's modal focuses its close button (`app/ui/body.ts`). This is not specific to this plugin.
 
 ## 6. Where to try it

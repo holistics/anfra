@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { testFrame, flush } from '../../app/testFrame';
 import type { QueryAnomalies } from '../../common/types';
 import ui from '../../app/ui/body';
-import setup, { DETAILS_TAB } from './frame';
+import setup from './frame';
 import body from './body';
 
 const period = {
@@ -82,8 +82,10 @@ function frame (columns: unknown[], runs: unknown[][][], checks: (() => unknown)
         }
         return { columns, values: runs[Math.min(run++, runs.length - 1)] };
       },
-      'anomalies.report': () => null,
-      'anfra.reveal': () => true,
+      'anomalies.picks': (request: { dataset: string, fields?: string[] }) => {
+        if (request.fields) picks.set(request.dataset, request.fields);
+        return picks.get(request.dataset) ?? [];
+      },
     },
   });
   const app = f.anfra.createApp();
@@ -94,13 +96,26 @@ function frame (columns: unknown[], runs: unknown[][][], checks: (() => unknown)
   };
 }
 
-const reports = (f: ReturnType<typeof frame>['f']) => f.calls.filter((call) => call.name === 'anomalies.report').map((call) => call.request as { findings: unknown });
+/** The host's picks of fields, by dataset, as the host half keeps them. */
+const picks = new Map<string, string[]>();
+
+/** The kernel's UI layer, and the popover's and the modal's content in it. */
+const layer = () => document.querySelector('[data-anfra-layer] [data-part="anfra-ui"]')?.shadowRoot;
+const panel = () => layer()?.querySelector('.popover .content')?.shadowRoot ?? undefined;
+const modal = () => ({ title: layer()?.querySelector('.modal h2')?.textContent, content: layer()?.querySelector('.modal .content')?.shadowRoot ?? undefined });
+const closeModal = () => (layer()?.querySelector('.modal .close') as HTMLButtonElement).click();
+const press = (root: ShadowRoot | undefined, selector: string) => (root!.querySelector(selector) as HTMLElement).click();
 
 // Steady weeks, then a spike in week 9 and the return after it.
 const SPIKY = [100, 102, 99, 101, 100, 102, 99, 101, 180, 100, 101];
 const SPIKES = { 8: 5.6, 9: -3.8 };
 
-afterEach(() => { document.body.innerHTML = ''; });
+afterEach(() => {
+  layer()?.querySelectorAll<HTMLButtonElement>('.modal .close').forEach((button) => button.click());
+  (panel()?.querySelector('[data-key="close"]') as HTMLButtonElement | null)?.click();
+  document.body.innerHTML = '';
+  picks.clear();
+});
 
 describe('query.anomalies', () => {
   it('says whether a query can be checked: one series over time, and which measures', async () => {
@@ -129,9 +144,9 @@ describe('query.anomalies', () => {
       .toMatchObject({ variant: 'anomalies' });
   });
 
-  it('marks the unusual weeks the chart shows and sets the expected range, answers a summary, and tells the panel', async () => {
+  it('marks the unusual weeks the chart shows and sets the expected range, answers a summary, and shows it in the panel', async () => {
     const {
-      f, app, query, anomalies,
+      app, query, anomalies,
     } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [() => skillAnswer(SPIKY, SPIKES)]);
     await app.execute();
     const statuses: string[] = [];
@@ -161,9 +176,10 @@ describe('query.anomalies', () => {
     const band = query.annotations.find((annotation) => annotation.kind === 'series');
     expect(band?.kind === 'series' && band.anchor.points.length).toBe(SPIKY.length - 3);
 
-    expect(reports(f).at(-1)?.findings).toMatchObject({
-      title: 'Revenue over time', measure: 'revenue', timeField: 'orders.ordered_at', grain: 'week', from: weekAt(0), to: weekAt(10),
-    });
+    await expect(anomalies().showDetails()).resolves.toBe(true);
+    await flush();
+    expect(panel()?.querySelector('.period')?.textContent).toBe('Revenue: 5 Jan 2026 – 16 Mar 2026');
+    expect(panel()?.querySelector('.headline')?.textContent).toBe('2 unusual weeks');
   });
 
   it('reports only the weeks on the chart, judged against the whole series before them', async () => {
@@ -192,31 +208,44 @@ describe('query.anomalies', () => {
     expect(band?.kind === 'series' && band.anchor.points.map((point) => point.at.week)).toEqual([weekAt(3), weekAt(4)]);
   });
 
-  it('opens the panel\'s tab at the query', async () => {
-    const { f, app, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [() => skillAnswer(SPIKY, SPIKES)]);
+  it('opens the panel beside the chart, only once a check has finished', async () => {
+    const { app, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [() => skillAnswer(SPIKY, SPIKES)]);
     await app.execute();
+    await expect(anomalies().showDetails()).resolves.toBe(false);
+    expect(panel()).toBeUndefined();
     await anomalies().detect();
-    await anomalies().showDetails();
-    expect(f.calls.find((call) => call.name === 'anfra.reveal')?.request).toMatchObject({ entity: 'query', tab: DETAILS_TAB });
+    await expect(anomalies().showDetails()).resolves.toBe(true);
+    await flush();
+    expect(layer()?.querySelector('.popover')?.getAttribute('role')).toBe('dialog');
+    expect(panel()?.querySelectorAll('.bucket')).toHaveLength(2);
+    // Its own close button closes it.
+    press(panel(), '[data-key="close"]');
+    await flush();
+    expect(panel()).toBeUndefined();
   });
 
   it('checks each new result again until cleared, then clears its annotations and closes the panel', async () => {
     const calm = [100, 101, 100, 101, 100, 101];
     const {
-      f, app, query, anomalies,
+      app, query, anomalies,
     } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY), weeks(calm)], [() => skillAnswer(SPIKY, SPIKES), () => skillAnswer(calm)]);
     await app.execute();
     await anomalies().detect();
+    await anomalies().showDetails();
+    await flush();
+    expect(panel()?.querySelectorAll('.bucket')).toHaveLength(2);
     await app.refresh();
     await flush();
     expect(anomalies()).toMatchObject({ status: 'ready', summary: { label: 'Nothing unusual', unusual: [] } });
     expect(query.annotations.filter((annotation) => annotation.kind === 'mark')).toEqual([]);
+    // The open panel shows the new check.
+    expect(panel()?.querySelector('.headline')?.textContent).toBe('Nothing unusual');
 
     anomalies().clear();
     await flush();
     expect(anomalies()).toMatchObject({ status: 'off', summary: undefined });
     expect(query.annotations).toEqual([]);
-    expect(reports(f).at(-1)).toMatchObject({ findings: null, cleared: true });
+    expect(panel()).toBeUndefined();
   });
 
   it('fails when the check fails, and detect() retries', async () => {
@@ -244,10 +273,12 @@ describe('query.anomalies', () => {
   });
 
   it('says when the series has too few weeks to check', async () => {
-    const { f, app, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks([1, 2, 3])], [() => skillAnswer([1, 2, 3])]);
+    const { app, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks([1, 2, 3])], [() => skillAnswer([1, 2, 3])]);
     await app.execute();
     expect(await anomalies().detect()).toMatchObject({ label: 'Not enough history', unjudged: 'history' });
-    expect(reports(f).at(-1)?.findings).toMatchObject({ unjudged: 'history' });
+    await anomalies().showDetails();
+    await flush();
+    expect(panel()?.querySelector('.line')?.textContent).toContain('Detection needs at least 4 weeks in a row');
   });
 
   it('refuses before the query has run', async () => {
@@ -255,12 +286,7 @@ describe('query.anomalies', () => {
     await expect(anomalies().detect()).rejects.toMatchObject({ code: 'invalid_request', message: expect.stringContaining('no result yet') });
   });
 
-  describe('the Details view\'s modals', () => {
-    const modal = () => {
-      const uiRoot = document.querySelector('[data-anfra-layer] [data-part="anfra-ui"]')?.shadowRoot;
-      const content = uiRoot?.querySelector('[role="dialog"] .content')?.shadowRoot;
-      return { title: uiRoot?.querySelector('[role="dialog"] h2')?.textContent, content };
-    };
+  describe('the panel', () => {
     const ready = async () => {
       const made = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [() => ({
         ...skillAnswer(SPIKY, SPIKES), debug: { fromCache: false, executedAql: 'explore { ... }', executedSql: 'SELECT 1' },
@@ -269,26 +295,79 @@ describe('query.anomalies', () => {
       await made.anomalies().detect();
       return made;
     };
+    /** The panel open at the spike's week. */
+    const atSpike = async () => {
+      const made = await ready();
+      await made.anomalies().showDetails({ at: weekAt(8) });
+      await flush();
+      return made;
+    };
 
-    it('explains a bucket: how it was flagged, in three steps with its own numbers', async () => {
-      const { f, query } = await ready();
-      await f.call('anomalies.explain', { app: 0, query: query.name, at: weekAt(8) });
+    it('opens at the bucket the app names, which the app draws highlighted until the panel closes', async () => {
+      const { anomalies } = await ready();
+      let heard = 0;
+      anomalies().subscribe(() => { heard += 1; });
+      await anomalies().showDetails({ at: weekAt(8) });
+      await flush();
+      expect(panel()?.querySelector('.week')?.textContent).toContain('2 Mar 2026');
+      expect(anomalies().selected).toBe(weekAt(8));
+      expect(heard).toBe(1);
+      // Open already: a mark's click moves it to that bucket; the count's, to the list.
+      await anomalies().showDetails({ at: weekAt(9) });
+      await flush();
+      expect(panel()?.querySelector('.week')?.textContent).toContain('9 Mar 2026');
+      expect(anomalies().selected).toBe(weekAt(9));
+      await anomalies().showDetails();
+      await flush();
+      expect(panel()?.querySelectorAll('.bucket')).toHaveLength(2);
+      expect(anomalies().selected).toBeUndefined();
+      press(panel(), '.bucket');
+      await flush();
+      expect(anomalies().selected).toBe(weekAt(8));
+      press(panel(), '[data-key="close"]');
+      await flush();
+      expect(anomalies().selected).toBeUndefined();
+    });
+
+    it('states the week before each unusual week, and the first week judged', async () => {
+      const { anomalies } = await ready();
+      await anomalies().showDetails();
+      await flush();
+      // The first 3 weeks have no range, so the chart is judged from the 4th.
+      expect(panel()?.querySelector('.notes p')?.textContent).toBe('Checked Revenue from 26 Jan 2026 onward. The weeks before it had too little history behind them.');
+      await anomalies().showDetails({ at: weekAt(8) });
+      await flush();
+      expect(panel()?.querySelector('.finding .sentence')?.textContent).toBe('Revenue increased from 101 to 180 between the week of 23 Feb 2026 and the week of 2 Mar 2026');
+    });
+
+    it('explains a bucket in a modal in its place, and opens again as it was once the modal closes', async () => {
+      const { anomalies } = await atSpike();
+      press(panel(), '[data-key="explain"]');
       await flush();
       const { title, content } = modal();
       expect(title).toBe('How this week was flagged');
+      expect(panel()).toBeUndefined();
+      // The chart keeps the bucket highlighted while its modal is open.
+      expect(anomalies().selected).toBe(weekAt(8));
       expect([...content!.querySelectorAll('.cd-item-t')].map((item) => item.textContent)).toEqual(['Expected value', 'Expected range', 'Flag']);
       expect(content!.querySelector('.sub')?.textContent).toBe('Revenue · 2 Mar 2026');
       // The skill's rows: previous 101, expected 100, range 70 to 130 (a swing of 10), actual 180.
-      const rows = (panel: number) => [...content!.querySelectorAll('.cd-panel')[panel].querySelectorAll('.calc-row')].map((row) => [...row.children].map((cell) => cell.textContent));
+      const rows = (step: number) => [...content!.querySelectorAll('.cd-panel')[step].querySelectorAll('.calc-row')].map((row) => [...row.children].map((cell) => cell.textContent));
       expect(rows(0)).toEqual([['', 'Previous week\'s revenue', '101'], ['−', 'Average weekly change', '1'], ['=', 'Expected value', '100']]);
       expect(rows(2).at(-1)).toEqual(['=', 'Usual swings off', '8×']);
       expect(content!.querySelectorAll('.cd-panel')[0].querySelector('svg')).not.toBeNull();
       expect(content!.querySelectorAll('.cd-panel')[1].querySelector('svg')).not.toBeNull();
+
+      closeModal();
+      await flush();
+      expect(modal().content).toBeUndefined();
+      expect(panel()?.querySelector('.week')?.textContent).toContain('2 Mar 2026');
+      expect(anomalies().selected).toBe(weekAt(8));
     });
 
     it('shows the check\'s rows, with the bucket\'s highlighted, and its AQL and SQL', async () => {
-      const { f, query } = await ready();
-      await f.call('anomalies.queryData', { app: 0, query: query.name, at: weekAt(8) });
+      await atSpike();
+      press(panel(), '[data-key="query"]');
       await flush();
       const { title, content } = modal();
       expect(title).toBe('Query & data');
@@ -325,116 +404,64 @@ describe('query.anomalies', () => {
       delete (document as { execCommand?: unknown }).execCommand;
     });
 
-    it('reports the week before each unusual week, for the change a breakdown splits', async () => {
-      const { f } = await ready();
-      const last = reports(f).at(-1)?.findings as { assessedFrom?: string, unusual: { at: string, previousAt?: string, previous?: number | null }[] };
-      // The first 3 weeks have no range, so the chart is judged from the 4th.
-      expect(last.assessedFrom).toBe(weekAt(3));
-      expect(last.unusual.map((bucket) => [bucket.at, bucket.previousAt, bucket.previous])).toEqual([
-        [weekAt(8), weekAt(7), 101], [weekAt(9), weekAt(8), 180],
-      ]);
-    });
+    it('breaks a bucket down by the fields picked in a modal, in the chart\'s scope, and keeps the picks', async () => {
+      const { f, query, compareRequests } = await atSpike();
+      picks.set('sales', ['orders.channel', 'orders.gone']);
+      press(panel(), '[data-key="break-down"]');
+      await flush();
+      const { title, content } = modal();
+      expect(title).toBe('Choose fields to break down by');
+      expect([...content!.querySelectorAll('.fp-field')].map((label) => label.textContent)).toEqual(['Country', 'Channel']);
+      const box = (id: string) => content!.querySelector(`input[value="${id}"]`) as HTMLInputElement;
+      // Ticked as last time, less a field the dataset no longer has.
+      expect(box('orders.channel').checked).toBe(true);
+      expect(content!.querySelector('.fp-foot .picked')?.textContent).toBe('1 selected');
+      box('orders.channel').click();
+      box('orders.country').click();
+      (content!.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).click();
+      await flush();
+      expect(picks.get('sales')).toEqual(['orders.country']);
+      expect(modal().content).toBeUndefined();
 
-    it('compares a bucket with the one before by a field, in the chart\'s scope', async () => {
-      const { f, query, compareRequests } = await ready();
-      const comparison = await f.call('anomalies.compare', {
-        app: 0, query: query.name, at: weekAt(8), field: 'orders.country',
-      });
-      expect(comparison).toEqual({
-        field: 'orders.country',
-        label: 'Country',
-        previousAt: weekAt(7),
-        at: weekAt(8),
-        segments: [{ value: 'VN', previous: 60, current: 140 }, { value: 'SG', previous: 41, current: 40 }],
-      });
+      // The panel is back, broken down by Country: VN rose 80 and SG fell 1, against a net rise of 79.
       expect(compareRequests).toHaveLength(1);
       expect(compareRequests[0].aql).toContain('segment: orders.country');
       expect(compareRequests[0].aql).toContain(`orders.ordered_at >= @${weekAt(7)}`);
       expect(compareRequests[0].aql).toContain(`orders.ordered_at < @${weekAt(9)}`);
       expect(f.calls.find((call) => call.request === compareRequests[0])?.stamp).toMatchObject({ query: query.name, variant: 'anomalies' });
+      expect(panel()?.querySelector('.field-head .name')?.textContent).toBe('By Country');
+      expect([...panel()!.querySelectorAll('.bar-name')].map((name) => name.textContent)).toEqual(['VN', 'SG']);
     });
 
-    it('refuses a field the dataset has no text field for, and the first bucket, which has none before it', async () => {
-      const { f, query } = await ready();
-      await expect(f.call('anomalies.compare', {
-        app: 0, query: query.name, at: weekAt(8), field: 'orders.ordered_at',
-      })).rejects.toMatchObject({ message: expect.stringContaining('can\'t be broken down by') });
-      await expect(f.call('anomalies.compare', {
-        app: 0, query: query.name, at: weekAt(0), field: 'orders.country',
-      })).rejects.toMatchObject({ message: expect.stringContaining('no week before') });
+    it('leaves the breakdown as it was when the picker is cancelled', async () => {
+      const { compareRequests } = await atSpike();
+      press(panel(), '[data-key="break-down"]');
+      await flush();
+      const { content } = modal();
+      expect((content!.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).disabled).toBe(true);
+      [...content!.querySelectorAll<HTMLButtonElement>('.a-button')].find((button) => button.textContent === 'Cancel')!.click();
+      await flush();
+      expect(compareRequests).toHaveLength(0);
+      expect(panel()?.querySelector('[data-key="break-down"]')).not.toBeNull();
     });
 
-    it('compares nothing by a field the chart holds to one value', async () => {
-      const { f, query, compareRequests } = await ready();
-      query.update({ aql: 'explore {\n  dimensions { week: orders.ordered_at | week() }\n  measures { revenue: revenue }\n}' });
+    it('compares nothing by a field the chart holds to one value, once its filters change', async () => {
+      const { f, query, compareRequests } = await atSpike();
+      press(panel(), '[data-key="break-down"]');
+      await flush();
+      (modal().content!.querySelector('input[value="orders.country"]') as HTMLInputElement).click();
+      (modal().content!.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).click();
+      await flush();
+      expect(compareRequests).toHaveLength(1);
+
       const filter = f.anfra.apps[0].createFilter('country', { type: 'string' });
       f.anfra.apps[0].mapControl(filter, query, { field: 'orders.country' });
       filter.setCondition({ operator: 'is', values: ['VN'] });
       await f.anfra.apps[0].execute();
       await flush();
-      await expect(f.call('anomalies.compare', {
-        app: 0, query: query.name, at: weekAt(8), field: 'orders.country',
-      })).resolves.toMatchObject({ segments: [], fixed: 'The chart shows VN only' });
-      expect(compareRequests).toHaveLength(0);
-    });
-
-    it('picks the fields in a modal, in the order they were ticked, or none when cancelled', async () => {
-      const { f, query } = await ready();
-      const picked = f.call('anomalies.pickFields', {
-        app: 0, query: query.name, at: weekAt(8), picked: ['orders.channel', 'orders.gone'],
-      });
       await flush();
-      let { title, content } = modal();
-      expect(title).toBe('Choose fields to break down by');
-      expect([...content!.querySelectorAll('.fp-field')].map((label) => label.textContent)).toEqual(['Country', 'Channel']);
-      const box = (id: string) => content!.querySelector(`input[value="${id}"]`) as HTMLInputElement;
-      expect(box('orders.channel').checked).toBe(true);
-      expect(content!.querySelector('.fp-count')?.textContent).toBe('1');
-      expect(content!.querySelector('.fp-foot .picked')?.textContent).toBe('1 selected');
-      box('orders.country').click();
-      (content!.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).click();
-      await expect(picked).resolves.toEqual(['orders.channel', 'orders.country']);
-
-      const cancelled = f.call('anomalies.pickFields', {
-        app: 0, query: query.name, at: weekAt(8), picked: [],
-      });
-      await flush();
-      ({ content } = modal());
-      expect((content!.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).disabled).toBe(true);
-      [...content!.querySelectorAll<HTMLButtonElement>('.a-button')].find((button) => button.textContent === 'Cancel')!.click();
-      await expect(cancelled).resolves.toBeNull();
-    });
-
-    it('keeps the bucket the panel has open, for the app to highlight, and tells the app each change', async () => {
-      const { f, query, anomalies } = await ready();
-      let heard = 0;
-      anomalies().subscribe(() => { heard += 1; });
-      expect(anomalies().selected).toBeUndefined();
-      await expect(f.call('anomalies.highlight', { app: 0, query: query.name, at: weekAt(8) })).resolves.toBe(true);
-      expect(anomalies().selected).toBe(weekAt(8));
-      expect(heard).toBe(1);
-      // The same again changes nothing; a bucket that isn't unusual isn't highlighted.
-      await expect(f.call('anomalies.highlight', { app: 0, query: query.name, at: weekAt(8) })).resolves.toBe(false);
-      await expect(f.call('anomalies.highlight', { app: 0, query: query.name, at: weekAt(2) })).resolves.toBe(true);
-      expect(anomalies().selected).toBeUndefined();
-      await f.call('anomalies.highlight', { app: 0, query: query.name, at: weekAt(9) });
-      await f.call('anomalies.highlight', { app: 0, query: query.name, at: null });
-      expect(anomalies().selected).toBeUndefined();
-      await f.call('anomalies.highlight', { app: 0, query: query.name, at: weekAt(9) });
-      anomalies().clear();
-      expect(anomalies().selected).toBeUndefined();
-    });
-
-    it('refuses a query with no check to show', async () => {
-      const { f, query } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)]);
-      await expect(f.call('anomalies.explain', { app: 0, query: query.name, at: weekAt(8) })).rejects.toBeTruthy();
-    });
-
-    it('opens the panel at a bucket the app names', async () => {
-      const { f, anomalies } = await ready();
-      await anomalies().showDetails({ at: weekAt(8) });
-      expect(f.events.find((event) => event.name === 'anomalies.select')?.payload).toMatchObject({ at: weekAt(8) });
-      expect(f.calls.find((call) => call.name === 'anfra.reveal')?.request).toMatchObject({ tab: DETAILS_TAB });
+      expect(compareRequests).toHaveLength(1);
+      expect(panel()?.querySelector('.behind .behind-body > .prompt')?.textContent).toBe('The chart shows VN only, so there\'s no split by Country');
     });
   });
 });

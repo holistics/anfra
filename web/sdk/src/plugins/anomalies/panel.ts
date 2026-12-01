@@ -1,27 +1,26 @@
 /**
- * The Anomalies tab: what detection found on a chart. A header (the measure, the dates checked and
- * the filters applied), the count as the one focal point, and a row per unusual bucket with a gauge
- * of how many usual swings it is from its expected value. Opened at a query by the chart's count (a
- * reveal), it shows that one chart, as the design has it: another chart's count opens another.
- * Opened any other way, it shows the chart checked last. When the reader clears the chart it shows,
- * the panel closes.
+ * The Anomalies panel: what detection found on one chart, in a popover docked to the frame's right
+ * edge, which the frame half opens (`showDetails()`). A header (the measure, the dates checked and the filters applied),
+ * the count as the one focal point, and a row per unusual bucket with a gauge of how many usual
+ * swings it is from its expected value.
  *
  * A row opens its bucket's details: a back link to the list, the bucket with a pager through the
  * list (and ← →), its value against its expected range, and two ways into the numbers: Details (how
- * it was flagged) and Query & data, modals the plugin's frame half opens over the app.
+ * it was flagged) and Query & data, modals the frame half opens in the popover's place.
  *
- * Under it, "What's behind the change?": Break down opens a picker of the dataset's fields (the frame
- * half's modal), and each field picked compares the bucket with the one before it, one field per
- * page. The picks are kept by dataset. Each field shows its values in the two buckets; how the change
- * splits across them is the analyze-contribution skill's, not drawn yet.
+ * Under it, "What's behind the change?": Break down opens a picker of the dataset's fields (another
+ * of the frame half's modals), and each field picked compares the bucket with the one before it, one
+ * field per page: its values as bars of their change, ranked as the analyze-contribution skill ranks
+ * them, with the skill's notes.
+ *
+ * Drawn in the frame body, so a frame loads it only once a reader opens the panel.
  */
-import type { TabContext } from '../../host/contributions';
+import type { InspectedApp } from '../../common/types';
 import {
-  h, drawTab, icon, popover, tip, type Children,
+  h, icon, popover, replace, tip, tooltips, STYLES as SHARED_STYLES, type Children,
 } from '../inspect/view';
 import { isActive, queryInputs } from '../inspect/model/inputs';
 import { withTokenFallbacks } from '../inspect/components';
-import type { Comparison } from './breakdown';
 import {
   contributionOf, keyFinding, netChange, shareLabel, type FieldContribution, type NetChange, type ValueChange,
 } from './contribution';
@@ -29,17 +28,19 @@ import type { Grain } from './detect';
 import {
   formatValue, grainWord, periodLabel, statusLabel, swingMultiple, type Findings, type ReportedBucket,
 } from './findings';
-import {
-  findingsKey, loadPicks, savePicks, stateOf, type Breakdown, type Sort,
-} from './state';
+import type { Breakdown, PanelState, Sort } from './state';
 
 const STYLES = `
-.anomalies { display: grid; gap: 16px; padding-top: 12px; font: var(--anfra-type-body); }
-.label-row { display: flex; align-items: center; gap: 8px; }
+:host { height: auto; background: none; }
+/* As tall as what it shows, up to the frame's height: the kernel places the popover again as it grows. */
+.anomalies { display: grid; align-content: start; gap: 12px; width: 340px; max-width: calc(100vw - 18px); max-height: calc(100vh - 18px); overflow: auto; padding: 8px 12px 12px; font: var(--anfra-type-body); }
+.label-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.label-row .close, .back-row .close { margin-left: auto; margin-right: -6px; }
+.back-row { display: flex; align-items: center; gap: 8px; }
 .label-row .mark { flex: none; width: 16px; height: 16px; }
 .panel-label { font: var(--anfra-type-mono-label); letter-spacing: 0.025em; text-transform: uppercase; color: var(--anfra-color-muted); margin: 0; }
 .period { display: flex; align-items: center; gap: 4px; margin: 0; font-weight: 500; color: var(--anfra-color-fg); }
-.label-row + .period { margin-top: 20px; }
+.label-row + .period { margin-top: 0; }
 .info { display: inline-flex; padding: 2px; border: 0; background: none; color: var(--anfra-color-muted); border-radius: var(--anfra-radius-md); }
 .info:hover { color: var(--anfra-color-fg); }
 .headline { margin: 0; font: var(--anfra-type-title); color: var(--anfra-color-fg); }
@@ -51,8 +52,8 @@ const STYLES = `
 .list-head { display: flex; align-items: center; gap: 8px; }
 .list-head h3 { margin: 0; font: var(--anfra-type-label); }
 .list-head .sort { margin-left: auto; }
-.rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.bucket { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 10px 12px; border-radius: var(--anfra-radius-lg); background: var(--subtle); }
+.rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.bucket { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 10px; border-radius: var(--anfra-radius-lg); background: var(--subtle); }
 .bucket .when { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .bucket .value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .bucket .swing { text-align: right; white-space: nowrap; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-variant-numeric: tabular-nums; }
@@ -68,7 +69,7 @@ const STYLES = `
 .back:hover { color: var(--anfra-color-fg); }
 .week-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .week { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-.week-block { margin-top: 20px; }
+.week-block { margin-top: 0; }
 .pager { display: inline-flex; align-items: center; gap: 2px; font: var(--anfra-type-caption); color: var(--anfra-color-fg-weak); font-variant-numeric: tabular-nums; }
 .pager button { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--anfra-radius-md); background: none; color: var(--anfra-color-fg-weak); font-size: 16px; }
 .pager button:hover:not(:disabled) { background: var(--anfra-color-hover); color: var(--anfra-color-fg); }
@@ -77,21 +78,21 @@ const STYLES = `
 .hero { margin: 0; font: var(--anfra-type-title); font-variant-numeric: tabular-nums; }
 .verdict { margin: 2px 0 0; color: var(--anfra-color-fg); }
 .verdict b { font-weight: 500; }
-.value-gauge { position: relative; height: 52px; margin: 8px 6px 0; }
+.value-gauge { position: relative; height: 48px; margin: 4px 6px 0; }
 .value-gauge .track { position: absolute; left: 0; right: 0; top: 23px; height: 2px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
 .value-gauge .range { position: absolute; top: 20px; height: 8px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 18%, transparent); }
 .value-gauge .tick { position: absolute; top: 16px; width: 1px; height: 16px; background: var(--anfra-color-fg-weak); }
 .value-gauge .dot { position: absolute; top: 18px; width: 12px; height: 12px; margin-left: -6px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-danger); box-shadow: 0 0 0 2px var(--anfra-color-bg); }
 .value-gauge .edge { position: absolute; top: 34px; transform: translateX(-50%); font: var(--anfra-type-caption); color: var(--anfra-color-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .value-gauge .mid { position: absolute; top: 0; transform: translateX(-50%); font: var(--anfra-type-caption); color: var(--anfra-color-muted); white-space: nowrap; }
-.finding-card { display: grid; gap: 0; padding: 16px; border-radius: var(--anfra-radius-xl); background: var(--subtle); }
-.bucket-actions { display: flex; gap: 16px; margin-top: 24px; }
+.finding-card { display: grid; gap: 0; padding: 12px; border-radius: var(--anfra-radius-xl); background: var(--subtle); }
+.bucket-actions { display: flex; gap: 16px; margin-top: 8px; }
 .bucket-actions .a-button[data-variant] { padding-left: 0; padding-right: 0; color: var(--anfra-color-fg); }
 .bucket-actions .a-button[data-variant]:hover { background: none; color: var(--anfra-color-fg); }
 .rebound-tag { color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
-.list-head { margin-top: 24px; }
+.list-head { margin-top: 4px; }
 .pager .tip-wrap { display: inline-flex; }
-.behind { display: grid; gap: 8px; margin-top: 16px; }
+.behind { display: grid; gap: 8px; margin-top: 4px; }
 .behind > summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; font: var(--anfra-type-label); }
 .behind > summary::-webkit-details-marker { display: none; }
 .behind > summary::after { content: '›'; color: var(--anfra-color-muted); transition: transform 0.1s; }
@@ -208,13 +209,12 @@ function method (doc: Document, findings: Findings): Children {
 }
 
 /**
- * The filters the check ran with, from the panel's snapshot: the chart's controls and cross-filters
+ * The filters the check ran with, from the app as it is now: the chart's controls and cross-filters
  * with a value. A control that transforms the query instead (a date drill to week or month, a
  * period comparison) narrows nothing, so it isn't one. Nor is a control on the series' dates: it
  * sets the chart's window, not the check, whose baseline reaches back to the start of the series.
  */
-export function filtersOf (context: Pick<TabContext, 'panel'>, findings: Pick<Findings, 'app' | 'query' | 'timeField'>): string[] {
-  const app = context.panel.snapshot?.apps[findings.app];
+export function filtersOf (app: InspectedApp | undefined, findings: Pick<Findings, 'query' | 'timeField'>): string[] {
   if (!app || !Object.hasOwn(app.queries, findings.query)) return [];
   const transforms = (control: string) => app.controls[control]?.appliedCondition?.operator.startsWith('transform_') ?? false;
   return queryInputs(app, findings.query)
@@ -273,9 +273,9 @@ function summaryLine (doc: Document, findings: Findings): Children {
 const ordered = (findings: Findings, sort: Sort) => (sort === 'size' ? [...findings.unusual].sort((a, b) => Math.abs(b.z) - Math.abs(a.z)) : findings.unusual);
 
 /** The chart's header: its measure and the dates checked, with the filters applied behind an (i). */
-function header (doc: Document, context: TabContext, findings: Findings): HTMLElement {
+function header (doc: Document, filters: readonly string[], findings: Findings): HTMLElement {
   const range = `${periodLabel(findings.from, findings.grain)}${DATE_RANGE_SEPARATOR}${periodLabel(findings.to, findings.grain)}`;
-  return h(doc, 'p', { class: 'period' }, `${findings.measureLabel}: ${range}`, filtersButton(doc, filtersOf(context, findings)));
+  return h(doc, 'p', { class: 'period' }, `${findings.measureLabel}: ${range}`, filtersButton(doc, filters));
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -306,13 +306,13 @@ const bucketName = (at: string, grain: Grain | undefined) => (grain === 'week' ?
 
 const filtersButton = (doc: Document, filters: readonly string[]) => popover(doc, icon(doc, 'info', 14), () => filtersTip(doc, filters), { class: 'info pop-trigger', 'aria-label': 'Filters applied' });
 
-function listView (doc: Document, context: TabContext, findings: Findings, sort: Sort, onSort: (sort: Sort) => void, open: (at: string) => void, badge: Children): Children {
+function listView (doc: Document, filters: readonly string[], findings: Findings, sort: Sort, onSort: (sort: Sort) => void, open: (at: string) => void, badge: Children): Children {
   const many = grainWord(findings.grain, 2);
   const { unusual } = findings;
   const sorted = ordered(findings, sort);
   const reach = gaugeReach(findings);
   return [
-    header(doc, context, findings),
+    header(doc, filters, findings),
     h(doc, 'div', {},
       h(doc, 'p', { class: 'headline' }, statusLabel(unusual.length, findings.grain, findings.unjudged)),
       summaryLine(doc, findings)),
@@ -548,10 +548,11 @@ interface BucketNav {
   explain: () => void;
   queryData: () => void;
   behind: HTMLElement;
+  close: HTMLElement;
 }
 
 /** One unusual bucket: back to the list, the bucket and its pager, its value against its range, and the ways into the numbers. */
-function bucketView (doc: Document, context: TabContext, findings: Findings, bucket: ReportedBucket, sort: Sort, nav: BucketNav): Children {
+function bucketView (doc: Document, filters: readonly string[], findings: Findings, bucket: ReportedBucket, sort: Sort, nav: BucketNav): Children {
   const one = grainWord(findings.grain);
   const many = grainWord(findings.grain, 2);
   const list = ordered(findings, sort);
@@ -568,14 +569,16 @@ function bucketView (doc: Document, context: TabContext, findings: Findings, buc
     onclick: () => nav.step(delta),
   }, glyph));
   return [
-    h(doc, 'button', { type: 'button', class: 'back', 'data-key': 'back', onclick: nav.back }, `‹ All unusual ${many}`),
+    h(doc, 'div', { class: 'back-row' },
+      h(doc, 'button', { type: 'button', class: 'back', 'data-key': 'back', onclick: nav.back }, `‹ All unusual ${many}`),
+      nav.close),
     h(doc, 'div', { class: 'week-block' },
       h(doc, 'div', { class: 'week-row' },
         h(doc, 'div', { class: 'week' },
           bucketName(bucket.at, findings.grain),
           bucket.rebound && tip(h(doc, 'span', { class: 'a-badge', 'data-variant': 'secondary', tabindex: 0 }, 'Rebound'),
             () => [`${findings.measureLabel} swung back after the unusual ${one} before it. The method measures the change from one ${one} to the next, so the return counts as a jump too.`]),
-          filtersButton(doc, filtersOf(context, findings))),
+          filtersButton(doc, filters)),
         h(doc, 'div', { class: 'pager' },
           pagerButton(-1, `Previous unusual ${one}`, '‹'),
           h(doc, 'span', {
@@ -600,29 +603,52 @@ function bucketView (doc: Document, context: TabContext, findings: Findings, buc
   ];
 }
 
-export default function anomaliesTab (root: ShadowRoot, context: TabContext): () => void {
-  const doc = context.document;
-  const state = stateOf(context.mount);
-  root.append(h(doc, 'style', {}, withTokenFallbacks(STYLES)));
-  /** The chart the tab shows now, by key: clearing it closes the panel. */
-  let displayed: string | undefined;
+/** What the panel is given: the chart's findings and state, and the frame half's actions on them. */
+export interface PanelInput {
+  /** The chart's findings now; undefined once its detection stopped. */
+  findings: () => Findings | undefined;
+  /** The chart's app as it is now, for the filters it runs with. */
+  app: () => InspectedApp | undefined;
+  /** What the panel keeps while the chart's detection is on, across the popover closing and opening. */
+  state: PanelState;
+  /** Hear each new check, and each change to the state from outside (a breakdown's results). */
+  subscribe: (listener: () => void) => () => void;
+  /** The bucket open now, or null for the list: the app draws it highlighted. */
+  highlight: (at: string | null) => void;
+  explain: (at: string) => void;
+  queryData: (at: string) => void;
+  /** Pick fields in a modal, then break the bucket down by them. */
+  breakDown: (at: string) => void;
+  /** Break the bucket down by these fields, afresh. */
+  run: (at: string, fields: string[]) => void;
+  close: () => void;
+}
 
-  const methodBadge = (findings: Findings | undefined) => findings && popover(doc, 'Method & limits', () => method(doc, findings), {
+/** Draw the panel into `root`, the popover's; what it returns takes it down. */
+export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
+  const doc = root.ownerDocument;
+  const { state } = input;
+  const scroller = h(doc, 'div', { class: 'anomalies' });
+  root.append(h(doc, 'style', {}, SHARED_STYLES), h(doc, 'style', {}, withTokenFallbacks(STYLES)), scroller);
+  const tooltip = tooltips(root);
+
+  const methodBadge = (findings: Findings) => popover(doc, 'Method & limits', () => method(doc, findings), {
     class: 'a-badge pop-trigger', 'data-variant': 'secondary', 'aria-label': 'Method and limits',
   });
+  const closeButton = () => h(doc, 'button', {
+    type: 'button', class: 'a-button close', 'data-variant': 'ghost', 'data-size': 'icon-sm', 'data-key': 'close', 'aria-label': 'Close', 'data-tip': 'Close', onclick: input.close,
+  }, icon(doc, 'close', 14));
 
   let current: { findings: Findings, bucket: ReportedBucket } | undefined;
+  let redraw = () => {};
 
-  /** Open a bucket's details, and bring its chart into view beside the panel. */
   const open = (at: string) => {
     state.selected = at;
-    const shown = displayed ? state.findings.get(displayed) : undefined;
-    if (shown) context.panel.locate({ app: shown.app, kind: 'query', name: shown.query });
-    state.changed();
+    redraw();
   };
   const back = () => {
     state.selected = undefined;
-    state.changed();
+    redraw();
   };
   const step = (delta: number) => {
     if (!current) return;
@@ -630,158 +656,97 @@ export default function anomaliesTab (root: ShadowRoot, context: TabContext): ()
     const next = list[list.findIndex((b) => b.at === current!.bucket.at) + delta];
     if (next) open(next.at);
   };
-  const win = context.document.defaultView;
-  const warn = (what: string, err: unknown) => win?.console.warn(`anfra: anomalies: ${what} failed:`, err);
-  /** The fields whose comparison lists every value. */
-  const expanded = new Set<string>();
-  /** "What's behind the change?" is folded open until the reader folds it. */
-  let behindOpen = true;
 
-  /** Compare the bucket with the one before it by each field, one query each. */
-  const run = (findings: Findings, at: string, fields: string[]) => {
-    const key = findingsKey(findings.app, findings.query);
-    state.breakdowns.get(key)?.controller.abort();
-    const controller = new AbortController();
-    const breakdown: Breakdown = {
-      findings, at, fields, page: 0, results: new Map(fields.map((field) => [field, { status: 'loading' }])), controller,
-    };
-    state.breakdowns.set(key, breakdown);
-    expanded.clear();
-    state.changed();
-    for (const field of fields) {
-      context.call<Comparison>('anomalies.compare', {
-        app: findings.app, query: findings.query, at, field,
-      }, { signal: controller.signal }).then(
-        (comparison) => { breakdown.results.set(field, { status: 'ready', comparison }); },
-        (err: unknown) => {
-          const message = err instanceof Error && err.message ? err.message : 'The comparison failed.';
-          breakdown.results.set(field, { status: 'failed', message: `Couldn't compare by this field. ${message}` });
-        },
-      ).finally(() => {
-        if (!controller.signal.aborted) state.changed();
-      });
-    }
-  };
-  /** Break down: pick the fields in the frame half's modal, then run them. */
-  const breakDown = () => {
-    if (!current) return;
-    const { findings, bucket } = current;
-    context.call<string[] | null>('anomalies.pickFields', {
-      app: findings.app, query: findings.query, at: bucket.at, picked: loadPicks(win, findings.dataset),
-    }).then((fields) => {
-      if (!fields || fields.length === 0) return;
-      savePicks(win, findings.dataset, fields);
-      run(findings, bucket.at, fields);
-    }, (err: unknown) => warn('the field picker', err));
-  };
   const behindOf = (findings: Findings, bucket: ReportedBucket) => {
-    const key = findingsKey(findings.app, findings.query);
-    let breakdown = state.breakdowns.get(key);
+    let { breakdown } = state;
     if (breakdown && breakdown.at !== bucket.at) breakdown = undefined;
     // The check ran again (the filters changed) and the bucket is still unusual: break it down afresh.
     if (breakdown && breakdown.findings !== findings) {
       const { fields } = breakdown;
-      breakdown.controller.abort();
-      state.breakdowns.delete(key);
-      queueMicrotask(() => run(findings, bucket.at, fields));
+      queueMicrotask(() => input.run(bucket.at, fields));
       breakdown = undefined;
     }
-    return behindView(doc, findings, bucket, breakdown, expanded, {
-      breakDown,
+    return behindView(doc, findings, bucket, breakdown, state.expanded, {
+      breakDown: () => input.breakDown(bucket.at),
       page: (delta) => {
         if (!breakdown) return;
         breakdown.page = Math.max(0, Math.min(breakdown.fields.length - 1, breakdown.page + delta));
-        state.changed();
+        redraw();
       },
       showAll: (field, all) => {
-        if (all) expanded.add(field);
-        else expanded.delete(field);
-        state.changed();
+        if (all) state.expanded.add(field);
+        else state.expanded.delete(field);
+        redraw();
       },
-      open: behindOpen,
-      fold: (open) => {
-        behindOpen = open;
-        state.changed();
+      open: state.behindOpen,
+      fold: (folded) => {
+        state.behindOpen = folded;
+        redraw();
       },
     });
   };
 
-  /**
-   * The bucket the app was last told to highlight: the one open here, while the panel shows this
-   * tab. Each change tells the frame half, which tells the app (`query.anomalies.selected`).
-   */
-  let highlighted: { key: string, app: number, query: string, at: string } | undefined;
-  const tellHighlight = (target: { app: number, query: string }, at: string | null) => {
-    context.call('anomalies.highlight', { app: target.app, query: target.query, at }).catch((err: unknown) => warn('the highlight', err));
-  };
-  const highlight = (next: typeof highlighted) => {
-    if (highlighted && highlighted.key !== next?.key) tellHighlight(highlighted, null);
-    if (next && (highlighted?.key !== next.key || highlighted.at !== next.at)) tellHighlight(next, next.at);
-    highlighted = next;
-  };
-
-  const ask = (name: 'explain' | 'queryData') => {
-    if (!current) return;
-    const { findings, bucket } = current;
-    context.call(`anomalies.${name}`, { app: findings.app, query: findings.query, at: bucket.at })
-      .catch((err: unknown) => warn(name, err));
+  /** The bucket the app was last told to highlight. */
+  let highlighted: string | null | undefined;
+  const highlight = (at: string | null) => {
+    if (at === highlighted) return;
+    highlighted = at;
+    input.highlight(at);
   };
 
   const draw = (): Children => {
-    // A reveal from a chart's count shows that chart's list, once per reveal; one the app asked
-    // for with a bucket (showDetails({ at })) shows that bucket.
-    const { revealed } = context.panel;
-    if (revealed?.entity === 'query' && revealed.nonce !== state.revealed && revealed.tab === context.tab) {
-      state.revealed = revealed.nonce;
-      const key = findingsKey(revealed.app, revealed.name);
-      if (state.selectedBy !== key) state.selected = undefined;
-      state.selectedBy = undefined;
-      state.shown = key;
-    }
-    const all = [...state.findings.values()];
-    const shown = (state.shown && state.findings.get(state.shown)) || all[all.length - 1];
-    displayed = shown ? findingsKey(shown.app, shown.query) : undefined;
+    const findings = input.findings();
     // A bucket no longer unusual (a filter changed the check) goes back to the list.
-    const bucket = shown?.unusual.find((b) => b.at === state.selected);
+    const bucket = findings?.unusual.find((b) => b.at === state.selected);
     if (!bucket) state.selected = undefined;
-    current = shown && bucket ? { findings: shown, bucket } : undefined;
-    const onScreen = context.panel.open && context.panel.tab === context.tab;
-    const next = onScreen && current ? {
-      key: findingsKey(current.findings.app, current.findings.query), app: current.findings.app, query: current.findings.query, at: current.bucket.at,
-    } : undefined;
-    queueMicrotask(() => highlight(next));
-    return h(doc, 'div', { class: 'anomalies' },
-      !bucket && h(doc, 'div', { class: 'label-row' }, mark(doc), h(doc, 'p', { class: 'panel-label' }, 'Anomaly detection'), shown && shown.unusual.length === 0 && methodBadge(shown)),
-      !shown && h(doc, 'p', { class: 'note' }, 'Press Detect anomalies on a chart over time to check it for unusual values'),
-      shown && bucket && bucketView(doc, context, shown, bucket, state.sort, {
-        back, step, explain: () => ask('explain'), queryData: () => ask('queryData'), behind: behindOf(shown, bucket),
-      }),
-      shown && !bucket && listView(doc, context, shown, state.sort, (sort) => {
+    current = findings && bucket ? { findings, bucket } : undefined;
+    queueMicrotask(() => highlight(current ? current.bucket.at : null));
+    if (!findings) {
+      return [
+        h(doc, 'div', { class: 'label-row' }, mark(doc), h(doc, 'p', { class: 'panel-label' }, 'Anomaly detection'), closeButton()),
+        h(doc, 'p', { class: 'line' }, 'Detection is off for this chart'),
+      ];
+    }
+    const filters = filtersOf(input.app(), findings);
+    if (bucket) {
+      return bucketView(doc, filters, findings, bucket, state.sort, {
+        back, step, explain: () => input.explain(bucket.at), queryData: () => input.queryData(bucket.at), behind: behindOf(findings, bucket), close: closeButton(),
+      });
+    }
+    return [
+      h(doc, 'div', { class: 'label-row' }, mark(doc), h(doc, 'p', { class: 'panel-label' }, 'Anomaly detection'), findings.unusual.length === 0 && methodBadge(findings), closeButton()),
+      listView(doc, filters, findings, state.sort, (sort) => {
         state.sort = sort;
-        state.changed();
-      }, open, methodBadge(shown)));
+        redraw();
+      }, open, methodBadge(findings)),
+    ];
   };
 
-  // ← and → step through the buckets while one is shown, unless a field or a dialog has the keys.
-  const host = root.host as HTMLElement;
+  redraw = () => {
+    const { scrollTop } = scroller;
+    const focused = (root.activeElement as HTMLElement | null)?.closest?.<HTMLElement>('[data-key]')?.dataset.key;
+    replace(doc, scroller, draw());
+    scroller.scrollTop = scrollTop;
+    tooltip.redrawn();
+    if (focused !== undefined) [...scroller.querySelectorAll<HTMLElement>('[data-key]')].find((element) => element.dataset.key === focused)?.focus({ preventScroll: true });
+  };
+  redraw();
+  const stop = input.subscribe(redraw);
+
+  // ← and → step through the buckets while one is shown and focus is in the popover, unless a field has the keys.
+  const surface = (root.host as HTMLElement).closest('.popover') ?? root.host;
   const onKey = (event: KeyboardEvent) => {
     if (!current || event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
-    const target = event.composedPath()[0] as Element | undefined;
-    if (target?.closest?.('input, textarea, select, [contenteditable], dialog')) return;
+    const path = event.composedPath();
+    if (!path.includes(surface)) return;
+    if ((path[0] as Element | undefined)?.closest?.('input, textarea, select, [contenteditable]')) return;
     event.preventDefault();
     step(event.key === 'ArrowLeft' ? -1 : 1);
   };
-  host.addEventListener('keydown', onKey);
-
-  // Clearing the chart the tab shows closes the panel, as the chart's Clear anomalies says.
-  const stopClosing = state.onCleared((key) => {
-    if (key === displayed && context.panel.open && context.panel.tab === context.tab) context.panel.hide();
-  });
-  const tab = drawTab(root, context, draw, { also: [state.subscribe] });
+  doc.addEventListener('keydown', onKey);
   return () => {
-    highlight(undefined);
-    host.removeEventListener('keydown', onKey);
-    stopClosing();
-    tab.dispose();
+    stop();
+    doc.removeEventListener('keydown', onKey);
+    tooltip.dispose();
   };
 }

@@ -1,10 +1,8 @@
 /**
- * What the frame half tells the host about one query's detection, for the panel's tab: the series
- * it judged, and its unusual buckets. The frame sends it with `anomalies.report`, so the host half
- * checks it (`checkReport`) as it checks any request a Data App makes up. Also the words both
- * halves write about it, so the chart and the panel say the same thing.
+ * What one query's detection found, as the panel shows it: the series it judged, and its unusual
+ * buckets. Also the words the chart's annotations and the panel both write about it, so they say
+ * the same thing.
  */
-import { invalidRequest } from '../../common/errors';
 import { periodTime, type Grain } from './detect';
 
 export interface ReportedBucket {
@@ -60,86 +58,6 @@ export interface Findings {
   /** Why nothing could be judged, and for a flat series its one value. */
   unjudged?: 'history' | 'flat';
   flatValue?: number;
-}
-
-/**
- * What the frame sends: a query's findings, or null once its detection stopped. `cleared` says the
- * reader cleared it, which closes the panel showing it.
- */
-export type Report = { app: number, query: string, findings: Findings | null, cleared?: boolean };
-
-/** The most unusual buckets a report may carry, and the longest text in one. */
-const MAX_UNUSUAL = 1000;
-const MAX_TEXT = 200;
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const GRAINS: readonly Grain[] = ['day', 'week', 'month', 'quarter', 'year'];
-
-/** The report as sent, checked and copied; throws `invalid_request` on anything else. */
-export function checkReport (request: unknown): Report {
-  const fail = (what: string): never => { throw invalidRequest(`anomalies.report needs ${what}.`); };
-  const text = (value: unknown, what: string): string => (typeof value === 'string' && value.length <= MAX_TEXT ? value : fail(what));
-  const number = (value: unknown, what: string): number => (typeof value === 'number' && Number.isFinite(value) ? value : fail(what));
-  const index = (value: unknown, what: string): number => (Number.isInteger(value) && (value as number) >= 0 ? value as number : fail(what));
-
-  if (!isObject(request)) return fail('an object: { app, query, findings }');
-  const app = index(request.app, 'app, the app\'s index');
-  const query = text(request.query, 'query, the query\'s name');
-  if (request.findings === null) return { app, query, findings: null, ...(request.cleared === true ? { cleared: true } : {}) };
-  const f = request.findings;
-  if (!isObject(f)) return fail('findings, an object or null');
-  if (!Array.isArray(f.unusual) || f.unusual.length > MAX_UNUSUAL) fail(`findings.unusual, a list of at most ${MAX_UNUSUAL} buckets`);
-  if (f.grain !== undefined && !GRAINS.includes(f.grain as Grain)) fail(`findings.grain, one of ${GRAINS.join(', ')}`);
-  for (const key of ['inProgress', 'firstMissing', 'seasonal', 'widenedBy', 'timeField', 'dataset', 'assessedFrom'] as const) {
-    if (f[key] !== undefined) text(f[key], `findings.${key}, text`);
-  }
-  if (f.unjudged !== undefined && f.unjudged !== 'history' && f.unjudged !== 'flat') fail('findings.unjudged, history or flat');
-  if (f.flatValue !== undefined) number(f.flatValue, 'findings.flatValue, a number');
-  const optional = (key: 'inProgress' | 'firstMissing' | 'seasonal' | 'widenedBy' | 'timeField' | 'dataset' | 'assessedFrom') => (f[key] !== undefined ? { [key]: f[key] as string } : {});
-  return {
-    app,
-    query,
-    findings: {
-      app,
-      query,
-      title: text(f.title, 'findings.title'),
-      measure: text(f.measure, 'findings.measure'),
-      measureLabel: text(f.measureLabel, 'findings.measureLabel'),
-      ...(f.grain !== undefined ? { grain: f.grain as Grain } : {}),
-      from: text(f.from, 'findings.from'),
-      to: text(f.to, 'findings.to'),
-      k: number(f.k, 'findings.k'),
-      assessed: index(f.assessed, 'findings.assessed, a count'),
-      notAssessed: index(f.notAssessed, 'findings.notAssessed, a count'),
-      ...optional('dataset'),
-      ...optional('timeField'),
-      ...optional('assessedFrom'),
-      ...optional('inProgress'),
-      ...optional('firstMissing'),
-      ...optional('seasonal'),
-      ...optional('widenedBy'),
-      ...(f.unjudged !== undefined ? { unjudged: f.unjudged as 'history' | 'flat' } : {}),
-      ...(f.flatValue !== undefined ? { flatValue: f.flatValue as number } : {}),
-      missing: index(f.missing ?? 0, 'findings.missing, a count'),
-      nonNegative: f.nonNegative === true,
-      unusual: (f.unusual as unknown[]).map((bucket) => {
-        if (!isObject(bucket)) return fail('findings.unusual to hold buckets');
-        return {
-          at: text(bucket.at, 'each unusual bucket\'s at'),
-          actual: number(bucket.actual, 'each unusual bucket\'s actual'),
-          expected: number(bucket.expected, 'each unusual bucket\'s expected'),
-          lower: number(bucket.lower, 'each unusual bucket\'s lower'),
-          upper: number(bucket.upper, 'each unusual bucket\'s upper'),
-          z: number(bucket.z, 'each unusual bucket\'s z'),
-          rebound: bucket.rebound === true,
-          ...(bucket.previousAt !== undefined ? {
-            previousAt: text(bucket.previousAt, 'each unusual bucket\'s previousAt, text'),
-            previous: bucket.previous === null || bucket.previous === undefined ? null : number(bucket.previous, 'each unusual bucket\'s previous, a number or null'),
-          } : {}),
-        };
-      }),
-    },
-  };
 }
 
 const PLURALS: Record<Grain, [string, string]> = {
