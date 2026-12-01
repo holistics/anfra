@@ -19,7 +19,7 @@ func TestCheckPathWindowsNames(t *testing.T) {
 		}
 	}
 	for _, p := range []string{
-		"models/CON.aml", "models/aux", "models/nul.model.aml", "con/a.aml", "models/Com1.aml", "models/lpt9.aml",
+		"models/CON.aml", "models/aux", "models/nul.model.aml", "con/a.aml", "models/Com1.aml", "models/lpt9.aml", "models/CONIN$.aml", "apps/conout$",
 		"models/a:b.aml", "models/a<b.aml", "models/a>b.aml", `models/a"b.aml`, "models/a|b.aml", "models/a?.aml", "models/a*.aml",
 		"models/a\x01.aml",
 		"models/a.aml.", "models/a.aml ", "models./a.aml", "models /a.aml",
