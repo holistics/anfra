@@ -63,3 +63,37 @@ func TestPullLineEndingsConflict(t *testing.T) {
 		t.Errorf("publish after resolving the CRLF file: %v", err)
 	}
 }
+
+// A file the org stores with CRLF line breaks, as a publish from before LF
+// publishing or another client leaves it, is the same file as the folder's
+// copy: unchanged after a pull, updated cleanly by the org's next edit, and
+// merged line by line when both sides edit it.
+func TestPullFileTheOrgStoresWithCRLF(t *testing.T) {
+	srv, url := newServer(t)
+	srv.publishAs("bob@acme.com", map[string]string{"models/m.aml": "1\r\n2\r\n3\r\n4\r\n"})
+	dir := newRepo(t, nil)
+	mustPull(t, dir, PullOptions{SetOrg: url})
+	if got := read(t, dir, "models/m.aml"); got != "1\r\n2\r\n3\r\n4\r\n" {
+		t.Fatalf("pulled %q, want the org's file", got)
+	}
+	if res := status(t, dir); len(res.Unpublished) != 0 {
+		t.Errorf("right after the pull, unpublished %v, want none", paths(res.Unpublished))
+	}
+
+	srv.publishAs("bob@acme.com", map[string]string{"models/m.aml": "1\r\n2\r\n3\r\nFOUR\r\n"})
+	if res := mustPull(t, dir, PullOptions{}); len(res.Conflicts) != 0 {
+		t.Fatalf("the org's edit: conflicts %+v, want it taken", res.Conflicts)
+	}
+	if got := read(t, dir, "models/m.aml"); got != "1\r\n2\r\n3\r\nFOUR\r\n" {
+		t.Errorf("after the org's edit %q", got)
+	}
+
+	write(t, dir, map[string]string{"models/m.aml": "ONE\r\n2\r\n3\r\nFOUR\r\n"})
+	srv.publishAs("bob@acme.com", map[string]string{"models/m.aml": "1\r\n2\r\n3\r\nFIVE\r\n"})
+	if res := mustPull(t, dir, PullOptions{}); len(res.Conflicts) != 0 {
+		t.Fatalf("both sides' edits: conflicts %+v, want them merged", res.Conflicts)
+	}
+	if got := read(t, dir, "models/m.aml"); got != "ONE\r\n2\r\n3\r\nFIVE\r\n" {
+		t.Errorf("merged %q, want both edits, still CRLF", got)
+	}
+}

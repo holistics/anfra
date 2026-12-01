@@ -70,6 +70,28 @@ func (t Tree) Paths() []string { return slices.Sorted(maps.Keys(t.files)) }
 // Size is a file's size in bytes, when it was read.
 func (t Tree) Size(path string) int { return t.sizes[path] }
 
+// Has reports whether a file in t holds the content of blob id.
+func (t Tree) Has(id string) bool {
+	_, ok := t.byID[id]
+	return ok
+}
+
+// SameText reports whether blob id is the text of t's file at path, line
+// breaks aside: the file itself, or its text with CRLF line breaks, as an org
+// that stores it that way has it (a publish from before publish sent LF, or
+// another client's).
+func (t Tree) SameText(path, id string) bool {
+	mine, ok := t.files[path]
+	if !ok {
+		return false
+	}
+	if mine == id {
+		return true
+	}
+	content, err := ReadFile(filepath.Join(t.dir, filepath.FromSlash(path)))
+	return err == nil && repoformat.BlobID(withCRLF(content)) == id
+}
+
 // ReadBlob reads a file's content by blob id, from a path holding it. A file
 // changed since Read fails: the merge would otherwise work from content
 // other than what it classified.
