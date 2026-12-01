@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -302,5 +303,27 @@ func TestTheDOMsStandInsPassForStringsWhereAStringIsExpected(t *testing.T) {
 	}
 	if got := asJSON(t, res.Apps[0]["queries"]); got != `{"q":{"aql":"sales | 1  0","dataset":"sales"}}` {
 		t.Errorf("queries: %s", got)
+	}
+}
+
+// A release bumps web/sdk/package.json without rebuilding sdk.js, so the committed sdk.js must not
+// depend on the SDK's version, or it is stale after every release.
+func TestTheEmbeddedSDKDoesNotCarryTheSDKsVersion(t *testing.T) {
+	pkg, err := os.ReadFile("../../web/sdk/package.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Version string `json:"version"`
+	}
+	if err := jsonkit.Unmarshal(pkg, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	sdk, err := os.ReadFile("sdk.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Version == "" || strings.Contains(string(sdk), `"`+manifest.Version+`"`) {
+		t.Fatalf("sdk.js carries the SDK's version %q", manifest.Version)
 	}
 }
