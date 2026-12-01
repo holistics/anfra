@@ -15,9 +15,9 @@
 // engine knows how to do is reachable through Dispatch, and everything else
 // here exists only to build one call: connect to sidecars, open a repo, state
 // what the caller may see. The one exception is ReadAppDeclaration, which is
-// not a command and nothing serves it. If a symbol below is not needed for that, it should
-// not be here — and if something in internal/ is needed and is not here, adding
-// it is a deliberate act rather than an import away.
+// not a command and nothing serves it. If a symbol below is not needed for
+// that, it should not be here — and if something in internal/ is needed and is
+// not here, adding it is a deliberate act rather than an import away.
 //
 // # What this package is NOT for
 //
@@ -485,12 +485,12 @@ type AppDeclarationProblemKind = appdeclaration.ProblemKind
 
 // The kinds of AppDeclarationProblem.
 const (
-	// AppScriptError: a script threw, and what it would have declared after that is missing.
-	AppScriptError = appdeclaration.ScriptError
-	// AppLimit: the run took too long or used too much memory, and was stopped.
-	AppLimit = appdeclaration.Limit
-	// AppNoApp: the definition creates no app.
-	AppNoApp = appdeclaration.NoApp
+	// AppDeclarationScriptError: a script threw, and what it would have declared after that is missing.
+	AppDeclarationScriptError = appdeclaration.ScriptError
+	// AppDeclarationLimit: the run took too long or used too much memory, and was stopped.
+	AppDeclarationLimit = appdeclaration.Limit
+	// AppDeclarationNoApp: the definition creates no app.
+	AppDeclarationNoApp = appdeclaration.NoApp
 )
 
 // ReadAppDeclaration runs a Data App definition and returns what its apps declare, against the
