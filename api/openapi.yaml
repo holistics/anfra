@@ -244,6 +244,54 @@ components:
         - step
         - text
       type: object
+    DeclarationInput:
+      additionalProperties: false
+      properties:
+        path:
+          description: the Data App's definition, relative to the repo's apps/ folder and with its .html, such as "sales/dashboard.html"
+          minLength: 1
+          type: string
+      required:
+        - path
+      type: object
+    DeclarationProblem:
+      additionalProperties: false
+      properties:
+        kind:
+          description: "\"script_error\": a script threw, and what it would have declared after that is missing. \"limit\": the run took too long or used too much memory, and was stopped. \"no_app\": the definition creates no app."
+          enum:
+            - script_error
+            - limit
+            - no_app
+          type: string
+        line:
+          description: the line in the definition the script threw from, when it is known
+          format: int64
+          type: integer
+        message:
+          type: string
+      required:
+        - kind
+        - message
+      type: object
+    DeclarationResult:
+      additionalProperties: false
+      properties:
+        apps:
+          description: "each app the definition creates, in creation order, as its App.toJSON() returns it: its title and settings, queries, filters, date drills, and mappings"
+          items:
+            additionalProperties: {}
+            type: object
+          type: array
+        problems:
+          description: "what may have kept the declaration from being complete: a script that threw, a limit the run hit, or no app at all. Empty when the declaration is complete."
+          items:
+            $ref: "#/components/schemas/DeclarationProblem"
+          type: array
+      required:
+        - apps
+        - problems
+      type: object
     Diagram:
       additionalProperties: false
       properties:
@@ -2156,6 +2204,76 @@ info:
   version: "0"
 openapi: 3.1.0
 paths:
+  /core.app.declaration:
+    post:
+      description: |-
+        Show what a Data App declares: its queries, filters and mappings, as its definition creates them.
+
+        It runs the definition's inline scripts in a sandbox, against the repo's datasets, as an anonymous reader whose queries never return, and returns each app's declaration as App.toJSON() returns it in a running page. External scripts aren't loaded, and timers, query results and clicks never happen, so an app that adds queries later declares only those it has at the start.
+
+        The declaration may be incomplete when a script throws, the run takes longer than 2s or uses too much memory, or the definition creates no app. Each of these is listed in problems, and makes the result invalid.
+      operationId: core.app.declaration
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeclarationInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeclarationResult"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarUnavailable"
+                required:
+                  - error
+                type: object
+          description: sidecar_unavailable
+      summary: "Show what a Data App declares: its queries, filters and mappings, as its definition creates them"
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
   /core.cache.clean:
     post:
       description: |-

@@ -1,0 +1,75 @@
+[
+  {
+    "dateDrills": {},
+    "filters": {
+      "status": {
+        "dataset": "ecommerce",
+        "field": "orders.status",
+        "label": "Status"
+      }
+    },
+    "mappings": [
+      {
+        "field": "orders.status",
+        "from": {
+          "kind": "filter",
+          "name": "status"
+        },
+        "id": "status.w1.orders.status",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "w1"
+        }
+      },
+      {
+        "field": "orders.status",
+        "from": {
+          "kind": "filter",
+          "name": "status"
+        },
+        "id": "status.w2.orders.status",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "w2"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "w2"
+        },
+        "id": "w2.w1",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "w1"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "w1"
+        },
+        "id": "w1.w2",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "w2"
+        }
+      }
+    ],
+    "queries": {
+      "w1": {
+        "aql": "explore {\n  dimensions { label: customers.country }\n  measures { value: revenue }\n  sorts { label asc }\n}",
+        "dataset": "ecommerce"
+      },
+      "w2": {
+        "aql": "explore {\n  dimensions { label: products.category }\n  measures { value: order_count }\n  sorts { label asc }\n}",
+        "dataset": "ecommerce"
+      }
+    },
+    "title": "Chart builder"
+  }
+]
