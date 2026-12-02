@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/internal/appdeclaration"
+	"github.com/holistics/anfra/internal/appdeclaration/testbundle"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -31,9 +32,19 @@ var sales = []anfranode.ShowDataset{{
 	}},
 }}
 
+// reader is a Reader on the SDK's own bundle.
+func reader(t *testing.T) *appdeclaration.Reader {
+	t.Helper()
+	r, err := appdeclaration.NewReader(testbundle.Load(t))
+	if err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	return r
+}
+
 func read(t *testing.T, definition string) appdeclaration.Result {
 	t.Helper()
-	res, err := appdeclaration.Read(context.Background(), []byte(definition), sales)
+	res, err := reader(t).Read(context.Background(), []byte(definition), sales)
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -305,9 +316,45 @@ func TestTheDOMsStandInsPassForStringsWhereAStringIsExpected(t *testing.T) {
 	}
 }
 
-// A release bumps web/sdk/package.json without rebuilding sdk.js, so the committed sdk.js must not
-// depend on the SDK's version, or it is stale after every release.
-func TestTheEmbeddedSDKDoesNotCarryTheSDKsVersion(t *testing.T) {
+// The bundle comes from the SDK a host's Data Apps run, so what it speaks is checked, not assumed.
+func TestNewReaderRefusesABundleOfAnotherProtocol(t *testing.T) {
+	_, err := appdeclaration.NewReader([]byte(`var __anfraDeclaration = { protocol: 2 };`))
+	if err == nil || !strings.Contains(err.Error(), "protocol 2") || !strings.Contains(err.Error(), "reads protocol 1") {
+		t.Fatalf("a bundle of protocol 2: %v", err)
+	}
+}
+
+func TestNewReaderRefusesABundleWithoutADeclaration(t *testing.T) {
+	for name, bundle := range map[string]string{
+		"nothing defined": `var other = 1;`,
+		"no protocol":     `var __anfraDeclaration = {};`,
+		"not an object":   `var __anfraDeclaration = 1;`,
+	} {
+		_, err := appdeclaration.NewReader([]byte(bundle))
+		if err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	_, err := appdeclaration.NewReader([]byte(`var other = 1;`))
+	if err == nil || !strings.Contains(err.Error(), "defines no __anfraDeclaration") {
+		t.Errorf("error: %v", err)
+	}
+}
+
+func TestNewReaderRefusesABundleThatDoesNotRun(t *testing.T) {
+	for _, bundle := range []string{`var = ;`, `throw new Error("boom");`} {
+		if _, err := appdeclaration.NewReader([]byte(bundle)); err == nil {
+			t.Errorf("%q: no error", bundle)
+		}
+	}
+}
+
+// The bundle is built with the SDK's version, so a definition reads the one the host runs.
+func TestTheBundleCarriesTheSDKsVersion(t *testing.T) {
+	res := read(t, `<script>
+const app = Anfra.createApp({});
+app.createQuery('v', { dataset: 'sales', aql: String(Anfra.version) });
+</script>`)
 	pkg, err := os.ReadFile("../../web/sdk/package.json")
 	if err != nil {
 		t.Fatal(err)
@@ -318,11 +365,7 @@ func TestTheEmbeddedSDKDoesNotCarryTheSDKsVersion(t *testing.T) {
 	if err := jsonkit.Unmarshal(pkg, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	sdk, err := os.ReadFile("sdk.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if manifest.Version == "" || strings.Contains(string(sdk), `"`+manifest.Version+`"`) {
-		t.Fatalf("sdk.js carries the SDK's version %q", manifest.Version)
+	if got := asJSON(t, res.Apps[0]["queries"]); !strings.Contains(got, `"aql":"`+manifest.Version+`"`) {
+		t.Errorf("queries: %s (want version %s)", got, manifest.Version)
 	}
 }

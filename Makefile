@@ -90,6 +90,7 @@ REAL_SIDECARS = $(and $(ANFRA_NODE_BIN),$(or $(ANFRA_CANAL_BIN),$(ANFRA_CANAL_QU
 
 test-sidecars: ## Run the Go tests, those against real sidecars too (needs the dev warehouse: DEVELOPMENT.md)
 	scripts/sidecars.sh check
+	pnpm build:sdk >/dev/null
 	go test ./...
 
 # What CI checks (docs/designs/ci.md), by CI job: make ci-<area> runs what that job runs, and CI's
@@ -146,7 +147,10 @@ go-static:
 	scripts/sqlc.sh diff
 	go vet ./...
 
+# The Go tests of the declaration reader load the SDK's declaration bundle (web/sdk/dist/declaration.js),
+# so the SDK is built first, whatever dist holds: a stale bundle would test another protocol.
 go-runtime:
+	pnpm build:sdk >/dev/null
 	$(if $(REAL_SIDECARS),scripts/sidecars.sh check)
 	go build ./...
 	go test $(GO_TEST_FLAGS) ./...
@@ -155,16 +159,13 @@ api-static:
 	scripts/openapi.sh diff
 
 # The SDK's type declarations, which the frontend's typecheck reads (web/sdk/dist), are the one
-# thing the static half builds. The build also writes the SDK entry anfra embeds to read a Data
-# App's declaration (internal/appdeclaration/sdk.js), committed so `go build` alone works.
+# thing the static half builds.
 web-static:
 	pnpm --filter @holistics/anfra-sdk generate >/dev/null
 	@git diff --exit-code --quiet -- web/sdk/src/api/schema.d.ts \
 		|| { echo "web/sdk/src/api/schema.d.ts was stale: it is regenerated now, commit it"; exit 1; }
 	pnpm --filter @holistics/anfra-sdk typecheck
 	pnpm build:sdk >/dev/null
-	@git diff --exit-code --quiet -- internal/appdeclaration/sdk.js \
-		|| { echo "internal/appdeclaration/sdk.js was stale: the SDK's build rebuilt it, commit it"; exit 1; }
 	pnpm --filter anfra-appserve typecheck
 
 # The build a release embeds, then the tests: the frontend's import the built SDK.
