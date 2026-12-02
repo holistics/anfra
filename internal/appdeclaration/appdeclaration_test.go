@@ -12,25 +12,24 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/internal/appdeclaration"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
-var sales = map[string]appdeclaration.DatasetDescriptor{
-	"sales": {
-		ID:   "sales",
-		Name: "sales",
-		DataModels: []appdeclaration.DataModel{{
-			ID:   "orders",
-			Name: "orders",
-			Fields: []appdeclaration.Field{
-				{Name: "amount", Type: "number"},
-				{Name: "status", Type: "text"},
-				{Name: "created_at", Type: "date"},
-			},
-		}},
-		Metrics: []appdeclaration.Metric{},
-	},
-}
+var sales = []anfranode.ShowDataset{{
+	Kind: "dataset",
+	Fqn:  "sales",
+	Name: "sales",
+	Models: []anfranode.ShowModel{{
+		Fqn:  "orders",
+		Name: "orders",
+		Fields: []anfranode.ShowField{
+			{Fqn: "orders.amount", Name: "amount", Role: "dimension", Type: "number"},
+			{Fqn: "orders.status", Name: "status", Role: "dimension", Type: "text"},
+			{Fqn: "orders.created_at", Name: "created_at", Role: "dimension", Type: "date"},
+		},
+	}},
+}}
 
 func read(t *testing.T, definition string) appdeclaration.Result {
 	t.Helper()

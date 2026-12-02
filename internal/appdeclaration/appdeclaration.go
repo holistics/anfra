@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -44,16 +45,17 @@ const (
 	NoApp       ProblemKind = "no_app"
 )
 
-// Read runs a definition and returns what its apps declare, as the SDK checks it against datasets:
-// a query on a dataset or a field that isn't there throws, as it would in a browser. The
-// definition's scripts and events are stopped after timeBudget, or when it uses more than memoryLimit, and then its result has what was
-// declared before that. An error means the run could not take place at all.
-func Read(ctx context.Context, definition []byte, datasets map[string]DatasetDescriptor) (Result, error) {
-	descriptors, err := jsonkit.Marshal(datasets)
+// Read runs a definition and returns what its apps declare, as the SDK checks it against datasets,
+// show's answer for the repo: a query on a dataset or a field that isn't there throws, as it would
+// in a browser. The definition's scripts and events are stopped after timeBudget, or when it uses
+// more than memoryLimit, and then its result has what was declared before that. An error means
+// the run could not take place at all.
+func Read(ctx context.Context, definition []byte, datasets []anfranode.ShowDataset) (Result, error) {
+	shown, err := jsonkit.Marshal(datasets)
 	if err != nil {
 		return Result{}, fmt.Errorf("encode the datasets: %w", err)
 	}
-	page, err := newPage(ctx, descriptors)
+	page, err := newPage(ctx, shown)
 	if err != nil {
 		return Result{}, err
 	}

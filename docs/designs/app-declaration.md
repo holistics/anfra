@@ -24,14 +24,14 @@ anfra runs the definition in **QuickJS-NG compiled to WebAssembly, inside the Go
 |---|---|---|
 | `Anfra` | The SDK the host provisions, over the bridge | The same model, from `createSdk` and `installSandbox`, with no host, bridge, kernel or plugins |
 | Backend | The host runs `core.submitQuery`, and the other calls | A backend that runs nothing: `submitQuery` never settles, `fieldSuggestions` answers `[]` |
-| Datasets | The repo's descriptors | The same: the repo's real descriptors, from `show` |
+| Datasets | The repo's descriptors, built from `show` by the SDK's `toDescriptor` | The same: `show`'s answer, built by the same `toDescriptor` inside the run |
 | Reader | The person viewing | A fixed neutral reader: no name, no permissions, no plugins |
 | `document`, `window` | A real DOM | `window` is the global, with its events. `document` has its events and `readyState`. Any other lookup is a value whose every property, call and `new` is another such value, and which reads as `''` or `0`: an element that is never `null`. An unknown global (a missing `echarts`) is one too. |
 | `Intl`, `AbortController`, `matchMedia`, `console`, `queueMicrotask` | The browser's | Minimal stand-ins. `console` prints nothing. |
 | Timers | Run | Recorded, never fired |
 | External `<script src>` | Fetched | Never fetched |
 
-Real descriptors matter because the SDK checks names when a definition declares. `createQuery` resolves its dataset, and a field-backed filter its field. An unknown one throws, as it would in a browser, and a `mapControl` type check behaves as it does live.
+Real descriptors matter because the SDK checks names when a definition declares. `createQuery` resolves its dataset, and a field-backed filter its field. An unknown one throws, as it would in a browser, and a `mapControl` type check behaves as it does live. Go never builds a descriptor itself: it passes `show`'s datasets to the SDK entry, which keeps those shown in full and builds each with the SDK's own `toDescriptor`, as appserve's `loadDatasets` does, so the two can't drift apart.
 
 Not fetching external scripts loses nothing the declaration needs. Definitions declare before they touch a CDN library, and the build-data-app skill teaches them to (basecoat loads with `defer`; `echarts` is guarded with `typeof`). A missing library reads as a stand-in, so code that calls it mostly runs through. What still throws, such as `JSON.parse` of an element's text, which reads as `''`, throws after the declaration is complete, and is reported as a problem.
 
@@ -73,8 +73,8 @@ An Invocation the engine refuses (no `DataPerms`, a local repo not allowed) and 
 
 ```txt
 engine/                       ReadAppDeclaration, the public entry, and the aliases of its types.
-internal/appdeclaration/      The run: Read, the wasm runtime, the embedded SDK entry (sdk.js). DatasetsOf: the repo's datasets from show.
-web/sdk/src/declaration/      The SDK entry the run evaluates: createSdk, the no-op backend, the stubs, the read.
+internal/appdeclaration/      The run: Read, the wasm runtime, the embedded SDK entry (sdk.js). DatasetsOf: show's answer for the repo, passed as it is.
+web/sdk/src/declaration/      The SDK entry the run evaluates: the descriptors (toDescriptor), createSdk, the no-op backend, the stubs, the read.
 ```
 
 A platform calls the engine:
@@ -104,4 +104,4 @@ The binary grows by about 5.8 MB: wazero, QuickJS's 1.5 MB of wasm and the 55 KB
 
 ## Open
 
-- **Caching.** A declaration depends only on the definition's bytes, the descriptors and the anfra version. A platform can cache it per revision. The CLI doesn't cache.
+- **Caching.** A declaration depends only on the definition's bytes, the repo's datasets and the anfra version. A platform can cache it per revision.

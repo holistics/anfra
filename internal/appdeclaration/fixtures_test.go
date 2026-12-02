@@ -34,8 +34,9 @@ func showing(t *testing.T, shown anfranode.ShowResult) command.CommandContext {
 	}
 }
 
-// Datasets are what show can show in full: a dataset in outline can't be queried, so it is left out.
-func TestDatasetsAreTheOnesShowShowsInFull(t *testing.T) {
+// A dataset show answers only in outline can't be queried, so a Data App isn't provisioned with it:
+// a query on it is an unknown dataset, as in appserve.
+func TestADatasetShownInOutlineIsNotProvisioned(t *testing.T) {
 	cc := showing(t, anfranode.ShowResult{Object: anfranode.ShowObject{Repo: &anfranode.ShowRepo{Kind: "repo", Datasets: []anfranode.ShowDataset{
 		{Kind: "dataset", Fqn: "ecommerce", Name: "ecommerce", Models: []anfranode.ShowModel{{
 			Fqn: "orders", Name: "orders", Fields: []anfranode.ShowField{
@@ -44,13 +45,24 @@ func TestDatasetsAreTheOnesShowShowsInFull(t *testing.T) {
 		}}},
 		{Kind: "dataset", Fqn: "broken", Name: "broken"},
 	}}}})
-
 	datasets, err := appdeclaration.DatasetsOf(context.Background(), cc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(datasets) != 1 || !datasets["ecommerce"].DataModels[0].Fields[0].IsCustomMeasure {
-		t.Fatalf("datasets: %+v", datasets)
+
+	res, err := appdeclaration.Read(context.Background(), []byte(`<script>
+const app = Anfra.createApp({});
+app.createQuery('revenue', { dataset: 'ecommerce', aql: 'orders | select(orders.revenue)' });
+app.createQuery('lost', { dataset: 'broken', aql: 'x' });
+</script>`), datasets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Apps) != 1 || len(res.Problems) != 1 || !strings.Contains(res.Problems[0].Message, "Unknown dataset 'broken'") {
+		t.Fatalf("result: %+v", res)
+	}
+	if queries, _ := res.Apps[0]["queries"].(map[string]any); len(queries) != 1 {
+		t.Fatalf("queries: %+v", res.Apps[0]["queries"])
 	}
 }
 

@@ -5,6 +5,10 @@ import { createSdk, type Sdk } from '../app/sdk';
 import { installSandbox } from '../app/sandbox';
 import type { AppJson, Backend, DatasetDescriptor, User } from '../common/types';
 import { installPage, type Page } from './stubs';
+import { toDescriptor } from '../api/datasets';
+import type { components } from '../api/schema';
+
+type ShowDataset = components['schemas']['ShowDataset'];
 
 /** No one in particular: a definition that declares differently per reader is read as this one sees it. */
 const NEUTRAL_READER: User = {
@@ -61,8 +65,14 @@ function report (error: unknown): void {
   problems.push({ kind: 'script_error', message, ...(line ? { line } : {}) });
 }
 
-/** Provisions `Anfra` with `datasets` and the neutral reader, and makes the global a page. */
-export function setup (datasets: Record<string, DatasetDescriptor>): void {
+/**
+ * Provisions `Anfra` with the neutral reader and `shown`, the repo's datasets as `core.show` answers
+ * them, built as appserve builds them: each shown in full, with the SDK's own toDescriptor. Makes
+ * the global a page.
+ */
+export function setup (shown: ShowDataset[]): void {
+  const datasets: Record<string, DatasetDescriptor> = {};
+  shown.filter((d) => d.models).forEach((d) => { datasets[d.fqn] = toDescriptor(d); });
   const global = globalThis as unknown as Record<string, unknown>;
   const installed = installPage(global, report);
   page = installed;
