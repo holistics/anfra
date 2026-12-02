@@ -1,8 +1,8 @@
 # Implementation: anfra on Windows
 
-anfra runs natively on Windows 11 x64, in PowerShell or cmd, with every feature it has on macOS and Linux: the commands, `anfra serve`, the console, publish and pull, update, and the skills. A Windows user installs it with one line, `irm https://anfra.ai/install.ps1 | iex`.
+anfra runs natively on Windows 10 22H2 and Windows 11, x64, in PowerShell or cmd, with every feature it has on macOS and Linux: the commands, `anfra serve`, the console, publish and pull, update, and the skills. A Windows user installs it with one line, `irm https://anfra.ai/install.ps1 | iex`.
 
-The change spans three repos, because anfra embeds two sidecars built elsewhere: anfra-canal (canal) and anfra-node (holistics-core). This doc says what had to change and why, where each piece stands, and the order it ships in.
+The change spans three repos, because anfra embeds two sidecars built elsewhere: anfra-canal (canal) and anfra-node (holistics-core). This doc says how anfra works on Windows, what was decided and why, where each piece stands, and the order it ships in.
 
 ## Why native, and not WSL or Docker
 
@@ -11,50 +11,63 @@ The change spans three repos, because anfra embeds two sidecars built elsewhere:
 - **WSL** works today, but it's a Linux machine inside Windows: the user installs it, works in its files, and their editor and agent have to reach into it. It stays a fallback for anyone who prefers it.
 - **Docker** runs `anfra serve` for a team ([docker.md](../usage/docker.md)). It's not for a person's daily work: no console, and the login is lost when the container is removed.
 
+## How it works
+
+The design is the one anfra has on macOS and Linux ([sidecars](../designs/sidecars.md)). Only the mechanisms under it differ:
+
+```text
+install.ps1 ──► %USERPROFILE%\.anfra\bin\anfra.exe   (sidecars embedded inside)
+                    │ unpacks each sidecar version once
+                    ▼
+%USERPROFILE%\.anfra\sidecars\anfra-canal-<hash>\anfra-canal.exe + duckdb.dll
+%USERPROFILE%\.anfra\sidecars\anfra-node-<hash>\anfra-node.exe
+                    │ puts them in a Job Object anfra creates,
+                    │ in their own process group (a hidden console when anfra has none)
+                    ▼
+anfra ◄── Unix socket in %TEMP% ──► sidecar
+                    │ stops them with Ctrl-Break; the Job Object ends them if anfra dies
+```
+
+- **Starting:** each sidecar is put in a Job Object that anfra creates. A Job Object is a Windows feature: a group of processes that Windows manages as one. anfra creates one job, on the first sidecar start, with the rule `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: when the job is closed, Windows kills every process in it. Only anfra holds the job, and anfra never closes it itself. Windows closes it when anfra ends, however it ends, a crash or `taskkill /F` included, and so kills the sidecars with it. That's Windows' answer to Linux's Pdeathsig, which kills a child when its parent dies. Without it, a sidecar would keep running after anfra crashed, and keep DuckDB's file locked (`internal/sidecar/job_windows.go`).
+- **Talking:** over Unix sockets, as on the other platforms. Windows 10 1803 and later have them.
+- **Stopping:** Windows has no SIGTERM, so anfra sends Ctrl-Break, which reaches only processes on the sender's console. When anfra has no console, as when an agent starts it, it attaches to the sidecar's hidden console to send it.
+- **The rest:** the files a user's repo and anfra's home hold (line endings, private files, renames), the terminal, `anfra update`, and the install. [Keeping it working](#keeping-it-working) lists where each lives.
+
 ## Decisions
 
 | Topic | Decision | Why |
 |---|---|---|
-| Sidecar transport | Unix sockets, as on the other platforms. No fallback | Windows 10 1803+ has AF_UNIX, and anfra, Bun and canal's gRPC all used it unchanged on Windows 11 ([research](#sidecar-transport-unix-sockets-on-windows)) |
-| DuckDB on Windows | canal links DuckDB's own `duckdb.dll`, shipped beside `anfra-canal.exe` | MotherDuck's extension has no MinGW build, so a static MinGW canal can't load it ([research](#motherduck-and-the-dll-build)) |
-| Unpacking sidecars | A folder per version: `%USERPROFILE%\.anfra\sidecars\<name>-<hash>\<name>.exe`, with `duckdb.dll` beside `anfra-canal.exe`. Unused versions are removed when the next one unpacks (`internal/sidecar/unpack_windows.go`) | Every platform names a sidecar version by a hash of its contents, so an anfra still running an older version keeps it while a newer anfra unpacks its own. Windows can't replace a running `.exe`. Windows adds the folder because canal finds `duckdb.dll` only by that exact name, in its own folder, so each version needs a folder for its DLL. And Windows runs only files named `.exe`, which keeps each program's name plain. A fixed folder would fail after every update while an older anfra runs; renaming the DLL per version would stop canal finding it |
-| License notice | `anfra-windows-x64.zip` carries DuckDB's MIT license in `THIRD_PARTY_NOTICES.txt` | DuckDB's MIT license asks that its notice go with every copy, and the DLL is a copy of DuckDB, shipped as DuckDB built it ([licenses](#licenses)). Notices for every platform are in the [backlog](../todos/backlog.md#third-party-license-notices-in-releases) |
+| Sidecar transport | Unix sockets, as on the other platforms. No fallback | Windows 10 1803+ has AF_UNIX, and anfra, Bun and canal's gRPC all used it unchanged on Windows 11 ([details](#sidecar-transport-unix-sockets-on-windows)) |
+| Stopping a sidecar | Ctrl-Break, to the sidecar's process group. A hidden console per sidecar when anfra has none | Windows has no SIGTERM. Ctrl-Break is the one signal a process can catch and shut down on, and it only reaches a console anfra is attached to ([details](#stopping-a-sidecar-with-ctrl-break)) |
+| Ending a sidecar with anfra | A Windows Job Object that anfra creates, which Windows closes when anfra ends, killing the sidecars in it | Windows has no Pdeathsig. A sidecar left running after anfra crashes would hold DuckDB's lock ([how](#how-it-works)) |
+| DuckDB on Windows | canal links DuckDB's own `duckdb.dll`, shipped beside `anfra-canal.exe` | MotherDuck's extension has no MinGW build, so a static MinGW canal can't load it ([details](#motherduck-and-the-dll-build)) |
+| Unpacking sidecars | A folder per version: `%USERPROFILE%\.anfra\sidecars\<name>-<hash>\<name>.exe`, with `duckdb.dll` beside `anfra-canal.exe`. Unused versions are removed when the next one unpacks | Windows can't replace a running `.exe`, and canal finds `duckdb.dll` only by that name, in its own folder ([details](#a-folder-per-sidecar-version)) |
+| License notice | `anfra-windows-x64.zip` carries DuckDB's MIT license in `THIRD_PARTY_NOTICES.txt` | DuckDB's license asks that its notice go with every copy, and the DLL is one ([details](#licenses)) |
 | Download | `anfra-windows-x64.zip`, with `anfra.exe` at its top | Windows opens a `.zip` with a double-click. Linux and macOS keep their `.gz` |
 | Checksums | `anfra update` checks `SHA256SUMS` on every platform, and `install.ps1` does too | It proves a download arrived whole: not cut short or changed on the way. Windows binaries are unsigned at first, so nothing else checks them |
 | Signing | Unsigned at first | `install.ps1` and `anfra update` download without the browser's "from the internet" mark, so SmartScreen doesn't block them. A browser download warns once ([signing, later](#code-signing-later)) |
 | Install | `install.ps1` only, run as `irm … \| iex` | PowerShell's default execution policy refuses a downloaded `.ps1` file, but not a script piped to `iex` |
 | Supported Windows | Windows 10 22H2 and Windows 11, x64 | anfra needs Windows 10 1803 or later, but a narrower promise keeps old Windows bugs from becoming upkeep |
-| CPU | x64 only. On ARM, `install.ps1` installs x64, which Windows runs emulated | A native arm64 canal needs DuckDB 2.0 first ([why](#why-theres-no-arm64-build)) |
-| Builds | Each repo builds Windows natively, on its own runner, like its other platforms | Each sidecar's release then tests its Windows binary where it runs |
+| CPU | x64 only. On ARM, `install.ps1` installs x64, which Windows runs emulated | A native arm64 canal needs DuckDB 2.0 first ([details](#why-no-arm64-build)) |
+| Builds | Each repo builds Windows natively, on its own runner, like its other platforms. canal builds only `anfra-canal` for Windows | Each sidecar's release then tests its Windows binary where it runs. canal-query and canal-lake run on Linux servers, so a Windows failure mustn't block their releases |
 | Tests | `GOOS=windows go vet ./...` on every pull request, and `go test` on a Windows runner for the packages whose code differs there | Nobody develops anfra on Windows, so a Windows break must show in the pull request that causes it |
-| Line endings | publish and pull read text files as LF. `anfra init` writes `.gitattributes` | A file saved with CRLF on Windows publishes only when it really changed, and merges cleanly |
+| Line endings | publish and pull read text files as LF. A file the org itself stores with CRLF counts as unchanged when its text is the same. `anfra init` writes `.gitattributes` | A file saved with CRLF on Windows publishes only when it really changed, and merges cleanly |
 
-### Why there's no arm64 build
-
-Windows on ARM PCs (Snapdragon laptops, Surface Pro) run the x64 build through Windows' own emulation. It works, and is slower. A native `windows-arm64` build needs work in every repo, and one of them can't start yet:
-
-- **anfra-canal, the blocker.** canal is on DuckDB 1.5.6 (`duckdb-go-bindings v0.10506.0`), whose bindings have no Windows arm64 library. They can link DuckDB's official Windows arm64 builds only from `v0.20001.0`, DuckDB 2.0.1. So canal moves to DuckDB 2.0 first, then builds natively on an arm64 Windows runner, with the same `duckdb.dll` approach as x64.
-- **anfra-node.** Bun builds for `bun-windows-arm64`, with a retest of the socket and the stop on Windows arm64. `@holistics/aml` ships no `win32-arm64` native add-on, so anfra-node would fall back to its WASM build, which compiles more slowly, unless aml adds one.
-- **anfra.** Pure Go: `windows-arm64` in the release's target list, `internal/update`'s `assetName` and `install.ps1`.
-- **CI.** An arm64 Windows runner for canal's and anfra-node's builds, and for anfra's Windows tests.
-
-Revisit when canal is on DuckDB 2.0, or when people on Windows on ARM say the emulated build is too slow.
-
-## Where it stands
+## Status
 
 | Piece | Where | State |
 |---|---|---|
-| anfra runs its sidecars on Windows: stops them with Ctrl-Break, ends them with anfra (a Job Object), unpacks a folder per version with `duckdb.dll` | anfra, `internal/sidecar` | Done |
+| anfra runs its sidecars on Windows: stops them with Ctrl-Break, ends them with anfra (a Job Object anfra creates), unpacks a folder per version with `duckdb.dll` | anfra, `internal/sidecar` | Done |
 | Logins, exports, Data Apps' files and pull on Windows' file system | anfra, `internal/cliauth`, `internal/exports`, `internal/appserve`, `internal/publish` | Done |
 | Line endings in publish and pull | anfra, `internal/publish/workdir`, `cmd/anfra` | Done |
 | The terminal: colours, Unicode, the console, typed answers | anfra, `cmd/anfra` | Done |
 | `anfra update`: the `.zip`, `SHA256SUMS` on every platform, the running file moved aside | anfra, `internal/update` | Done |
 | The release builds `anfra-windows-x64.zip`, and `install.ps1` installs it | anfra, `build_release.yml`, `install.ps1` | Done, not yet run on GitHub |
-| The Windows checks on pull requests | anfra, `continuous_integration.yml` | Done, running on #172 |
+| The Windows checks on pull requests | anfra, `continuous_integration.yml` | Done, running on holistics/anfra#172 |
 | anfra-canal's Windows build, against `duckdb.dll` | canal, `build_and_release_binaries.yml` | In review: holistics/canal#138 |
 | anfra-node's Windows build, and its shutdown on Ctrl-Break | holistics-core, `anfra_node_build_release.yml`, `apps/anfra-node` | In review: holistics/holistics-core#3379 |
 | The skills on Windows: their hooks, and PowerShell lines to install, query and hash | anfra, `skills/` | Done |
-| The install docs: anfra's README, anfra.ai's Installation page and its other install lines, the landing page | anfra; holistics/anfra-docs; holistics/anfra-landing | Done: anfra's in #172; the two sites in draft PRs, holistics/anfra-docs#64 and holistics/anfra-landing#69, not merged before the first Windows release |
+| The install docs: anfra.ai's Installation page and its other install lines, the landing page, anfra's README | holistics/anfra-docs; holistics/anfra-landing; anfra | Written, waiting for the release: the two sites in draft PRs, holistics/anfra-docs#64 and holistics/anfra-landing#69; the README's line in its own pull request ([Order of release](#order-of-release)) |
 
 Checked by hand on Windows 11 for each piece, with the workflows' own steps where there's a workflow. The `windows` job runs on GitHub on every pull request that changes Go code. The releases, which only GitHub can run, haven't run with Windows yet.
 
@@ -66,7 +79,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 
 | Area | Code | When you add or change code here |
 |---|---|---|
-| Starting a sidecar | `internal/sidecar/process.go` (`configureProc` in `proc_windows.go`) | Start every long-lived child through it. On Windows it puts the child in its own process group, with no console window, and in anfra's Job Object, so the child dies with anfra. A process started elsewhere outlives anfra, holding DuckDB's lock. |
+| Starting a sidecar | `internal/sidecar/process.go` (`configureProc` in `proc_windows.go`) | Start every long-lived child through it. On Windows it puts the child in its own process group, with no console window, and in the Job Object anfra creates (`job_windows.go`), so the child dies with anfra. A process started elsewhere outlives anfra, holding DuckDB's lock. |
 | Stopping a sidecar | `internal/sidecar/stop_windows.go`, `job_windows.go` | Windows has no SIGTERM: anfra sends Ctrl-Break, and a sidecar must shut down on it (`SIGBREAK` in anfra-node, `os.Interrupt` in canal). A new sidecar needs the same. |
 | A sidecar's files | `internal/sidecar/unpack_windows.go`, `anfracanal/embed_release_windows.go` | A running `.exe` or `.dll` can't be replaced, so each version unpacks to a folder of its own. `duckdb.dll` sits beside `anfra-canal.exe`. |
 | Sockets | `internal/sidecar/socket_windows.go` | Unix sockets work on Windows, but their path must stay short, under `%TEMP%`. |
@@ -82,7 +95,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 - **Go's `os.SameFile` on Windows reads a file's ID by its path, the first time it's asked.** Take the `os.Stat` of a file you'll compare later, and compare it at once, or after a rename you're comparing the new file with itself (`cmd/anfra/console.go`, `anfraFileAt`).
 - **A test that runs anfra's commands can start the test program again,** through the background update check: each copy runs every test, and Windows ran out of memory. `cmd/anfra`'s `TestMain` sets `ANFRA_NO_UPDATE_NOTIFIER`. Keep it.
 - **Windows PowerShell 5.1 drops the `"` inside an argument** it passes to a program, so `anfra query '... == "x"'` arrives without them. And it pipes text that isn't ASCII as `?`, unless `[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)` is set first. Docs and skills for PowerShell pass a query through stdin.
-- **PowerShell's default execution policy refuses a downloaded `.ps1` file.** Docs give `irm https://anfra.ai/install.ps1 | iex`, never `.\install.ps1`. A `.ps1` hook must be run with `-ExecutionPolicy Bypass`.
+- **PowerShell's default execution policy refuses a downloaded `.ps1` file** ([Decisions](#decisions), Install). Docs never give `.\install.ps1`, and a `.ps1` hook must be run with `-ExecutionPolicy Bypass`.
 - **`install.ps1` runs in the user's own PowerShell window,** through `iex`: an `exit` would close it. Keep it ASCII, and say what failed with `return`, not `exit`.
 - **Writing the user's PATH with `[Environment]::SetEnvironmentVariable` expands it,** turning `%USERPROFILE%\...` entries into fixed paths. `install.ps1` writes the registry value as stored, keeping its type.
 - **Symlinks need administrator rights or developer mode on Windows.** Tests that need one skip there, saying why. On a CI runner that runs as administrator, as GitHub's do, they run.
@@ -94,7 +107,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 |---|---|---|
 | canal's DuckDB version, or the Go bindings | `duckdb.dll` no longer matches: canal won't start (an older DLL), or runs the wrong DuckDB (a newer one) | canal's Windows build fails when `go.mod`'s bindings and the DLL's version differ, and its binary must answer `--version` beside the DLL |
 | Holistics' `duckdb-go` fork (`holistics/duckdb-go`, a `replace` in canal's `go.mod`) | Today the fork changes Go code only, using DuckDB's official C API, so it works against the official `duckdb.dll`. A patch to DuckDB's C++ code, or a call to a C API function the official DuckDB doesn't have, would be missing from the DLL: canal would fail to start (a missing function) or behave differently on Windows | None: keep the fork Go-only, on the official C API. Otherwise DuckDB has to be built by Holistics, for every platform, and with Microsoft's compiler on Windows. Upgrading the fork moves three things together: its tag, the official `duckdb-go-bindings` version, and the DLL's version and sha256 in canal's Windows build |
-| A new C library in canal | The MinGW build on Windows | canal's Windows build, on each release. Not yet on canal's pull requests |
+| A new C library in canal | The MinGW build on Windows | canal's Windows build, on each anfra-canal release. Not on canal's pull requests, as macOS isn't: canal's pull requests build on Linux only |
 | Bun, or a new npm package in anfra-node | anfra-node's Windows build, or its socket | anfra-node's Windows build answers `--version` on each release. Not yet on holistics-core's pull requests |
 | A Windows runner's image, or MinGW | A build that worked stops working, or needs a newer Windows | anfra's `windows` job on Blacksmith's Windows Server 2025 (`blacksmith-4vcpu-windows-2025`, in public beta at Blacksmith), the sidecars' rows on GitHub's `windows-2022`; the MinGW download pinned by its sha256 |
 | A file in holistics-core named with `>` or `:` (amql's test snapshots, sorbet's type files) | anfra-node's Windows checkout | Its Windows row turns off `core.protectNTFS` and leaves out `gems/` and `packages/amql/src/output/`. A bad name elsewhere fails the checkout, by name |
@@ -107,19 +120,11 @@ Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `
 
 ## What's left
 
-- **canal's Windows build runs for every canal app,** not only `anfra-canal` (holistics/canal#138). A `query-v*` or `lake-v*` tag would build canal-query or canal-lake on Windows too, and a failure there blocks their release. Limit the Windows row to `anfra-canal` before merging.
-- **Windows 10 22H2 hasn't been tested.** The supported versions promise it, but anfra ran only on Windows 11 and Windows Server 2025. Test it, or promise Windows 11 only.
-- **PowerShell 7 hasn't been checked.** Every PowerShell line, in `install.ps1`, the docs and the skills, ran in Windows PowerShell 5.1 only.
 - **Codex's hooks on Windows** haven't been checked. Claude Code runs the skills' `sh` hooks there, through Git Bash (checked 2026-11-30: the AML check reported a broken file after an edit).
-- **Known gaps, found in review, not fixed yet:**
-  - `install.ps1` reports a failure as text only, so `$?` stays true and a script or agent can't tell the install failed. Every failed copy also says "anfra is running", even when the disk is full or access is denied.
-  - Publish can read a binary file with no zero byte in its first 8,000 bytes, such as some PDFs, as text, and turn its CRLF bytes into LF. On every platform.
-  - Pull writes two names that differ only in case, such as `A.aml` and `a.aml`, over each other on Windows, as on macOS.
-  - With `ANFRA_HOME` in a folder other users can open, such as `C:\anfra`, the login file's temporary copy is open to them for a moment before anfra makes it private. The default folder, in the user's profile, is private already.
-- **The install docs on anfra.ai,** written and waiting for the release ([Order of release](#order-of-release), steps 5 and 6).
+- **The install docs,** written and waiting for the release ([Order of release](#order-of-release), steps 5 and 6).
 - **A clean-machine install,** with the first real release.
 - **Code signing,** before a wide launch or selling to companies ([Code signing, later](#code-signing-later)).
-- **Dropping `duckdb.dll`, if MotherDuck allows it.** The DLL is there only because MotherDuck publishes its DuckDB extension for `windows_amd64` (Microsoft's compiler) and not for `windows_amd64_mingw`. A DuckDB we build with MinGW wouldn't help: DuckDB's own bindings already ship one, which is canal's static Windows build, and it asks for the MinGW extension. MotherDuck's extension is closed source, so only MotherDuck can build that. If they publish a `windows_amd64_mingw` build, canal's Windows row can go back to the static build, with one file and no DLL: drop the DLL download and the `duckdb_use_lib` tag in canal, and the DLL in anfra's release and `embed_release_windows.go`. Worth asking them.
+- **Dropping `duckdb.dll`, if MotherDuck allows it.** Only MotherDuck can build its closed-source extension for `windows_amd64_mingw` ([why the DLL](#motherduck-and-the-dll-build)). If they publish one, canal's Windows row can go back to the static build, with one file and no DLL: drop the DLL download and the `duckdb_use_lib` tag in canal, and the DLL in anfra's release and `embed_release_windows.go`. Worth asking them.
 
 ## Code signing, later
 
@@ -161,16 +166,16 @@ macOS's binaries are unsigned too: `install.sh` clears their quarantine flag ins
 
 1. holistics-core: holistics/holistics-core#3379, then an anfra-node release with its Windows files.
 2. canal: holistics/canal#138, then an anfra-canal release with its Windows files.
-3. anfra: `manifest.yml` pinned to those two releases, then a release, the first with `anfra-windows-x64.zip`. A pin to a release without a Windows file fails the release, by name.
-4. `install.ps1` on `main` only after that release is out, because users fetch it from `main`. The README's Windows line goes with it, and the skills' with the release.
+3. anfra: holistics/anfra#172, `manifest.yml` pinned to those two releases, then a release, the first with `anfra-windows-x64.zip`. A pin to a release without a Windows file fails the release, by name. #172 also brings `install.ps1` to `main`, where users fetch it from; no one is sent to it until step 5.
+4. anfra's README: its Windows install line, in its own pull request (branch `docs/readme-windows-install`), merged once the release is out. The skills' Windows lines reach users with the release.
 5. The Cloudflare redirect, by whoever manages anfra.ai's Cloudflare, like `install.sh`'s: `https://anfra.ai/install.ps1` → 301 to `https://raw.githubusercontent.com/holistics/anfra/main/install.ps1`.
 6. The sites, which deploy on merge: holistics/anfra-docs (the Installation page, the Quick start, the coding-agent pages) and holistics/anfra-landing (the home page's Windows tab, the install notes, `llms.txt`). Not before step 5, because they give `https://anfra.ai/install.ps1`.
 
 How the release builds and publishes Windows is in [releases](../designs/release.md#the-first-release-with-windows).
 
-## Research
+## Why, in detail
 
-The checks run on a real Windows machine (Windows 11 25H2, x64) before the work started, and what they decided. Each check program ran on Linux first, so a failure on Windows was Windows'.
+The longer reasons behind the [decisions](#decisions). Most record checks run on a real Windows machine (Windows 11 25H2, x64) before the work started. Each check program ran on Linux first, so a failure on Windows was Windows'.
 
 ### Sidecar transport: Unix sockets on Windows
 
@@ -206,7 +211,7 @@ So `internal/sidecar` shares anfra's console when it has one, and otherwise give
 `anfra-canal` is Go with C code built through cgo: DuckDB (Holistics' `duckdb-go` fork over the official `duckdb-go-bindings`), Arrow's C interface, and the Oracle driver godror. It builds and works on Windows with **no change to canal's code**, given the right toolchain:
 
 - **The toolchain must be the one DuckDB's Windows library was built with:** MinGW-Builds GCC 14.2.0, posix threads, SEH, **UCRT** (read from the library: `strings libduckdb_static.a | grep 'GCC: '`). Ubuntu's MinGW (GCC 13, MSVCRT) compiles everything, then fails to link on 5 symbols that only UCRT has (`__stdio_common_vswprintf`, `__imp___tzname`…), and its C++ library is a version behind. A DuckDB upgrade may move to a newer toolchain: read it again then.
-- **It needs only Windows' own DLLs** (`KERNEL32`, `WS2_32`, `RstrtMgr` and UCRT's `api-ms-win-crt-*`). The Go bindings link MinGW's runtimes statically, so anfra embeds and unpacks canal as one file, with no Visual C++ Redistributable.
+- **It needs only Windows' own DLLs** (`KERNEL32`, `WS2_32`, `RstrtMgr` and UCRT's `api-ms-win-crt-`*). The Go bindings link MinGW's runtimes statically, so anfra embeds and unpacks canal as one file, with no Visual C++ Redistributable.
 - **canal's own tests pass on Windows as on Linux:** its DuckDB tests, 12 of 12 (with canal-lake serving the cache, as canal's CI runs them; Arrow streaming included), and canal-lake's, 46 pass and 1 skip.
 - **End to end,** started the way anfra starts it, on a Unix socket in `%TEMP%`: `/health`, a streamed DuckDB query in anfra's request format, and Ctrl-Break, after which canal shuts down and removes its socket.
 - **Oracle** needs Oracle's Instant Client DLLs on Windows, as on other platforms.
@@ -219,7 +224,7 @@ The static MinGW build of canal can't use **MotherDuck**: DuckDB downloads exten
 |---|---|---|
 | v1.5.6 (canal's DuckDB), v1.4.3, v1.3.2, v1.2.2 | 404 | 200 |
 
-An MSVC-built extension can't load into a MinGW-built DuckDB: their C++ code doesn't mix. So canal links **DuckDB's official MSVC-built `duckdb.dll`** through DuckDB's C API, which works across compilers: the bindings' `duckdb_use_lib` build tag links `-lduckdb` (`cgo_dynamic.go`), with `CGO_LDFLAGS=-L<folder>`. That DuckDB is `windows_amd64`.
+An MSVC-built extension can't load into a MinGW-built DuckDB: their C++ code doesn't mix. Building DuckDB ourselves with MinGW wouldn't help either: DuckDB's bindings already ship one, and it asks for the MinGW extension. So canal links **DuckDB's official MSVC-built `duckdb.dll`** through DuckDB's C API, which works across compilers: the bindings' `duckdb_use_lib` build tag links `-lduckdb` (`cgo_dynamic.go`), with `CGO_LDFLAGS=-L<folder>`. That DuckDB is `windows_amd64`.
 
 | Check | Static (MinGW) build | DLL build |
 |---|---|---|
@@ -243,6 +248,26 @@ An MSVC-built extension can't load into a MinGW-built DuckDB: their C++ code doe
   | v1.5.6, the bindings' own | works |
 
   So anfra ships the matching DLL itself, embedded beside canal, and canal's Windows build fails when the DLL's version and the bindings' differ.
+
+### A folder per sidecar version
+
+Every platform names a sidecar version by a hash of its contents, so an anfra still running an older version keeps it while a newer anfra unpacks its own. Windows can't replace a running `.exe`, so this matters more there. Windows adds a folder per version, `%USERPROFILE%\.anfra\sidecars\<name>-<hash>\<name>.exe` (`internal/sidecar/unpack_windows.go`), for two reasons:
+
+- canal finds `duckdb.dll` only by that exact name, in its own folder, so each version needs a folder for its DLL. Renaming the DLL per version would stop canal finding it.
+- Windows runs only files named `.exe`, and the folder keeps each program's name plain.
+
+A single fixed folder would fail after every update while an older anfra still runs. Unused versions are removed when the next one unpacks; a folder whose program still runs is left for a later prune.
+
+### Why no arm64 build
+
+Windows on ARM PCs (Snapdragon laptops, Surface Pro) run the x64 build through Windows' own emulation. It works, and is slower. A native `windows-arm64` build needs work in every repo, and one of them can't start yet:
+
+- **anfra-canal, the blocker.** canal is on DuckDB 1.5.6 (`duckdb-go-bindings v0.10506.0`), whose bindings have no Windows arm64 library. They can link DuckDB's official Windows arm64 builds only from `v0.20001.0`, DuckDB 2.0.1. So canal moves to DuckDB 2.0 first, then builds natively on an arm64 Windows runner, with the same `duckdb.dll` approach as x64.
+- **anfra-node.** Bun builds for `bun-windows-arm64`, with a retest of the socket and the stop on Windows arm64. `@holistics/aml` ships no `win32-arm64` native add-on, so anfra-node would fall back to its WASM build, which compiles more slowly, unless aml adds one.
+- **anfra.** Pure Go: `windows-arm64` in the release's target list, `internal/update`'s `assetName` and `install.ps1`.
+- **CI.** An arm64 Windows runner for canal's and anfra-node's builds, and for anfra's Windows tests.
+
+Revisit when canal is on DuckDB 2.0, or when people on Windows on ARM say the emulated build is too slow.
 
 ### Licenses
 
