@@ -1,4 +1,11 @@
-package appdeclaration
+// Package sdkscript runs the SDK's scripts: the entries @holistics/anfra-sdk ships for a host to
+// run, such as declaration.js, which the host provides. It runs them in QuickJS-NG compiled to
+// WebAssembly, inside this process, through wazero, with nothing but a clock: no filesystem,
+// network, arguments or environment. See docs/designs/app-declaration.md.
+//
+// A script is compiled once (Compile), and each run starts an instance of its own (Start), which
+// evaluates the script, then runs what the caller gives it.
+package sdkscript
 
 import (
 	"bytes"
@@ -7,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"time"
 
 	quickjs "github.com/aperturerobotics/go-quickjs-wasi-reactor"
 	"github.com/tetratelabs/wazero"
@@ -16,20 +22,15 @@ import (
 )
 
 const (
-	// timeBudget bounds what a definition runs: its scripts and its load events.
-	timeBudget = 2 * time.Second
-	// memoryLimit bounds what QuickJS allocates for a run.
-	memoryLimit = 128 << 20
+	// MemoryLimit bounds what QuickJS allocates for an instance.
+	MemoryLimit = 128 << 20
 	// memoryPages bounds the instance's whole memory, QuickJS's own data and stack with it, in wasm
-	// pages of 64 KiB: a backstop to memoryLimit.
+	// pages of 64 KiB: a backstop to MemoryLimit.
 	memoryPages = 4096
 )
 
-// sdkFile is the name the SDK's declaration bundle runs as, in an error's stack.
-const sdkFile = "anfra-declaration.js"
-
-// thrownGlobal is where a script's uncaught exception is left for the SDK entry to read.
-const thrownGlobal = "__anfraThrown"
+// ThrownGlobal is where RunScript leaves a script's uncaught exception, for the SDK's script to read.
+const ThrownGlobal = "__anfraThrown"
 
 // QuickJS's JS_Eval flags, a JSValue's exception tag, a promise's rejected state, and a size_t.
 const (
@@ -42,8 +43,8 @@ const (
 	sizeBytes       = 4
 )
 
-// engine is QuickJS compiled once per process. It doesn't depend on the bundle, so every Reader
-// shares it; each run instantiates it afresh.
+// engine is QuickJS compiled once per process. It doesn't depend on any script, so every one
+// shares it; each instance instantiates it afresh.
 type engine struct {
 	runtime wazero.Runtime
 	module  wazero.CompiledModule
@@ -64,21 +65,33 @@ var loadEngine = sync.OnceValues(func() (*engine, error) {
 	return &engine{runtime: runtime, module: module}, nil
 })
 
-// compileSDK is the SDK's declaration bundle as QuickJS bytecode, compiled in an instance of its
-// own. Bytecode is only ever read back by the same QuickJS build, and only ours: QuickJS doesn't
-// verify it.
-func (e *engine) compileSDK(ctx context.Context, bundle string) ([]byte, error) {
-	v, err := e.instantiate(ctx)
+// Compiled is an SDK script as QuickJS bytecode, which any number of instances start from.
+type Compiled struct {
+	engine   *engine
+	file     string
+	bytecode []byte
+}
+
+// Compile compiles source, an SDK script, in an instance of its own, and QuickJS, once for the
+// process. file is the name the script runs as, in an error's stack, and so does the caller's own
+// code run in its instances. Bytecode is only ever read back by the same QuickJS build, and only
+// ours: QuickJS doesn't verify it.
+func Compile(ctx context.Context, source []byte, file string) (*Compiled, error) {
+	e, err := loadEngine()
 	if err != nil {
 		return nil, err
 	}
-	defer v.close(ctx)
-	fn, thrown, err := v.compile(ctx, bundle, sdkFile)
+	v, err := e.instantiate(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+	defer v.Close(ctx)
+	fn, thrown, err := v.compile(ctx, string(source), file)
 	if err != nil {
 		return nil, err
 	}
 	if thrown {
-		return nil, errors.New("the bundle doesn't parse")
+		return nil, errors.New("the script doesn't parse")
 	}
 	size, err := v.call(ctx, "malloc", sizeBytes)
 	if err != nil {
@@ -97,19 +110,36 @@ func (e *engine) compileSDK(ctx context.Context, bundle string) ([]byte, error) 
 	if !ok {
 		return nil, errors.New("QuickJS returned bytecode outside its memory")
 	}
-	return bytes.Clone(code), nil
+	return &Compiled{engine: e, file: file, bytecode: bytes.Clone(code)}, nil
 }
 
-// vm is one instance of QuickJS-NG, its own memory, with no filesystem, network, arguments or
-// environment: only a clock. Its context has the language's built-ins and nothing of quickjs-libc
-// (no std, no os), and no module loader, so an import finds nothing.
-type vm struct {
+// Start starts an instance with the script evaluated. The caller closes it.
+func (c *Compiled) Start(ctx context.Context) (*Instance, error) {
+	v, err := c.engine.instantiate(ctx, c.file)
+	if err != nil {
+		return nil, err
+	}
+	if err := v.load(ctx, c.bytecode); err != nil {
+		v.Close(ctx)
+		return nil, err
+	}
+	return v, nil
+}
+
+// Instance is one instance of QuickJS-NG, its own memory, with no filesystem, network, arguments
+// or environment: only a clock. Its context has the language's built-ins and nothing of
+// quickjs-libc (no std, no os), and no module loader, so an import finds nothing.
+//
+// An error from its methods means QuickJS itself stopped: the context is done, or it trapped,
+// which it does when what runs takes it out of stack or memory.
+type Instance struct {
 	module api.Module
+	file   string // the name the caller's own code runs as
 	rt     uint64 // its JSRuntime*
 	jsctx  uint64 // its JSContext*
 }
 
-func (e *engine) instantiate(ctx context.Context) (*vm, error) {
+func (e *engine) instantiate(ctx context.Context, file string) (*Instance, error) {
 	module, err := e.runtime.InstantiateModule(ctx, e.module, wazero.NewModuleConfig().
 		WithName("").
 		WithStartFunctions("_initialize").
@@ -118,7 +148,7 @@ func (e *engine) instantiate(ctx context.Context) (*vm, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start QuickJS: %w", err)
 	}
-	v := &vm{module: module}
+	v := &Instance{module: module, file: file}
 	if err := v.init(ctx); err != nil {
 		_ = module.Close(ctx)
 		return nil, fmt.Errorf("start QuickJS: %w", err)
@@ -126,11 +156,11 @@ func (e *engine) instantiate(ctx context.Context) (*vm, error) {
 	return v, nil
 }
 
-func (v *vm) init(ctx context.Context) (err error) {
+func (v *Instance) init(ctx context.Context) (err error) {
 	if v.rt, err = v.call(ctx, "JS_NewRuntime"); err != nil {
 		return err
 	}
-	if _, err = v.call(ctx, "JS_SetMemoryLimit", v.rt, memoryLimit); err != nil {
+	if _, err = v.call(ctx, "JS_SetMemoryLimit", v.rt, MemoryLimit); err != nil {
 		return err
 	}
 	if v.jsctx, err = v.call(ctx, "JS_NewContext", v.rt); err != nil {
@@ -142,9 +172,10 @@ func (v *vm) init(ctx context.Context) (err error) {
 	return nil
 }
 
-func (v *vm) close(ctx context.Context) { _ = v.module.Close(ctx) }
+// Close discards the instance and its memory.
+func (v *Instance) Close(ctx context.Context) { _ = v.module.Close(ctx) }
 
-func (v *vm) call(ctx context.Context, name string, args ...uint64) (uint64, error) {
+func (v *Instance) call(ctx context.Context, name string, args ...uint64) (uint64, error) {
 	results, err := v.module.ExportedFunction(name).Call(ctx, args...)
 	if err != nil || len(results) == 0 {
 		return 0, err
@@ -152,9 +183,9 @@ func (v *vm) call(ctx context.Context, name string, args ...uint64) (uint64, err
 	return results[0], nil
 }
 
-// cstring copies s into the vm's memory, NUL-terminated. The vm is discarded after a run, so
-// nothing it allocates is freed.
-func (v *vm) cstring(ctx context.Context, s string) (uint64, error) {
+// cstring copies s into the instance's memory, NUL-terminated. An instance is discarded after a
+// run, so nothing it allocates is freed.
+func (v *Instance) cstring(ctx context.Context, s string) (uint64, error) {
 	ptr, err := v.call(ctx, "malloc", uint64(len(s)+1))
 	if err != nil {
 		return 0, err
@@ -167,7 +198,7 @@ func (v *vm) cstring(ctx context.Context, s string) (uint64, error) {
 
 // evaluate runs source, named file, and drains the microtasks it queued. It returns the
 // completion value, or thrown when the source threw, leaving the exception pending.
-func (v *vm) evaluate(ctx context.Context, source, file string, flags uint64) (value uint64, thrown bool, err error) {
+func (v *Instance) evaluate(ctx context.Context, source, file string, flags uint64) (value uint64, thrown bool, err error) {
 	code, err := v.cstring(ctx, source)
 	if err != nil {
 		return 0, false, err
@@ -186,7 +217,7 @@ func (v *vm) evaluate(ctx context.Context, source, file string, flags uint64) (v
 }
 
 // compile parses source, named file, into a function without running it.
-func (v *vm) compile(ctx context.Context, source, file string) (fn uint64, thrown bool, err error) {
+func (v *Instance) compile(ctx context.Context, source, file string) (fn uint64, thrown bool, err error) {
 	code, err := v.cstring(ctx, source)
 	if err != nil {
 		return 0, false, err
@@ -201,8 +232,8 @@ func (v *vm) compile(ctx context.Context, source, file string) (fn uint64, throw
 	return fn, fn>>32 == exceptionTag, nil
 }
 
-// load runs the bundle from its bytecode, as exec runs source: it must not throw.
-func (v *vm) load(ctx context.Context, bytecode []byte) error {
+// load runs the script from its bytecode, as Exec runs source: it must not throw.
+func (v *Instance) load(ctx context.Context, bytecode []byte) error {
 	buf, err := v.call(ctx, "malloc", uint64(len(bytecode)))
 	if err != nil {
 		return err
@@ -231,11 +262,11 @@ func (v *vm) load(ctx context.Context, bytecode []byte) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("the bundle threw: %s", text)
+	return fmt.Errorf("the script threw: %s", text)
 }
 
 // drain runs the pending jobs (promise reactions, queueMicrotask's) until there are none.
-func (v *vm) drain(ctx context.Context) error {
+func (v *Instance) drain(ctx context.Context) error {
 	for {
 		ran, err := v.call(ctx, "JS_ExecutePendingJob", v.rt, 0)
 		if err != nil || int32(ran) <= 0 {
@@ -244,11 +275,10 @@ func (v *vm) drain(ctx context.Context) error {
 	}
 }
 
-// eval runs a definition's script: a classic script in sloppy mode, as a page's <script> is, or a
-// module. thrown reports an exception it didn't catch, a module's rejection included, which is
-// left in globalThis[thrownGlobal]. An error means QuickJS itself stopped: the run's time ran out,
-// or it trapped.
-func (v *vm) eval(ctx context.Context, source, file string, module bool) (thrown bool, err error) {
+// RunScript runs a script the SDK's script hosts, such as a page's: a classic script in sloppy
+// mode, as a page's <script> is, or a module, named file. thrown reports an exception it didn't
+// catch, a module's rejection included, which is left in globalThis[ThrownGlobal].
+func (v *Instance) RunScript(ctx context.Context, source, file string, module bool) (thrown bool, err error) {
 	flags := uint64(evalGlobal)
 	if module {
 		flags = evalModule
@@ -279,7 +309,7 @@ func (v *vm) eval(ctx context.Context, source, file string, module bool) (thrown
 	if err != nil {
 		return false, err
 	}
-	key, err := v.cstring(ctx, thrownGlobal)
+	key, err := v.cstring(ctx, ThrownGlobal)
 	if err != nil {
 		return false, err
 	}
@@ -287,16 +317,16 @@ func (v *vm) eval(ctx context.Context, source, file string, module bool) (thrown
 	return true, err
 }
 
-// exec runs the run's own code, which must not throw.
-func (v *vm) exec(ctx context.Context, source string) error {
-	_, err := v.evalString(ctx, source+"\n;''")
+// Exec runs the caller's own code, which must not throw.
+func (v *Instance) Exec(ctx context.Context, source string) error {
+	_, err := v.Eval(ctx, source+"\n;''")
 	return err
 }
 
-// evalString evaluates the run's own code, whose completion value is a string, and returns it.
-// That it throws is an error.
-func (v *vm) evalString(ctx context.Context, source string) (string, error) {
-	value, thrown, err := v.evaluate(ctx, source, sdkFile, evalGlobal)
+// Eval evaluates the caller's own code, whose completion value is a string, and returns it. That
+// it throws is an error.
+func (v *Instance) Eval(ctx context.Context, source string) (string, error) {
+	value, thrown, err := v.evaluate(ctx, source, v.file, evalGlobal)
 	if err != nil {
 		return "", err
 	}
@@ -309,13 +339,13 @@ func (v *vm) evalString(ctx context.Context, source string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return "", fmt.Errorf("the run's own code threw: %s", text)
+		return "", fmt.Errorf("the caller's own code threw: %s", text)
 	}
 	return v.string(ctx, value)
 }
 
 // string is a JS value as a string.
-func (v *vm) string(ctx context.Context, value uint64) (string, error) {
+func (v *Instance) string(ctx context.Context, value uint64) (string, error) {
 	length, err := v.call(ctx, "malloc", sizeBytes)
 	if err != nil {
 		return "", err

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/internal/appdeclaration"
-	"github.com/holistics/anfra/internal/appdeclaration/testbundle"
+	"github.com/holistics/anfra/internal/sdkscript/sdkscripttest"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -35,7 +35,7 @@ var sales = []anfranode.ShowDataset{{
 // reader is a Reader on the SDK's own bundle.
 func reader(t *testing.T) *appdeclaration.Reader {
 	t.Helper()
-	r, err := appdeclaration.NewReader(testbundle.Load(t))
+	r, err := appdeclaration.NewReader(sdkscripttest.Load(t, sdkscripttest.Declaration))
 	if err != nil {
 		t.Fatalf("NewReader: %v", err)
 	}

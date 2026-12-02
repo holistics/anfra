@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/holistics/anfra/internal/appdeclaration/testbundle"
 	"github.com/holistics/anfra/internal/datasource"
+	"github.com/holistics/anfra/internal/sdkscript/sdkscripttest"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -33,7 +33,7 @@ func TestAppDeclarationReaderReadsAgainstShow(t *testing.T) {
 		Clients: Clients{Node: anfranode.NewClientHTTP(node.URL)},
 	}
 
-	reader, err := NewAppDeclarationReader(testbundle.Load(t))
+	reader, err := NewAppDeclarationReader(sdkscripttest.Load(t, sdkscripttest.Declaration))
 	if err != nil {
 		t.Fatal(err)
 	}

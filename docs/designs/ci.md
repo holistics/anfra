@@ -27,11 +27,11 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 | `skills` | `pnpm skills:check` | `skills/`, the pnpm workspace |
 | `manifest` | the versions agree, the cloud servers parse | `manifest.yml`, the web packages' `package.json`, the release scripts |
 
-The Go tests that run the SDK's scripts have a job of their own, so `go` needs no Node, and a change to the SDK alone doesn't rerun every Go test. They load the declaration bundle through one package, `internal/appdeclaration/testbundle`:
+The Go tests that run the SDK's scripts have a job of their own, so `go` needs no Node, and a change to the SDK alone doesn't rerun every Go test. They load the SDK's scripts through one package, `internal/sdkscript/sdkscripttest`:
 
-- `make ci-sdk-scripts` builds the bundle, then tests the packages whose tests import `testbundle`, found by `go list` rather than listed.
-- `make ci-go` sets `ANFRA_TEST_SKIP_SDK_SCRIPTS`, and `testbundle` skips those tests. Any other run without the bundle fails them, so a run that forgets to build it can't pass quietly.
-- A test that read the bundle itself, not through `testbundle`, would fail in the `go` job, which builds no SDK.
+- `make ci-sdk-scripts` builds the scripts, then tests the packages whose tests import `sdkscripttest`, found by `go list` rather than listed.
+- `make ci-go` sets `ANFRA_TEST_SKIP_SDK_SCRIPTS`, and `sdkscripttest` skips those tests. Any other run without the scripts fails them, so a run that forgets to build them can't pass quietly.
+- A test that read a script itself, not through `sdkscripttest`, would fail in the `go` job, which builds no SDK.
 
 Three rules complete the lists:
 

@@ -3,8 +3,9 @@
 // in a running page, without a browser or a host.
 //
 // It runs the definition's inline scripts against the SDK's declaration bundle
-// (@holistics/anfra-sdk/declaration.js), which the host provides, with a backend that runs nothing, in QuickJS compiled to WebAssembly inside this process. The scripts reach nothing
-// but what the run gives them: no network, no filesystem. See docs/designs/app-declaration.md.
+// (@holistics/anfra-sdk/declaration.js), which the host provides, with a backend that runs
+// nothing, in an SDK script's sandbox (internal/sdkscript). The scripts reach nothing but what the
+// run gives them: no network, no filesystem. See docs/designs/app-declaration.md.
 //
 // It reads no repo: a platform calls Reader.Read on a revision's file, without the file on disk.
 package appdeclaration
@@ -14,7 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/holistics/anfra/internal/sdkscript"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -46,6 +49,12 @@ const (
 	NoApp       ProblemKind = "no_app"
 )
 
+// timeBudget bounds what a definition runs: its scripts and its load events.
+const timeBudget = 2 * time.Second
+
+// sdkFile is the name the SDK's declaration bundle runs as, in an error's stack.
+const sdkFile = "anfra-declaration.js"
+
 // protocol is the version of the contract between this package and the bundle: what the bundle's
 // setup takes, what thrown and fire are given, and the JSON its read returns. It is
 // web/sdk/src/declaration's `protocol`, and changes with it.
@@ -53,8 +62,7 @@ const protocol = 1
 
 // Reader reads definitions with one SDK's declaration bundle, compiled once.
 type Reader struct {
-	engine   *engine
-	bytecode []byte
+	sdk *sdkscript.Compiled
 }
 
 // NewReader compiles the bundle, the SDK's declaration entry (@holistics/anfra-sdk/declaration.js),
@@ -62,31 +70,24 @@ type Reader struct {
 // the one this package speaks.
 func NewReader(bundle []byte) (*Reader, error) {
 	ctx := context.Background()
-	e, err := loadEngine()
-	if err != nil {
-		return nil, err
-	}
-	bytecode, err := e.compileSDK(ctx, string(bundle))
+	sdk, err := sdkscript.Compile(ctx, bundle, sdkFile)
 	if err != nil {
 		return nil, fmt.Errorf("compile the declaration bundle: %w", err)
 	}
-	if err := e.checkProtocol(ctx, bytecode); err != nil {
+	if err := checkProtocol(ctx, sdk); err != nil {
 		return nil, err
 	}
-	return &Reader{engine: e, bytecode: bytecode}, nil
+	return &Reader{sdk: sdk}, nil
 }
 
 // checkProtocol runs the bundle in an instance of its own, and checks it speaks protocol.
-func (e *engine) checkProtocol(ctx context.Context, bytecode []byte) error {
-	v, err := e.instantiate(ctx)
+func checkProtocol(ctx context.Context, sdk *sdkscript.Compiled) error {
+	v, err := sdk.Start(ctx)
 	if err != nil {
-		return err
-	}
-	defer v.close(ctx)
-	if err := v.load(ctx, bytecode); err != nil {
 		return fmt.Errorf("evaluate the declaration bundle: %w", err)
 	}
-	got, err := v.evalString(ctx, "typeof __anfraDeclaration === 'object' && __anfraDeclaration !== null ? String(__anfraDeclaration.protocol) : ''")
+	defer v.Close(ctx)
+	got, err := v.Eval(ctx, "typeof __anfraDeclaration === 'object' && __anfraDeclaration !== null ? String(__anfraDeclaration.protocol) : ''")
 	if err != nil {
 		return err
 	}
@@ -102,7 +103,7 @@ func (e *engine) checkProtocol(ctx context.Context, bytecode []byte) error {
 // Read runs a definition and returns what its apps declare, as the SDK checks it against datasets,
 // show's answer for the repo: a query on a dataset or a field that isn't there throws, as it would
 // in a browser. The definition's scripts and events are stopped after timeBudget, or when it uses
-// more than memoryLimit, and then its result has what was declared before that. An error means
+// more than sdkscript.MemoryLimit, and then its result has what was declared before that. An error means
 // the run could not take place at all.
 func (r *Reader) Read(ctx context.Context, definition []byte, datasets []anfranode.ShowDataset) (Result, error) {
 	shown, err := jsonkit.Marshal(datasets)
@@ -130,29 +131,25 @@ func (r *Reader) Read(ctx context.Context, definition []byte, datasets []anfrano
 	return res, nil
 }
 
-// page is a definition's page: a vm with the bundle evaluated and provisioned.
+// page is a definition's page: an instance with the bundle evaluated and provisioned.
 type page struct {
-	vm *vm
+	sdk *sdkscript.Instance
 }
 
 func (r *Reader) newPage(ctx context.Context, datasets []byte) (*page, error) {
-	v, err := r.engine.instantiate(ctx)
+	v, err := r.sdk.Start(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if err := v.load(ctx, r.bytecode); err != nil {
-		v.close(ctx)
 		return nil, fmt.Errorf("evaluate the SDK: %w", err)
 	}
 	// JSON is a JavaScript expression.
-	if err := v.exec(ctx, "__anfraDeclaration.setup("+string(datasets)+")"); err != nil {
-		v.close(ctx)
+	if err := v.Exec(ctx, "__anfraDeclaration.setup("+string(datasets)+")"); err != nil {
+		v.Close(ctx)
 		return nil, fmt.Errorf("provision the SDK: %w", err)
 	}
-	return &page{vm: v}, nil
+	return &page{sdk: v}, nil
 }
 
-func (p *page) close(ctx context.Context) { p.vm.close(ctx) }
+func (p *page) close(ctx context.Context) { p.sdk.Close(ctx) }
 
 // definitionFile is the name each of the definition's scripts runs as, so an error's stack names
 // the line it threw from (web/sdk/src/declaration).
@@ -190,19 +187,19 @@ func (p *page) run(ctx context.Context, scripts []script) Result {
 func (p *page) runScript(ctx context.Context, s script) error {
 	// Padded to its line, so an error's line is the definition's.
 	source := strings.Repeat("\n", s.line-1) + s.source
-	thrown, err := p.vm.eval(ctx, source, definitionFile, s.module)
+	thrown, err := p.sdk.RunScript(ctx, source, definitionFile, s.module)
 	if err != nil || !thrown {
 		return err
 	}
-	return p.vm.exec(ctx, "__anfraDeclaration.thrown(globalThis."+thrownGlobal+")")
+	return p.sdk.Exec(ctx, "__anfraDeclaration.thrown(globalThis."+sdkscript.ThrownGlobal+")")
 }
 
 func (p *page) fire(ctx context.Context, event string) error {
-	return p.vm.exec(ctx, "__anfraDeclaration.fire('"+event+"')")
+	return p.sdk.Exec(ctx, "__anfraDeclaration.fire('"+event+"')")
 }
 
 func (p *page) read(ctx context.Context) (Result, error) {
-	out, err := p.vm.evalString(ctx, "__anfraDeclaration.read()")
+	out, err := p.sdk.Eval(ctx, "__anfraDeclaration.read()")
 	if err != nil {
 		return Result{}, err
 	}

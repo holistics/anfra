@@ -156,16 +156,16 @@ go-runtime:
 	go build ./...
 	ANFRA_TEST_SKIP_SDK_SCRIPTS=1 go test $(GO_TEST_FLAGS) ./...
 
-# The Go tests that run the SDK's scripts: the packages whose tests import testbundle, found rather
+# The Go tests that run the SDK's scripts: the packages whose tests import sdkscripttest, found rather
 # than listed, so a new one runs with no edit here. The bundle is built first, whatever dist holds:
 # a stale one would test another protocol.
-TESTBUNDLE := github.com/holistics/anfra/internal/appdeclaration/testbundle
+SDKSCRIPTTEST := github.com/holistics/anfra/internal/sdkscript/sdkscripttest
 
 sdk-scripts-runtime:
 	pnpm --filter @holistics/anfra-sdk build:declaration >/dev/null
 	@pkgs="$$(go list -f '{{.ImportPath}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}' ./... \
-		| awk '{ for (i = 2; i <= NF; i++) if ($$i == "$(TESTBUNDLE)") { print $$1; break } }')" && \
-		if [ -z "$$pkgs" ]; then echo "no Go test imports $(TESTBUNDLE), so none runs the SDK's scripts" >&2; exit 1; fi && \
+		| awk '{ for (i = 2; i <= NF; i++) if ($$i == "$(SDKSCRIPTTEST)") { print $$1; break } }')" && \
+		if [ -z "$$pkgs" ]; then echo "no Go test imports $(SDKSCRIPTTEST), so none runs the SDK's scripts" >&2; exit 1; fi && \
 		echo go test $(GO_TEST_FLAGS) $$pkgs && \
 		go test $(GO_TEST_FLAGS) $$pkgs
 

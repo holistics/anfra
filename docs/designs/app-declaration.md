@@ -1,6 +1,6 @@
 # A Data App's declaration
 
-> Status: built. `engine.AppDeclarationReader`, the `internal/appdeclaration` package that runs a definition in a wasm sandbox, and the SDK's declaration bundle it runs, which the host provides.
+> Status: built. `engine.AppDeclarationReader`, the `internal/appdeclaration` package that runs a definition with the SDK's declaration bundle, which the host provides, and `internal/sdkscript`, the wasm sandbox it runs in.
 
 A Data App's **declaration** is what it declares when its definition runs: its title and settings, its queries, controls and mappings. It is exactly what `App.toJSON()` returns in a running page, as plain data, with no state and no results. A platform needs it to decide things about an app before anyone opens it. Its first use is permissions: which datasets an app queries, and with what AQL. Nothing in anfra serves it: it is a call a platform makes in Go, not a command, so the CLI, `anfra serve` and the MCP server have none.
 
@@ -78,7 +78,9 @@ An Invocation the engine refuses (no `DataPerms`, a local repo not allowed) and 
 
 ```txt
 engine/                       AppDeclarationReader, the public entry, and the aliases of its types.
-internal/appdeclaration/      The run: Reader, the wasm runtime. It embeds no bundle.
+internal/appdeclaration/      The run: Reader, the page, the protocol. It embeds no bundle.
+internal/sdkscript/           The wasm sandbox an SDK script runs in: Compile, Start, an Instance.
+internal/sdkscript/sdkscripttest/  Loads the SDK's scripts from web/sdk/dist, for tests.
 web/sdk/src/declaration/      The bundle's source: the protocol, the descriptors (toDescriptor), createSdk, the no-op backend, the stubs, the read.
 web/sdk/dist/declaration.js   The bundle, built with the SDK and shipped in its package as @holistics/anfra-sdk/declaration.js. Not committed.
 ```
@@ -97,7 +99,7 @@ It takes bytes because a managed repo has no files in the engine: the platform r
 
 ## How it is built
 
-**QuickJS.** The wasm is QuickJS-NG's own WASI reactor build (`qjs-wasi-reactor.wasm` from its releases), which `github.com/aperturerobotics/go-quickjs-wasi-reactor` ships as a byte slice and nothing else. `internal/appdeclaration` calls its C API through wazero directly: `JS_NewRuntime`, `JS_SetMemoryLimit`, `JS_NewContext`, `JS_Eval`, `JS_ExecutePendingJob`. The context has the language's built-ins and nothing of quickjs-libc, so no `std` or `os`, and no module loader, so every `import` fails. The instance gets a clock and nothing else from WASI: no preopened directory, arguments or environment.
+**QuickJS.** The wasm is QuickJS-NG's own WASI reactor build (`qjs-wasi-reactor.wasm` from its releases), which `github.com/aperturerobotics/go-quickjs-wasi-reactor` ships as a byte slice and nothing else. `internal/sdkscript` calls its C API through wazero directly: `JS_NewRuntime`, `JS_SetMemoryLimit`, `JS_NewContext`, `JS_Eval`, `JS_ExecutePendingJob`. The context has the language's built-ins and nothing of quickjs-libc, so no `std` or `os`, and no module loader, so every `import` fails. The instance gets a clock and nothing else from WASI: no preopened directory, arguments or environment.
 
 `fastschema/qjs`, the first option, was rejected after a spike. It mounts the working directory into the sandbox and exposes `std` and `os`, and it applied neither its memory limit nor a time limit. goja wasn't needed.
 
