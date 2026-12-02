@@ -246,6 +246,25 @@ describe('render', () => {
     expect(saved[0].type).toBe('application/pdf');
   });
 
+  it('saves a file made in another realm, as a host that mounts the frame in a document of its own receives it', async () => {
+    const other = document.createElement('iframe');
+    document.body.append(other);
+    const OtherBlob = (other.contentWindow as unknown as { Blob: typeof Blob }).Blob;
+    const blob = new OtherBlob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])]);
+    expect(blob instanceof Blob).toBe(false);
+    try {
+      mount(renderPlugin({ renderer: 'R' }));
+      save(1, blob, 'Sales.png');
+      await answered(1);
+      expect(replies).toEqual([{ type: 'anfra:result', id: 1, ok: true, result: null }]);
+      expect(clicked).toEqual([{ href: 'blob:1', download: 'Sales.png' }]);
+      expect(saved[0]).toBeInstanceOf(Blob);
+      expect(saved[0].type).toBe('image/png');
+    } finally {
+      other.remove();
+    }
+  });
+
   it('refuses to save what is not a PNG or a PDF, whatever it is called', async () => {
     mount(renderPlugin({ renderer: 'R' }));
     save(1, new Blob(['MZ\x90\x00'], { type: 'image/png' }), 'Sales.png');
