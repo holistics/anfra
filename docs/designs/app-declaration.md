@@ -73,7 +73,7 @@ An Invocation the engine refuses (no `DataPerms`, a local repo not allowed) and 
 
 ```txt
 engine/                       ReadAppDeclaration, the public entry, and the aliases of its types.
-internal/appdeclaration/      The run: Read, the wasm runtime, the embedded SDK entry (sdk.js). DatasetsOf: show's answer for the repo, passed as it is.
+internal/appdeclaration/      The run: Read, the wasm runtime, the embedded SDK entry (sdk.js).
 web/sdk/src/declaration/      The SDK entry the run evaluates: the descriptors (toDescriptor), createSdk, the no-op backend, the stubs, the read.
 ```
 
@@ -84,7 +84,7 @@ A platform calls the engine:
 func ReadAppDeclaration(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error)
 ```
 
-It takes bytes because a managed repo has no files in the engine: the platform reads the blob at a revision. It gets the datasets itself, from anfra-node's `show` on the Invocation's repo, so the Invocation needs its Node client. It is outside `Dispatch` on purpose, because it is not an op and nothing serves it, but it admits an Invocation as `Dispatch` does: undecided `DataPerms` and a local repo without `AllowLocalRepo` are refused.
+It takes bytes because a managed repo has no files in the engine: the platform reads the blob at a revision. It gets the datasets itself by running the `show` op on the Invocation, so the Invocation is admitted exactly as `Dispatch` admits it (undecided `DataPerms` and a local repo without `AllowLocalRepo` are refused), and needs its Node client. `show`'s answer goes to `Read` as it is. `ReadAppDeclaration` itself is outside `Dispatch` on purpose, because it is not an op and nothing serves it.
 
 ## How it is built
 

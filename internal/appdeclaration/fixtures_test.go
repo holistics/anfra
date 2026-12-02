@@ -2,52 +2,26 @@ package appdeclaration_test
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/internal/appdeclaration"
-	"github.com/holistics/anfra/internal/command"
-	"github.com/holistics/anfra/internal/dataperm"
-	"github.com/holistics/anfra/internal/datasource"
-	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
-// showing is an invocation on a local repo whose anfra-node answers show with shown.
-func showing(t *testing.T, shown anfranode.ShowResult) command.CommandContext {
-	t.Helper()
-	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = jsonkit.MarshalWrite(w, map[string]any{"jsonrpc": "2.0", "id": 1, "result": shown})
-	}))
-	t.Cleanup(node.Close)
-	return command.CommandContext{
-		Clients:        command.Clients{Node: anfranode.NewClientHTTP(node.URL)},
-		Repo:           repo.Resolve(t.TempDir()).Repo(),
-		AllowLocalRepo: true,
-		DataSources:    datasource.Set{},
-		DataPerms:      dataperm.Ungoverned(),
-	}
-}
-
 // A dataset show answers only in outline can't be queried, so a Data App isn't provisioned with it:
 // a query on it is an unknown dataset, as in appserve.
 func TestADatasetShownInOutlineIsNotProvisioned(t *testing.T) {
-	cc := showing(t, anfranode.ShowResult{Object: anfranode.ShowObject{Repo: &anfranode.ShowRepo{Kind: "repo", Datasets: []anfranode.ShowDataset{
+	datasets := []anfranode.ShowDataset{
 		{Kind: "dataset", Fqn: "ecommerce", Name: "ecommerce", Models: []anfranode.ShowModel{{
 			Fqn: "orders", Name: "orders", Fields: []anfranode.ShowField{
 				{Fqn: "orders.revenue", Name: "revenue", Role: "measure", Type: "number"},
 			},
 		}}},
 		{Kind: "dataset", Fqn: "broken", Name: "broken"},
-	}}}})
-	datasets, err := appdeclaration.DatasetsOf(context.Background(), cc)
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	res, err := appdeclaration.Read(context.Background(), []byte(`<script>
@@ -78,10 +52,7 @@ func TestDeclaresWhatAppserveDeclares(t *testing.T) {
 	if err := jsonkit.Unmarshal(raw, &shown); err != nil {
 		t.Fatal(err)
 	}
-	datasets, err := appdeclaration.DatasetsOf(context.Background(), showing(t, shown))
-	if err != nil {
-		t.Fatal(err)
-	}
+	datasets := shown.Object.Repo.Datasets
 	definitions, _ := filepath.Glob(filepath.Join("testdata", "apps", "*.html"))
 	if len(definitions) == 0 {
 		t.Fatal("no fixtures")
