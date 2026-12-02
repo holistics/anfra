@@ -362,6 +362,8 @@ type (
 
 	// ShowInput is core.show's input.
 	ShowInput = show.ShowInput
+	// ShowResult is core.show's answer: what Dispatch gives as a show's Data.
+	ShowResult = anfranode.ShowResult
 )
 
 // Refs to the ops a host authorizes on, with their input types: what a host

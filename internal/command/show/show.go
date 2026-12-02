@@ -21,7 +21,9 @@ var Show = command.Define(command.Def[ShowInput, anfranode.ShowResult]{
 	Short: "Show the repo's datasets, or one dataset, with their models, fields, and metrics",
 	Long: "Show the repo's datasets, or one dataset, with their models, fields, and metrics, as AQL can query them.\n\n" +
 		"With no fqn, it shows the repo and every dataset in full, and with a dataset's fqn, that dataset in full. " +
-		"It shows names, labels, types, roles, @tags, and AQL definitions, never SQL or tables. " +
+		"It shows names, labels, types, roles, @tags, AQL definitions, and the file that defines each dataset, never SQL or tables. " +
+		"At the index detail, it shows only each dataset's fqn, name, and the file that defines it, and the repo's models too, " +
+		"which is quicker when you only need to find where something is defined.\n\n" +
 		"Problems that affect the result come with it as diagnostics, such as a file that doesn't compile, " +
 		"or a data source the repo doesn't configure.",
 	ReadOnly:   true,
@@ -46,7 +48,7 @@ var Show = command.Define(command.Def[ShowInput, anfranode.ShowResult]{
 		if err != nil {
 			return anfranode.ShowResult{}, err
 		}
-		res, err := aml.Show(ctx, cc.Clients.Node, cc.Repo, sources, typ, fqn)
+		res, err := aml.Show(ctx, cc.Clients.Node, cc.Repo, sources, anfranode.ShowRequest{Type: typ, Fqn: fqn, Detail: in.Detail})
 		if v, ok := refused(err); ok {
 			return anfranode.ShowResult{}, apperr.EncapsulateWith(err, apperr.ValidationFailed, v.Message, apperr.Violate(v))
 		}
@@ -57,8 +59,9 @@ var Show = command.Define(command.Def[ShowInput, anfranode.ShowResult]{
 // ShowInput is what to show, as the semantic catalog identifies it: an entity
 // type and its fqn. No fqn: the repo.
 type ShowInput struct {
-	Fqn  string `json:"fqn,omitempty" cli:"positional" doc:"the fqn of the dataset to show, the whole repo by default"`
-	Type string `json:"type,omitempty" enum:"aml.dataset" default:"aml.dataset" doc:"the catalog's entity type of fqn"`
+	Fqn    string `json:"fqn,omitempty" cli:"positional" doc:"the fqn of the dataset to show, the whole repo by default"`
+	Type   string `json:"type,omitempty" enum:"aml.dataset" default:"aml.dataset" doc:"the catalog's entity type of fqn"`
+	Detail string `json:"detail,omitempty" enum:"full,index" default:"full" doc:"how much to show of each object. \"full\": a dataset's models, fields and metrics. \"index\": only its fqn, name and the file that defines it, and for the repo, its models too."`
 }
 
 func (ShowInput) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
@@ -66,14 +69,15 @@ func (ShowInput) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 }
 
 // refused is anfra-node's refusal of what to show, as the violation of the arg
-// at fault: an fqn it found nothing at, or a type it does not show.
+// at fault: an fqn it found nothing at, a type it does not show, or a detail
+// it does not know.
 func refused(err error) (apperr.Violation, bool) {
 	e, ok := errors.AsType[*anfranode.RPCError](err)
 	if !ok {
 		return apperr.Violation{}, false
 	}
 	switch path, _ := e.Path(); path {
-	case "fqn", "type":
+	case "fqn", "type", "detail":
 		return apperr.Violation{Field: path, Code: "invalid", Message: e.Message}, true
 	}
 	return apperr.Violation{}, false

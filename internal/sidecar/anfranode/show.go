@@ -14,12 +14,24 @@ import (
 // ShowRequest mirrors the sidecar's aml.show params: what to show, as the
 // semantic catalog identifies it, an entity type and its fqn; both empty for
 // the repo. DataSources are what compiling a dataset resolves its dialect from.
+// Detail is how much of each object to show: empty for full.
 type ShowRequest struct {
 	RepoRef
 	DataSources map[string]CompileDataSource `json:"dataSources"`
 	Type        string                       `json:"type,omitempty"`
 	Fqn         string                       `json:"fqn,omitempty"`
+	Detail      string                       `json:"detail,omitempty"`
 }
+
+// The details aml.show takes: how much of each object it shows.
+const (
+	// ShowFull shows each object's interface: a dataset's models, fields and
+	// metrics.
+	ShowFull = "full"
+	// ShowIndex shows only who each object is and where it's defined, and for
+	// the repo, its models too.
+	ShowIndex = "index"
+)
 
 // ShowResult is aml.show's answer, which the core API passes through: the
 // object shown, and what is wrong in the repo for it.
@@ -80,14 +92,31 @@ func (ShowObject) Schema(r huma.Registry) *huma.Schema {
 }
 
 // ShowRepo is the repo: the datasets it offers, each in full, or in outline
-// when it cannot be shown in full (a diagnostic says why).
+// when it cannot be shown in full (a diagnostic says why). At the index
+// detail, each dataset and model only by who it is and where it's defined.
 type ShowRepo struct {
-	Kind     string        `json:"kind" enum:"repo"`
-	Datasets []ShowDataset `json:"datasets" doc:"the repo's datasets, each in full, or in outline (without its models and metrics) when the dataset can't be shown in full. A diagnostic then says why."`
+	Kind     string           `json:"kind" enum:"repo"`
+	Datasets []ShowDataset    `json:"datasets" doc:"the repo's datasets, each in full, or in outline (without its models and metrics) when the dataset can't be shown in full. A diagnostic then says why. At the index detail, each has only its kind, fqn, name and location."`
+	Models   []ShowIndexEntry `json:"models,omitempty" doc:"the repo's models, each with its fqn, name and location, sorted by fqn. Only at the index detail."`
+}
+
+// ShowIndexEntry is an object at the index detail: who it is, and where it's
+// defined.
+type ShowIndexEntry struct {
+	Kind     string       `json:"kind" enum:"model"`
+	Fqn      string       `json:"fqn" doc:"its fully qualified name"`
+	Name     string       `json:"name"`
+	Location ShowLocation `json:"location"`
+}
+
+// ShowLocation is where an object is defined in the repo.
+type ShowLocation struct {
+	File string `json:"file" doc:"the file that defines it, relative to the repo's root, such as models/orders.model.aml"`
 }
 
 // ShowDataset is a dataset: in outline, who it is; in full, also its models
-// and metrics. Its interface, not its implementation: what a caller needs to
+// and metrics; at the index detail, only who it is and where it's defined. Its
+// interface, not its implementation: what a caller needs to
 // write a query against it or read a query's result, nothing of how it is
 // built.
 type ShowDataset struct {
@@ -97,9 +126,10 @@ type ShowDataset struct {
 	Label         string             `json:"label,omitempty"`
 	Description   string             `json:"description,omitempty"`
 	Tags          []ShowTag          `json:"tags,omitempty" doc:"its @tags, in the order the AML writes them. Absent when it has none."`
-	Models        []ShowModel        `json:"models,omitempty" doc:"the models the dataset uses. Absent when the dataset is shown in outline."`
-	Metrics       []ShowField        `json:"metrics,omitempty" doc:"the dataset's metrics. Absent when the dataset is shown in outline."`
-	Relationships []ShowRelationship `json:"relationships,omitempty" doc:"the relationships between its models. Absent if the dataset failed to load."`
+	Location      *ShowLocation      `json:"location,omitempty" doc:"where it's defined"`
+	Models        []ShowModel        `json:"models,omitempty" doc:"the models the dataset uses. Absent when the dataset is shown in outline, or at the index detail."`
+	Metrics       []ShowField        `json:"metrics,omitempty" doc:"the dataset's metrics. Absent when the dataset is shown in outline, or at the index detail."`
+	Relationships []ShowRelationship `json:"relationships,omitempty" doc:"the relationships between its models. Absent if the dataset failed to load, or at the index detail."`
 }
 
 // ShowRelationship is a relationship between two of a dataset's models: the
