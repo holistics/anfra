@@ -13,10 +13,15 @@ A definition declares in JavaScript: `Anfra.createApp(...)`, then `app.createQue
 Definitions are written by users, and a platform runs this on their behalf, so the run must be a real sandbox. These options are not:
 
 - **happy-dom, jsdom and Node's `vm`.** None of them is a security boundary by its own docs, and happy-dom has had sandbox escapes (CVE-2024-51757, CVE-2025-61927).
-- **Headless Chromium.** It is a sandbox, but too heavy to start for one CLI call, or for a platform's permission check.
-- **anfra-node.** It could host the run, but the SDK ships from this repo. Every SDK change would then need an anfra-node release, and then an embed bump, before the declaration matched it.
+- **Headless Chromium.** It is a sandbox, but a browser process (hundreds of MB, 100 ms to a second to start a page) is too heavy for a check a platform makes per app.
+- **anfra-node.** Inside Node the only sandboxes are `vm`, which isn't one, and `isolated-vm`, a native addon in maintenance mode that its own docs say to run in a separate process. A platform runs anfra-node as a shared service, and untrusted code doesn't belong in it.
 
-anfra runs the definition in **QuickJS-NG compiled to WebAssembly, inside the Go binary, through wazero** (pure Go, no cgo). The script reaches only what anfra gives it, so it has no network or filesystem by construction. Memory and run time are capped, and so is the stack, though not cleanly (see [Limits](#limits)). The SDK code it runs is the SDK package's own declaration bundle, which the host passes in, so a declaration is read by the SDK version the host's Data Apps run. anfra embeds no SDK.
+Of the JavaScript engines a Go program can embed, these don't fit either:
+
+- **goja** (pure Go) runs scripts on the Go heap and has no memory limit, so a definition that allocates in a loop can exhaust the host process. It also lacks ES modules and some newer language features.
+- **v8go** and other V8 bindings need cgo. A platform may build a static binary with `CGO_ENABLED=0`, as anfra-cloud does, and cgo would also break anfra's pure-Go cross builds.
+
+So anfra runs the definition in **QuickJS-NG compiled to WebAssembly, inside the Go binary, through wazero**. QuickJS-NG covers modern JavaScript (ES2023, Proxy, modules) and caps its own allocations. Compiled to WebAssembly, it runs in memory of its own, and reaches only the host functions it is given. wazero is the WebAssembly runtime written in pure Go, so no cgo, unlike wasmtime-go and wasmer-go; it caps the instance's whole memory and stops a run when its context is done. The script reaches only what anfra gives it, so it has no network or filesystem by construction. Memory and run time are capped, and so is the stack, though not cleanly (see [Limits](#limits)). The SDK code it runs is the SDK package's own declaration bundle, which the host passes in, so a declaration is read by the SDK version the host's Data Apps run. anfra embeds no SDK.
 
 ## What the run sees
 
@@ -100,7 +105,7 @@ It takes bytes because a managed repo has no files in the engine: the platform r
 
 **The protocol.** The bundle and the Go side agree on a contract: what `setup` takes (the `show` op's datasets), what `thrown` and `fire` are given, and the JSON `read` returns. Its version is the bundle's `protocol` (`web/sdk/src/declaration/index.ts`), and the Go constant of the same name in `internal/appdeclaration`. `NewReader` refuses a bundle of another protocol, or one that defines no `__anfraDeclaration`, naming both protocols, so a host that upgrades one side alone fails when it builds the reader rather than reading wrong. Bump both whenever the contract changes.
 
-The binary grows by about 5.8 MB: wazero and QuickJS's 1.5 MB of wasm. The 55 KB bundle is the host's.
+The `anfra` binary doesn't grow: nothing in it builds a reader, so the Go toolchain leaves the reader, wazero and QuickJS-NG out. A platform's binary that builds one grows by about 5.8 MB (wazero, and QuickJS-NG's 1.5 MB of wasm), and ships them, so their licences are its to credit. The 55 KB bundle is the host's.
 
 ## Limits
 
