@@ -36,13 +36,16 @@ export function pictureFilename (filename: unknown, ext: string): string {
 }
 
 /**
- * Whether a value is a Blob, from this page's realm or another's. A host may mount the frame in a
- * document of its own (an iframe of the page), whose window receives the frame's messages, so the
- * Blob it sends belongs to that document's realm and fails `instanceof Blob` here. A message's data
- * is a structured clone, which carries no symbols, so the tag can't be faked by the frame.
+ * Whether a value is a Blob, or a File (a Blob too), from this page's realm or another's. A host may
+ * mount the frame in a document of its own (an iframe of the page), whose window receives the
+ * frame's messages, so the Blob it sends belongs to that document's realm and fails `instanceof
+ * Blob` here. A message's data is a structured clone, which carries no symbols, so the tag can't be
+ * faked by the frame.
  */
 function isBlob (value: unknown): value is Blob {
-  return value instanceof Blob || Object.prototype.toString.call(value) === '[object Blob]';
+  if (value instanceof Blob) return true;
+  const tag = Object.prototype.toString.call(value);
+  return tag === '[object Blob]' || tag === '[object File]';
 }
 
 /**
