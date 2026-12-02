@@ -1,6 +1,6 @@
 # A Data App's declaration
 
-> Status: built. `engine.ReadAppDeclaration`, the `internal/appdeclaration` package that runs a definition in a wasm sandbox, and the SDK entry it runs.
+> Status: built. `engine.AppDeclarationReader`, the `internal/appdeclaration` package that runs a definition in a wasm sandbox, and the SDK's declaration bundle it runs, which the host provides.
 
 A Data App's **declaration** is what it declares when its definition runs: its title and settings, its queries, controls and mappings. It is exactly what `App.toJSON()` returns in a running page, as plain data, with no state and no results. A platform needs it to decide things about an app before anyone opens it. Its first use is permissions: which datasets an app queries, and with what AQL. Nothing in anfra serves it: it is a call a platform makes in Go, not a command, so the CLI, `anfra serve` and the MCP server have none.
 
@@ -16,7 +16,7 @@ Definitions are written by users, and a platform runs this on their behalf, so t
 - **Headless Chromium.** It is a sandbox, but too heavy to start for one CLI call, or for a platform's permission check.
 - **anfra-node.** It could host the run, but the SDK ships from this repo. Every SDK change would then need an anfra-node release, and then an embed bump, before the declaration matched it.
 
-anfra runs the definition in **QuickJS-NG compiled to WebAssembly, inside the Go binary, through wazero** (pure Go, no cgo). The script reaches only what anfra gives it, so it has no network or filesystem by construction. Memory and run time are capped, and so is the stack, though not cleanly (see [Limits](#limits)). The SDK code it runs is built from `web/sdk` in the same build, so a declaration always matches the SDK of the anfra that read it.
+anfra runs the definition in **QuickJS-NG compiled to WebAssembly, inside the Go binary, through wazero** (pure Go, no cgo). The script reaches only what anfra gives it, so it has no network or filesystem by construction. Memory and run time are capped, and so is the stack, though not cleanly (see [Limits](#limits)). The SDK code it runs is the SDK package's own declaration bundle, which the host passes in, so a declaration is read by the SDK version the host's Data Apps run. anfra embeds no SDK.
 
 ## What the run sees
 
@@ -72,19 +72,23 @@ An Invocation the engine refuses (no `DataPerms`, a local repo not allowed) and 
 ## Where it lives
 
 ```txt
-engine/                       ReadAppDeclaration, the public entry, and the aliases of its types.
-internal/appdeclaration/      The run: Read, the wasm runtime, the embedded SDK entry (sdk.js).
-web/sdk/src/declaration/      The SDK entry the run evaluates: the descriptors (toDescriptor), createSdk, the no-op backend, the stubs, the read.
+engine/                       AppDeclarationReader, the public entry, and the aliases of its types.
+internal/appdeclaration/      The run: Reader, the wasm runtime. It embeds no bundle.
+web/sdk/src/declaration/      The bundle's source: the protocol, the descriptors (toDescriptor), createSdk, the no-op backend, the stubs, the read.
+web/sdk/dist/declaration.js   The bundle, built with the SDK and shipped in its package as @holistics/anfra-sdk/declaration.js. Not committed.
 ```
 
 A platform calls the engine:
 
 ```go
-// ReadAppDeclaration runs a Data App definition and returns what its apps declare, against the datasets of inv's repo.
-func ReadAppDeclaration(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error)
+// NewAppDeclarationReader compiles QuickJS and bundle, the SDK's declaration bundle, once.
+func NewAppDeclarationReader(bundle []byte) (*AppDeclarationReader, error)
+
+// Read runs a Data App definition and returns what its apps declare, against the datasets of inv's repo.
+func (r *AppDeclarationReader) Read(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error)
 ```
 
-It takes bytes because a managed repo has no files in the engine: the platform reads the blob at a revision. It gets the datasets itself by running the `show` op on the Invocation, so the Invocation is admitted exactly as `Dispatch` admits it (undecided `DataPerms` and a local repo without `AllowLocalRepo` are refused), and needs its Node client. `show`'s answer goes to `Read` as it is. `ReadAppDeclaration` itself is outside `Dispatch` on purpose, because it is not an op and nothing serves it.
+It takes bytes because a managed repo has no files in the engine: the platform reads the blob at a revision. It gets the datasets itself by running the `show` op on the Invocation, so the Invocation is admitted exactly as `Dispatch` admits it (undecided `DataPerms` and a local repo without `AllowLocalRepo` are refused), and needs its Node client. `show`'s answer goes to `Read` as it is. `AppDeclarationReader` itself is outside `Dispatch` on purpose, because it is not an op and nothing serves it.
 
 ## How it is built
 
@@ -92,9 +96,11 @@ It takes bytes because a managed repo has no files in the engine: the platform r
 
 `fastschema/qjs`, the first option, was rejected after a spike. It mounts the working directory into the sandbox and exposes `std` and `os`, and it applied neither its memory limit nor a time limit. goja wasn't needed.
 
-**The SDK entry.** `web/sdk/scripts/declaration.mjs` builds `web/sdk/src/declaration` as one classic script into `internal/appdeclaration/sdk.js`, as part of the SDK's build. It is committed, so `go build` and the Go tests work alone. `make check` (web-static) fails when it is stale, as it does for the SDK's API types, so an SDK change is committed with its rebuilt entry. To rebuild it, run `pnpm build:sdk`.
+**The bundle.** `web/sdk/scripts/declaration.mjs` builds `web/sdk/src/declaration` as one classic script, `dist/declaration.js`, as part of the SDK's build, and the package exports it as `@holistics/anfra-sdk/declaration.js`. It is not committed, and anfra embeds none: the host passes it to `NewAppDeclarationReader`, which compiles it to QuickJS bytecode once. A host takes the bundle from the SDK version its Data Apps run, so the declaration is read by the same SDK as the page, for example by embedding it at build time from its `node_modules`. The bundle carries its SDK's real version, so `Anfra.version` is right during a run. The Go tests load `web/sdk/dist/declaration.js`, and fail with a hint to build the SDK when it is missing: `make test` and CI's Go job build it first.
 
-The binary grows by about 5.8 MB: wazero, QuickJS's 1.5 MB of wasm and the 55 KB entry.
+**The protocol.** The bundle and the Go side agree on a contract: what `setup` takes (the `show` op's datasets), what `thrown` and `fire` are given, and the JSON `read` returns. Its version is the bundle's `protocol` (`web/sdk/src/declaration/index.ts`), and the Go constant of the same name in `internal/appdeclaration`. `NewReader` refuses a bundle of another protocol, or one that defines no `__anfraDeclaration`, naming both protocols, so a host that upgrades one side alone fails when it builds the reader rather than reading wrong. Bump both whenever the contract changes.
+
+The binary grows by about 5.8 MB: wazero and QuickJS's 1.5 MB of wasm. The 55 KB bundle is the host's.
 
 ## Limits
 
@@ -104,4 +110,4 @@ The binary grows by about 5.8 MB: wazero, QuickJS's 1.5 MB of wasm and the 55 KB
 
 ## Open
 
-- **Caching.** A declaration depends only on the definition's bytes, the repo's datasets and the anfra version. A platform can cache it per revision.
+- **Caching.** A declaration depends only on the definition's bytes, the repo's datasets and the bundle. A platform can cache it per revision.
