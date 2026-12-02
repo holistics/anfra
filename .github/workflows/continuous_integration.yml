@@ -7,7 +7,7 @@
 #
 # Each job reads an area of the repo (scripts/ci-areas.sh says which files):
 #
-# - A job whose result depends on its files alone (lint, go, api, web, skills,
+# - A job whose result depends on its files alone (lint, go, sdk-scripts, api, web, skills,
 #   manifest) records its pass as an artifact, passed-<area>-<hash>, and skips
 #   when its area's hash already passed. So a pull request merged by rebase, the
 #   same files as a new commit, passes on main without running again, and a docs
@@ -59,6 +59,8 @@ jobs:
       lint_hash: ${{ steps.files.outputs.lint_hash }}
       go: ${{ steps.files.outputs.go }}
       go_hash: ${{ steps.files.outputs.go_hash }}
+      sdk-scripts: ${{ steps.files.outputs.sdk-scripts }}
+      sdk-scripts_hash: ${{ steps.files.outputs.sdk-scripts_hash }}
       api: ${{ steps.files.outputs.api }}
       api_hash: ${{ steps.files.outputs.api_hash }}
       web: ${{ steps.files.outputs.web }}
@@ -165,7 +167,8 @@ jobs:
           area: lint
           hash: ${{ needs.changes.outputs.lint_hash }}
 
-  # Tidy, the generated SQL code (sqlc at the version tools/go.mod pins), vet, build, the Go tests.
+  # Tidy, the generated SQL code (sqlc at the version tools/go.mod pins), vet, build, the Go tests
+  # but those that run the SDK's scripts, which sdk-scripts runs: this job needs no Node.
   go:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -178,18 +181,34 @@ jobs:
       - name: the Go this builds with (go.mod's toolchain line)
         run: go version
       - run: go mod download
-      # The Go tests load the SDK's declaration bundle, which make ci-go builds.
+      - run: make ci-go
+      - uses: ./.github/actions/record-pass
+        with:
+          area: go
+          hash: ${{ needs.changes.outputs.go_hash }}
+
+  # The Go tests that run the SDK's scripts (its declaration bundle), with the scripts built: the
+  # Go reader and the SDK agree, whichever side changed.
+  sdk-scripts:
+    needs: changes
+    if: needs.changes.outputs.sdk-scripts == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0; the version is package.json's packageManager
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: make ci-go
+      - run: make ci-sdk-scripts
       - uses: ./.github/actions/record-pass
         with:
-          area: go
-          hash: ${{ needs.changes.outputs.go_hash }}
+          area: sdk-scripts
+          hash: ${{ needs.changes.outputs.sdk-scripts_hash }}
 
   # The core API's contract: the committed api/openapi.yaml is what the registry
   # publishes. See scripts/openapi.sh.
@@ -383,7 +402,7 @@ jobs:
   # Single required status check: green only when every needed job succeeded.
   # Handles skipped-but-required jobs (re-actors/alls-green).
   ci_passed:
-    needs: [changes, commitlint, lint, go, api, api-breaking, web, manifest, release, skills, dependency-review]
+    needs: [changes, commitlint, lint, go, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -393,7 +412,7 @@ jobs:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: commitlint, lint, go, api, api-breaking, web, manifest, release, skills, dependency-review
+          allowed-skips: commitlint, lint, go, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review
 
   # On a push to main, once every check passed on the pushed commit: tag the rc or release when
   # the push changed manifest.yml's version (tag_and_release.yml). So an rc is tagged only on a

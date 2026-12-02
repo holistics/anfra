@@ -20,11 +20,18 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 | Job | Checks | Its area, roughly |
 |---|---|---|
 | `lint` | golangci-lint | Go files, the Go modules, `.golangci.yml` |
-| `go` | tidy, generated SQL code, vet, build, the Go tests | the Go folders whole (`cmd/`, `internal/`, `engine/`, `shared/`), the Go modules, and what the SDK's build reads (`web/`, the pnpm workspace, `api/openapi.yaml`): the Go tests load the SDK's declaration bundle |
+| `go` | tidy, generated SQL code, vet, build, the Go tests but those that run the SDK's scripts | the Go folders whole (`cmd/`, `internal/`, `engine/`, `shared/`), the Go modules |
+| `sdk-scripts` | the Go tests that run the SDK's scripts (its declaration bundle), with them built | the Go folders whole, the Go modules, `web/sdk/`, the pnpm workspace |
 | `api` | the API contract is fresh | Go files, `api/` |
 | `web` | the SDK, the design package and the frontend | `web/`, the pnpm workspace, `api/openapi.yaml` |
 | `skills` | `pnpm skills:check` | `skills/`, the pnpm workspace |
 | `manifest` | the versions agree, the cloud servers parse | `manifest.yml`, the web packages' `package.json`, the release scripts |
+
+The Go tests that run the SDK's scripts have a job of their own, so `go` needs no Node, and a change to the SDK alone doesn't rerun every Go test. They load the declaration bundle through one package, `internal/appdeclaration/testbundle`:
+
+- `make ci-sdk-scripts` builds the bundle, then tests the packages whose tests import `testbundle`, found by `go list` rather than listed.
+- `make ci-go` sets `ANFRA_TEST_SKIP_SDK_SCRIPTS`, and `testbundle` skips those tests. Any other run without the bundle fails them, so a run that forgets to build it can't pass quietly.
+- A test that read the bundle itself, not through `testbundle`, would fail in the `go` job, which builds no SDK.
 
 Three rules complete the lists:
 
