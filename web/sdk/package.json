@@ -40,7 +40,8 @@
     },
     "./ambient": {
       "types": "./dist/ambient.d.ts"
-    }
+    },
+    "./declaration.js": "./dist/declaration.js"
   },
   "files": [
     "dist",

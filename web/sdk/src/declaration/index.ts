@@ -1,12 +1,21 @@
 // What anfra evaluates, before a definition's scripts, to read the definition's declaration without
 // a browser or a host (internal/appdeclaration, docs/designs/app-declaration.md). Built as one classic
-// script that leaves these exports in `__anfraDeclaration`.
+// script that leaves these exports in `__anfraDeclaration`, shipped in the package as `declaration.js`.
 import { createSdk, type Sdk } from '../app/sdk';
 import { installSandbox } from '../app/sandbox';
 import type { AppJson, Backend, DatasetDescriptor, User } from '../common/types';
 import { installPage, type Page } from './stubs';
 import { toDescriptor } from '../api/datasets';
 import type { components } from '../api/schema';
+
+/**
+ * The version of the contract between this bundle and the Go side that runs it
+ * (internal/appdeclaration): what `setup` takes (the show op's datasets), what a definition's
+ * thrown error is handed to `thrown` as, `fire`'s events, and the JSON `read` returns. The Go side
+ * refuses a bundle of another protocol. Bump it, and the Go constant with it, whenever any of those
+ * changes.
+ */
+export const protocol = 1;
 
 type ShowDataset = components['schemas']['ShowDataset'];
 
