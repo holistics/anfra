@@ -1,12 +1,12 @@
-// The SDK entry anfra runs to read a Data App's declaration (src/declaration), built as one classic
-// script into the Go package that embeds it (internal/appdeclaration), so an SDK change reaches the
-// declaration in the same build. Committed there, so `go build` alone works: web-static checks
-// that it is fresh.
+// The SDK entry a host runs to read a Data App's declaration (src/declaration), built as one classic
+// script into the package's dist, and shipped as `@holistics/anfra-sdk/declaration.js`. The host
+// hands it to anfra's engine (engine.NewAppDeclarationReader), so the declaration is read by the
+// SDK version the host's Data Apps run. Not committed: it is built with the rest of dist.
 import { build } from 'esbuild';
 
 await build({
   entryPoints: ['src/declaration/index.ts'],
-  outfile: '../../internal/appdeclaration/sdk.js',
+  outfile: 'dist/declaration.js',
   bundle: true,
   format: 'iife',
   globalName: '__anfraDeclaration',
@@ -16,13 +16,4 @@ await build({
   keepNames: true,
   legalComments: 'none',
   logLevel: 'warning',
-  // The declaration never reads the SDK's version, and a release bumps it without rebuilding this
-  // file: carrying it would leave the committed sdk.js stale after every release.
-  plugins: [{
-    name: 'no-version',
-    setup(b) {
-      b.onResolve({ filter: /\/package\.json$/ }, () => ({ path: 'version', namespace: 'no-version' }));
-      b.onLoad({ filter: /.*/, namespace: 'no-version' }, () => ({ contents: 'export const version = "0.0.0";' }));
-    },
-  }],
 });
