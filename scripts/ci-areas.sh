@@ -58,12 +58,15 @@ in_area() {
     *.go | go.mod | go.sum | tools/go.mod | tools/go.sum | .golangci.yml) return 0 ;;
     esac
     ;;
-  go) # tidy, the generated SQL code, vet, build, the Go tests
+  go) # tidy, the generated SQL code, vet, build, the Go tests, with the SDK built for them
     case "$file" in
     # The Go folders whole: testdata, embedded files, queries.sql and migrations,
     # internal/cloudapi's openapi.yaml.
     cmd/* | internal/* | engine/* | shared/*) return 0 ;;
     scripts/*.go | go.mod | go.sum | tools/go.mod | tools/go.sum | scripts/sqlc.sh) return 0 ;;
+    # The Go tests load the SDK's declaration bundle, which the SDK's build writes from the SDK's
+    # sources, its dependencies and the contract.
+    web/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc | api/openapi.yaml) return 0 ;;
     esac
     ;;
   api) # the contract is fresh: what the commands publish
@@ -73,8 +76,8 @@ in_area() {
     ;;
   web) # the SDK, the design package and the frontend: typecheck, build, tests
     case "$file" in
-    # The SDK's types come from the contract, and its build writes the declaration's SDK entry.
-    web/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc | api/openapi.yaml | internal/appdeclaration/sdk.js) return 0 ;;
+    # The SDK's types come from the contract.
+    web/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc | api/openapi.yaml) return 0 ;;
     esac
     ;;
   skills) # pnpm skills:check

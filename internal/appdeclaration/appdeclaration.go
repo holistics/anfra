@@ -2,15 +2,16 @@
 // (its title and settings, its queries, controls and mappings), exactly as App.toJSON() returns it
 // in a running page, without a browser or a host.
 //
-// It runs the definition's inline scripts against the SDK, built from web/sdk with a backend that
-// runs nothing, in QuickJS compiled to WebAssembly inside this process. The scripts reach nothing
+// It runs the definition's inline scripts against the SDK's declaration bundle
+// (@holistics/anfra-sdk/declaration.js), which the host provides, with a backend that runs nothing, in QuickJS compiled to WebAssembly inside this process. The scripts reach nothing
 // but what the run gives them: no network, no filesystem. See docs/designs/app-declaration.md.
 //
-// It reads no repo: a platform calls Read on a revision's file, without the file on disk.
+// It reads no repo: a platform calls Reader.Read on a revision's file, without the file on disk.
 package appdeclaration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -45,17 +46,70 @@ const (
 	NoApp       ProblemKind = "no_app"
 )
 
+// protocol is the version of the contract between this package and the bundle: what the bundle's
+// setup takes, what thrown and fire are given, and the JSON its read returns. It is
+// web/sdk/src/declaration's `protocol`, and changes with it.
+const protocol = 1
+
+// Reader reads definitions with one SDK's declaration bundle, compiled once.
+type Reader struct {
+	engine   *engine
+	bytecode []byte
+}
+
+// NewReader compiles the bundle, the SDK's declaration entry (@holistics/anfra-sdk/declaration.js),
+// and QuickJS, once for the process. It refuses a bundle that is not one, or whose protocol is not
+// the one this package speaks.
+func NewReader(bundle []byte) (*Reader, error) {
+	ctx := context.Background()
+	e, err := loadEngine()
+	if err != nil {
+		return nil, err
+	}
+	bytecode, err := e.compileSDK(ctx, string(bundle))
+	if err != nil {
+		return nil, fmt.Errorf("compile the declaration bundle: %w", err)
+	}
+	if err := e.checkProtocol(ctx, bytecode); err != nil {
+		return nil, err
+	}
+	return &Reader{engine: e, bytecode: bytecode}, nil
+}
+
+// checkProtocol runs the bundle in an instance of its own, and checks it speaks protocol.
+func (e *engine) checkProtocol(ctx context.Context, bytecode []byte) error {
+	v, err := e.instantiate(ctx)
+	if err != nil {
+		return err
+	}
+	defer v.close(ctx)
+	if err := v.load(ctx, bytecode); err != nil {
+		return fmt.Errorf("evaluate the declaration bundle: %w", err)
+	}
+	got, err := v.evalString(ctx, "typeof __anfraDeclaration === 'object' && __anfraDeclaration !== null ? String(__anfraDeclaration.protocol) : ''")
+	if err != nil {
+		return err
+	}
+	switch got {
+	case "":
+		return errors.New("the bundle is not the SDK's declaration bundle: it defines no __anfraDeclaration")
+	case fmt.Sprint(protocol):
+		return nil
+	}
+	return fmt.Errorf("the bundle speaks protocol %s, and this version of anfra reads protocol %d: use the SDK version this anfra is built for", got, protocol)
+}
+
 // Read runs a definition and returns what its apps declare, as the SDK checks it against datasets,
 // show's answer for the repo: a query on a dataset or a field that isn't there throws, as it would
 // in a browser. The definition's scripts and events are stopped after timeBudget, or when it uses
 // more than memoryLimit, and then its result has what was declared before that. An error means
 // the run could not take place at all.
-func Read(ctx context.Context, definition []byte, datasets []anfranode.ShowDataset) (Result, error) {
+func (r *Reader) Read(ctx context.Context, definition []byte, datasets []anfranode.ShowDataset) (Result, error) {
 	shown, err := jsonkit.Marshal(datasets)
 	if err != nil {
 		return Result{}, fmt.Errorf("encode the datasets: %w", err)
 	}
-	page, err := newPage(ctx, shown)
+	page, err := r.newPage(ctx, shown)
 	if err != nil {
 		return Result{}, err
 	}
@@ -76,21 +130,17 @@ func Read(ctx context.Context, definition []byte, datasets []anfranode.ShowDatas
 	return res, nil
 }
 
-// page is a definition's page: a vm with the SDK entry evaluated and provisioned.
+// page is a definition's page: a vm with the bundle evaluated and provisioned.
 type page struct {
 	vm *vm
 }
 
-func newPage(ctx context.Context, datasets []byte) (*page, error) {
-	e, err := loadEngine()
+func (r *Reader) newPage(ctx context.Context, datasets []byte) (*page, error) {
+	v, err := r.engine.instantiate(ctx)
 	if err != nil {
 		return nil, err
 	}
-	v, err := e.instantiate(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := v.load(ctx, e.sdk); err != nil {
+	if err := v.load(ctx, r.bytecode); err != nil {
 		v.close(ctx)
 		return nil, fmt.Errorf("evaluate the SDK: %w", err)
 	}

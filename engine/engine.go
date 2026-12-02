@@ -14,7 +14,7 @@
 // Keeping the surface small is the point, not an accident. Everything the
 // engine knows how to do is reachable through Dispatch, and everything else
 // here exists only to build one call: connect to sidecars, open a repo, state
-// what the caller may see. The one exception is ReadAppDeclaration, which is
+// what the caller may see. The one exception is AppDeclarationReader, which is
 // not a command and nothing serves it. If a symbol below is not needed for
 // that, it should not be here — and if something in internal/ is needed and is
 // not here, adding it is a deliberate act rather than an import away.
@@ -493,15 +493,31 @@ const (
 	AppDeclarationNoApp = appdeclaration.NoApp
 )
 
-// ReadAppDeclaration runs a Data App definition and returns what its apps declare, against the
-// datasets of inv's repo.
+// AppDeclarationReader reads Data App declarations with one SDK's declaration bundle.
+type AppDeclarationReader struct {
+	reader *appdeclaration.Reader
+}
+
+// NewAppDeclarationReader compiles QuickJS and bundle, the SDK's declaration bundle
+// (@holistics/anfra-sdk/declaration.js, the version the host's Data Apps run), once. It refuses a
+// bundle that is not one, or whose protocol this version of the engine does not read.
+func NewAppDeclarationReader(bundle []byte) (*AppDeclarationReader, error) {
+	reader, err := appdeclaration.NewReader(bundle)
+	if err != nil {
+		return nil, err
+	}
+	return &AppDeclarationReader{reader: reader}, nil
+}
+
+// Read runs a Data App definition and returns what its apps declare, against the datasets the
+// show op answers for inv's repo.
 //
 // It takes the definition's bytes because a managed repo has no files in the engine: the
 // platform reads the blob at a revision. It runs the definition in a sandbox that reaches no
-// network or filesystem, against the datasets the show op answers for inv's repo, so inv is
-// admitted as Dispatch admits it and needs its Node client. A definition that declares less than
-// it should is an answer with Problems, not an error; an error means the run could not take place.
-func ReadAppDeclaration(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error) {
+// network or filesystem, so inv is admitted as Dispatch admits it and needs its Node client. A
+// definition that declares less than it should is an answer with Problems, not an error; an error
+// means the run could not take place.
+func (r *AppDeclarationReader) Read(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error) {
 	out, err := app.Invoke(ctx, inv, "show", []byte("{}"))
 	if err != nil {
 		return AppDeclaration{}, err
@@ -510,5 +526,5 @@ func ReadAppDeclaration(ctx context.Context, inv Invocation, definition []byte) 
 	if !ok || shown.Object.Repo == nil {
 		return AppDeclaration{}, fmt.Errorf("show answered %T, not the repo", out)
 	}
-	return appdeclaration.Read(ctx, definition, shown.Object.Repo.Datasets)
+	return r.reader.Read(ctx, definition, shown.Object.Repo.Datasets)
 }

@@ -3,7 +3,6 @@ package appdeclaration
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -16,11 +15,6 @@ import (
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
-// sdkScript is web/sdk/src/declaration, built by the SDK's build (web/sdk/scripts/declaration.mjs).
-//
-//go:embed sdk.js
-var sdkScript string
-
 const (
 	// timeBudget bounds what a definition runs: its scripts and its load events.
 	timeBudget = 2 * time.Second
@@ -31,7 +25,7 @@ const (
 	memoryPages = 4096
 )
 
-// sdkFile is the name the SDK entry runs as, in an error's stack.
+// sdkFile is the name the SDK's declaration bundle runs as, in an error's stack.
 const sdkFile = "anfra-declaration.js"
 
 // thrownGlobal is where a script's uncaught exception is left for the SDK entry to read.
@@ -48,12 +42,11 @@ const (
 	sizeBytes       = 4
 )
 
-// engine is QuickJS compiled once per process, with the SDK entry compiled to its bytecode once
-// too; each run instantiates it afresh and loads the bytecode, rather than parsing the entry again.
+// engine is QuickJS compiled once per process. It doesn't depend on the bundle, so every Reader
+// shares it; each run instantiates it afresh.
 type engine struct {
 	runtime wazero.Runtime
 	module  wazero.CompiledModule
-	sdk     []byte
 }
 
 var loadEngine = sync.OnceValues(func() (*engine, error) {
@@ -68,27 +61,24 @@ var loadEngine = sync.OnceValues(func() (*engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("compile QuickJS: %w", err)
 	}
-	e := &engine{runtime: runtime, module: module}
-	if e.sdk, err = e.compileSDK(ctx); err != nil {
-		return nil, fmt.Errorf("compile the SDK: %w", err)
-	}
-	return e, nil
+	return &engine{runtime: runtime, module: module}, nil
 })
 
-// compileSDK is the SDK entry as QuickJS bytecode, compiled in an instance of its own. Bytecode is
-// only ever read back by the same QuickJS build, and only ours: QuickJS doesn't verify it.
-func (e *engine) compileSDK(ctx context.Context) ([]byte, error) {
+// compileSDK is the SDK's declaration bundle as QuickJS bytecode, compiled in an instance of its
+// own. Bytecode is only ever read back by the same QuickJS build, and only ours: QuickJS doesn't
+// verify it.
+func (e *engine) compileSDK(ctx context.Context, bundle string) ([]byte, error) {
 	v, err := e.instantiate(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer v.close(ctx)
-	fn, thrown, err := v.compile(ctx, sdkScript, sdkFile)
+	fn, thrown, err := v.compile(ctx, bundle, sdkFile)
 	if err != nil {
 		return nil, err
 	}
 	if thrown {
-		return nil, errors.New("the SDK entry doesn't parse")
+		return nil, errors.New("the bundle doesn't parse")
 	}
 	size, err := v.call(ctx, "malloc", sizeBytes)
 	if err != nil {
@@ -211,7 +201,7 @@ func (v *vm) compile(ctx context.Context, source, file string) (fn uint64, throw
 	return fn, fn>>32 == exceptionTag, nil
 }
 
-// load runs the SDK entry from its bytecode, as exec runs source: it must not throw.
+// load runs the bundle from its bytecode, as exec runs source: it must not throw.
 func (v *vm) load(ctx context.Context, bytecode []byte) error {
 	buf, err := v.call(ctx, "malloc", uint64(len(bytecode)))
 	if err != nil {
@@ -241,7 +231,7 @@ func (v *vm) load(ctx context.Context, bytecode []byte) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("the SDK entry threw: %s", text)
+	return fmt.Errorf("the bundle threw: %s", text)
 }
 
 // drain runs the pending jobs (promise reactions, queueMicrotask's) until there are none.

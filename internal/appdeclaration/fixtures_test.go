@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -24,7 +23,7 @@ func TestADatasetShownInOutlineIsNotProvisioned(t *testing.T) {
 		{Kind: "dataset", Fqn: "broken", Name: "broken"},
 	}
 
-	res, err := appdeclaration.Read(context.Background(), []byte(`<script>
+	res, err := reader(t).Read(context.Background(), []byte(`<script>
 const app = Anfra.createApp({});
 app.createQuery('revenue', { dataset: 'ecommerce', aql: 'orders | select(orders.revenue)' });
 app.createQuery('lost', { dataset: 'broken', aql: 'x' });
@@ -65,7 +64,7 @@ func TestDeclaresWhatAppserveDeclares(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			res, err := appdeclaration.Read(context.Background(), content, datasets)
+			res, err := reader(t).Read(context.Background(), content, datasets)
 			if err != nil {
 				t.Fatal(err)
 			}

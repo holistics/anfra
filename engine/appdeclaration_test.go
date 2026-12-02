@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/holistics/anfra/internal/appdeclaration/testbundle"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -13,8 +14,8 @@ import (
 
 // Unlike engine_test.go, this test is inside the package: it stands in for anfra-node, whose client
 // only internal/ can build without a running sidecar.
-// ReadAppDeclaration runs the definition against the datasets the show op answers for the repo.
-func TestReadAppDeclarationReadsAgainstShow(t *testing.T) {
+// The reader runs the definition against the datasets the show op answers for the repo.
+func TestAppDeclarationReaderReadsAgainstShow(t *testing.T) {
 	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = jsonkit.MarshalWrite(w, map[string]any{"jsonrpc": "2.0", "id": 1, "result": anfranode.ShowResult{
 			Object: anfranode.ShowObject{Repo: &anfranode.ShowRepo{Kind: "repo", Datasets: []anfranode.ShowDataset{{
@@ -32,7 +33,11 @@ func TestReadAppDeclarationReadsAgainstShow(t *testing.T) {
 		Clients: Clients{Node: anfranode.NewClientHTTP(node.URL)},
 	}
 
-	got, err := ReadAppDeclaration(context.Background(), inv, []byte(`<script>
+	reader, err := NewAppDeclarationReader(testbundle.Load(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := reader.Read(context.Background(), inv, []byte(`<script>
 const app = Anfra.createApp({});
 app.createQuery('total', { dataset: 'sales', aql: 'orders | select(orders.amount)' });
 </script>`))
