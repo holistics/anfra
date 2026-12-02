@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holistics/anfra/internal/appdeclaration/testbundle"
+	"github.com/holistics/anfra/internal/sdkscript/sdkscripttest"
 	"github.com/holistics/anfra/shared/apikit"
 
 	"github.com/holistics/anfra/engine"
@@ -153,7 +153,7 @@ func TestRefsNameTheirOps(t *testing.T) {
 
 // AppDeclarationReader is outside Dispatch, and refuses what Dispatch refuses.
 func TestAppDeclarationReaderRefusesWhatDispatchRefuses(t *testing.T) {
-	reader, err := engine.NewAppDeclarationReader(testbundle.Load(t))
+	reader, err := engine.NewAppDeclarationReader(sdkscripttest.Load(t, sdkscripttest.Declaration))
 	if err != nil {
 		t.Fatal(err)
 	}
