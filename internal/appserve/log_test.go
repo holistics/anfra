@@ -20,7 +20,7 @@ func logged(t *testing.T) (*Server, *bytes.Buffer) {
 	t.Helper()
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil)).With("service", "app")
-	return New(Options{RepoDir: repoWithApps(t), AppLogger: logger}), &buf
+	return New(Options{RepoDir: repo(t), AppLogger: logger}), &buf
 }
 
 func post(h http.Handler, body string) *httptest.ResponseRecorder {
