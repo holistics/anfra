@@ -9,16 +9,16 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
 
-// Show shows an object of the repo, read from its compiled AML: the repo when
-// typ and fqn are empty, or the object the catalog identifies by them (for now,
-// a dataset). anfra-node refuses what it cannot find as invalid input, at the
-// arg's path.
-func Show(ctx context.Context, node *anfranode.Client, r repo.Repo, sources datasource.DataSources, typ, fqn string) (anfranode.ShowResult, error) {
+// Show shows an object of the repo, read from its compiled AML: what req
+// names (the repo when its type and fqn are empty, or the object the catalog
+// identifies by them, for now a dataset), at its detail (full when empty).
+// Show fills in the repo and its data sources' dialects. anfra-node refuses
+// what it cannot find as invalid input, at the arg's path.
+func Show(ctx context.Context, node *anfranode.Client, r repo.Repo, sources datasource.DataSources, req anfranode.ShowRequest) (anfranode.ShowResult, error) {
 	dialects, err := sources.Dialects(ctx)
 	if err != nil {
 		return anfranode.ShowResult{}, fmt.Errorf("data source dialects: %w", err)
 	}
-	return node.ShowAML(ctx, anfranode.ShowRequest{
-		RepoRef: anfranode.RefTo(r), DataSources: anfranode.CompileDataSources(dialects), Type: typ, Fqn: fqn,
-	})
+	req.RepoRef, req.DataSources = anfranode.RefTo(r), anfranode.CompileDataSources(dialects)
+	return node.ShowAML(ctx, req)
 }

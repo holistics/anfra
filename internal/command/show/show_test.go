@@ -25,6 +25,8 @@ func TestRefused(t *testing.T) {
 			&apperr.Violation{Field: "fqn", Code: "invalid", Message: `No dataset "x" in the repo.`}},
 		{"a type not shown", refusal("type", "Showing a aml.model isn't supported yet; only aml.dataset."),
 			&apperr.Violation{Field: "type", Code: "invalid", Message: "Showing a aml.model isn't supported yet; only aml.dataset."}},
+		{"a detail not known", refusal("detail", `detail is "full" or "index", not "outline".`),
+			&apperr.Violation{Field: "detail", Code: "invalid", Message: `detail is "full" or "index", not "outline".`}},
 		{"another path", refusal("dataSources", "bad"), nil},
 		{"invalid params with no path", &anfranode.RPCError{Code: anfranode.RPCInvalidParams, Message: "bad"}, nil},
 		{"not an RPC error", errors.New("boom"), nil},
@@ -48,6 +50,10 @@ func TestShowObjectJSON(t *testing.T) {
 	for _, raw := range []string{
 		`{"kind":"repo","datasets":[{"kind":"dataset","fqn":"sales","name":"sales"}]}`,
 		`{"kind":"dataset","fqn":"sales","name":"sales","models":[{"fqn":"orders","name":"orders","fields":[]}]}`,
+		// At the index detail: the repo with its models, and a dataset, each with where it's defined.
+		`{"kind":"repo","datasets":[{"kind":"dataset","fqn":"sales","name":"sales","location":{"file":"datasets/sales.dataset.aml"}}],` +
+			`"models":[{"kind":"model","fqn":"orders","name":"orders","location":{"file":"models/orders.model.aml"}}]}`,
+		`{"kind":"dataset","fqn":"sales","name":"sales","location":{"file":"datasets/sales.dataset.aml"}}`,
 	} {
 		var o anfranode.ShowObject
 		if err := jsonkit.Unmarshal([]byte(raw), &o); err != nil {

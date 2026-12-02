@@ -193,7 +193,9 @@ export interface paths {
          * Show the repo's datasets, or one dataset, with their models, fields, and metrics
          * @description Show the repo's datasets, or one dataset, with their models, fields, and metrics, as AQL can query them.
          *
-         *     With no fqn, it shows the repo and every dataset in full, and with a dataset's fqn, that dataset in full. It shows names, labels, types, roles, @tags, and AQL definitions, never SQL or tables. Problems that affect the result come with it as diagnostics, such as a file that doesn't compile, or a data source the repo doesn't configure.
+         *     With no fqn, it shows the repo and every dataset in full, and with a dataset's fqn, that dataset in full. It shows names, labels, types, roles, @tags, AQL definitions, and the file that defines each dataset, never SQL or tables. At the index detail, it shows only each dataset's fqn, name, and the file that defines it, and the repo's models too, which is quicker when you only need to find where something is defined.
+         *
+         *     Problems that affect the result come with it as diagnostics, such as a file that doesn't compile, or a data source the repo doesn't configure.
          */
         post: operations["core.show"];
         delete?: never;
@@ -1194,12 +1196,14 @@ export interface components {
              */
             kind: "dataset";
             label?: string;
-            /** @description the dataset's metrics. Absent when the dataset is shown in outline. */
+            /** @description where it's defined */
+            location?: components["schemas"]["ShowLocation"];
+            /** @description the dataset's metrics. Absent when the dataset is shown in outline, or at the index detail. */
             metrics?: components["schemas"]["ShowField"][];
-            /** @description the models the dataset uses. Absent when the dataset is shown in outline. */
+            /** @description the models the dataset uses. Absent when the dataset is shown in outline, or at the index detail. */
             models?: components["schemas"]["ShowModel"][];
             name: string;
-            /** @description the relationships between its models. Absent if the dataset failed to load. */
+            /** @description the relationships between its models. Absent if the dataset failed to load, or at the index detail. */
             relationships?: components["schemas"]["ShowRelationship"][];
             /** @description its @tags, in the order the AML writes them. Absent when it has none. */
             tags?: components["schemas"]["ShowTag"][];
@@ -1225,7 +1229,21 @@ export interface components {
             /** @description the field's semantic type, such as number, text, date, datetime, or truefalse */
             type: string;
         };
+        ShowIndexEntry: {
+            /** @description its fully qualified name */
+            fqn: string;
+            /** @enum {string} */
+            kind: "model";
+            location: components["schemas"]["ShowLocation"];
+            name: string;
+        };
         ShowInput: {
+            /**
+             * @description how much to show of each object. "full": a dataset's models, fields and metrics. "index": only its fqn, name and the file that defines it, and for the repo, its models too.
+             * @default full
+             * @enum {string}
+             */
+            detail?: "full" | "index";
             /** @description the fqn of the dataset to show, the whole repo by default */
             fqn?: string;
             /**
@@ -1234,6 +1252,10 @@ export interface components {
              * @enum {string}
              */
             type?: "aml.dataset";
+        };
+        ShowLocation: {
+            /** @description the file that defines it, relative to the repo's root, such as models/orders.model.aml */
+            file: string;
         };
         ShowModel: {
             description?: string;
@@ -1266,13 +1288,15 @@ export interface components {
             type: "one_to_one" | "many_to_one" | "range" | "many_to_many";
         };
         ShowRepo: {
-            /** @description the repo's datasets, each in full, or in outline (without its models and metrics) when the dataset can't be shown in full. A diagnostic then says why. */
+            /** @description the repo's datasets, each in full, or in outline (without its models and metrics) when the dataset can't be shown in full. A diagnostic then says why. At the index detail, each has only its kind, fqn, name and location. */
             datasets: components["schemas"]["ShowDataset"][];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             kind: "repo";
+            /** @description the repo's models, each with its fqn, name and location, sorted by fqn. Only at the index detail. */
+            models?: components["schemas"]["ShowIndexEntry"][];
         };
         ShowResult: {
             /** @description the problems in the repo that affect what is shown, such as files that don't compile, a dataset's data source that isn't configured, or a dataset that can't be shown in full. Empty when what is shown is complete. */
