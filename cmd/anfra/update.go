@@ -7,16 +7,19 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"sync"
 
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/envflag"
 
 	"github.com/holistics/anfra/internal/agents"
+	"github.com/holistics/anfra/internal/appserve"
 	"github.com/holistics/anfra/internal/cliui"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/update"
 	"github.com/spf13/cobra"
+	"golang.org/x/mod/semver"
 
 	"github.com/holistics/anfra/shared/logkit"
 )
@@ -228,6 +231,69 @@ func checkUpdates(logger *slog.Logger) func(context.Context) error {
 		}
 		return nil
 	}
+}
+
+// recordRun records the version serve runs, so its pages can say what an update replaced, however
+// the binary was replaced. A prerelease or a build from source was never updated to.
+func recordRun(logger *slog.Logger) {
+	if !update.IsReleaseVersion(meta.Version) {
+		return
+	}
+	if err := update.RecordRun(meta.Version); err != nil {
+		logger.Warn("Couldn't record the version serve runs", logkit.EventKey, eventServeRunNotRecorded, "version", meta.Version, "error", err.Error())
+	}
+}
+
+// newReleaseNotes reads the history the pages' What's new shows. Each version's is fetched once a
+// process: a release's notes don't change once it's out, and a page asks on every load.
+func newReleaseNotes() appserve.ReleaseNotes {
+	var mu sync.Mutex
+	fetched := map[string][]update.Notes{}
+	return func(ctx context.Context) ([]update.Notes, error) {
+		to, err := newestRelease(ctx)
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		notes, ok := fetched[to]
+		mu.Unlock()
+		if ok {
+			return notes, nil
+		}
+		if notes, err = update.ReleaseNotes(ctx, "", to); err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		fetched[to] = notes
+		mu.Unlock()
+		return notes, nil
+	}
+}
+
+// newestRelease is the release whose CHANGELOG.md holds the history: the newest of the one running
+// and the latest the background check knows of, as the pages' version says. It asks GitHub itself
+// only when it knows of neither, and checks are on: a request mustn't wait on a lookup that the
+// hourly check does anyway, or that ANFRA_NO_UPDATE_NOTIFIER turned off.
+func newestRelease(ctx context.Context) (string, error) {
+	newest := ""
+	if update.IsReleaseVersion(meta.Version) {
+		newest = meta.Version
+	}
+	latest := update.Cached()
+	if latest == nil && newest == "" && !updateNotifyDisabled() {
+		checked, err := update.Check(ctx)
+		if err != nil {
+			return "", err
+		}
+		latest = checked
+	}
+	if latest != nil && (newest == "" || semver.Compare("v"+latest.Version, "v"+newest) > 0) {
+		newest = latest.Version
+	}
+	if newest == "" {
+		return "", clierr.Precondition("This anfra isn't a release, and update checks are off (ANFRA_NO_UPDATE_NOTIFIER), so it knows no release to show the notes of.")
+	}
+	return newest, nil
 }
 
 // autoUpdateEnabled reports whether opt-in fully-automatic update is on. When set,

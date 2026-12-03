@@ -151,6 +151,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 				RepoDir: h.repo.Dir, Watch: !opts.noWatch, Logger: h.cfg.Logger, AppLogger: appLogger(h.appLogger),
 				// make dev's Vite dev server, which serves the frontend from source.
 				DevFrontendURL: os.Getenv("ANFRA_APPSERVE_DEV_URL"),
+				ReleaseNotes:   newReleaseNotes(),
 			})
 			if !apps.FrontendBuilt() {
 				h.cfg.Logger.Warn("Built without Data App pages", logkit.EventKey, eventServeNoAppPages, "hint", "this anfra was built without its Data App pages; /apps/ says how to build them")
@@ -187,6 +188,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 			_ = srv.Shutdown(shutdownCtx)
 		}()
 
+		recordRun(h.cfg.Logger)
 		h.cfg.Logger.Info("Serving", logkit.EventKey, eventServeListening, "url", info.URL)
 		fmt.Printf("anfra serve listening on %s (Ctrl-C to stop)\n", info.URL)
 		if apps != nil {
@@ -399,7 +401,11 @@ func coreAPI(contextFor func(*http.Request) command.CommandContext) apikit.HTTP[
 // apperr's generic ones, and the HTTP status of each.
 var codes = httpkit.Codes{
 	Namespaces: []apperr.Namespace{errcode.NS},
+	// What the pages' routes fail with when GitHub can't be reached: no op
+	// declares it.
+	Imported: []apperr.Code{clierr.Unavailable.Code()},
 	Status: map[apperr.Code]int{
+		clierr.Unavailable.Code(): http.StatusBadGateway,
 		query.QueryInvalid.Code(): http.StatusUnprocessableEntity,
 		// A result over the maximum: the caller narrows the query.
 		query.ResultTooLarge.Code(): http.StatusUnprocessableEntity,
