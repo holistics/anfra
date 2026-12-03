@@ -88,7 +88,8 @@ preserving other config. A later publish failure leaves that destination configu
 Without a terminal, provide a destination and matching stored credentials; there is no
 automatic selection or browser launch.
 
-A publish carries the repo's AML, its Data Apps, and its settings, `.anfra/config.yml`. Only an Admin of
+A publish carries the repo's AML, its Data Apps, its settings (`.anfra/config.yml`), and the record of the
+app templates installed in it (`.anfra/templates.yml`). Anyone who may publish may change the record. Only an Admin of
 the org can publish a change to a setting, and an Admin can override one on the org. To keep a setting to
 this machine, put it in `.anfra/config.local.yml`, which is never published ([configuring
 anfra](configs.md#configlocalyml)). An org's server from before settings were published doesn't take the
