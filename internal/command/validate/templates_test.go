@@ -1,0 +1,53 @@
+package validate
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/holistics/anfra/shared/templates"
+)
+
+func TestTemplateReports(t *testing.T) {
+	dir := t.TempDir()
+	r := templates.Record{Installs: map[string]templates.Install{
+		"apps/sales": {Template: "acme/sales", Version: "1.0.0", Commit: "abc1234", Parts: templates.Parts{Apps: []string{"a.html", "b.html"}},
+			Files: map[string]string{"apps/sales/a.html": templates.Hash(nil), "apps/sales/b.html": templates.Hash(nil)}},
+	}}
+	if err := templates.Write(dir, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "apps", "sales"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "apps", "sales", "a.html"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	reports := templateReports(dir, nil)
+	if len(reports) != 1 {
+		t.Fatalf("reports %+v, want one for the missing b.html", reports)
+	}
+	got := reports[0]
+	if got.Severity != "warning" || got.FilePath != templates.RecordFile || !strings.Contains(got.Message, "apps/sales/b.html") || !strings.Contains(got.Message, "apps/sales") {
+		t.Errorf("report %+v", got)
+	}
+	if got := templateReports(dir, []string{"models"}); len(got) != 0 {
+		t.Errorf("a glob that selects no listed file: %+v", got)
+	}
+	if got := templateReports(dir, []string{"apps/sales"}); len(got) != 1 {
+		t.Errorf("a glob that selects the missing file: %+v", got)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, ".anfra", "templates.yml"), []byte("installs: [x]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := templateReports(dir, nil); len(got) != 1 || got[0].Severity != "warning" {
+		t.Errorf("an unreadable record: %+v", got)
+	}
+
+	if got := templateReports(t.TempDir(), nil); len(got) != 0 {
+		t.Errorf("no record: %+v", got)
+	}
+}
