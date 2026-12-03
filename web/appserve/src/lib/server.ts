@@ -23,6 +23,9 @@ export interface Context {
   problems: AmlProblem[];
   /** Whether to send the Data Apps' reports to anfra.log: not with `ANFRA_NO_APP_LOGS`. */
   appLogs: boolean;
+  /** Whether this page can update anfra; `updateBlocked` says why not, when the server says. */
+  canUpdate: boolean;
+  updateBlocked?: string;
 }
 
 async function json<T> (path: string): Promise<T> {
@@ -124,6 +127,43 @@ export async function markRead (versions: string[]): Promise<Reading> {
   });
   if (!response.ok) throw new Error(`The server answered ${response.status}.`);
   return response.json() as Promise<Reading>;
+}
+
+/** A step of an update run from this page; `progress` is the download's share, 0 to 1. */
+export interface UpdateEvent {
+  phase: 'starting' | 'downloading' | 'checking' | 'restarting' | 'failed';
+  progress?: number;
+  error?: { code: string, message: string };
+}
+
+/**
+ * Updates anfra to version, telling each step as the server sends it. The stream ends with
+ * `restarting`, as the server starts again on the new anfra, or with `failed`; a refusal before it
+ * starts, or a stream cut short, is a failure too.
+ */
+export async function runUpdate (version: string, onEvent: (event: UpdateEvent) => void): Promise<void> {
+  const response = await fetch('/appserve/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version }),
+  });
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => undefined) as { error?: UpdateEvent['error'] } | undefined;
+    onEvent({ phase: 'failed', error: body?.error });
+    return;
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    for (let end = buffer.indexOf('\n\n'); end >= 0; end = buffer.indexOf('\n\n')) {
+      const data = buffer.slice(0, end).split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n');
+      buffer = buffer.slice(end + 2);
+      if (data) onEvent(JSON.parse(data) as UpdateEvent);
+    }
+  }
 }
 
 /** One AML problem, as the problems banner shows it. */
