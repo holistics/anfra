@@ -7,7 +7,10 @@ import { SearchIcon } from '@lucide/vue';
 import Logo from '@/components/Logo.vue';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { nextTick, ref } from 'vue';
+import ReleaseCard from '@/components/releases/ReleaseCard.vue';
 import type { CatalogEntry } from '@/lib/catalog';
+import type { Card } from '@/lib/releaseNotes';
 import type * as server from '@/lib/server';
 import { IS_MAC } from '@/lib/shortcut';
 import type { ThemeChoice } from '@/lib/theme';
@@ -32,7 +35,9 @@ withDefaults(defineProps<{
   inPeek?: boolean;
   /** Whether the sidebar holding it shows. */
   shown?: boolean;
-}>(), { shown: true });
+  card?: Card;
+  unread?: boolean;
+}>(), { shown: true, unread: false });
 
 const emit = defineEmits<{
   select: [path: string];
@@ -40,7 +45,18 @@ const emit = defineEmits<{
   openPalette: [];
   setTheme: [choice: ThemeChoice];
   retry: [];
+  openNotes: [];
+  dismissCard: [];
 }>();
+
+const foot = ref<InstanceType<typeof SidebarFoot>>();
+const cardEl = ref<InstanceType<typeof ReleaseCard>>();
+// The focus can't stay on a card that's gone: the notes are always under the help menu.
+function dismissCard (): void {
+  const hadFocus = cardEl.value?.contains(document.activeElement) ?? false;
+  emit('dismissCard');
+  if (hadFocus) void nextTick(() => foot.value?.focusHelp());
+}
 
 const notice = 'mx-2 text-caption';
 const paletteShortcut = IS_MAC ? 'Meta+K' : 'Ctrl+K';
@@ -96,13 +112,26 @@ const paletteShortcut = IS_MAC ? 'Meta+K' : 'Ctrl+K';
       </p>
     </div>
   </div>
+  <Transition
+    enter-active-class="transition-[opacity,translate,scale] duration-220 ease-anfra-out motion-reduce:transition-opacity"
+    enter-from-class="opacity-0 translate-y-2 scale-97 motion-reduce:translate-y-0 motion-reduce:scale-100"
+    leave-active-class="transition-[opacity,scale] duration-160 ease-anfra-out motion-reduce:transition-opacity"
+    leave-to-class="opacity-0 scale-97 motion-reduce:scale-100"
+  >
+    <div v-if="card" class="shrink-0 px-2 pb-2">
+      <ReleaseCard ref="cardEl" :card="card" @open="emit('openNotes')" @dismiss="dismissCard" />
+    </div>
+  </Transition>
   <SidebarFoot
+    ref="foot"
     :health="health"
     :version="version"
     :theme-choice="themeChoice"
     :theme="theme"
     :in-peek="inPeek"
     :shown="shown"
+    :unread="unread"
     @set-theme="emit('setTheme', $event)"
+    @whats-new="emit('openNotes')"
   />
 </template>
