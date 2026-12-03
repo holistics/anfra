@@ -2,6 +2,7 @@ package publish
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/shared/repoformat"
@@ -52,5 +53,30 @@ func TestPullMergesTwoMembersInstalls(t *testing.T) {
 	}
 	if got, want := read(t, dir, repoformat.TemplatesFile), installRecord("apps/b", "apps/m", "apps/z"); got != want {
 		t.Errorf("merged record:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// To a server from before with_templates, the install record stays here, with
+// a warning, and the rest is published; a pull from it leaves the record be.
+func TestTheInstallRecordWithAnOlderServer(t *testing.T) {
+	srv, url := newServer(t)
+	srv.beforeTemplates = true
+	record := installRecord("apps/a")
+	dir := newRepo(t, map[string]string{"apps/a/x.html": "<html>\n", repoformat.TemplatesFile: record})
+	_, said, err := run(t, dir, Options{SetOrg: url}, never(t))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, said)
+	}
+	if got := srv.deployedPaths(); !slices.Equal(got, []string{"apps/a/x.html"}) {
+		t.Errorf("deployed %v, want the app alone", got)
+	}
+	if !strings.Contains(said, "templates_not_published: ") || !strings.Contains(said, "doesn't take the templates install record yet") {
+		t.Errorf("said:\n%s", said)
+	}
+
+	srv.publishAs("bob@acme.com", map[string]string{"apps/a/x.html": "<html>bob\n"})
+	mustPull(t, dir, PullOptions{})
+	if got := read(t, dir, repoformat.TemplatesFile); got != record {
+		t.Errorf("record after a pull:\n%s\nwant it kept:\n%s", got, record)
 	}
 }

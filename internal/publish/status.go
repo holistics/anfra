@@ -85,7 +85,7 @@ func Status(ctx context.Context, dir string, env Env) (StatusResult, error) {
 			base = s.Pending.Revision
 		}
 	}
-	settings, err := loadOrgSettings(ctx, client)
+	settings, err := loadOrgSettings(ctx, client, status)
 	if err != nil {
 		return StatusResult{}, err
 	}
