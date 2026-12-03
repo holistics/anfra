@@ -78,8 +78,6 @@ Any folder with a `manifest.json` is a template, and its ID is the folder's path
 
 `manifest.json` holds only what authors know and the code can't say: title, description, version, `min_anfra_version`, category, tags, authors, the `apps` list, and per field of the template's datasets a `description` (required for metrics), `synonyms` and the meaning of each literal value that can be mapped (`values`). `network` lists extra origins the apps load from, and must be empty in phase 1, since in a published repo only an Admin can change `apps.allow_origins`. Names, kinds and types are derived from the apps and the template's own modeling and data by `anfra template index`, never restated by the author.
 
-An entry of `apps` is a path, or `{ "path": …, "mapping": "none" }` for an app that needs no mapping ([below](#apps-that-need-no-mapping)).
-
 ### What authors may write
 
 Extraction is static, so apps follow these rules. `anfra template check` enforces each one.
@@ -95,18 +93,18 @@ Extraction is static, so apps follow these rules. `anfra template check` enforce
 - Date ranges are relative to the template data's latest date, not today.
 - Each app queries one dataset. A `mapControl` field belongs to its target query's dataset, which static extraction can't follow through variables.
 
-These rules apply to apps that are mapped. An app marked `"mapping": "none"` follows the opposite rule.
+These rules apply to a template that ships modeling. A template without it follows the opposite rule ([below](#apps-that-need-no-mapping)).
 
 ### Apps that need no mapping
 
 Some apps name no field of the template's at all. A data explorer or a metric explorer lists the reader's datasets and fields at runtime (`Anfra.datasets`) and builds its queries from what the reader picks. Its interface is empty, so there is nothing to map, and installing it is a copy. A template made only of such apps, like `metric-catalog`, ships no modeling or data.
 
-Static extraction can't tell such an app from one that hides a template field in JS, so the author says which it is, with `"mapping": "none"` on the app's entry in `apps`. For that app:
+Static extraction can't tell such an app from one that meant to use literals and didn't, so the template's parts decide which it is. Nothing is declared:
 
-- `check` skips the literal rules, and fails instead if `app.extract` finds any literal `dataset`, `field` or `aql` argument, since that would be a template field left unmapped.
-- `add` copies it byte for byte, with no Plan, and records it with an empty mapping, so `remove` and updates treat it like any other install.
+- **A template with modeling** has fields to reference, so its apps are mapped: every app follows the literal rules above.
+- **A template without modeling** has no fields to reference, so its apps are dynamic. `check` skips the literal rules, and fails instead if `app.extract` finds any literal `dataset`, `field` or `aql` argument, since that would be a field nothing satisfies. `add` copies the apps byte for byte, with no Plan, and records them with an empty mapping, so `remove` and updates treat them like any other install.
 
-A template can mix both kinds, such as mapped dashboards beside a generic explorer. An app that mixes literal queries with queries built at runtime isn't supported yet ([open questions](#open-questions)). Whether to keep the marker is [open](#open-questions).
+An author who meant to write a mapped app and used a variable still gets the non-literal problem with its line, because their template ships modeling. The cost is that one template can't mix the two kinds: an explorer beside mapped dashboards ships as a template of its own. An app that mixes literal queries with queries built at runtime isn't supported either ([open questions](#open-questions)).
 
 ### Parts
 
@@ -299,7 +297,7 @@ The result lists, per field, the top three candidates with their scores and the 
 - The interface is the references the selected parts make that no selected part satisfies. Apps installed with the template's modeling have none.
 - Every field in the interface needs a target. A missing one fails `Apply` and names the field.
 - A clash fails `Apply`, naming each one. A reused file is not rewritten.
-- An app marked `"mapping": "none"` is copied as it is, whatever the mapping.
+- The apps of a template without modeling are copied as they are, whatever the mapping.
 - A rewritten query that fails `aql.validate` fails `Apply`, naming the app, the query and the mapped fields it uses.
 - Same template, commit, parts and mapping give the same bytes. The record's file hashes depend on it, and so does re-mapping.
 
@@ -401,11 +399,11 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 **check** fails, naming the file and line or the field, when:
 
 - `manifest.json` is invalid or lists missing files, or `preview.png` is missing;
-- the apps reference fields but the template lacks modeling or data;
+- the template ships modeling without data, or data without modeling;
 - a data source isn't DuckDB, its file isn't under `example-data/`, or it isn't opened read-only;
 - a model, dataset or data source has the same name as one in another template of the repo, but different content;
 - `network` isn't empty;
-- `app.extract` returns a problem, or, for an app marked `"mapping": "none"`, returns any literal `dataset`, `field` or `aql` argument;
+- in a template with modeling, `app.extract` returns a problem; in one without, it returns any literal `dataset`, `field` or `aql` argument, or a problem other than a non-literal argument;
 - `aql.references` gives different references under v1 and v2, a name the query defines reuses the name of a field of the template's dataset, or a bare name it lists is a model of that dataset;
 - a query has an output column without an alias, or doesn't validate against the template's own modeling and data under both v1 and v2;
 - a metric the apps use has no `description`, or `fields` describes a field no query uses;
@@ -427,5 +425,4 @@ The parser calls ship in an anfra-node release before core can use them. A sidec
 
 1. **Apps that mix literal and runtime-built queries.** A marker for AQL fragments (``Anfra.aql`revenue` ``) would let an app compose queries in JS while still telling the installer which strings are AQL. `app.extract` would return each marked fragment, and `aql.references` would parse it as an expression. Wait for a template that needs it.
 2. **Mapper weights and the `--yes` threshold.** These need a set of realistic user datasets to tune on.
-3. **The `"mapping": "none"` marker.** The product spec has apps-only templates reference no fields, and doesn't mention the marker. Static extraction still can't tell an app that builds its queries at runtime from one that hides a template field in JS, so this doc keeps it until that is settled.
-4. **Template data in cloud.** Whether cloud hosts template data itself, or only receives it through `anfra publish`'s MotherDuck copy, is decided with the demo gallery. Until then, cloud's install doesn't offer data.
+3. **Template data in cloud.** Whether cloud hosts template data itself, or only receives it through `anfra publish`'s MotherDuck copy, is decided with the demo gallery. Until then, cloud's install doesn't offer data.
