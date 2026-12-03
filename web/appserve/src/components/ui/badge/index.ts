@@ -12,6 +12,7 @@ export const badgeVariants = cva(
         secondary: 'border-default bg-info-secondary-default text-info-default [a]:hover:bg-active',
         destructive: 'border-danger-default bg-danger-secondary-default text-danger-default',
         outline: 'border-strong text-default [a]:hover:bg-hover',
+        highlight: 'bg-highlight-secondary-default text-highlight-default',
         ghost: 'text-weak hover:bg-hover hover:text-default',
         link: 'text-link-default underline-offset-4 hover:text-link-hover hover:underline',
         warning: 'border-warning-default bg-warning-secondary-default text-warning-default',
