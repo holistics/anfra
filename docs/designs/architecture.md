@@ -94,6 +94,7 @@ Two places, with different owners.
 ├── bin/anfra                  the installer's binary (install.sh)
 ├── sidecars/<name>-<hash>     embedded sidecars, unpacked to run (internal/sidecar/binary.go)
 ├── update-check.json          the last update check (internal/update)
+├── release-notes.json         the version serve last ran and the one before, and the notes read (internal/update)
 └── repos/<repo id>/           one per repo: <folder name>-<hash of its path>
     ├── logs/anfra.log         anfra's and the sidecars' log
     ├── cache/

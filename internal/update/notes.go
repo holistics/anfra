@@ -32,7 +32,10 @@ func ChangelogURL(version string) string {
 // Notes is what one release changed, from its notes on GitHub.
 type Notes struct {
 	Version string
-	URL     string // the release's page
+	// Date is the day of the release's code, as its heading in CHANGELOG.md
+	// gives it (2026-10-30); empty when the heading has none.
+	Date string
+	URL  string // the release's page
 	// Changelog is the release's changelog as plain text, empty when its notes
 	// have none.
 	Changelog []Line
@@ -51,7 +54,8 @@ const maxChangelog = 4 << 20
 
 // ReleaseNotes fetches the notes of the releases after from, up to and
 // including to, newest first: everything an update from one to the other
-// brings, the releases it skips included.
+// brings, the releases it skips included. An empty from is before the first
+// release, so they are every release up to to.
 //
 // It reads them from to's CHANGELOG.md (ChangelogURL), of which each release's
 // notes are a section (scripts/release-notes.sh), rather than from GitHub's
@@ -73,11 +77,12 @@ func ReleaseNotes(ctx context.Context, from, to string) ([]Notes, error) {
 }
 
 // versionHeading is a release's heading in CHANGELOG.md, as in
-// "## [0.15.0](https://github.com/...) (2026-10-30)".
-var versionHeading = regexp.MustCompile(`^## \[([^\]]+)\]`)
+// "## [0.15.0](https://github.com/...) (2026-10-30)": its version, and its
+// date when it has one.
+var versionHeading = regexp.MustCompile(`^## \[([^\]]+)\](?:\([^)]*\))?(?:\s+\((\d{4}-\d{2}-\d{2})\))?`)
 
 // notesBetween keeps the sections of CHANGELOG.md for the releases after from,
-// up to and including to, newest first.
+// up to and including to, newest first; every one up to to when from is empty.
 func notesBetween(changes, from, to string) []Notes {
 	lo, hi := canonicalVersion(from), canonicalVersion(to)
 	var out []Notes
@@ -89,13 +94,14 @@ func notesBetween(changes, from, to string) []Notes {
 			continue
 		}
 		v := canonicalVersion(m[1])
-		if !semver.IsValid(v) || semver.Prerelease(v) != "" || semver.Compare(v, lo) <= 0 || semver.Compare(v, hi) > 0 {
+		if !semver.IsValid(v) || semver.Prerelease(v) != "" || from != "" && semver.Compare(v, lo) <= 0 || semver.Compare(v, hi) > 0 {
 			continue
 		}
 		ver := tagVersion(m[1])
 		out = append(out, Notes{
 			Version:   ver,
-			URL:       fmt.Sprintf("%s/%s/releases/tag/v%s", webBase, repoSlug, url.PathEscape(ver)),
+			Date:      m[2],
+			URL:       fmt.Sprintf("%s/%s/releases/tag/%s", webBase, repoSlug, url.PathEscape(tagOf(ver))),
 			Changelog: changelog(body),
 		})
 	}
@@ -105,8 +111,9 @@ func notesBetween(changes, from, to string) []Notes {
 	return out
 }
 
-// commitLink is the link to a change's commit at the end of its changelog line.
-var commitLink = regexp.MustCompile(`\s*\(\[[0-9a-f]+\]\([^)]*\)\)`)
+// commitLink is the link to a change's commit at the end of its changelog line,
+// and the issues it closes after it, as in ", closes [#23](...)".
+var commitLink = regexp.MustCompile(`\s*\(\[[0-9a-f]+\]\([^)]*\)\)(?:,\s*closes(?:,?\s*\[[^\]]*\]\([^)]*\))+)?`)
 
 // scopePrefix is a change's bullet and its bold scope, as in "* **cli:** ...".
 var scopePrefix = regexp.MustCompile(`^([*-] )\*\*([^*]+):\*\* `)

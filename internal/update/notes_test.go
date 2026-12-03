@@ -54,6 +54,14 @@ func TestChangelog(t *testing.T) {
 	if got := changelog(section0120); !slices.Equal(got, want) {
 		t.Errorf("changelog:\n got  %+v\n want %+v", got, want)
 	}
+
+	// The issues a change closes are references, as its commit is: neither is shown.
+	closes := "* **deps:** bump js-yaml ([e1e6687](https://github.com/holistics/anfra/commit/e1e6687)), closes [#23](https://github.com/holistics/anfra/issues/23) [#24](https://github.com/holistics/anfra/issues/24)\n" +
+		"* design by default ([c5c7e6b](https://github.com/holistics/anfra/commit/c5c7e6b)), closes [holistics/anfra-skills#12](https://github.com/holistics/anfra-skills/issues/12)\n"
+	wantClosed := []Line{{Scope: "deps", Text: "bump js-yaml"}, {Text: "design by default"}}
+	if got := changelog(closes); !slices.Equal(got, wantClosed) {
+		t.Errorf("changelog with closed issues:\n got  %+v\n want %+v", got, wantClosed)
+	}
 }
 
 func TestRenderNotes(t *testing.T) {
@@ -114,6 +122,22 @@ func TestNotesBetween(t *testing.T) {
 	}
 	if got := versions("0.12.0", "0.12.0"); len(got) != 0 {
 		t.Errorf("0.12.0 -> 0.12.0: %q, want none", got)
+	}
+	// From nothing: every release up to to, the history.
+	if got, want := versions("", "0.11.0"), []string{"0.11.0", "0.10.2", "0.10.0", "0.8.0"}; !slices.Equal(got, want) {
+		t.Errorf("history to 0.11.0: %q, want %q", got, want)
+	}
+	if n := notesBetween(changes, "", "0.12.0"); n[0].Date != "2026-10-21" || n[len(n)-1].Date != "2026-10-13" {
+		t.Errorf("dates: %q and %q, want each heading's", n[0].Date, n[len(n)-1].Date)
+	}
+
+	// Releases before 0.8.0 were tagged anfra-v: their pages are under those tags.
+	old := notesBetween(changes, "", "0.10.0")
+	if got := old[len(old)-1]; got.Version != "0.8.0" || !strings.HasSuffix(got.URL, "/releases/tag/v0.8.0") {
+		t.Errorf("0.8.0's page: %s", got.URL)
+	}
+	if got := tagOf("0.7.1"); got != "anfra-v0.7.1" {
+		t.Errorf("0.7.1's tag: %s, want anfra-v0.7.1", got)
 	}
 
 	// Each release's section is its changelog, and its page is its tag's.
