@@ -137,6 +137,12 @@ func Latest(ctx context.Context) (_ *Release, err error) {
 	if tag, err = url.PathUnescape(tag); err != nil {
 		return nil, clierr.Unreachablef(clierr.GitHub, err, "%s redirected to an invalid release tag: %v", page, err)
 	}
+	return releaseAt(ctx, tag, want)
+}
+
+// releaseAt is tag's release with this platform's asset, want, once its
+// download is there.
+func releaseAt(ctx context.Context, tag, want string) (*Release, error) {
 	asset := fmt.Sprintf("%s/%s/releases/download/%s/%s", webBase, repoSlug, url.PathEscape(tag), want)
 	head, err := noRedirect(ctx, http.MethodHead, asset)
 	if err != nil {
@@ -233,6 +239,16 @@ func canonicalVersion(v string) string {
 // If progress is non-nil, download progress is rendered to it (a single, in-place
 // updated line); pass nil for a silent download (agents/CI).
 func Apply(ctx context.Context, r *Release, progress io.Writer) error {
+	unlock, err := lockUpdate()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return replace(ctx, r, selfupdate.Options{}, progress, nil)
+}
+
+// replace downloads r's asset and puts it where opts says.
+func replace(ctx context.Context, r *Release, opts selfupdate.Options, w io.Writer, report func(read, total int64)) error {
 	resp, err := get(ctx, r.AssetURL, downloadTimeout)
 	if err != nil {
 		return clierr.Unreachablef(clierr.GitHub, err, "download %s: %v", r.Tag, err)
@@ -244,15 +260,15 @@ func Apply(ctx context.Context, r *Release, progress io.Writer) error {
 	// Progress tracks the compressed bytes actually transferred; gzip.Reader then
 	// decompresses to the real binary for the self-replace (embed stays uncompressed).
 	var src io.Reader = resp.Body
-	if progress != nil {
-		src = &progressReader{r: resp.Body, total: resp.ContentLength, w: progress}
+	if w != nil || report != nil {
+		src = &progressReader{r: resp.Body, total: resp.ContentLength, w: w, report: report}
 	}
 	gz, err := gzip.NewReader(src)
 	if err != nil {
 		return fmt.Errorf("decompress %s: %w", r.Tag, err)
 	}
 	defer gz.Close()
-	if err := selfupdate.Apply(gz, selfupdate.Options{}); err != nil {
+	if err := selfupdate.Apply(gz, opts); err != nil {
 		if rerr := selfupdate.RollbackError(err); rerr != nil {
 			return fmt.Errorf("Couldn't replace this anfra (%v), or put it back (%v). Reinstall it with `curl -fsSL https://anfra.ai/install.sh | bash`.", err, rerr) //nolint:staticcheck // ST1005: the whole message, shown as it is
 		}
@@ -270,6 +286,7 @@ func Apply(ctx context.Context, r *Release, progress io.Writer) error {
 type progressReader struct {
 	r       io.Reader
 	w       io.Writer
+	report  func(read, total int64)
 	total   int64 // -1 if the server didn't send Content-Length
 	read    int64
 	lastPct int
@@ -286,7 +303,9 @@ func (p *progressReader) Read(b []byte) (int, error) {
 	if err == io.EOF && !p.done {
 		p.done = true
 		p.render()
-		fmt.Fprintln(p.w)
+		if p.w != nil {
+			fmt.Fprintln(p.w)
+		}
 	}
 	return n, err
 }
@@ -306,11 +325,16 @@ func (p *progressReader) maybeRender() {
 }
 
 func (p *progressReader) render() {
-	if p.total > 0 {
-		fmt.Fprintf(p.w, "\r  downloading %3d%% (%s / %s)   ", p.read*100/p.total, humanBytes(p.read), humanBytes(p.total))
-		return
+	if p.report != nil {
+		p.report(p.read, p.total)
 	}
-	fmt.Fprintf(p.w, "\r  downloading %s   ", humanBytes(p.read))
+	switch {
+	case p.w == nil:
+	case p.total > 0:
+		fmt.Fprintf(p.w, "\r  downloading %3d%% (%s / %s)   ", p.read*100/p.total, humanBytes(p.read), humanBytes(p.total))
+	default:
+		fmt.Fprintf(p.w, "\r  downloading %s   ", humanBytes(p.read))
+	}
 }
 
 // humanBytes renders a byte count as a human-readable size (e.g. "117.2 MB").
