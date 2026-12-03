@@ -92,8 +92,8 @@ A publish carries the repo's AML, its Data Apps, its settings (`.anfra/config.ym
 app templates installed in it (`.anfra/templates.yml`). Anyone who may publish may change the record. Only an Admin of
 the org can publish a change to a setting, and an Admin can override one on the org. To keep a setting to
 this machine, put it in `.anfra/config.local.yml`, which is never published ([configuring
-anfra](configs.md#configlocalyml)). An org's server from before settings were published doesn't take the
-file: publish then leaves it out, and says so.
+anfra](configs.md#configlocalyml)). An org's server older than either file doesn't take it: publish
+then leaves it out and says so, and pull leaves the folder's copy alone.
 
 `anfra publish check` lists the files a publish would send, and where to, without authentication
 or config writes: the preflight, which checks more as it grows. It was `--list`, and before it

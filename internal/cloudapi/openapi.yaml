@@ -3305,6 +3305,9 @@ components:
         with_config:
           description: "Whether to list the repo's settings, .anfra/config.yml, with its other files: send true. Without it, the settings file is left out. with_view says it too."
           type: boolean
+        with_templates:
+          description: "Whether to list the install record of app templates, .anfra/templates.yml, with its other files: send true. Without it, the install record is left out."
+          type: boolean
         with_view:
           description: "Whether the client handles a view: send true, and keep the view with the revision. Without it, only someone who may read the whole repo gets an answer."
           type: boolean
@@ -4322,6 +4325,9 @@ components:
           type: array
         with_config:
           description: "Whether files hold the repo's settings, .anfra/config.yml: send true. Then a file not listed is deleted, the settings file too. Without it, .anfra/config.yml may not be listed, and the published one is kept. A view says it too."
+          type: boolean
+        with_templates:
+          description: "Whether files hold the install record of app templates, .anfra/templates.yml: send true. Then a file not listed is deleted, the install record too. Without it, .anfra/templates.yml may not be listed, and the published one is kept."
           type: boolean
       required:
         - files
@@ -6225,6 +6231,9 @@ components:
         revision:
           description: "The published revision. Opaque: show it, do not parse it."
           type: string
+        takes_templates:
+          description: Whether repos.publish and repos.list_files take with_templates, so a client that publishes .anfra/templates.yml sends it.
+          type: boolean
         views:
           description: "Always true: the server takes with_view on repos.list_files, revision on repos.get_blobs, and view on repos.publish. A server from before them leaves it out, and refuses those fields."
           type: boolean
@@ -6232,6 +6241,7 @@ components:
         - revision
         - published_at
         - limits
+        - takes_templates
         - views
         - publish
       type: object

@@ -251,7 +251,7 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	}
 	p.Step("Publishing %s to %s…", selected, org)
 	in.Base = sc.base
-	in.WithConfig = settings.supported
+	in.WithConfig, in.WithTemplates = settings.supported, settings.templates
 	if settings.views && in.Base != "" {
 		in.View = sc.view
 	}

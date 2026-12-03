@@ -109,6 +109,9 @@ type StatusOut struct {
 	//
 	// TEMPORARY: it goes once every supported server takes them.
 	Views bool `json:"views"`
+	// TakesTemplates is a server that takes WithTemplates. An older one
+	// refuses the field.
+	TakesTemplates bool `json:"takes_templates"`
 }
 
 // Limits are the server's bounds on the repo ops, which the client batches by.
@@ -178,6 +181,10 @@ type PublishIn struct {
 	// answered it: a file in it that Files lacks is deleted, and Base's files
 	// outside it are kept. Needs Base. Sent to a server that takes views.
 	View []string `json:"view,omitempty"`
+	// WithTemplates says Files hold the templates install record,
+	// .anfra/templates.yml, as WithConfig the settings. Sent to a server that
+	// says StatusOut.TakesTemplates.
+	WithTemplates bool `json:"with_templates,omitempty"`
 }
 
 // ListFilesIn names a revision of the org's repo.
@@ -188,6 +195,8 @@ type ListFilesIn struct {
 	// WithView lists the files that the caller may read, and answers the view.
 	// Sent to a server that takes views.
 	WithView bool `json:"with_view,omitempty"`
+	// WithTemplates lists the templates install record with them.
+	WithTemplates bool `json:"with_templates,omitempty"`
 }
 
 // ListFilesOut is a revision's files, as a publish carries them, by path.
