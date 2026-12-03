@@ -151,6 +151,36 @@ func TestMountRefusesMistakes(t *testing.T) {
 	mustPanic(t, "Admit and Bind", func() { apikit.Mount(newRegistry(), lib, greetRef, noBind) })
 }
 
+// Answer decides what the caller gets of the op's answer, for the caller
+// Authorize answered and the prepared input.
+func TestMountAnswer(t *testing.T) {
+	var bound []string
+	m := mounting(&bound)
+	m.Answer = apikit.AnswerWith(func(_ context.Context, caller string, in greetIn, out greetOut) (greetOut, error) {
+		if caller == "carl (greeting Zed)" {
+			return greetOut{}, notAllow
+		}
+		out.Tags = append(out.Tags, "for "+caller+", of "+in.Name)
+		return out, nil
+	})
+	reg := newRegistry()
+	apikit.Mount(reg, library(), greetRef, m)
+	o, _ := reg.Lookup("core.greet")
+	out, err := o.Invoke(context.Background(), runtime(), request{user: "ann"}, []byte(`{"name":" Zed "}`))
+	if err != nil || strings.Join(out.(greetOut).Tags, ",") != "for ann (greeting Zed), of Zed" {
+		t.Errorf("got %v, %v: want the answer as Answer made it", out, err)
+	}
+	if _, err := o.Invoke(context.Background(), runtime(), request{user: "carl"}, []byte(`{"name":"Zed"}`)); code(err) != "not_allowed" {
+		t.Errorf("Answer refusing: got %v", err)
+	}
+
+	// An Answer of another type than the op's output is refused at startup.
+	m.Answer = apikit.AnswerWith(func(_ context.Context, _ string, _ greetIn, out string) (string, error) { return out, nil })
+	mustPanic(t, "Answer gives string, not the op's apikit_test.greetOut", func() {
+		apikit.Mount(newRegistry(), library(), greetRef, m)
+	})
+}
+
 // An untyped ref mounts any op; a library checks the refs it exports.
 func TestRefs(t *testing.T) {
 	lib := library()
