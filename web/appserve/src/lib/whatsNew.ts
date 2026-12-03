@@ -114,6 +114,13 @@ export function useWhatsNew (version: Ref<server.Version | undefined>) {
     showAll: (): void => { scope.value = 'all'; },
     retry: (): void => { void loadHistory(); },
     dismissCard: (): void => { if (card.value) dismissed.value = cardKey(card.value); },
+    /**
+     * An update from this page replaced from with to: the card closes up into what it brought at
+     * once, as the restarted server, which recorded it, says on its next status.
+     */
+    updated: (from: string, to: string): void => {
+      if (releaseStatus.value) releaseStatus.value = { running: to, changelogUrl: releaseStatus.value.changelogUrl, updated: { from, to } };
+    },
   };
 }
 
