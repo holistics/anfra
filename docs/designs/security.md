@@ -17,6 +17,7 @@ A server on `127.0.0.1` is still reachable from any page the operator opens. `gu
 
 - **DNS rebinding.** A page whose host name resolves to `127.0.0.1` would otherwise read answers as if same-origin. The guard refuses any `Host` other than the address the server listens on or a loopback name. When it listens on every interface (`0.0.0.0`, `::`), any host name may legitimately reach it, so the check is off: that is the warned choice above.
 - **Cross-origin writes.** A request that can change anything (any method but `GET`, `HEAD` and `OPTIONS`) must pass Go's `http.CrossOriginProtection`.
+- **Replacing the binary.** The page's update of anfra (`POST /appserve/update`) runs only while serve listens on loopback with no `ANFRA_SITE_URL`, behind the checks above, installs only a release newer than the one running, and keeps it only once it runs ([release.md](release.md#updates)).
 - **Form posts.** A body must be `application/json`. A form can only send what needs no CORS preflight, and the server grants none: it sets no CORS headers, so other origins cannot read its answers either. The one exception is an MCP session's `DELETE`, which has no body.
 
 Tracing follows the same line: a caller's `traceparent` is continued only when the server listens on loopback, where callers are the operator's own CLI. Otherwise it is kept as a link, so a caller cannot choose anfra's trace ids or sampling (`TrustTraceparent` in `shared/httpkit`).
