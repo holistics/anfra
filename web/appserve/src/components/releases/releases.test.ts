@@ -7,11 +7,13 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip';
 import SidebarPanel from '@/components/shell/SidebarPanel.vue';
 import type { Card } from '@/lib/releaseNotes';
+import type { UpdateState } from '@/lib/update';
 import type { Release } from '@/lib/server';
 import { mount as mountBare, unmountAll } from '@/test/mount';
 import ReleaseCard from './ReleaseCard.vue';
 import ReleaseNotesDialog from './ReleaseNotesDialog.vue';
 import ReleaseView from './ReleaseView.vue';
+import UpdateButton from './UpdateButton.vue';
 
 afterEach(unmountAll);
 
@@ -255,5 +257,99 @@ describe('ReleaseNotesDialog', () => {
     expect(error.getAttribute('role')).toBe('alert');
     error.querySelector<HTMLButtonElement>('[data-testid="release-retry"]')!.click();
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe('UpdateButton', () => {
+  // The newest: the label that leaves stays a frame while the next one arrives.
+  const label = () => [...document.querySelectorAll('[data-testid="update-label"]')].at(-1)!.textContent;
+
+  it('names the version, runs the update when pressed, and offers the other ways under its chevron', async () => {
+    const onUpdate = vi.fn();
+    const onCopy = vi.fn();
+    const { host } = await mount(UpdateButton, { state: { phase: 'idle', progress: 0 }, version: '0.24.0', onUpdate, onCopy });
+    expect(label()).toBe('Update to v0.24.0');
+    host.querySelector<HTMLButtonElement>('[data-testid="update-main"]')!.click();
+    expect(onUpdate).toHaveBeenCalledOnce();
+    const more = host.querySelector<HTMLButtonElement>('[data-testid="update-more"]')!;
+    expect(more.getAttribute('aria-label')).toBe('More ways to update');
+    more.click();
+    await settle();
+    const items = [...document.querySelectorAll('[data-testid="update-options"] [role="menuitem"]')];
+    expect(items.map((i) => i.textContent!.trim())).toEqual(['Copy update prompt', 'Copy terminal command']);
+    (items[1] as HTMLElement).click();
+    await settle();
+    expect(onCopy).toHaveBeenCalledWith('command');
+  });
+
+  it('becomes the progress, can\'t be pressed again, and folds its chevron away while it runs', async () => {
+    const state = ref<UpdateState>({ phase: 'downloading', progress: 0.46 });
+    const onUpdate = vi.fn();
+    const { host } = await mountBare(TooltipProvider, {}, () => h(UpdateButton, { state: state.value, version: '0.24.0', onUpdate }));
+    await settle();
+    const group = host.querySelector('[data-testid="update-button"]')!;
+    expect(label()).toBe('Downloading 46%');
+    expect(group.hasAttribute('data-busy')).toBe(true);
+    expect(host.querySelector('[data-testid="update-more"]')!.hasAttribute('inert')).toBe(true);
+    host.querySelector<HTMLButtonElement>('[data-testid="update-main"]')!.click();
+    expect(onUpdate).not.toHaveBeenCalled();
+    // Each phase is announced, never each percent: in the live region, and in the button's name.
+    expect(host.querySelector('[role="status"]')!.textContent).toBe('Downloading the update');
+    expect(host.querySelector('[data-testid="update-main"]')!.getAttribute('aria-label')).toBe('Downloading the update');
+    state.value = { phase: 'checking', progress: 1 };
+    await settle();
+    expect(label()).toBe('Checking');
+    // A turning glyph after the label, in a box of one width, so the label never shifts.
+    const glyph = () => [...document.querySelectorAll('[data-testid="update-glyph"]')].at(-1)!;
+    expect(glyph().className).toContain('w-4');
+    const first = glyph().textContent;
+    expect(first).toMatch(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]$/);
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    expect(glyph().textContent).not.toBe(first);
+    expect(host.querySelector('[role="status"]')!.textContent).toBe('Checking the update');
+    expect(group.hasAttribute('data-busy')).toBe(true);
+    state.value = { phase: 'restarting', progress: 1 };
+    await settle();
+    expect(label()).toBe('Restarting…');
+    expect(host.querySelector('[role="status"]')!.textContent).toBe('Restarting anfra');
+    state.value = { phase: 'failed', progress: 0 };
+    await settle();
+    expect(label()).toBe('Try again');
+    expect(group.hasAttribute('data-busy')).toBe(false);
+  });
+
+  it('sits in the card above See what\'s new, and hides the card\'s × while it runs', async () => {
+    const state = ref<UpdateState>({ phase: 'idle', progress: 0 });
+    const { host } = await mountBare(TooltipProvider, {}, () => h(ReleaseCard, {
+      card: { kind: 'update', from: '0.21.0', to: '0.24.0' }, update: state.value,
+    }));
+    const order = [...host.querySelectorAll('[data-testid="update-button"], [data-testid="release-card-open"]')].map((e) => e.getAttribute('data-testid'));
+    expect(order).toEqual(['update-button', 'release-card-open']);
+    expect(host.querySelector('[data-testid="release-card-dismiss"]')).not.toBeNull();
+    state.value = { phase: 'starting', progress: 0 };
+    await settle();
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    expect(host.querySelector('[data-testid="release-card-dismiss"]')).toBeNull();
+  });
+
+  it('draws its menu in place in the sidebar\'s peek, so picking an item doesn\'t close the peek', async () => {
+    const { host } = await mount(UpdateButton, { state: { phase: 'idle', progress: 0 }, version: '0.24.0', inPeek: true });
+    host.querySelector<HTMLButtonElement>('[data-testid="update-more"]')!.click();
+    await settle();
+    expect(host.querySelector('[data-testid="update-options"]')).not.toBeNull();
+    expect(document.body.style.pointerEvents).not.toBe('none');
+  });
+
+  it('sits in the notes header while the reader is behind', async () => {
+    await mount(ReleaseNotesDialog, {
+      open: true,
+      selected: '0.24.0',
+      releases: [release('0.24.0', '2026-12-02')],
+      scope: 'new',
+      status: 'ready',
+      update: { state: { phase: 'idle', progress: 0 }, version: '0.24.0' },
+    });
+    await settle();
+    expect(document.querySelector('[data-testid="release-notes"] header [data-testid="update-button"]')).not.toBeNull();
   });
 });

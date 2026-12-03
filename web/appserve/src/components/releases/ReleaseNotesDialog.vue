@@ -8,17 +8,20 @@ import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Toaster } from '@/components/ui/sonner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { flipBox } from '@/lib/flipBox';
 import {
   CHANGELOG_URL, formatDate, timeline, versionLabel,
 } from '@/lib/releaseNotes';
 import type { Release } from '@/lib/server';
+import { NOTES_TOASTER, type UpdateCopy, type UpdateState } from '@/lib/update';
 import type { NotesScope, NotesStatus } from '@/lib/whatsNew';
 import ReleaseView from './ReleaseView.vue';
 import TimelineMarker from './TimelineMarker.vue';
 import { sidebarMenuSubButton } from '@/components/shell/sidebar-menu';
 import { cn } from '@/lib/utils';
+import UpdateButton from './UpdateButton.vue';
 
 const props = withDefaults(defineProps<{
   /** Newest first: the rail and the arrow keys follow this order. */
@@ -26,13 +29,19 @@ const props = withDefaults(defineProps<{
   scope: NotesScope;
   status: NotesStatus;
   isUnread?: (version: string) => boolean;
-}>(), { isUnread: () => false });
+  /** A newer release, with its update's run, when this page can run it. */
+  update?: { state: UpdateState, version: string };
+  /** The theme in effect, which its toasts follow. */
+  theme?: 'light' | 'dark';
+}>(), { isUnread: () => false, update: undefined, theme: 'light' });
 
 const open = defineModel<boolean>('open', { default: false });
 const selected = defineModel<string>('selected', { default: '' });
 const emit = defineEmits<{
   retry: [];
   showAll: [];
+  update: [];
+  copy: [what: UpdateCopy];
   /** Closed with whatever opened it gone, so the page places the focus. */
   focusLost: [];
 }>();
@@ -135,6 +144,9 @@ watch([single, () => props.status], () => {
   first = undefined;
 }, { flush: 'post' });
 
+// A width can't animate from auto, so the fold starts from the one it has.
+const holdWidth = (el: Element): void => { (el as HTMLElement).style.setProperty('--held-width', `${(el as HTMLElement).offsetWidth}px`); };
+
 // The sidebar's row, without its nudge onto the tree's line: the rail draws its own.
 const ROW = cn(sidebarMenuSubButton, 'translate-x-0 text-left');
 // x = 15px centres the 2px line on the marker's dot: the rail's 8px, then 7px into the marker.
@@ -166,6 +178,9 @@ const LOADING_RAIL = [['w-1/2', 'w-2/3'], ['w-3/4']];
           <Button v-else variant="ghost" as="a" :href="CHANGELOG_URL" target="_blank" rel="noreferrer" data-testid="changelog-link">
             Changelog <ArrowUpRightIcon aria-hidden="true" />
           </Button>
+          <Transition name="header-update" @before-leave="holdWidth">
+            <UpdateButton v-if="update" :state="update.state" :version="update.version" @update="emit('update')" @copy="emit('copy', $event)" />
+          </Transition>
           <Tooltip ignore-non-keyboard-focus>
             <TooltipTrigger as-child>
               <DialogClose as-child>
@@ -269,11 +284,29 @@ const LOADING_RAIL = [['w-1/2', 'w-2/3'], ['w-3/4']];
           </div>
         </div>
       </div>
+      <!-- The dialog is modal: a toast of the page's would be out of reach behind it. Its transform
+           makes the dialog the toaster's frame, so the toasts sit at the notes' corner. -->
+      <Toaster :id="NOTES_TOASTER" position="bottom-right" :offset="16" :theme="theme" />
     </DialogContent>
   </Dialog>
 </template>
 
 <style scoped>
+/* A width can't fold from auto: it starts from the one held as it leaves, so the header's buttons
+   close up rather than jump. */
+.header-update-leave-from {
+  width: var(--held-width);
+}
+.header-update-leave-active {
+  overflow: hidden;
+  transition: width var(--anfra-t-ui) var(--anfra-ease-out), opacity var(--anfra-t-hover) var(--anfra-ease-out), margin var(--anfra-t-ui) var(--anfra-ease-out);
+}
+.header-update-leave-to {
+  width: 0;
+  margin-left: -4px;
+  opacity: 0;
+}
+
 /* The outgoing release leaves at once, so the two never stack in the pane. */
 .pane-enter-active {
   transition: opacity var(--anfra-t-hover) var(--anfra-ease-out), translate var(--anfra-t-hover) var(--anfra-ease-out);
@@ -284,8 +317,5 @@ const LOADING_RAIL = [['w-1/2', 'w-2/3'], ['w-3/4']];
 }
 .pane-leave-active {
   display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .pane-enter-from { translate: none; }
 }
 </style>
