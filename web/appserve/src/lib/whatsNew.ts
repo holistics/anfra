@@ -20,6 +20,9 @@ export function useWhatsNew (version: Ref<server.Version | undefined>) {
   const open = ref(false);
   const scope = ref<NotesScope>('new');
   const selected = ref('');
+  // The version an update from this page installed: its card says so even when its notes were read
+  // while waiting to update.
+  const updatedTo = ref<string>();
 
   const running = computed(() => version.value?.current);
   const range = computed(() => (running.value ? newRange(running.value, version.value?.latest, reading.value.previous) : undefined));
@@ -48,7 +51,8 @@ export function useWhatsNew (version: Ref<server.Version | undefined>) {
 
   const card = computed<Card | undefined>(() => {
     if (!running.value) return undefined;
-    const shown = cardFor(running.value, version.value?.latest, reading.value);
+    const shown = cardFor(running.value, version.value?.latest, reading.value)
+      ?? (updatedTo.value === running.value ? { kind: 'updated' as const, version: running.value } : undefined);
     return shown && cardKey(shown) !== dismissed.value ? shown : undefined;
   });
   const hasUnread = computed(() => !!range.value && versionsIn(range.value, history.value).some(isUnread));
@@ -85,9 +89,11 @@ export function useWhatsNew (version: Ref<server.Version | undefined>) {
   // A server back on another version has another history, and another place in it.
   watch(running, (now, before) => {
     if (!before || now === before) return;
+    void loadReading();
+    // An update from this page went to a release the history already holds: open notes stay as they are.
+    if (now === updatedTo.value) return;
     history.value = [];
     status.value = 'idle';
-    void loadReading();
     if (open.value) void loadHistory();
   });
   void loadReading();
@@ -114,6 +120,14 @@ export function useWhatsNew (version: Ref<server.Version | undefined>) {
     showAll: (): void => { scope.value = 'all'; },
     retry: (): void => { void loadHistory(); },
     dismissCard: (): void => { if (card.value) dismissed.value = cardKey(card.value); },
+    /**
+     * An update from this page replaced previous with version: the card closes up into what it
+     * brought, as the restarted server, which recorded it, will say too.
+     */
+    updated: (previous: string, to: string): void => {
+      reading.value = { ...reading.value, previous };
+      updatedTo.value = to;
+    },
   };
 }
 
