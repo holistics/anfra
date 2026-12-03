@@ -237,6 +237,17 @@ func TestAMountedRunStreams(t *testing.T) {
 	}
 }
 
+// A run's events and pages pass through as they are, so Answer on an op that
+// runs is refused at startup.
+func TestAnsweringARunIsRefused(t *testing.T) {
+	var bound []string
+	m := untyped(&bound)
+	m.Answer = apikit.AnswerWith(func(_ context.Context, _ string, _ any, out countRun) (countRun, error) { return out, nil })
+	mustPanic(t, "runs, and a run's events and pages can't go through Answer", func() {
+		apikit.Mount(newRegistry(), countLibrary(), apikit.Untyped("core.count"), m)
+	})
+}
+
 // countLibrary is a library registry holding core.count.
 func countLibrary() *apikit.Registry[team, team] {
 	lib := apikit.NewRegistry(apikit.RegistryConfig[team, team]{Namespace: libNS})

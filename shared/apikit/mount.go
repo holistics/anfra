@@ -37,7 +37,8 @@ func CheckRef[Call, In any](set OpSet[Call], ref OpRef[In]) error {
 //
 // A call runs Admit; then the op's decoding and preparation (Def.Prepare);
 // then Authorize, on the prepared input; then Bind, with the caller Authorize
-// answered; then the mounted op, on the same input, decoded once. A run it
+// answered; then the mounted op, on the same input, decoded once; then Answer,
+// on its answer. A run it
 // returns is the host's: submitted to the host's registry's executor, for the
 // host's caller.
 type Mounting[Call, Caller, BoundCall, In any] struct {
@@ -52,6 +53,32 @@ type Mounting[Call, Caller, BoundCall, In any] struct {
 	// Bind builds what the mounted op is called with, for this caller.
 	// Required.
 	Bind func(ctx context.Context, caller Caller) (BoundCall, error)
+	// Answer is what the caller gets of the op's own answer, such as that
+	// answer with what the caller may not see left out (AnswerWith). Nil: the
+	// op's answer as it is. Only for an op that answers once: a run's events
+	// and pages pass through as they are, so Mount refuses Answer on an op
+	// that runs.
+	Answer *Answer[Caller, In]
+}
+
+// Answer is a host's answer to a mounted op's caller, made from the op's own
+// answer (Mounting.Answer). AnswerWith makes one.
+type Answer[Caller, In any] struct {
+	out reflect.Type
+	fn  func(ctx context.Context, caller Caller, in In, out any) (any, error)
+}
+
+// AnswerWith is the answer fn gives: from the op's answer, of the op's output
+// type Out, another of the same type, or an error. fn gets the caller
+// Authorize answered and the prepared input. Mount refuses it, at startup, on
+// an op whose output isn't Out.
+func AnswerWith[Caller, In, Out any](fn func(ctx context.Context, caller Caller, in In, out Out) (Out, error)) *Answer[Caller, In] {
+	return &Answer[Caller, In]{
+		out: reflect.TypeFor[Out](),
+		fn: func(ctx context.Context, caller Caller, in In, out any) (any, error) {
+			return fn(ctx, caller, in, out.(Out)) // Out is the op's output: Mount checked it
+		},
+	}
 }
 
 // MountOption amends a mounted op's declaration for the host serving it: never
@@ -93,6 +120,10 @@ func Mount[Call, Caller, BoundCall, In any](into *Registry[Call, Caller], from O
 		panic(err.Error())
 	case m.Admit == nil || m.Bind == nil:
 		panic(fmt.Sprintf("op %q: a mounting needs Admit and Bind", ref.Name))
+	case m.Answer != nil && inner.EventTypes() != nil:
+		panic(fmt.Sprintf("op %q: runs, and a run's events and pages can't go through Answer", ref.Name))
+	case m.Answer != nil && m.Answer.out != inner.OutType():
+		panic(fmt.Sprintf("op %q: Answer gives %v, not the op's %v", ref.Name, m.Answer.out, inner.OutType()))
 	}
 	meta := inner.Meta()
 	for _, opt := range opts {
@@ -195,7 +226,11 @@ func (o *mounted[Call, Caller, BoundCall, In]) invoke(ctx context.Context, rt *R
 	if o.meta.Timeout != 0 {
 		ctx = withHostTimeout(ctx, o.meta.Timeout)
 	}
-	return o.inner.invokePrepared(ctx, rt, bound, in, emit)
+	out, err := o.inner.invokePrepared(ctx, rt, bound, in, emit)
+	if err != nil || o.m.Answer == nil {
+		return out, err
+	}
+	return o.m.Answer.fn(ctx, caller, in.(In), out)
 }
 
 type hostTimeoutKey struct{}
