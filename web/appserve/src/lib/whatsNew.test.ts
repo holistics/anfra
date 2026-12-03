@@ -121,6 +121,35 @@ describe('useWhatsNew', () => {
     expect(start({ current: '0.24.0' }).card.value).toBeUndefined();
   });
 
+  it('closes the update card up into what an update from this page installed, read or not', async () => {
+    reading = { read: ['0.24.0', '0.23.1'] };
+    const version = ref<Version>({ current: '0.21.0', latest: '0.24.0' });
+    const news = effectScope().run(() => useWhatsNew(version))!;
+    await settle();
+    expect(news.card.value?.kind).toBe('update');
+    news.updated('0.21.0', '0.24.0');
+    version.value = { current: '0.24.0' };
+    await settle();
+    expect(news.card.value).toEqual({ kind: 'updated', version: '0.24.0' });
+    news.openNew();
+    await settle();
+    expect(news.card.value).toBeUndefined();
+  });
+
+  it('keeps open notes as they are when an update from this page lands on a release they hold', async () => {
+    const version = ref<Version>({ current: '0.21.0', latest: '0.24.0' });
+    const news = effectScope().run(() => useWhatsNew(version))!;
+    await settle();
+    news.openNew();
+    await settle();
+    const requests = (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter(([path]) => path === '/appserve/releases').length;
+    news.updated('0.21.0', '0.24.0');
+    version.value = { current: '0.24.0' };
+    await settle();
+    expect(news.status.value).toBe('ready');
+    expect((fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter(([path]) => path === '/appserve/releases')).toHaveLength(requests);
+  });
+
   it('still says what an update brought when the history is out of reach, and fails the notes', async () => {
     releasesFail = true;
     reading = { previous: '0.21.0', read: [] };
