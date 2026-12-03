@@ -47,7 +47,32 @@ func TestTemplateReports(t *testing.T) {
 		t.Errorf("an unreadable record: %+v", got)
 	}
 
+	if got := templateReports(dir, []string{"models"}); len(got) != 0 {
+		t.Errorf("an unreadable record, with a glob that doesn't select it: %+v", got)
+	}
+
 	if got := templateReports(t.TempDir(), nil); len(got) != 0 {
 		t.Errorf("no record: %+v", got)
+	}
+}
+
+// A pull brings the record but never a file a publish doesn't carry, such as a
+// template's data, so a teammate's missing copy of it is no warning.
+func TestTemplateReportsSkipUnpublishedFiles(t *testing.T) {
+	dir := t.TempDir()
+	r := templates.Record{Installs: map[string]templates.Install{
+		"apps/acme/cohorts": {Template: "acme/cohorts", Version: "1.0.0", Commit: "abc1234",
+			Parts: templates.Parts{Apps: []string{"cohorts.html"}, Modeling: true, Data: true},
+			Files: map[string]string{
+				"apps/acme/cohorts/cohorts.html": templates.Hash(nil),
+				"example-data/ecommerce.duckdb":  templates.Hash(nil),
+			}},
+	}}
+	if err := templates.Write(dir, r); err != nil {
+		t.Fatal(err)
+	}
+	reports := templateReports(dir, nil)
+	if len(reports) != 1 || !strings.Contains(reports[0].Message, "apps/acme/cohorts/cohorts.html") {
+		t.Errorf("reports %+v, want only the missing app", reports)
 	}
 }
