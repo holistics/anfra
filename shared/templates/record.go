@@ -101,8 +101,10 @@ func Parse(content []byte) (Record, error) {
 }
 
 // Format is r as the record's file holds it. Installs, mappings and files
-// are in order of name, whatever order they were added in, so two members'
-// installs land apart in the file and anfra pull merges them cleanly.
+// are in order of name, whatever order they were added in, so each install
+// has one place in the file. Two members' installs merge cleanly in anfra pull
+// when another install sits between them; ones that sort side by side, or two
+// members each creating the file, conflict as any text edits at one spot do.
 func (r Record) Format() []byte {
 	var b bytes.Buffer
 	enc := yaml.NewEncoder(&b)

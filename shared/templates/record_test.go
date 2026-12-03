@@ -88,7 +88,7 @@ func TestRecordRoundTrips(t *testing.T) {
 }
 
 // Writing orders installs, mappings and files by name, whatever order they
-// were added in, so two members' installs land apart and merge cleanly.
+// were added in, so each install has one place in the file.
 func TestFormatOrdersByName(t *testing.T) {
 	r := templates.Record{Installs: map[string]templates.Install{}}
 	for _, folder := range []string{"apps/b", "apps/a", "apps/c"} {
