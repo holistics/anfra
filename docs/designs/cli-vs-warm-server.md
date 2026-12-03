@@ -33,7 +33,7 @@ The server may run another anfra version than the CLI: see [Version mismatch](#v
 
 ### CLI-only commands
 
-These are Cobra commands in `cmd/anfra`, not core commands: they are in no registry, and no door serves them ([philosophy.md](philosophy.md#what-core-is)). They act on this machine or its user (the binary, the repo's files, the agents' config, the user's credentials), which a server must never do for its callers.
+These are Cobra commands in `cmd/anfra`, not core commands: they are in no registry, and no door serves them ([philosophy.md](philosophy.md#what-core-is)). They act on this machine or its user (the binary, the repo's files, the agents' config, the user's credentials), which a server must never do for its callers. The one exception is `anfra serve`'s own page updating anfra, which is a route of serve's, not an op ([release.md](release.md#updates)).
 
 A CLI-only command can still run a core command, through `invoke`, and that call is forwarded like any other: `publish` validates the repo first (`validateHere` in `cmd/anfra/publish.go`), on the warm server when there is one.
 
