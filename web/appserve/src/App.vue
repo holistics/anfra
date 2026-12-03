@@ -9,6 +9,7 @@ import { useStorage } from '@vueuse/core';
 import CommandPalette, { type PaletteEntry } from '@/components/apps/CommandPalette.vue';
 import DataAppFrame from '@/components/apps/DataAppFrame.vue';
 import PluginPanel from '@/components/apps/PluginPanel.vue';
+import ReleaseNotesDialog from '@/components/releases/ReleaseNotesDialog.vue';
 import {
   AppHeader, AppSidebar, EmptyState, InlineCode, Scrim, SidebarPanel, SidebarPeek, SidebarResizer,
 } from '@/components/shell';
@@ -31,6 +32,7 @@ import {
   isSidebarKey, keptOpen, keptWidth, SIDEBAR_SHORTCUT,
 } from '@/lib/sidebar';
 import { useTheme } from '@/lib/theme';
+import { useWhatsNew } from '@/lib/whatsNew';
 
 const entries = ref<CatalogEntry[]>([]);
 const loaded = ref(false);
@@ -56,6 +58,13 @@ const datasets = ref<Record<string, DatasetDescriptor>>();
 const frameError = ref<string>();
 // The anfra serving, and a newer release when the server knows of one.
 const version = ref<server.Version>();
+const whatsNew = useWhatsNew(version);
+// Closed with its opener gone: the notes are always under the help menu, in the sidebar that shows,
+// and with the sidebar collapsed, behind its toggle.
+function focusHelpMenu (): void {
+  const buttons = document.querySelectorAll<HTMLElement>('[data-help-menu], [data-testid="sidebar-toggle"]');
+  [...buttons].find((b) => !b.closest('[inert]'))?.focus();
+}
 
 async function checkHealth (): Promise<void> {
   const was = health.value;
@@ -333,6 +342,8 @@ function runPaletteEntry (id: string): void {
 }
 
 function onKeydown (event: KeyboardEvent): void {
+  // The notes are modal: the shell's shortcuts wait until they close.
+  if (whatsNew.open.value) return;
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     paletteOpen.value = !paletteOpen.value;
@@ -376,6 +387,10 @@ const sidebarPanel = computed(() => ({
   onOpenPalette: () => { paletteOpen.value = true; },
   onSetTheme: setTheme,
   onRetry: retryCatalog,
+  card: whatsNew.card.value,
+  unread: whatsNew.hasUnread.value,
+  onOpenNotes: whatsNew.openNew,
+  onDismissCard: whatsNew.dismissCard,
 }));
 
 function onPopState (): void {
@@ -537,6 +552,17 @@ onBeforeUnmount(() => {
         </div>
       </main>
       <CommandPalette v-model:open="paletteOpen" :entries="paletteEntries" @run="runPaletteEntry" />
+      <ReleaseNotesDialog
+        v-model:open="whatsNew.open.value"
+        v-model:selected="whatsNew.selected.value"
+        :releases="whatsNew.list.value"
+        :scope="whatsNew.scope.value"
+        :status="whatsNew.status.value"
+        :is-unread="whatsNew.isUnread"
+        @retry="whatsNew.retry"
+        @show-all="whatsNew.showAll"
+        @focus-lost="focusHelpMenu"
+      />
     </div>
   </TooltipProvider>
 </template>
