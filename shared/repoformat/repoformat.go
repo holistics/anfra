@@ -24,10 +24,15 @@ const AppsDir = "apps"
 // under a dot folder that a publish carries (shared/repoconfig).
 const ConfigFile = ".anfra/config.yml"
 
+// TemplatesFile is the repo's install record of app templates, relative to its
+// root (shared/templates): published like ConfigFile, but not settings, so
+// anyone who may publish may change it.
+const TemplatesFile = ".anfra/templates.yml"
+
 // Publishable reports whether a file is part of an anfra repo, so a publish
-// carries it: its AML (*.aml), its Data Apps (everything under AppsDir), and
-// its settings (ConfigFile). path is slash-separated and relative to the repo
-// root.
+// carries it: its AML (*.aml), its Data Apps (everything under AppsDir), its
+// settings (ConfigFile), and its install record (TemplatesFile). path is
+// slash-separated and relative to the repo root.
 //
 // A publish carries the repo, not the folder it is in: what the server uses,
 // chosen by the repo's format, the same on every machine, with or without git.
@@ -35,16 +40,16 @@ const ConfigFile = ".anfra/config.yml"
 // nothing depends on .gitignore, which says what belongs in version control, a
 // different question (PUBLISH.md §What gets published). Within the repo, never:
 //
-//   - a path with a part starting with ".", but ConfigFile: git's own files,
-//     the rest of the repo's config (.anfra/, whose data_sources.yml holds
-//     credentials, and config.local.yml a member's own settings), editors'
-//     and tools' state;
+//   - a path with a part starting with ".", but ConfigFile and TemplatesFile:
+//     git's own files, the rest of the repo's config (.anfra/, whose
+//     data_sources.yml holds credentials, and config.local.yml a member's own
+//     settings), editors' and tools' state;
 //   - a path through node_modules: a Data App's installed dependencies.
 //
 // The CLI selects with it, and a server refuses what it does not allow, so
 // neither a modified client nor a mistake in one can publish anything else.
 func Publishable(path string) bool {
-	if path == ConfigFile {
+	if path == ConfigFile || path == TemplatesFile {
 		return true
 	}
 	parts := strings.Split(path, "/")
