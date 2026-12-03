@@ -26,6 +26,15 @@ var (
 	eventServeRunNotRecorded = logkit.DefineEvent("serve.run_not_recorded",
 		"anfra serve couldn't record the version it runs, so its pages can't tell what an update replaced.",
 		"version", "error")
+	eventServeUpdating = logkit.DefineEvent("serve.updating",
+		"anfra serve's page started an update of anfra.",
+		"from", "to")
+	eventServeUpdateFailed = logkit.DefineEvent("serve.update_failed",
+		"An update from anfra serve's page failed; its error says whether the binary was put back.",
+		"to", "error")
+	eventServeRestarting = logkit.DefineEvent("serve.restarting",
+		"anfra serve is restarting on the anfra an update installed.",
+		"exe")
 	eventServeQueryCacheUnavailable = logkit.DefineEvent("serve.query_cache_unavailable",
 		"anfra serve couldn't open the query cache's store at startup, so queries run without the cache.",
 		"store", "error", "hint")
