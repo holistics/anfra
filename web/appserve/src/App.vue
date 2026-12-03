@@ -13,6 +13,7 @@ import ReleaseNotesDialog from '@/components/releases/ReleaseNotesDialog.vue';
 import {
   AppHeader, AppSidebar, EmptyState, InlineCode, Scrim, SidebarPanel, SidebarPeek, SidebarResizer,
 } from '@/components/shell';
+import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type {
   DatasetDescriptor, Rendering, ThemeInput, User,
@@ -32,6 +33,7 @@ import {
   isSidebarKey, keptOpen, keptWidth, SIDEBAR_SHORTCUT,
 } from '@/lib/sidebar';
 import { useTheme } from '@/lib/theme';
+import { useUpdate, type UpdateCopy } from '@/lib/update';
 import { useWhatsNew } from '@/lib/whatsNew';
 
 const entries = ref<CatalogEntry[]>([]);
@@ -59,6 +61,27 @@ const frameError = ref<string>();
 // The anfra serving, and a newer release when the server knows of one.
 const version = ref<server.Version>();
 const whatsNew = useWhatsNew(version);
+const canUpdate = ref(false);
+// The card waits for the context, which says whether it offers the update: otherwise the button
+// could fold into a card already shown.
+const contextLoaded = ref(false);
+const updating = useUpdate({
+  notesOpen: whatsNew.open,
+  // Set at once, so the card closes up from "Updated" in the same render; the check then fills in
+  // the rest.
+  onUpdated: (from, to) => {
+    version.value = { current: to };
+    whatsNew.updated(from, to);
+    void loadVersion();
+  },
+});
+const runnable = computed(() => (canUpdate.value && version.value?.latest ? version.value.latest : undefined));
+function startUpdate (): void {
+  if (version.value && runnable.value) void updating.start(version.value.current, runnable.value);
+}
+function copyUpdate (what: UpdateCopy): void {
+  if (runnable.value) void updating.copy(what, runnable.value);
+}
 // Closed with its opener gone: the notes are always under the help menu, in the sidebar that shows,
 // and with the sidebar collapsed, behind its toggle.
 function focusHelpMenu (): void {
@@ -73,7 +96,13 @@ async function checkHealth (): Promise<void> {
   if (was === 'unreachable' && health.value !== 'unreachable') {
     void refreshAll();
     void loadVersion();
+    return;
   }
+  // An update from another page restarts serve without an outage: its requests wait rather than
+  // fail. The version, read from the server's cached check, says so.
+  const before = version.value?.current;
+  await loadVersion();
+  if (before && version.value && version.value.current !== before) void refreshAll();
 }
 
 async function loadVersion (): Promise<void> {
@@ -106,8 +135,11 @@ async function loadContext (): Promise<void> {
     allowOrigins.value = ctx.allowOrigins;
     plugins.value = ctx.plugins;
     appLogs.value = ctx.appLogs;
+    canUpdate.value = ctx.canUpdate;
     contextProblems.value = ctx.problems;
-  } catch { /* the status says why */ }
+  } catch { /* the status says why */ } finally {
+    contextLoaded.value = true;
+  }
 }
 
 async function refreshAll (): Promise<void> {
@@ -387,10 +419,13 @@ const sidebarPanel = computed(() => ({
   onOpenPalette: () => { paletteOpen.value = true; },
   onSetTheme: setTheme,
   onRetry: retryCatalog,
-  card: whatsNew.card.value,
+  card: contextLoaded.value ? whatsNew.card.value : undefined,
   unread: whatsNew.hasUnread.value,
   onOpenNotes: whatsNew.openNew,
   onDismissCard: whatsNew.dismissCard,
+  update: runnable.value ? updating.state.value : undefined,
+  onUpdate: startUpdate,
+  onCopy: copyUpdate,
 }));
 
 function onPopState (): void {
@@ -559,10 +594,16 @@ onBeforeUnmount(() => {
         :scope="whatsNew.scope.value"
         :status="whatsNew.status.value"
         :is-unread="whatsNew.isUnread"
+        :update="runnable ? { state: updating.state.value, version: runnable } : undefined"
+        :theme="theme"
+        @update="startUpdate"
+        @copy="copyUpdate"
         @retry="whatsNew.retry"
         @show-all="whatsNew.showAll"
         @focus-lost="focusHelpMenu"
       />
     </div>
+    <!-- Outside the grid: the toaster's own element would be a row of it, and take half the height. -->
+    <Toaster position="bottom-right" :theme="theme" />
   </TooltipProvider>
 </template>

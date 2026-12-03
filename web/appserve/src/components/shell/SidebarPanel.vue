@@ -11,6 +11,7 @@ import { nextTick, ref } from 'vue';
 import ReleaseCard from '@/components/releases/ReleaseCard.vue';
 import type { CatalogEntry } from '@/lib/catalog';
 import type { Card } from '@/lib/releaseNotes';
+import type { UpdateCopy, UpdateState } from '@/lib/update';
 import type * as server from '@/lib/server';
 import { IS_MAC } from '@/lib/shortcut';
 import type { ThemeChoice } from '@/lib/theme';
@@ -37,7 +38,9 @@ withDefaults(defineProps<{
   shown?: boolean;
   card?: Card;
   unread?: boolean;
-}>(), { shown: true, unread: false });
+  /** The update's run, when this page can run it. */
+  update?: UpdateState;
+}>(), { shown: true, unread: false, update: undefined });
 
 const emit = defineEmits<{
   select: [path: string];
@@ -47,6 +50,8 @@ const emit = defineEmits<{
   retry: [];
   openNotes: [];
   dismissCard: [];
+  update: [];
+  copy: [what: UpdateCopy];
 }>();
 
 const foot = ref<InstanceType<typeof SidebarFoot>>();
@@ -119,7 +124,16 @@ const paletteShortcut = IS_MAC ? 'Meta+K' : 'Ctrl+K';
     leave-to-class="opacity-0 scale-97 motion-reduce:scale-100"
   >
     <div v-if="card" class="shrink-0 px-2 pb-2">
-      <ReleaseCard ref="cardEl" :card="card" @open="emit('openNotes')" @dismiss="dismissCard" />
+      <ReleaseCard
+        ref="cardEl"
+        :card="card"
+        :update="update"
+        :in-peek="inPeek"
+        @open="emit('openNotes')"
+        @dismiss="dismissCard"
+        @update="emit('update')"
+        @copy="emit('copy', $event)"
+      />
     </div>
   </Transition>
   <SidebarFoot
