@@ -168,7 +168,7 @@ Both calls are pure functions of their input. They take no repo, read no files, 
 
 **Spans.** A span is `{ "start": n, "end": m }`: byte offsets into the input as UTF-8, start inclusive and end exclusive. Byte offsets, not JavaScript string indexes, because Go slices bytes. Input with any character outside ASCII would otherwise splice at the wrong place. Splicing every returned span with its own text must reproduce the input byte for byte. The spans are only valid if the text anfra-node receives encodes back to the file's bytes, so Go refuses an app that isn't valid UTF-8 (`utf8.Valid`) before calling `app.extract`: JSON would turn each invalid byte into U+FFFD and shift every later span.
 
-**Problems.** Neither call fails on input it can't fully handle. It returns what it found, plus a `problems` list in source order, each `{ "message", "line", "column" }` with 1-based positions. A column counts UTF-16 code units, as amql's diagnostics do. A JSON-RPC error means the call itself failed (bad params, a crash), never that the app or query was wrong.
+**Problems.** Neither call fails on input it can't fully handle. It returns what it found, plus a `problems` list in source order, each `{ "code", "message", "line", "column" }` with 1-based positions. A column counts UTF-16 code units, as amql's diagnostics do. `code` is a stable string from the tables below, for Go to branch on; `message` is for people and may change. A JSON-RPC error means the call itself failed (bad params, a crash), never that the app or query was wrong.
 
 #### `app.extract`
 
@@ -197,7 +197,7 @@ Both calls are pure functions of their input. They take no repo, read no files, 
     }
   ],
   "problems": [
-    { "message": "createQuery 'top_products': aql is not a literal", "line": 51, "column": 9 }
+    { "code": "dynamic_argument", "message": "createQuery 'top_products': aql is not a literal", "line": 51, "column": 9 }
   ]
 }
 ```
@@ -225,6 +225,15 @@ Both calls are pure functions of their input. They take no repo, read no files, 
 - A `createFilter` without `field` is a manual filter. It is listed with no arguments and no problem.
 - Filter `default` and `options` values are not returned. `check` refuses them on a field that has mapped literals.
 
+| Code | Problem |
+|---|---|
+| `dynamic_argument` | A recognized call's arguments are built at runtime: an argument the table names is a variable, a call or a template literal with `${}`; the declaration isn't an object literal, or has a spread or a computed key; or a required key is missing. |
+| `escaped_literal` | A literal argument contains a backslash, a line continuation included. |
+| `call_shape` | A recognized call has more arguments than the method takes, or fewer when one is an object literal, or repeats a key. |
+| `unreadable_script` | A script the browser would run can't be read: it doesn't parse, its type isn't JS, it is an SVG script holding markup, character references or CDATA, or it sits inside a `<template>`. An unclosed comment or text element, or input that ends inside a tag, too. |
+
+`dynamic_argument` is the one problem a dynamic app is expected to have ([apps that need no mapping](#apps-that-need-no-mapping)). Every other code fails `check` in any template, since what can't be read could hide a literal.
+
 #### `aql.references`
 
 ```json
@@ -251,6 +260,12 @@ Both calls are pure functions of their input. They take no repo, read no files, 
 - A `literal` is a string literal compared with a field reference by `==`, `!=`, `is`, `is not`, `in` or `not in`, with either side first, in an expression or a filter's params. `is null` and `is true` compare no string. Its `field` is that reference's full name, followed through an alias of a plain field (`s == 'a'` where `s: orders.status` gives `orders.status`). Its span includes the quotes, since Go writes a whole new literal.
 - The call is syntactic. It does not resolve names against a dataset, because when apps are installed alone the template's dataset is not in the user's repo, and a platform reads repos by revision. Whether a bare name is a metric or a dimension, and its type, comes from the index, which is built where the template's dataset exists.
 - AQL that doesn't parse returns no references and one problem. The parser has no error recovery.
+
+| Code | Problem |
+|---|---|
+| `global_module` | A name read from the global module. |
+| `ambiguous_model` | A bare model name where the same name also qualifies a field. |
+| `parse_error` | The AQL doesn't parse. |
 
 A metric reference is told from a dimension by the index, not by this call. The difference matters only to the mapper's hard filter, which reads the index.
 
@@ -403,7 +418,7 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 - a data source isn't DuckDB, its file isn't under `example-data/`, or it isn't opened read-only;
 - a model, dataset or data source has the same name as one in another template of the repo, but different content;
 - `network` isn't empty;
-- in a template with modeling, `app.extract` returns a problem; in one without, it returns any literal `dataset`, `field` or `aql` argument, or a problem other than a non-literal argument;
+- in a template with modeling, `app.extract` returns a problem; in one without, it returns any literal `dataset`, `field` or `aql` argument, or a problem other than `dynamic_argument`;
 - `aql.references` gives different references under v1 and v2, a name the query defines reuses the name of a field of the template's dataset, or a bare name it lists is a model of that dataset;
 - a query has an output column without an alias, or doesn't validate against the template's own modeling and data under both v1 and v2;
 - a metric the apps use has no `description`, or `fields` describes a field no query uses;
