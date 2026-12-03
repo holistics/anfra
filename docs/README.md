@@ -28,6 +28,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [Data Apps](designs/data-apps.md) | Data Apps end to end: the SDK, the sandboxed frame, provisioning, Query Input, editing and removing entities while an app runs, appserve. |
 | [a Data App's declaration](designs/app-declaration.md) | What a Data App declares, read without a browser by running its definition in a wasm sandbox, for a platform: `engine.AppDeclarationReader`. |
 | [SDK plugins](designs/sdk-plugins.md) | Everything a Data App reaches is a plugin the host installs: how host, frame and plugins talk, middleware, the plugin layer. |
+| [MCP connections](designs/mcp-connections.md) | Proposal: remote MCP servers a repo declares in `.anfra/mcp_connections.yml`, called through anfra by Data Apps (`app.createMcpCall`), the CLI and agents (`core.mcp.call`); per-user credentials, the tool policy, and the platform's credential store. |
 | [security](designs/security.md) | The trust model: what `anfra serve` protects, what it leaves to the operator. |
 | [background routines](designs/background-routines.md) | Work a server runs beside its requests: its kinds, the rules, panics, and the `shared/routine` helper. |
 | [sidecars](designs/sidecars.md) | The sidecars' lifecycle: embedding, spawning, shutdown, caches, what passes between processes. |
