@@ -1,8 +1,8 @@
 # App templates
 
-> Status: proposed, not built. Phase 1: HTML Data App templates, installed and mapped from the CLI. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
+> Status: proposed, not built. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
 
-A template is a set of ready-made Data Apps written against a demo dataset. A user installs one into their repo and maps the fields it uses to fields of their own datasets. The installer then rewrites the apps' AQL once, at install, and writes plain apps that query the user's data. Nothing is rewritten when a query runs.
+A template is a set of ready-made Data Apps, shipped with the modeling and data they run on. A user installs the parts they want. With the modeling and data, the apps run on the template's own data as they are. With the apps alone, the user maps the fields the apps use to fields of their own datasets, and the installer rewrites the apps' AQL once, at install, into plain apps that query the user's data. Nothing is rewritten when a query runs.
 
 The mapping is deterministic. A mapper recommends a target for each field, and the user or their agent confirms it. The same template, version and mapping always give the same files, byte for byte. That is what lets an install be re-mapped later, and updated to a new version, with a three-way merge over the user's own edits.
 
@@ -10,14 +10,14 @@ The mapping is deterministic. A mapper recommends a target for each field, and t
 
 | Term | Meaning |
 |---|---|
-| Template | A folder with a `manifest.json` and one or more artifacts. Phase 1 artifacts are apps. |
-| Template ID | `<owner>/<repo>/<path>`, for example `<owner>/anfra-templates/ecommerce-overview`. |
+| Template | A folder with a `manifest.json`, a `preview.png` and its parts. |
+| Part | Apps (`apps/*.html`), modeling (`models/`, `datasets/`) or data (`example-data/*.duckdb` and its data source). Each depends on the one below it. A template whose apps reference fields ships all three; one whose apps reference none ships apps only. Parts are detected from the files, never declared. The user picks which to install ([parts](#parts)). |
+| Template ID | `<owner>/<repo>[/<path>]`, for example `<owner>/anfra-templates/ecommerce-overview`, or `<owner>/cohort-retention` for a template at a repo's root. |
 | Version | Set in `manifest.json`. Each release is a git tag, `<path>@<version>`, for example `ecommerce-overview@1.2.0`. |
-| Interface | The references a template makes that nothing inside it satisfies. For an apps-only template, that is the dataset fields its AQL and SDK calls name. It is computed from the code, never declared. |
+| Interface | The references the installed parts make that no installed part satisfies. For apps installed alone, that is the dataset fields their AQL and SDK calls name. It is computed from the code, never declared. |
 | Mapping | A target for each reference in the interface: a dataset for each template dataset, an AQL expression for each field, and a value for each mapped literal. |
 | Mapper | The deterministic code that recommends a mapping (`Plan`) and rewrites a template with one (`Apply`). |
-| Install record | `.anfra/templates.yml` in the user's repo: one entry per install, with its source, version, commit, mapping and file hashes. |
-| Demo data | A data template (data source, models, dataset) that every app in a template runs on. CI checks the apps against it, and `--demo` installs it. |
+| Install record | `.anfra/templates.yml` in the user's repo: one entry per install, with its source, version, commit, parts, mapping and file hashes. |
 | Index | `index.json`, built by `anfra template index`. Every client reads it to find templates, their releases and the fields they need. |
 
 ## Where it lives
@@ -61,20 +61,22 @@ The commands are CLI-only, like `anfra skills`. They are not core HTTP or MCP op
 ```txt
 <owner>/anfra-templates/
   featured.json               # template IDs in gallery order
-  demo-ecommerce/             # a data template
-    manifest.json
-    data/demo_ecommerce.duckdb
-    models/  datasets/
   ecommerce-overview/
     manifest.json             # required
     preview.png               # required, 2:1
-    apps/overview.html
+    apps/overview.html        # apps: one or more
     apps/retention.html
+    models/ecommerce/*.model.aml               # modeling
+    datasets/ecommerce/ecommerce.dataset.aml
+    example-data/ecommerce.duckdb              # data
+    .anfra/data_sources.yml.example            # its data source, no credentials
+  cohort-retention/           # the same ecommerce stack, other apps
+  metric-catalog/             # apps only: references no fields
 ```
 
-Any folder with a `manifest.json` is a template, and its ID is the folder's path. Artifacts sit in the same folders as in an anfra repo (`apps/`, `models/`, `datasets/`).
+Any folder with a `manifest.json` is a template, and its ID is the folder's path. Files sit in the same folders as in an anfra repo (`apps/`, `models/`, `datasets/`), and the parts are detected from them. Templates that share a stack hold identical copies of it, which git stores once. The template's data source is DuckDB, its file is under `example-data/`, and it is opened read-only.
 
-`manifest.json` holds only what authors know and the code can't say: title, description, version, `min_anfra_version`, category, tags, authors, the `demo` template, the `apps` list, and per field a `description` (required for metrics), `synonyms` and the meaning of each literal value that can be mapped (`values`). `network` lists extra origins the apps load from, and must be empty in phase 1, since in a published repo only an Admin can change `apps.allow_origins`. Names, kinds and types are derived from the apps and the demo data by `anfra template index`, never restated by the author.
+`manifest.json` holds only what authors know and the code can't say: title, description, version, `min_anfra_version`, category, tags, authors, the `apps` list, and per field of the template's datasets a `description` (required for metrics), `synonyms` and the meaning of each literal value that can be mapped (`values`). `network` lists extra origins the apps load from, and must be empty in phase 1, since in a published repo only an Admin can change `apps.allow_origins`. Names, kinds and types are derived from the apps and the template's own modeling and data by `anfra template index`, never restated by the author.
 
 An entry of `apps` is a path, or `{ "path": …, "mapping": "none" }` for an app that needs no mapping ([below](#apps-that-need-no-mapping)).
 
@@ -88,23 +90,52 @@ Extraction is static, so apps follow these rules. `anfra template check` enforce
 - An AQL literal contains no escape sequences, so its source text is its value. Use a backtick literal for AQL with quotes or line breaks.
 - Every output column has an alias, so the row keys the app's JS reads survive the rewrite.
 - A field is compared with a literal, not with a `const` holding one (`orders.status == 'completed'`, not `orders.status == k`). A value reached through a const isn't listed, so it can't be mapped.
-- No name the query defines (an alias, a `select` column, a `const`, a function parameter, a declaration) reuses the name of a field of the demo dataset. The rewrite tells a defined name from a field by scope, and a shared name is read differently by the v1 and v2 compilers, sometimes as the field.
+- No name the query defines (an alias, a `select` column, a `const`, a function parameter, a declaration) reuses the name of a field of the template's dataset. The rewrite tells a defined name from a field by scope, and a shared name is read differently by the v1 and v2 compilers, sometimes as the field.
 - A query gives the same references under both AQL compilers ([v1 and v2](#v1-and-v2)), so it installs into a repo on either.
-- Date ranges are relative to the demo data's latest date, not today.
+- Date ranges are relative to the template data's latest date, not today.
 - Each app queries one dataset. A `mapControl` field belongs to its target query's dataset, which static extraction can't follow through variables.
 
 These rules apply to apps that are mapped. An app marked `"mapping": "none"` follows the opposite rule.
 
 ### Apps that need no mapping
 
-Some apps name no field of the template's at all. A data explorer or a metric explorer lists the reader's datasets and fields at runtime (`Anfra.datasets`) and builds its queries from what the reader picks. Its interface is empty, so there is nothing to map, and installing it is a copy.
+Some apps name no field of the template's at all. A data explorer or a metric explorer lists the reader's datasets and fields at runtime (`Anfra.datasets`) and builds its queries from what the reader picks. Its interface is empty, so there is nothing to map, and installing it is a copy. A template made only of such apps, like `metric-catalog`, ships no modeling or data.
 
 Static extraction can't tell such an app from one that hides a template field in JS, so the author says which it is, with `"mapping": "none"` on the app's entry in `apps`. For that app:
 
 - `check` skips the literal rules, and fails instead if `app.extract` finds any literal `dataset`, `field` or `aql` argument, since that would be a template field left unmapped.
 - `add` copies it byte for byte, with no Plan, and records it with an empty mapping, so `remove` and updates treat it like any other install.
 
-A template can mix both kinds, such as mapped dashboards beside a generic explorer. An app that mixes literal queries with queries built at runtime isn't supported yet ([open questions](#open-questions)).
+A template can mix both kinds, such as mapped dashboards beside a generic explorer. An app that mixes literal queries with queries built at runtime isn't supported yet ([open questions](#open-questions)). Whether to keep the marker is [open](#open-questions).
+
+### Parts
+
+A part selected is copied in. A part left out is the user's own: the layer above it is mapped onto it. The user installs any non-empty set, where data needs modeling and zero apps needs modeling.
+
+| Selection | Copied in | User maps | Phase |
+|---|---|---|---|
+| Apps | Apps | The apps' dataset fields to the user's dataset fields | 1 |
+| Apps, modeling, data | Everything | Nothing. Runs on the template's data | 1 |
+| Modeling, data | Models, datasets, data | Nothing | 1 |
+| Apps, modeling | Apps, models, datasets | The models' tables and columns to the user's warehouse | 2 |
+| Modeling | Models, datasets | The models' tables and columns to the user's warehouse | 2 |
+
+Before phase 2, the CLI lists the phase 2 selections disabled. Modeling is all or nothing: picking a subset of apps narrows only the files copied and, for apps alone, the fields to map. Phase 1 allows any SQL in a template's models; the index records whether they're portable, for phase 2.
+
+| Part | Installed at | `--into DIR` |
+|---|---|---|
+| Apps | The install folder: the template ID under `apps/`, for example `apps/<owner>/anfra-templates/ecommerce-overview/` | Picks another folder |
+| Modeling | The template's own paths, for example `models/ecommerce/orders.model.aml` | Doesn't apply |
+| Data | The template's own path, for example `example-data/ecommerce.duckdb`. Its data source is added to `.anfra/data_sources.yml` and its `.example`, with a relative, read-only path, as `anfra init --example` does | Doesn't apply |
+
+Modeling and data keep their paths so templates that share a stack share its files:
+
+- Nothing is overwritten or renamed. An existing install folder refuses the install, with a hint to use `--into`.
+- A model, dataset or data source already in the repo with the same path and the same bytes is **reused**. The record lists it under both installs.
+- One with the same name but different content is a **clash**. The install is refused, naming each clash. Renaming becomes a mapping entry in phase 2.
+- The same template can be installed more than once, in different folders.
+
+So two ecommerce templates installed whole share one stack, and so does a repo made with `anfra init --example`, since the ecommerce templates use the Sample project's paths and contents.
 
 ## Fetch
 
@@ -155,7 +186,7 @@ Both calls are pure functions of their input. They take no repo, read no files, 
       "name": "revenue_by_month",
       "line": 42,
       "args": [
-        { "arg": "dataset", "value": "demo_ecommerce", "span": { "start": 1530, "end": 1544 } },
+        { "arg": "dataset", "value": "ecommerce", "span": { "start": 1530, "end": 1539 } },
         { "arg": "aql", "value": "explore { … }", "span": { "start": 1558, "end": 1702 } }
       ]
     },
@@ -218,9 +249,9 @@ Both calls are pure functions of their input. They take no repo, read no files, 
 - A name the query itself defines, where the compiler can see it, is not a reference. That covers an alias, a `select` column, and a declaration (`metric`, `dimension`, `const`, `function`). When such a name is also a dataset field's, the compilers disagree on which one a later read means, so the authoring rules forbid it. An unaliased dimension binds no name: after `dimensions { orders.status }`, a bare `status` is read from the dataset, so it is a field. Names in `sorts` and query options are never references, since they name output columns and options.
 - Function names, grains (`month()`, `interval(1 month)`, `'week'`) and keywords (`true`, `null`) are never references.
 - A name read from the global module (`::revenue`, `::orders.status`) is a problem, and is never listed, nor is a literal compared with it. A template mapping can't rewrite it.
-- A bare model name looks like a bare field. When the same name also qualifies a field in the query (`orders.status`), it is a problem rather than a reference. Anywhere else it is listed as a field, and `check` and `index` refuse it against the demo dataset. The call doesn't guess which function arguments are models: guessing wrong drops a real reference, as in `exclude(revenue, orders.status)`, where the first argument is a measure.
+- A bare model name looks like a bare field. When the same name also qualifies a field in the query (`orders.status`), it is a problem rather than a reference. Anywhere else it is listed as a field, and `check` and `index` refuse it against the template's dataset. The call doesn't guess which function arguments are models: guessing wrong drops a real reference, as in `exclude(revenue, orders.status)`, where the first argument is a measure.
 - A `literal` is a string literal compared with a field reference by `==`, `!=`, `is`, `is not`, `in` or `not in`, with either side first, in an expression or a filter's params. `is null` and `is true` compare no string. Its `field` is that reference's full name, followed through an alias of a plain field (`s == 'a'` where `s: orders.status` gives `orders.status`). Its span includes the quotes, since Go writes a whole new literal.
-- The call is syntactic. It does not resolve names against a dataset, because at install the template's demo dataset is not in the user's repo, and a platform reads repos by revision. Whether a bare name is a metric or a dimension, and its type, comes from the index, which is built where the demo dataset exists.
+- The call is syntactic. It does not resolve names against a dataset, because when apps are installed alone the template's dataset is not in the user's repo, and a platform reads repos by revision. Whether a bare name is a metric or a dimension, and its type, comes from the index, which is built where the template's dataset exists.
 - AQL that doesn't parse returns no references and one problem. The parser has no error recovery.
 
 A metric reference is told from a dimension by the index, not by this call. The difference matters only to the mapper's hard filter, which reads the index.
@@ -250,26 +281,27 @@ The rewrite runs in two passes. First Go rewrites each AQL value from its own re
 
 ## Plan
 
-`Plan(template, catalog)` recommends a mapping. It is deterministic and uses no LLM.
+`Plan(template, parts, catalog)` recommends a mapping for the layer above the cut. In phase 1 that is apps installed alone: their fields onto the user's datasets. With modeling and data selected, there is nothing to map. It is deterministic and uses no LLM.
 
-1. **Datasets first.** Each user dataset is ranked by how many of the template's fields it can cover, for example "`sales`: 9 of 11 fields".
+1. **Datasets first.** Each user dataset is ranked by how many of the chosen apps' fields it can cover, for example "`sales`: 9 of 11 fields".
 2. **Hard filter.** Kind and type must agree: a metric maps to a metric, a date dimension to a date or datetime dimension, text to text, number to number.
 3. **Score each candidate** on its name and label tokens against the field's name and `synonyms`, on a metric's aggregation and column type, on description and `ai_context` overlap, and, for a field with mapped literals, on how many of the user's top distinct values match.
-4. **Compose derived metrics.** A template metric defined in the demo dataset as `revenue / total_orders` is recommended as `(net_revenue) / (orders_count)` once both parts are mapped. The user's own field wins if it scores well.
+4. **Compose derived metrics.** A template metric defined in the template's dataset as `revenue / total_orders` is recommended as `(net_revenue) / (orders_count)` once both are mapped. The user's own field wins if it scores well.
 5. **Match values** by string similarity and the authored meaning. An unmatched literal is flagged, never guessed.
 
-The result lists, per field, the top three candidates with their scores and the reason for each ("synonym match: net sales"), and the fields left unmatched. It serializes as the `--plan --json` output. The weights are tuned on a set of realistic user datasets kept with the tests.
+The result lists, per field, the top three candidates with their scores and the reason for each ("synonym match: net sales"), and the fields left unmatched. It also lists, for the selected modeling and data, the files the repo already has (reused) and the names that clash. It serializes as the `--plan --json` output, with the parts and their sizes. The weights are tuned on a set of realistic user datasets kept with the tests.
 
 ## Apply
 
-`Apply(template, mapping)` returns a changeset: the rewritten files, the resources to add (phase 1 has none outside `--demo`), and the record entry. It writes nothing.
+`Apply(template, parts, mapping)` returns a changeset: the selected parts' files, the apps rewritten when they are installed alone, the data source to add when data is selected, and the record entry. It writes nothing.
 
-- Every typed artifact has a handler that extracts its references and rewrites them. Phase 1 ships the app handler. A later phase adds AML, with an `aml.references` call.
-- The template's interface is the union of its handlers' references, less those the template satisfies itself.
+- Every typed artifact has a handler that extracts its references and rewrites them. Phase 1 ships the app handler. Phase 2 adds AML, with an `aml.references` call.
+- The interface is the references the selected parts make that no selected part satisfies. Apps installed with the template's modeling have none.
 - Every field in the interface needs a target. A missing one fails `Apply` and names the field.
+- A clash fails `Apply`, naming each one. A reused file is not rewritten.
 - An app marked `"mapping": "none"` is copied as it is, whatever the mapping.
 - A rewritten query that fails `aql.validate` fails `Apply`, naming the app, the query and the mapped fields it uses.
-- Same template, commit and mapping give the same bytes. The record's file hashes depend on it, and so does re-mapping.
+- Same template, commit, parts and mapping give the same bytes. The record's file hashes depend on it, and so does re-mapping.
 
 ## Install record
 
@@ -277,12 +309,16 @@ The result lists, per field, the top three candidates with their scores and the 
 
 ```yaml
 installs:
-  apps/ecommerce-overview:
+  apps/<owner>/anfra-templates/ecommerce-overview:
     template: <owner>/anfra-templates/ecommerce-overview
     version: 1.2.0
     commit: 3f2a9c1
+    parts:
+      apps: [overview.html, retention.html]
+      modeling: false
+      data: false
     mapping:
-      demo_ecommerce:
+      ecommerce:
         dataset: sales
         fields:
           ecommerce_orders.created_at: orders.placed_at
@@ -292,12 +328,28 @@ installs:
           ecommerce_orders.status:
             completed: delivered
     files:
-      apps/ecommerce-overview/overview.html: sha256:9c41e0b7…
-      apps/ecommerce-overview/retention.html: sha256:51d2a8f0…
+      apps/<owner>/anfra-templates/ecommerce-overview/overview.html: sha256:9c41e0b7…
+      apps/<owner>/anfra-templates/ecommerce-overview/retention.html: sha256:51d2a8f0…
+  apps/<owner>/cohort-retention:
+    template: <owner>/cohort-retention
+    version: 1.0.0
+    commit: 8be02d4
+    parts:
+      apps: [cohorts.html]
+      modeling: true
+      data: true
+    mapping: {}
+    files:
+      apps/<owner>/cohort-retention/cohorts.html: sha256:0a7f3c21…
+      models/ecommerce/orders.model.aml: sha256:e4b19d06…
+      datasets/ecommerce/ecommerce.dataset.aml: sha256:77c2f5a9…
+      example-data/ecommerce.duckdb: sha256:d18e6b40…
 ```
 
 - Entries are keyed by install folder, so one template can be installed twice. The writer keeps entries and keys in a stable order, so `anfra pull` merges two members' installs as text.
-- A field target is AQL text. A `--demo` or `--no-map` install has an empty `mapping`.
+- A field target is AQL text. A bare field name is AQL too; the rewrite puts anything else in parentheses.
+- An install with modeling and data has an empty `mapping`.
+- A file several installs reused is listed under each. `remove` deletes it only once no install lists it.
 - `repoformat.Publishable` accepts the file, like `.anfra/config.yml`, so it publishes with the repo. Unlike `config.yml`, changing it needs no Admin-only permission.
 - `anfra validate` warns, without failing, on an entry whose files are missing or moved.
 
@@ -305,50 +357,61 @@ installs:
 
 | Command | Does |
 |---|---|
-| `anfra template add <ref> [--into DIR] [--demo] [--no-map] [--plan --json] [--dataset …] [--field …] [--value …] [--mapping FILE] [--yes]` | Fetch, plan, confirm, apply and write. |
-| `anfra template map <install> [mapping flags]` | Re-plan from the recorded mapping and re-apply. |
-| `anfra template remove <install>` | Delete unedited files and the entry. |
+| `anfra template add <ref> [--apps all\|none\|FILE,…] [--modeling] [--data] [--into DIR] [--plan --json] [--dataset …] [--field …] [--value …] [--mapping FILE] [--yes]` | Fetch, pick parts, plan, confirm, apply and write. |
+| `anfra template map <install> [part and mapping flags]` | Re-plan from the recorded parts and mapping, and re-apply. |
+| `anfra template remove <install>` | Delete unedited files no other install lists, and the entry. |
 | `anfra template check <dir>` | Check a template before it is published. |
 | `anfra template index <repo>` | Build `index.json` for a templates repo. |
 
-**add.** In a terminal, it asks for the dataset (ranked by coverage), then each field (top three, the best preselected, unmatched fields first, or an AQL expression typed in), then each value. `--plan --json` prints the plan and writes nothing. That is the agent's way in: the `anfra-add-template` skill reads the plan, settles weak matches with the user, and calls `add` again with flags. `--dataset`, `--field`, `--value` and `--mapping` supply a mapping. `--yes` accepts every match above a confidence threshold, and fails listing the fields below it.
+**add.** In a terminal, it first shows the parts as a checklist. All apps start ticked. Modeling and data start ticked when the repo has no datasets, since there's nothing to map onto, and data stays greyed until modeling is ticked. Then, for apps alone, it asks for the dataset (ranked by coverage), then each field (top three, the best preselected, unmatched fields first, or an AQL expression typed in), then each value.
+
+| Part flag | Default | Notes |
+|---|---|---|
+| `--apps all\|none\|overview.html,retention.html` | `all` | `none` needs `--modeling` |
+| `--modeling` | Off | Copies the template's models and datasets |
+| `--data` | Off | Copies its data and adds its data source. Refused without `--modeling` |
+
+`--plan --json` prints the plan and writes nothing. That is the agent's way in: the `anfra-add-template` skill reads the plan, asks whether to try the template on its own data or map it to the user's, settles weak matches with the user, and calls `add` again with flags. `--dataset`, `--field`, `--value` and `--mapping` supply a mapping for apps installed alone. `--yes` accepts every match above a confidence threshold, and fails listing the fields below it.
 
 ```sh
 anfra template add <owner>/anfra-templates/ecommerce-overview \
-  --dataset demo_ecommerce=sales \
+  --dataset ecommerce=sales \
   --field revenue=net_revenue \
   --field ecommerce_orders.created_at=orders.placed_at \
   --field 'aov=net_revenue / orders_count' \
   --value ecommerce_orders.status:completed=delivered
 ```
 
-It writes the apps to `apps/<template>/`. It never overwrites or renames anything: an existing folder fails the install, with a hint to use `--into`.
+Trying a template on its own data is `anfra template add <owner>/anfra-templates/ecommerce-overview --modeling --data`. The data is a DuckDB file; `anfra publish` copies it to MotherDuck like any other.
 
-**--demo** installs the apps unmapped, plus the template's demo data template if the repo doesn't have it yet. The demo's files are copied as they are, and its DuckDB data source is added to the local config with an absolute path. A cloud org doesn't accept DuckDB, so the CLI warns that a demo install must be mapped before `anfra publish`. How a demo is recorded, reused and upgraded, and how its names may clash, is undecided ([open questions](#open-questions)).
+Parts go where [parts](#parts) says, and the rules there hold: nothing overwritten or renamed, identical files reused, clashes refused.
 
-**map** replays the rewrite. The record keeps the confirmed mapping, so the base can be recomputed instead of stored:
+**map** replays the rewrite. The record keeps the confirmed parts and mapping, so the base can be recomputed instead of stored:
 
 | Side | Files |
 |---|---|
-| base | `Apply(recorded commit, recorded mapping)` |
+| base | `Apply(recorded commit, recorded parts, recorded mapping)` |
 | ours | The files in the repo |
-| theirs | `Apply(recorded commit, new mapping)` |
+| theirs | `Apply(recorded commit, new parts, new mapping)` |
 
-[treemerge](treemerge.md) merges the three, as `anfra pull` does. An unedited file (its hash matches the record) is replaced. An edited one is merged, with conflict markers where the edits overlap. Mapped fields never show as user edits, because the base carries the old rewrite too. Updating to a new version, in phase 2, is the same merge with the new commit as theirs.
+[treemerge](treemerge.md) merges the three, as `anfra pull` does. An unedited file (its hash matches the record) is replaced. An edited one is merged, with conflict markers where the edits overlap. Mapped fields never show as user edits, because the base carries the old rewrite too. Updating to a new version, in a later phase, is the same merge with the new commit as theirs.
 
-**remove** deletes each file whose hash still matches the record, and the entry. An edited file is kept, with a warning naming it.
+**remove** deletes each file whose hash still matches the record and that no other install lists, and the entry. An edited file is kept, with a warning naming it.
 
 **check** fails, naming the file and line or the field, when:
 
-- `manifest.json` is invalid or lists missing files, `demo` doesn't resolve, or `preview.png` is missing;
+- `manifest.json` is invalid or lists missing files, or `preview.png` is missing;
+- the apps reference fields but the template lacks modeling or data;
+- a data source isn't DuckDB, its file isn't under `example-data/`, or it isn't opened read-only;
+- a model, dataset or data source has the same name as one in another template of the repo, but different content;
 - `network` isn't empty;
 - `app.extract` returns a problem, or, for an app marked `"mapping": "none"`, returns any literal `dataset`, `field` or `aql` argument;
-- `aql.references` gives different references under v1 and v2, a name the query defines reuses the name of a field of the demo dataset, or a bare name it lists is a model of the demo dataset;
-- a query has an output column without an alias, or doesn't validate against the demo dataset under both v1 and v2;
+- `aql.references` gives different references under v1 and v2, a name the query defines reuses the name of a field of the template's dataset, or a bare name it lists is a model of that dataset;
+- a query has an output column without an alias, or doesn't validate against the template's own modeling and data under both v1 and v2;
 - a metric the apps use has no `description`, or `fields` describes a field no query uses;
 - in a pull request, the template's files changed but `version` didn't, or `version` isn't greater than its latest tag.
 
-**index** writes `index.json`: each template's manifest keys, its `featured` rank, latest tag, `updated_at`, and a tarball URL and checksum per release. Per field it derives the name, kind, type, a metric's definition in the demo dataset, the time grains used, the literals filtered on, the queries and apps that use it, and sample values from the demo data, then merges in the authored meaning. A JSON schema for it is committed with its tests.
+**index** writes `index.json`: each template's manifest keys, its `featured` rank, latest tag, `updated_at`, and a tarball URL and checksum per release. Per template it lists the parts it ships, their files and sizes, and whether its models are portable (no raw SQL), for phase 2. Per field it derives the name, kind, type, a metric's definition in the template's dataset, the time grains used, the literals filtered on, the queries and apps that use it, and sample values from the template's data, then merges in the authored meaning. A JSON schema for it is committed with its tests.
 
 ## Build and release order
 
@@ -358,15 +421,11 @@ The parser calls ship in an anfra-node release before core can use them. A sidec
 2. Core bumps `manifest.yml`'s anfra-node pin, and adds `AppExtract` and `AQLReferences` to its client, with tests against the real binary. Until the release, those tests run against a local build through `ANFRA_NODE_BIN`.
 3. In parallel, nothing needing the parser: the install record and its `Publishable` change.
 4. `shared/templates`: Fetch and Apply with the app handler, then Plan.
-5. The commands, then `--demo`, then the skill and the user docs.
+5. The commands, then installing the modeling and data parts, then the skill and the user docs.
 
 ## Open questions
 
 1. **Apps that mix literal and runtime-built queries.** A marker for AQL fragments (``Anfra.aql`revenue` ``) would let an app compose queries in JS while still telling the installer which strings are AQL. `app.extract` would return each marked fragment, and `aql.references` would parse it as an expression. Wait for a template that needs it.
 2. **Mapper weights and the `--yes` threshold.** These need a set of realistic user datasets to tune on.
-3. **Demo data on install (undecided).** `--demo` decides a demo is already installed by its names, so a second template whose demo differs, by version or by publisher, would reuse the wrong data. Proposals, none settled:
-   - **Its own record entry.** The demo data template gets a `templates.yml` entry (template ID, version, file hashes). "Already installed" then means the same template ID, and `remove` can remove it.
-   - **Same ID, older version.** Upgrade in place when its files are unedited, and refuse otherwise, naming the edited files. This needs `check` to enforce that a demo's new version only adds models, fields and rows, never renames or removes them, so the apps installed against it keep working.
-   - **Different ID, clashing names.** A model or dataset name that already exists in the repo, from another demo or the user's own AML, fails the install, naming the clash and its owner. Inside one templates repo, `check` fails when two demo data templates share a model or dataset name.
-   - **Installing alongside.** Renaming a clashing demo on install (`orders` to `orders_2`, every reference rewritten) waits for templates that ship AML, which need an `aml.references` call.
-   - **Flags.** `--demo` refuses mapping flags and `--plan`, since it installs unmapped.
+3. **The `"mapping": "none"` marker.** The product spec has apps-only templates reference no fields, and doesn't mention the marker. Static extraction still can't tell an app that builds its queries at runtime from one that hides a template field in JS, so this doc keeps it until that is settled.
+4. **Template data in cloud.** Whether cloud hosts template data itself, or only receives it through `anfra publish`'s MotherDuck copy, is decided with the demo gallery. Until then, cloud's install doesn't offer data.
