@@ -44,7 +44,7 @@ anfra ◄── Unix socket in %TEMP% ──► sidecar
 | Unpacking sidecars | A folder per version: `%USERPROFILE%\.anfra\sidecars\<name>-<hash>\<name>.exe`, with `duckdb.dll` beside `anfra-canal.exe`. Unused versions are removed when the next one unpacks | Windows can't replace a running `.exe`, and canal finds `duckdb.dll` only by that name, in its own folder ([details](#a-folder-per-sidecar-version)) |
 | License notice | `anfra-windows-x64.zip` carries DuckDB's MIT license in `THIRD_PARTY_NOTICES.txt` | DuckDB's license asks that its notice go with every copy, and the DLL is one ([details](#licenses)) |
 | Download | `anfra-windows-x64.zip`, with `anfra.exe` at its top | Windows opens a `.zip` with a double-click. Linux and macOS keep their `.gz` |
-| Checksums | `anfra update` checks `SHA256SUMS` on every platform, and `install.ps1` does too | It proves a download arrived whole: not cut short or changed on the way. Windows binaries are unsigned at first, so nothing else checks them |
+| Checksums | None: downloads are trusted over HTTPS from GitHub, as on Linux and macOS | A checksum published in the same release proves nothing about where a file came from, and HTTPS and the `.zip`'s own checks already catch a broken download. Signing is the real check ([signing, later](#code-signing-later)) |
 | Signing | Unsigned at first | `install.ps1` and `anfra update` download without the browser's "from the internet" mark, so SmartScreen doesn't block them. A browser download warns once ([signing, later](#code-signing-later)) |
 | Install | `install.ps1` only, run as `irm … \| iex` | PowerShell's default execution policy refuses a downloaded `.ps1` file, but not a script piped to `iex` |
 | Supported Windows | Windows 10 22H2 and Windows 11, x64 | anfra needs Windows 10 1803 or later, but a narrower promise keeps old Windows bugs from becoming upkeep |
@@ -61,7 +61,7 @@ anfra ◄── Unix socket in %TEMP% ──► sidecar
 | Logins, exports, Data Apps' files and pull on Windows' file system | anfra, `internal/cliauth`, `internal/exports`, `internal/appserve`, `internal/publish` | Done |
 | Line endings in publish and pull | anfra, `internal/publish/workdir`, `cmd/anfra` | Done |
 | The terminal: colours, Unicode, the console, typed answers | anfra, `cmd/anfra` | Done |
-| `anfra update`: the `.zip`, `SHA256SUMS` on every platform, the running file moved aside | anfra, `internal/update` | Done |
+| `anfra update`: the `.zip`, the running file moved aside | anfra, `internal/update` | Done |
 | The release builds `anfra-windows-x64.zip`, and `install.ps1` installs it | anfra, `build_release.yml`, `install.ps1` | Done, not yet run on GitHub |
 | The Windows checks on pull requests | anfra, `continuous_integration.yml` | Done, running on holistics/anfra#172 |
 | anfra-canal's Windows build, against `duckdb.dll` | canal, `build_and_release_binaries.yml` | In review: holistics/canal#138 |
@@ -139,7 +139,7 @@ Installing with `irm … | iex`, `anfra update`, and running anfra day to day wo
 - **Company-managed PCs** often run only signed programs, or approved publishers (AppLocker, WDAC). IT could allow anfra by file hash, but that changes every release. A signature lets IT approve the publisher once.
 - **Smart App Control,** on Windows 11 PCs that have it on, can block unsigned programs Windows doesn't know yet.
 - **A security review** by a customer may ask whether the binaries are signed.
-- **Proof of origin:** without a signature, only `SHA256SUMS` shows a download is the release's, and it comes from the same place as the file.
+- **Proof of origin:** without a signature, nothing beyond HTTPS from GitHub shows a download is the release's.
 
 So sign before a wide launch or selling to companies, or as soon as someone reports a block or a false alarm. Start the identity check early: it takes days to weeks.
 
@@ -154,7 +154,7 @@ So sign before a wide launch or selling to companies, or as soon as someone repo
    - `anfra.exe`;
    - the sidecars, `anfra-canal.exe` and `anfra-node.exe`, which are unpacked and run from `%USERPROFILE%\.anfra\sidecars`. Sign them in anfra's release, after downloading them and before embedding them, so one signing setup covers all three. Or sign them in canal's and holistics-core's own releases.
    - Not `duckdb.dll`: DuckDB signs it already (v1.5.6: "Stichting DuckDB Foundation"). Check again when the DLL's version moves.
-4. **Add the step to `build_release.yml`,** before the `.zip` and `SHA256SUMS` are made, so the checksums cover the signed files. The release builds on Linux, and Microsoft's `signtool` is Windows-only: sign with `jsign`, which runs on Linux and supports Azure Trusted Signing, or in a small Windows job. Timestamp every signature, so it stays valid after its certificate expires.
+4. **Add the step to `build_release.yml`,** before the `.zip` is made, so it holds the signed files. The release builds on Linux, and Microsoft's `signtool` is Windows-only: sign with `jsign`, which runs on Linux and supports Azure Trusted Signing, or in a small Windows job. Timestamp every signature, so it stays valid after its certificate expires.
 5. **Check it in CI:** `signtool verify /pa`, or `Get-AuthenticodeSignature`, so a release that failed to sign fails, rather than shipping unsigned.
 6. **Test a signed `anfra-node.exe` first.** Bun keeps a compiled program's code at the end of its `.exe`, and a signature is written there too. Check the signed program still runs before signing the sidecars.
 7. **Update the docs:** the Installation page's SmartScreen advice ("More info, then Run anyway"), `release.md`, and this doc.

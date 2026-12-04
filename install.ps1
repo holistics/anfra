@@ -2,9 +2,8 @@
 #
 #   irm https://anfra.ai/install.ps1 | iex
 #
-# Downloads the anfra release for Windows from GitHub Releases, checks it
-# against the release's SHA256SUMS, and installs anfra.exe to
-# %USERPROFILE%\.anfra\bin (override with ANFRA_HOME or ANFRA_INSTALL_DIR). The
+# Downloads the anfra release for Windows from GitHub Releases, and installs
+# anfra.exe to %USERPROFILE%\.anfra\bin (override with ANFRA_HOME or ANFRA_INSTALL_DIR). The
 # release embeds both sidecars, so it's large (~130 MB to download).
 #
 # Environment:
@@ -12,8 +11,8 @@
 #   ANFRA_INSTALL_DIR    install location (default: $ANFRA_HOME\bin)
 #   ANFRA_VERSION        pin a version, e.g. 0.24.0 (default: latest)
 #   ANFRA_NO_MODIFY_PATH if set, don't change the user PATH; just print how to
-#   ANFRA_DOWNLOAD_URL   the folder to download anfra-windows-x64.zip and
-#                        SHA256SUMS from, instead of the GitHub release (for testing)
+#   ANFRA_DOWNLOAD_URL   the folder to download anfra-windows-x64.zip from,
+#                        instead of the GitHub release (for testing)
 #
 # Run through `iex`, this runs in the user's own PowerShell session: it never
 # calls `exit`, which would close their window, and it keeps to ASCII, which
@@ -83,34 +82,22 @@
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("anfra-install-" + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
-        # --- download, and check it against the release's checksums ---
+        # --- download ---
         $zip = Join-Path $tmp $asset
-        $sums = Join-Path $tmp 'SHA256SUMS'
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sums
             Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $zip
         } catch {
-            Fail "Couldn't download $asset or its SHA256SUMS from $base. Check your connection, and that the version exists: $($_.Exception.Message)"
-            return
-        }
-
-        $expected = $null
-        foreach ($line in Get-Content $sums) {
-            $fields = -split $line
-            if ($fields.Count -eq 2 -and $fields[1].TrimStart('*') -eq $asset) { $expected = $fields[0].ToLower() }
-        }
-        if (-not $expected) {
-            Fail "Not installed, because the release's SHA256SUMS has no line for $asset, so the download can't be checked."
-            return
-        }
-        $actual = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
-        if ($actual -ne $expected) {
-            Fail "Not installed, because the downloaded $asset doesn't match the checksum its release gives it. It may have been cut short or changed on the way. Try again: irm https://anfra.ai/install.ps1 | iex"
+            Fail "Couldn't download $asset from $base. Check your connection, and that the version exists: $($_.Exception.Message)"
             return
         }
 
         $unpacked = Join-Path $tmp 'unpacked'
-        Expand-Archive -Path $zip -DestinationPath $unpacked
+        try {
+            Expand-Archive -Path $zip -DestinationPath $unpacked -ErrorAction Stop
+        } catch {
+            Fail "Not installed, because the downloaded $asset couldn't be unpacked. It may have been cut short. Try again: irm https://anfra.ai/install.ps1 | iex"
+            return
+        }
         $exe = Join-Path $unpacked 'anfra.exe'
         if (-not (Test-Path $exe)) {
             Fail "Not installed, because $asset has no anfra.exe at its top."
@@ -132,7 +119,6 @@
         $installed = (& $target --version 2>$null) -replace '^anfra version ', ''
         Write-Host ''
         Ok "Installed anfra $installed to $(Tilde $target)"
-        Say "    sha256 $actual" 'DarkGray'
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }

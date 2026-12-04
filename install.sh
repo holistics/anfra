@@ -15,8 +15,8 @@
 #   ANFRA_NO_MODIFY_PATH if set, don't touch shell rc files; just print the hint
 #
 # Downloads from public GitHub Releases (no auth). Trust model: downloads over
-# HTTPS from GitHub Releases (TOFU). This script doesn't check the download
-# against the release's SHA256SUMS yet; `anfra update` and install.ps1 do.
+# HTTPS from GitHub Releases (TOFU). Nothing checks a signature yet: signing the
+# releases is the planned fix.
 #
 # On Windows, install with PowerShell instead: irm https://anfra.ai/install.ps1 | iex
 
