@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Every SDK call app.extract recognizes</title>
+<script>
+  const app = Anfra.createApp({ title: 'Drift' });
+  const revenue = app.createQuery('revenue', { dataset: 'sales', aql: 'orders | select(orders.amount)' });
+  const detail = app.createQuery('detail', { dataset: 'sales', aql: `orders | select(orders.status)` });
+  const status = app.createFilter('status', { dataset: 'sales', field: 'orders.status' });
+  const typed = app.createFilter('typed', { type: 'text', options: ['a', 'b'] });
+  const grain = app.createDateDrill('grain', { default: 'month' });
+  const bare = app.createDateDrill('bare');
+  app.mapControl(status, revenue, { field: 'orders.status' });
+  app.mapCrossFilter(revenue, detail);
+</script>
