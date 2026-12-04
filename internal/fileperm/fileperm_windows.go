@@ -28,6 +28,10 @@ func OwnerOnly(f *os.File) error {
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
 
+// Created gives f, opened with mode 600, the access list OwnerOnly gives:
+// Windows ignores modes.
+func Created(f *os.File) error { return OwnerOnly(f) }
+
 // IsOwnerOnly reports whether the file at path has the access list OwnerOnly
 // gives: protected, with one entry, this user's.
 func IsOwnerOnly(path string) (bool, error) {

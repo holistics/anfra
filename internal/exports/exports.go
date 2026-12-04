@@ -126,7 +126,7 @@ func (s Store) Create(_ context.Context, filename, contentType string) (command.
 	if err != nil {
 		return nil, err // the export command names the step
 	}
-	if err := fileperm.OwnerOnly(f); err != nil { // query results: on Windows, 0o600 isn't enough
+	if err := fileperm.Created(f); err != nil { // query results
 		_ = f.Close()
 		_ = os.Remove(f.Name())
 		return nil, err

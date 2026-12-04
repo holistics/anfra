@@ -516,7 +516,7 @@ func writeNew(content []byte, perm fs.FileMode) func(path string) (bool, error) 
 			return false, err
 		}
 		if perm == 0o600 { // a file only you may read, which Windows doesn't take from perm
-			if err := fileperm.OwnerOnly(f); err != nil {
+			if err := fileperm.Created(f); err != nil {
 				_ = f.Close()
 				return false, err
 			}

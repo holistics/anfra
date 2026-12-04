@@ -12,7 +12,7 @@ func WriteFile(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := OwnerOnly(f); err != nil {
+	if err := Created(f); err != nil {
 		_ = f.Close()
 		return err
 	}

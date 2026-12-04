@@ -588,7 +588,7 @@ func copyFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	if err := fileperm.OwnerOnly(dst); err != nil { // a copy of a database: on Windows, 0o600 isn't enough
+	if err := fileperm.Created(dst); err != nil { // a copy of a database
 		_ = dst.Close()
 		return err
 	}
