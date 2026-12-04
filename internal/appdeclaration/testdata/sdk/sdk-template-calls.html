@@ -1,0 +1,12 @@
+<!doctype html>
+<title>Every call a strict template writes</title>
+<script>
+  const app = Anfra.createApp({ strict: true });
+  const SALES = Anfra.dataset('sales');
+  const total = Anfra.aql`sum(orders.amount)`;
+  const columns = Anfra.aql.join([total, Anfra.aql`count(orders.id)`], ', ');
+  const completed = Anfra.aql`orders.status == ${'completed'}`;
+  const escape = Anfra.aql`orders.amount > ${Anfra.aql.raw('100')}`;
+  app.createQuery('revenue', { dataset: SALES, aql: Anfra.aql`orders | select(${columns})` });
+  app.createFilter('status', { dataset: SALES, field: Anfra.aql`orders.status` });
+</script>
