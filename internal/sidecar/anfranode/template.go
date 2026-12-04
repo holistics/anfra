@@ -39,8 +39,8 @@ type Problem[Code ~string] struct {
 }
 
 // AppExtract lists what an app's inline scripts write that the mapper rewrites
-// or check refuses: SDK calls with literal arguments, tagged AQL fragments,
-// dataset handles, raw escapes and the strict flag. html is the app's HTML,
+// or check refuses: tagged AQL fragments, dataset handles, raw escapes and the
+// strict flag, and as problems the literal arguments an SDK call must not take. html is the app's HTML,
 // valid UTF-8.
 func (c *Client) AppExtract(ctx context.Context, html string) (AppExtractResult, error) {
 	var res AppExtractResult
@@ -49,26 +49,6 @@ func (c *Client) AppExtract(ctx context.Context, html string) (AppExtractResult,
 	}{html}, &res)
 	return res, err
 }
-
-// SDKMethod is a Data App SDK method whose literal arguments app.extract reads.
-type SDKMethod string
-
-const (
-	MethodCreateQuery     SDKMethod = "createQuery"
-	MethodCreateFilter    SDKMethod = "createFilter"
-	MethodMapControl      SDKMethod = "mapControl"
-	MethodCreateDateDrill SDKMethod = "createDateDrill"
-	MethodMapCrossFilter  SDKMethod = "mapCrossFilter"
-)
-
-// SDKArg is which argument of a call a literal is.
-type SDKArg string
-
-const (
-	ArgDataset SDKArg = "dataset"
-	ArgAQL     SDKArg = "aql"
-	ArgField   SDKArg = "field"
-)
 
 // HoleKind is what a hole's expression is.
 type HoleKind string
@@ -87,19 +67,18 @@ const (
 type AppExtractProblemCode string
 
 const (
-	// ProblemDynamicArgument: a recognized call's arguments are built at runtime.
-	// The one problem an app that builds queries at runtime, or passes fragments
-	// and dataset handles, is expected to have: check ignores it in a template
-	// with modeling, where every createQuery and createFilter of a strict app
-	// reports it.
-	ProblemDynamicArgument AppExtractProblemCode = "dynamic_argument"
-	// ProblemDynamicDataset: an Anfra.dataset name that is not a literal.
+	// ProblemLiteralArgument: a string or template literal passed as the dataset or
+	// aql of createQuery, the field or dataset of createFilter, or the field of
+	// mapControl's options. Strict mode throws on it at runtime, and in an apps-only
+	// template it names a field or dataset nothing satisfies, so check fails on it
+	// in every template.
+	ProblemLiteralArgument AppExtractProblemCode = "literal_argument"
+	// ProblemDynamicDataset: an Anfra.dataset name that is not a literal, so the dataset is not listed.
 	ProblemDynamicDataset AppExtractProblemCode = "dynamic_dataset"
-	// ProblemEscapedLiteral: a literal argument, dataset name or tagged literal
-	// with an escape sequence.
+	// ProblemEscapedLiteral: a dataset name or tagged literal with an escape
+	// sequence.
 	ProblemEscapedLiteral AppExtractProblemCode = "escaped_literal"
-	// ProblemCallShape: a recognized call with the wrong number of arguments, or
-	// a key given twice.
+	// ProblemCallShape: an Anfra.dataset call with the wrong number of arguments.
 	ProblemCallShape AppExtractProblemCode = "call_shape"
 	// ProblemUnreadableScript: a script that cannot be read, so it may hide a call.
 	ProblemUnreadableScript AppExtractProblemCode = "unreadable_script"
@@ -111,7 +90,6 @@ const (
 
 // AppExtractResult is app.extract's answer.
 type AppExtractResult struct {
-	Calls     []ExtractedCall     `json:"calls"`
 	Fragments []ExtractedFragment `json:"fragments"`
 	Datasets  []ExtractedDataset  `json:"datasets"`
 	Raws      []ExtractedRaw      `json:"raws"`
@@ -119,26 +97,6 @@ type AppExtractResult struct {
 	// declaration has the literal strict: true.
 	Strict   bool                             `json:"strict"`
 	Problems []Problem[AppExtractProblemCode] `json:"problems"`
-}
-
-// ExtractedCall is an SDK call, with the literals it is given.
-type ExtractedCall struct {
-	Method SDKMethod `json:"method"`
-	// Name is the first argument, when it is a string literal. Nil when it is
-	// not, which an empty literal is not.
-	Name *string        `json:"name,omitempty"`
-	Line int            `json:"line"`
-	Args []ExtractedArg `json:"args"`
-}
-
-// ExtractedArg is a literal argument of a call.
-type ExtractedArg struct {
-	Arg SDKArg `json:"arg"`
-	// Value is the literal's source text, which is its value: a literal with an
-	// escape sequence is a problem.
-	Value string `json:"value"`
-	// Span is the literal's contents, without its quotes or backticks.
-	Span Span `json:"span"`
 }
 
 // ExtractedChunk is a stretch of AQL text a tagged literal writes, between its

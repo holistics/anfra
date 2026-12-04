@@ -97,23 +97,6 @@ func TestAQLReferencesResultSplitsKinds(t *testing.T) {
 	}
 }
 
-func TestAppExtractDistinguishesNameAbsentFromEmpty(t *testing.T) {
-	c, _ := stubNode(t, `{"calls":[
-		{"method":"createQuery","name":"","line":1,"args":[]},
-		{"method":"createFilter","line":2,"args":[]}
-	],"fragments":[],"datasets":[],"raws":[],"strict":false,"problems":[]}`)
-	res, err := c.AppExtract(context.Background(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Calls[0].Name == nil || *res.Calls[0].Name != "" {
-		t.Errorf("an empty literal name is %v, want a pointer to \"\"", res.Calls[0].Name)
-	}
-	if res.Calls[1].Name != nil {
-		t.Errorf("a missing name is %v, want nil", res.Calls[1].Name)
-	}
-}
-
 func TestSpan(t *testing.T) {
 	s := anfranode.Span{Start: 2, End: 5}
 	if got := s.Of("abcdefg"); got != "cde" || s.Len() != 3 {

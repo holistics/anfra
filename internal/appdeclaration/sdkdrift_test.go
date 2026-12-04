@@ -5,16 +5,17 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/anfranode/anfranodetest"
 )
 
-// What app.extract recognizes of the Data App SDK is anfra-node's copy of the SDK's signatures. These
-// tests hold the two together: a fixture app that uses every call extract recognizes runs against
-// the SDK as it is built here, and is read by extract, so a signature the SDK changes, or one
-// extract keeps, fails the one that moved.
+// What app.extract refuses of the Data App SDK's calls is anfra-node's copy of the SDK's signatures.
+// These tests hold the two together: a fixture app that passes every literal extract refuses runs
+// against the SDK as it is built here, and is read by extract, so a signature the SDK changes, or
+// one extract keeps, fails the one that moved.
 
 // sdkHasTemplateCalls is whether the SDK has Anfra.aql, aql.join, aql.raw, Anfra.dataset and strict
 // mode (#85). It does not yet, so only extract reads that fixture. When #85 lands,
@@ -53,54 +54,47 @@ func TestEveryCallExtractRecognizesRunsAgainstTheSDK(t *testing.T) {
 	}
 }
 
-func TestEveryCallExtractRecognizesIsRead(t *testing.T) {
+// extract reads no call of the SDK, only the literals a strict template must not pass: the dataset
+// and aql of createQuery, the field and dataset of createFilter, the field of mapControl's options.
+// The fixture passes each of them as a literal, and the SDK accepts them above, so extract reports
+// each, on the line that passes it. A signature the SDK moves, or a key extract stops recognizing,
+// changes this list.
+func TestEveryLiteralArgumentExtractRefusesIsReported(t *testing.T) {
 	html := fixture(t, "sdk-calls.html")
 	res, err := anfranodetest.Start(t).AppExtract(context.Background(), html)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Problems) != 0 {
-		t.Errorf("problems: %+v", res.Problems)
-	}
-
-	type call struct {
-		method anfranode.SDKMethod
-		name   string
-		args   []string
-	}
-	want := []call{
-		{anfranode.MethodCreateQuery, "revenue", []string{"dataset=sales", "aql=orders | select(orders.amount)"}},
-		{anfranode.MethodCreateQuery, "detail", []string{"dataset=sales", "aql=orders | select(orders.status)"}},
-		{anfranode.MethodCreateFilter, "status", []string{"field=orders.status", "dataset=sales"}},
-		{anfranode.MethodCreateFilter, "typed", nil},
-		{anfranode.MethodCreateDateDrill, "grain", nil},
-		{anfranode.MethodCreateDateDrill, "bare", nil},
-		{anfranode.MethodMapControl, "", []string{"field=orders.status"}},
-		{anfranode.MethodMapCrossFilter, "", nil},
-	}
-	var got []call
-	for _, c := range res.Calls {
-		g := call{method: c.Method}
-		if c.Name != nil {
-			g.name = *c.Name
-		}
-		for _, a := range c.Args {
-			if a.Span.Of(html) != a.Value {
-				t.Errorf("%s: span reads %q, value is %q", c.Method, a.Span.Of(html), a.Value)
+	lines := strings.Split(html, "\n")
+	lineOf := func(prefix string) int {
+		for i, l := range lines {
+			if strings.Contains(l, prefix) {
+				return i + 1
 			}
-			g.args = append(g.args, string(a.Arg)+"="+a.Value)
 		}
-		got = append(got, g)
+		t.Fatalf("no fixture line has %q", prefix)
+		return 0
 	}
-	if !slices.EqualFunc(got, want, func(a, b call) bool {
-		return a.method == b.method && a.name == b.name && slices.Equal(a.args, b.args)
-	}) {
-		t.Errorf("calls:\n got  %+v\n want %+v", got, want)
+	want := []int{
+		lineOf("app.createQuery('revenue'"), lineOf("app.createQuery('revenue'"),
+		lineOf("app.createQuery('detail'"), lineOf("app.createQuery('detail'"),
+		lineOf("app.createFilter('status'"), lineOf("app.createFilter('status'"),
+		lineOf("app.mapControl("),
+	}
+	var got []int
+	for _, p := range res.Problems {
+		if p.Code != anfranode.ProblemLiteralArgument {
+			t.Errorf("problem %+v, want only %s", p, anfranode.ProblemLiteralArgument)
+		}
+		got = append(got, p.Line)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("literal_argument lines = %v, want %v: %+v", got, want, res.Problems)
 	}
 }
 
-// The calls #85 adds to the SDK, read by extract: every reference, and no problem beyond the one a
-// strict app has for each createQuery and createFilter it builds from handles and fragments.
+// The calls #85 adds to the SDK, read by extract: every reference, and no problem at all, since a
+// strict app builds its queries and filters from handles and fragments.
 func TestTemplateCallsAreRead(t *testing.T) {
 	html := fixture(t, "sdk-template-calls.html")
 	res, err := anfranodetest.Start(t).AppExtract(context.Background(), html)
@@ -135,13 +129,8 @@ func TestTemplateCallsAreRead(t *testing.T) {
 	if len(res.Raws) != 1 || res.Raws[0].Span.Of(html) != "Anfra.aql.raw('100')" {
 		t.Errorf("raws = %+v", res.Raws)
 	}
-	if len(res.Calls) != 2 {
-		t.Errorf("calls = %+v", res.Calls)
-	}
-	for _, p := range res.Problems {
-		if p.Code != anfranode.ProblemDynamicArgument {
-			t.Errorf("problem %+v", p)
-		}
+	if len(res.Problems) != 0 {
+		t.Errorf("problems = %+v", res.Problems)
 	}
 }
 
