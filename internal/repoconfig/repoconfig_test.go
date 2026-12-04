@@ -3,6 +3,7 @@ package repoconfig
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -309,6 +310,9 @@ func TestReadLocalRefuses(t *testing.T) {
 // A block added to a file saved on Windows (CRLF) is CRLF too: the file keeps
 // its line ending, as an editor does; an LF file stays LF.
 func TestEditConfigStringKeepsLineEnding(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("config.yml keeps CRLF on Windows only")
+	}
 	for _, eol := range []string{"\r\n", "\n"} {
 		in := "# Our settings" + eol + "query:" + eol + "  cache:" + eol + "    enabled: true" + eol
 		got, err := editString([]byte(in), "org", "url", "https://x/o/a")

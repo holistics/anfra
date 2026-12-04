@@ -374,9 +374,13 @@ func (pl *puller) merge(ctx context.Context, client *cloudapi.Client, org clouda
 			withheld[r.Base] = true
 		}
 	}
-	for id := range fromLive {
-		if local.Has(id) { // a CRLF file named by the folder's own id (asLocal)
-			delete(fromLive, id)
+	// On Windows, a file the org keeps with CRLF can be named by the folder's
+	// own id (asLocal): the folder has it, and the server doesn't.
+	if workdir.ReadsCRLFAsLF {
+		for id := range fromLive {
+			if local.Has(id) {
+				delete(fromLive, id)
+			}
 		}
 	}
 	reader := blobReader{local: local, fetched: map[string][]byte{}, withheld: withheld}
@@ -390,12 +394,16 @@ func (pl *puller) merge(ctx context.Context, client *cloudapi.Client, org clouda
 		}
 		maps.Copy(reader.fetched, blobs)
 	}
-	// The merge compares text as the folder reads it, LF; a file the org keeps
-	// with CRLF would otherwise differ on every line. What's written takes the
-	// org's own bytes (reader), and each file keeps its line ending (workdir.Apply).
-	asPublished := blobReader{local: local, fetched: make(map[string][]byte, len(reader.fetched)), withheld: withheld}
-	for id, c := range reader.fetched {
-		asPublished.fetched[id] = workdir.AsPublished(c)
+	// On Windows, the merge compares text as the folder reads it, LF; a file the
+	// org keeps with CRLF would otherwise differ on every line. What's written
+	// takes the org's own bytes (reader), and each file keeps its line ending
+	// (workdir.Apply).
+	merging := reader
+	if workdir.ReadsCRLFAsLF {
+		merging = blobReader{local: local, fetched: make(map[string][]byte, len(reader.fetched)), withheld: withheld}
+		for id, c := range reader.fetched {
+			merging.fetched[id] = workdir.AsPublished(c)
+		}
 	}
 
 	// Markers name the sides as people know them: who published the org's
@@ -413,7 +421,7 @@ func (pl *puller) merge(ctx context.Context, client *cloudapi.Client, org clouda
 	if who := publishedText(by, at); who != "" {
 		labels.Theirs = "org (" + who + ")"
 	}
-	m, err := treemerge.Merge(ctx, c.baseTree, local.Files(), c.live, asPublished, treemerge.Options{Labels: labels})
+	m, err := treemerge.Merge(ctx, c.baseTree, local.Files(), c.live, merging, treemerge.Options{Labels: labels})
 	if err != nil {
 		return merged{}, err
 	}

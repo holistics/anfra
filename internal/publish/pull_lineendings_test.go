@@ -1,6 +1,7 @@
 package publish
 
 import (
+	"github.com/holistics/anfra/internal/publish/workdir"
 	"strings"
 	"testing"
 )
@@ -9,6 +10,9 @@ import (
 // unedited here update, a change on both sides merges, and each file keeps
 // its own line ending; a new file is LF, a binary file as it is.
 func TestPullLineEndings(t *testing.T) {
+	if !workdir.ReadsCRLFAsLF {
+		t.Skip("CRLF reads as LF on Windows only (workdir.ReadsCRLFAsLF)")
+	}
 	srv, url := newServer(t)
 	png := "PNG\x00\r\n1"
 	dir := newRepo(t, map[string]string{"models/m.aml": "1\n2\n3\n4\n5\n", "models/b.aml": "b\n", "apps/x/logo.png": png})
@@ -39,6 +43,9 @@ func TestPullLineEndings(t *testing.T) {
 // A conflict in a CRLF file gets CRLF markers, counts as resolved once they're
 // gone, and --abort puts the file back byte for byte.
 func TestPullLineEndingsConflict(t *testing.T) {
+	if !workdir.ReadsCRLFAsLF {
+		t.Skip("CRLF reads as LF on Windows only (workdir.ReadsCRLFAsLF)")
+	}
 	srv, url := newServer(t)
 	dir := newRepo(t, map[string]string{"models/a.aml": "x\ny\n"})
 	if _, _, err := run(t, dir, Options{SetOrg: url}, nil); err != nil {

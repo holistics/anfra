@@ -34,6 +34,9 @@ func TestAsPublished(t *testing.T) {
 
 // A folder saved with CRLF hashes as the same folder saved with LF.
 func TestReadHashesAsPublished(t *testing.T) {
+	if !ReadsCRLFAsLF {
+		t.Skip("CRLF reads as LF on Windows only (ReadsCRLFAsLF)")
+	}
 	lf, crlf := t.TempDir(), t.TempDir()
 	for dir, eol := range map[string]string{lf: "\n", crlf: "\r\n"} {
 		path := filepath.Join(dir, "models", "a.aml")
@@ -65,6 +68,9 @@ func TestReadHashesAsPublished(t *testing.T) {
 // breaks, and in its own blob; not in another text, a binary file's, or a path
 // the folder doesn't have.
 func TestSameText(t *testing.T) {
+	if !ReadsCRLFAsLF {
+		t.Skip("CRLF reads as LF on Windows only (ReadsCRLFAsLF)")
+	}
 	dir := t.TempDir()
 	files := map[string]string{"models/a.aml": "x\ny\n", "apps/logo.png": "PNG\x00\n1"}
 	for p, c := range files {

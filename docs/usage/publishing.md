@@ -95,11 +95,12 @@ this machine, put it in `.anfra/config.local.yml`, which is never published ([co
 anfra](configs.md#configlocalyml)). An org's server from before settings were published doesn't take the
 file: publish then leaves it out, and says so.
 
-**Line endings.** Publish sends text files with LF line endings, as git stores them, whatever the
-OS you saved them on: a file saved on Windows (CRLF) that differs only in its line endings isn't
-a change, and isn't sent. Pull keeps each file's line ending: a CRLF file stays CRLF, and a new
-file arrives with LF. Binary files, such as images in `apps/`, are sent and written as they are.
-A repo already published from Windows sends its CRLF files once more, as LF, at its next publish.
+**Line endings, on Windows.** Publish from Windows sends text files with LF line endings, as git
+stores them: a file saved with CRLF that differs only in its line endings isn't a change, and isn't
+sent. Pull on Windows keeps each file's line ending: a CRLF file stays CRLF, and a new file arrives
+with LF. Binary files, such as images in `apps/`, are sent and written as they are. A repo already
+published from Windows sends its CRLF files once more, as LF, at its next publish. On Linux and
+macOS, publish and pull use files' bytes as they are.
 
 `anfra publish check` lists the files a publish would send, and where to, without authentication
 or config writes: the preflight, which checks more as it grows. It was `--list`, and before it

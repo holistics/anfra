@@ -76,17 +76,17 @@ func (t Tree) Has(id string) bool {
 	return ok
 }
 
-// SameText reports whether blob id is the text of t's file at path, line
-// breaks aside: the file itself, or its text with CRLF line breaks, as an org
-// that stores it that way has it (a publish from before publish sent LF, or
+// SameText reports whether blob id is the text of t's file at path: the file
+// itself, or on Windows (ReadsCRLFAsLF) its text with CRLF line breaks, as an
+// org that stores it that way has it (a publish from before publish sent LF, or
 // another client's).
 func (t Tree) SameText(path, id string) bool {
 	mine, ok := t.files[path]
 	if !ok {
 		return false
 	}
-	if mine == id {
-		return true
+	if mine == id || !ReadsCRLFAsLF {
+		return mine == id
 	}
 	content, err := ReadFile(filepath.Join(t.dir, filepath.FromSlash(path)))
 	return err == nil && repoformat.BlobID(withCRLF(content)) == id

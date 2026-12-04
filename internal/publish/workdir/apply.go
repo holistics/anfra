@@ -72,14 +72,14 @@ func Apply(dir, backupDir string, changes []Change, begin func(before map[string
 	}
 	defer backups.Close()
 	before := make(map[string]string, len(changes))
-	crlf := map[string]bool{} // paths whose file has CRLF line breaks, which their new content keeps
+	crlf := map[string]bool{} // on Windows, paths whose file has CRLF line breaks, which their new content keeps
 	for _, c := range changes {
 		id, content, err := backup(repo, backups, c.Path)
 		if err != nil {
 			return err
 		}
 		before[c.Path] = id
-		crlf[c.Path] = allCRLF(content)
+		crlf[c.Path] = ReadsCRLFAsLF && allCRLF(content)
 	}
 	if err := begin(before); err != nil {
 		return err
