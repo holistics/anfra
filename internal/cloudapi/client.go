@@ -3,6 +3,7 @@ package cloudapi
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"log/slog"
@@ -235,23 +236,43 @@ func (c *Client) RepoConfig(ctx context.Context) (out RepoConfigOut, ok bool, er
 	return out, err == nil, err
 }
 
+// Call posts in, a JSON object, to op, and answers the server's answer as it
+// came: `anfra cloudapi`'s call to any op, whose shapes this client doesn't
+// know.
+func (c *Client) Call(ctx context.Context, op string, in jsontext.Value) (jsontext.Value, error) {
+	return call[jsontext.Value](ctx, c, op, in)
+}
+
 // call posts in to op and decodes its answer, ignoring members it does not know:
 // a server may answer with more than this client was built for.
-//
-// When the server asks the caller to wait (rate_limited, or unavailable saying
-// how long), call waits and tries again, up to maxRetries times. The server
-// answers those before doing anything, so any op is safe to try again.
 func call[Out, In any](ctx context.Context, c *Client, op string, in In) (Out, error) {
 	var out Out
 	body, err := jsonkit.Marshal(in)
 	if err != nil {
 		return out, err
 	}
+	raw, err := c.send(ctx, op, http.MethodPost, c.org.Endpoint(op), body)
+	if err != nil {
+		return out, err
+	}
+	if err := jsonkit.Unmarshal(raw, &out); err != nil {
+		return out, clierr.Unreachablef(clierr.Org, err, "decode %s's answer to %s: %v", c.org, op, err)
+	}
+	return out, nil
+}
+
+// send sends a request to url, with body unless it's nil, and answers the
+// server's answer: the call of op, or for discovery, "ops".
+//
+// When the server asks the caller to wait (rate_limited, or unavailable saying
+// how long), send waits and tries again, up to maxRetries times. The server
+// answers those before doing anything, so any op is safe to try again.
+func (c *Client) send(ctx context.Context, op, method, url string, body []byte) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
-		out, err = callOnce[Out](ctx, c, op, body)
+		raw, err := c.sendOnce(ctx, method, url, body)
 		wait, ok := retryAfter(err)
 		if !ok || attempt == maxRetries {
-			return out, err
+			return raw, err
 		}
 		if c.opts.Waiting != nil {
 			c.opts.Waiting(op, wait)
@@ -265,7 +286,7 @@ func call[Out, In any](ctx context.Context, c *Client, op string, in In) (Out, e
 				"op", op, "code", code, "wait_seconds", int(wait.Seconds()), "attempt", attempt+1)
 		}
 		if err := sleep(ctx, wait); err != nil {
-			return out, err
+			return nil, err
 		}
 	}
 }
@@ -282,41 +303,43 @@ var sleep = func(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// callOnce posts body to op once.
-func callOnce[Out any](ctx context.Context, c *Client, op string, body []byte) (Out, error) {
-	var out Out
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.org.Endpoint(op), bytes.NewReader(body))
-	if err != nil {
-		return out, err
+// sendOnce sends a request to url once, with body unless it's nil.
+func (c *Client) sendOnce(ctx context.Context, method, url string, body []byte) ([]byte, error) {
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req, err := http.NewRequestWithContext(ctx, method, url, reader)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("Accept", "application/json")
 	if c.opts.UserAgent != "" {
 		req.Header.Set("User-Agent", c.opts.UserAgent)
 	}
 	if c.opts.Authorize != nil {
 		if err := c.opts.Authorize(req); err != nil {
-			return out, err
+			return nil, err
 		}
 	}
 	resp, err := c.opts.HTTP.Do(req)
 	if err != nil {
-		return out, clierr.Unreachablef(clierr.Org, err, "reach %s: %v", c.org, err)
+		return nil, clierr.Unreachablef(clierr.Org, err, "reach %s: %v", c.org, err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
-		return out, clierr.Unreachablef(clierr.Org, err, "The connection to %s broke before its reply arrived. Check your connection, and try again.", c.org)
+		return nil, clierr.Unreachablef(clierr.Org, err, "The connection to %s broke before its reply arrived. Check your connection, and try again.", c.org)
 	}
 	if resp.StatusCode != http.StatusOK {
 		var env apperr.Envelope
 		if jsonkit.Unmarshal(raw, &env) != nil || env.Error.Code == "" {
-			return out, clierr.Unreachablef(clierr.Org, nil, "%s returned %s. Try again in a moment, and if it keeps failing, contact your org's admin.", c.org, resp.Status)
+			return nil, clierr.Unreachablef(clierr.Org, nil, "%s returned %s. Try again in a moment, and if it keeps failing, contact your org's admin.", c.org, resp.Status)
 		}
-		return out, &Error{Status: resp.StatusCode, Response: env.Error}
+		return nil, &Error{Status: resp.StatusCode, Response: env.Error}
 	}
-	if err := jsonkit.Unmarshal(raw, &out); err != nil {
-		return out, clierr.Unreachablef(clierr.Org, err, "decode %s's answer to %s: %v", c.org, op, err)
-	}
-	return out, nil
+	return raw, nil
 }

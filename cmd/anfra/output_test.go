@@ -275,11 +275,12 @@ func TestPreflightsAreCheckCommands(t *testing.T) {
 
 // Every command that writes structured output has a schema: a core command's
 // from its op, a CLI-only command's from its result type (resultIs). openapi's
-// result is an OpenAPI document, described as one.
+// result is an OpenAPI document, described as one; cloudapi's is the answer of
+// the op it calls, whatever that op's is.
 func TestEveryStructuredCommandHasASchema(t *testing.T) {
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
-		if c.Runnable() && c.Annotations[outputKind] == outputStructured && c.Name() != "openapi" {
+		if c.Runnable() && c.Annotations[outputKind] == outputStructured && c.Name() != "openapi" && c.Name() != "cloudapi" {
 			_, typed := resultTypes[c]
 			if _, err := schemaOf(c); err != nil || c.Annotations[opAnnotation] == "" && !typed {
 				t.Errorf("%s: no schema of its result (%v): give it resultIs", c.CommandPath(), err)

@@ -48,7 +48,7 @@ func newAuthCmd() *cobra.Command {
 	}
 	auth.AddCommand(&cobra.Command{
 		Use: "login [<org URL>]", Short: "Authenticate with an organization",
-		Long: "Authenticate through your browser. Choose an organization or enter its URL.\n\nSupply an organization URL when using --non-interactive or without a\nterminal. A server's address alone, such as https://bi.example.com, works too:\nyou choose the organization in the browser. Browser approval is required. It\nsaves the org's login on this machine, and never changes the repo's publish\ndestination.\n\n" +
+		Long: "Authenticate through your browser. Choose an organization or enter its URL.\n\nSupply an organization URL when using --non-interactive or without a\nterminal. A server's address alone, such as https://bi.example.com, works too:\nyou choose the organization in the browser. An address may leave out https://. Browser approval is required. It\nsaves the org's login on this machine, and never changes the repo's publish\ndestination.\n\n" +
 			"Its result is message, the outcome, and org_url, the org signed in to.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

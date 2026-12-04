@@ -11,6 +11,10 @@ var (
 		"OpenTelemetry failed, such as an export to a collector that is down.",
 		"error")
 
+	eventCloudapiCalled = logkit.DefineEvent("cloudapi.called",
+		"anfra cloudapi called an op of an org's server: ok, or the code it failed with. The input and the answer are never logged, as they may hold secrets.",
+		"op", "org", "code", "took")
+
 	eventServeListening = logkit.DefineEvent("serve.listening",
 		"anfra serve is listening.",
 		"url")
