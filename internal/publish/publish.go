@@ -275,7 +275,9 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	}
 	shown := cmp.Or(ref.Name, ref.URL)
 	out := Result{Org: ref, Revision: res.Revision, Changed: res.Changed, Replaced: res.Replaced, Files: len(files),
-		DataSourcesCreated: append([]string{}, t.created...), Pulled: pulled}
+		DataSourcesCreated: append([]string{}, t.created...), SharesRemoved: append([]cloudapi.RemovedShares{}, res.SharesRemoved...),
+		Pulled: pulled}
+	warnOfRemovedShares(t, res.SharesRemoved)
 	if res.Changed {
 		out.Message = fmt.Sprintf("Published %d files to %s, as revision %s.", len(files), shown, res.Revision)
 	} else {
@@ -472,4 +474,33 @@ func connect(ctx context.Context, dir string, d destination, env Env, p *cliui.P
 		},
 	})
 	return org, client, nil
+}
+
+// warnOfRemovedShares tells that the publish removed shared datasets and Data
+// Apps, whose shares went with them: a rename removes one and adds another,
+// shared with nobody. It names whom each was shared with, where the org says.
+func warnOfRemovedShares(t *told, removed []cloudapi.RemovedShares) {
+	if len(removed) == 0 {
+		return
+	}
+	names := make([]string, len(removed))
+	total := 0
+	for i, r := range removed {
+		kind := "dataset"
+		if r.Kind == "data_app" {
+			kind = "Data App"
+		}
+		with := fmt.Sprintf("%d %s", r.Count, pick(r.Count, "share", "shares"))
+		if len(r.Shares) > 0 {
+			whom := make([]string, len(r.Shares))
+			for j, s := range r.Shares {
+				whom[j] = fmt.Sprintf("%s (%s)", s.Recipient.Name, s.Action)
+			}
+			with = "shared with " + strings.Join(whom, ", ")
+		}
+		names[i] = fmt.Sprintf("%s %s, %s", kind, r.ID, with)
+		total += r.Count
+	}
+	t.Warn("shares_removed", "This publish removed what was shared, so %d %s went with it: %s. If you renamed or moved any of them, share them again under their new names.",
+		total, pick(total, "share", "shares"), strings.Join(names, "; "))
 }

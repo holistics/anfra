@@ -19,15 +19,16 @@ type CheckResult struct {
 // Result is a publish's result: the revision it published, and what came of
 // it.
 type Result struct {
-	Message            string             `json:"message" doc:"the outcome, in a sentence"`
-	Org                OrgRef             `json:"org" doc:"where it was published"`
-	Revision           string             `json:"revision" doc:"the revision published"`
-	Changed            bool               `json:"changed" doc:"false when these files were what the org had published"`
-	Replaced           *cloudapi.Replaced `json:"replaced,omitempty" doc:"the revision it replaced"`
-	Files              int                `json:"files" doc:"how many files it published"`
-	DataSourcesCreated []string           `json:"data_sources_created" doc:"the data sources it added to the org"`
-	Pulled             *Pulled            `json:"pulled,omitempty" doc:"with --pull: the changes pulled into this folder before publishing. Absent when there were none."`
-	Hints              []string           `json:"hints,omitempty" doc:"what to do next, if any"`
+	Message            string                   `json:"message" doc:"the outcome, in a sentence"`
+	Org                OrgRef                   `json:"org" doc:"where it was published"`
+	Revision           string                   `json:"revision" doc:"the revision published"`
+	Changed            bool                     `json:"changed" doc:"false when these files were what the org had published"`
+	Replaced           *cloudapi.Replaced       `json:"replaced,omitempty" doc:"the revision it replaced"`
+	Files              int                      `json:"files" doc:"how many files it published"`
+	DataSourcesCreated []string                 `json:"data_sources_created" doc:"the data sources it added to the org"`
+	SharesRemoved      []cloudapi.RemovedShares `json:"shares_removed" doc:"the datasets and Data Apps it removed that were shared, each with how many shares went with it. A renamed one is shared with nobody under its new name until shared again."`
+	Pulled             *Pulled                  `json:"pulled,omitempty" doc:"with --pull: the changes pulled into this folder before publishing. Absent when there were none."`
+	Hints              []string                 `json:"hints,omitempty" doc:"what to do next, if any"`
 }
 
 // Pulled is what publish --pull merged into the folder before publishing.

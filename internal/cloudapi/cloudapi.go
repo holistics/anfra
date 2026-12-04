@@ -205,9 +205,33 @@ type File struct {
 
 // PublishOut is a publish's outcome.
 type PublishOut struct {
-	Revision string    `json:"revision"`
-	Changed  bool      `json:"changed"`
-	Replaced *Replaced `json:"replaced,omitempty"`
+	Revision      string          `json:"revision"`
+	Changed       bool            `json:"changed"`
+	Replaced      *Replaced       `json:"replaced,omitempty"`
+	SharesRemoved []RemovedShares `json:"shares_removed,omitempty"`
+}
+
+// RemovedShares is a dataset or Data App a publish removed, and the shares that
+// went with it.
+type RemovedShares struct {
+	Kind   string      `json:"kind" doc:"dataset or data_app; later, others"`
+	ID     string      `json:"id" doc:"the dataset's name, or the Data App's path from the repo's root"`
+	Count  int         `json:"count" doc:"how many shares went with it"`
+	Shares []GoneShare `json:"shares,omitempty" doc:"the shares that went, when you may manage access to it"`
+}
+
+// GoneShare is a share a publish removed: whom it was with, and what it gave.
+type GoneShare struct {
+	Recipient Recipient `json:"recipient"`
+	Action    string    `json:"action" doc:"what it gave, as kind.action"`
+}
+
+// Recipient is whom a share is with, named.
+type Recipient struct {
+	Kind string `json:"kind" doc:"member, role or team; later, others"`
+	ID   string `json:"id,omitempty" doc:"a member's id"`
+	Key  string `json:"key,omitempty" doc:"a role's or team's key"`
+	Name string `json:"name"`
 }
 
 // Replaced is a published revision a publish replaced.
