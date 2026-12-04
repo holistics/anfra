@@ -293,6 +293,7 @@ type FieldReference struct {
 // LiteralReference is a string literal compared with a field: ==, !=, in, is,
 // their negations, or a param's.
 type LiteralReference struct {
+	// Value is the text between the quotes.
 	Value string `json:"value"`
 	// Field is the compared field's full name, model.field or a bare name.
 	Field string `json:"field"`
