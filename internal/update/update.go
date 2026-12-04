@@ -74,6 +74,14 @@ type Release struct {
 	AssetURL string // where this platform's asset downloads
 }
 
+// installCommand installs anfra by hand, for when an update can't.
+func installCommand() string {
+	if runtime.GOOS == "windows" {
+		return "irm https://anfra.ai/install.ps1 | iex"
+	}
+	return "curl -fsSL https://anfra.ai/install.sh | bash"
+}
+
 // assetName maps the running platform to its release asset's file name,
 // matching build_release.yml's: anfra-<target>.gz, gzipped for transport, or on
 // Windows anfra-windows-x64.zip, what Windows opens with a double-click.
@@ -241,7 +249,7 @@ func applyTo(ctx context.Context, r *Release, progress io.Writer, target string)
 	defer bin.Close()
 	if err := selfupdate.Apply(bin, selfupdate.Options{TargetPath: target, OldSavePath: oldSavePath(target)}); err != nil {
 		if rerr := selfupdate.RollbackError(err); rerr != nil {
-			return fmt.Errorf("Couldn't replace this anfra (%v), or put it back (%v). Reinstall it with `%s`.", err, rerr, installCommand) //nolint:staticcheck // ST1005: the whole message, shown as it is
+			return fmt.Errorf("Couldn't replace this anfra (%v), or put it back (%v). Reinstall it with `%s`.", err, rerr, installCommand()) //nolint:staticcheck // ST1005: the whole message, shown as it is
 		}
 		if errors.Is(err, fs.ErrPermission) {
 			return clierr.Precondition("Can't replace this anfra: %v. Update it as the user that installed it.", err)

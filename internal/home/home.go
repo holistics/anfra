@@ -15,6 +15,7 @@ package home
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // Dir is anfra's folder: ANFRA_HOME, else ~/.anfra (in the temp folder when
@@ -32,9 +33,14 @@ func Dir() string {
 
 // RemoveLegacy removes what anfra kept in the user's cache folder before it
 // kept everything in Dir: the unpacked sidecars and the last update check,
-// which are made again on demand. Best-effort, and cheap once it is gone.
+// which are made again on demand. Best-effort, and cheap once it is gone. Not
+// on Windows: anfra never kept files there, so %LOCALAPPDATA%\anfra, if there
+// is one, isn't anfra's to remove.
 func RemoveLegacy() {
-	if dir := legacyDir(); dir != "" {
-		_ = os.RemoveAll(dir)
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if cache, err := os.UserCacheDir(); err == nil {
+		_ = os.RemoveAll(filepath.Join(cache, "anfra"))
 	}
 }

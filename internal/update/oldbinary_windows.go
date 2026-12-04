@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// installCommand installs anfra by hand, for when an update can't.
-const installCommand = "irm https://anfra.ai/install.ps1 | iex"
-
 // oldSavePath is where selfupdate moves the running anfra.exe aside, as Windows
 // can't overwrite a running program: its default, .anfra.exe.old, unless an
 // anfra from an earlier update still runs from there (an anfra serve), when
