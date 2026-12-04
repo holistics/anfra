@@ -161,7 +161,7 @@ A template's `min_anfra_version` newer than the running anfra fails the fetch, w
 
 This is the part the parser process provides. anfra-node already parses AQL, and runs in a JavaScript runtime that can parse JS, so it gets two read-only calls. Go splices their results.
 
-1. `app.extract` lists, in an app's inline scripts, every `Anfra.aql` tagged literal (its chunks and holes), every `Anfra.dataset('<literal>')`, every `aql.raw`, whether `createApp` is strict, and each recognized SDK call's literal arguments, all with their spans.
+1. `app.extract` lists, in an app's inline scripts, every `Anfra.aql` tagged literal (its chunks and holes), every `Anfra.dataset('<literal>')`, every `aql.raw` and whether `createApp` is strict, all with their spans, and reports as a problem each literal `dataset`, `aql` or `field` an SDK call is given.
 2. `aql.references`, in fragment mode, lists the field references and compared literals of one tagged literal, given its text and its hole spans.
 3. Go replaces each dataset handle's name with its user dataset, each field span with its target, and each mapped literal with its value, from the end of the file backwards so earlier offsets stay valid.
 4. Go validates. Each field target must validate, with kind and type, in every user dataset its template datasets map to. Each rewritten fragment is read again, in fragment mode, and must give no problem.
@@ -186,11 +186,6 @@ Both calls are pure functions of their input. They take no repo, read no files, 
 
 // result (offsets illustrative)
 {
-  "calls": [
-    { "method": "createDateDrill", "name": "grain", "line": 40, "args": [] },
-    { "method": "mapControl", "line": 60,
-      "args": [{ "arg": "field", "value": "ecommerce_orders.status", "span": { "start": 2101, "end": 2124 } }] }
-  ],
   "fragments": [
     {
       "line": 12,
@@ -206,7 +201,7 @@ Both calls are pure functions of their input. They take no repo, read no files, 
   "raws": [{ "line": 25, "span": { "start": 838, "end": 857 } }],
   "strict": true,
   "problems": [
-    { "code": "dynamic_argument", "message": "createQuery 'top': aql is not a literal", "line": 51, "column": 9 }
+    { "code": "literal_argument", "message": "createQuery: aql is a string literal, so pass an aql tagged literal instead", "line": 51, "column": 9 }
   ]
 }
 ```
@@ -234,28 +229,22 @@ Both calls are pure functions of their input. They take no repo, read no files, 
 
 **`strict`.** True when the app calls `Anfra.createApp`, and each call's declaration has the literal `strict: true`. Only `Anfra.createApp` counts, whatever else is named `createApp`.
 
-**`calls`.** Each recognized SDK call is found by its method name and the number of its arguments, whatever the receiver is called: `app.createQuery(…)`, `a?.createQuery(…)`, `a['createQuery'](…)`. A call with the wrong number of arguments for the SDK's signature isn't the SDK's, and is skipped. A bare `createQuery(…)` isn't recognized. The literal arguments serve the apps-only check ([apps that need no mapping](#apps-that-need-no-mapping)): a strict app passes handles and fragments, which are not literals, and has no use for them.
+**Literal arguments.** `app.extract` reads no SDK call, only the literals a strict template must not pass. A call is found by its method name and the number of its arguments, whatever the receiver is called: `app.createQuery(…)`, `a?.createQuery(…)`, `a['createQuery'](…)`. A bare `createQuery(…)` isn't recognized, and neither is a call with the wrong number of arguments for the SDK's signature. In each declaration object below, a string literal or a template literal, with or without `${}`, is a `literal_argument` problem at its line. A fragment, a handle or a variable there is not.
 
-| Method | Arguments returned |
+| Method | Keys that take a fragment or a handle |
 |---|---|
 | `createQuery(name, { dataset, aql })` | `dataset`, `aql` |
-| `createFilter(name, { field, dataset? })` | `field`, and `dataset` when given |
+| `createFilter(name, { field, dataset? })` | `field`, `dataset` |
 | `mapControl(from, to, { field })` | `field` |
-| `createDateDrill(name, declaration?)`, `mapCrossFilter(from, to)` | None. Listed so a check can count them, and so a later version can add arguments without a new method. |
 
-- `name` is the first argument when it is a string literal. It is absent otherwise, which an empty literal is not.
-- A `span` covers the literal's contents, without its quotes or backticks. `value` is that source text.
-- An argument the table names that is not a literal is a problem with its line, never silently skipped: a variable, a call, a handle, a fragment, a template literal with `${}`. A literal containing any backslash, a line continuation included, is another problem.
-- A declaration that isn't an object literal is a problem. So is a spread, in the call's arguments or in the declaration; in the declaration, its explicit literal properties are still returned. A missing required key (`dataset` or `aql` in `createQuery`, `field` in `mapControl`) is a problem. A computed key (`{ ['field']: … }`) is a problem. So is a repeated key, and the last one is returned, since that is the one JS uses.
-- More arguments than the method takes is a problem. So is fewer, when one of them is an object literal. Otherwise a call with too few arguments isn't the SDK's, and is skipped.
-- A `createFilter` without `field` is a manual filter. It is listed with no arguments and no problem. Filter `default` and `options` values are not returned.
+`createDateDrill` and `mapCrossFilter` are not recognized: they take no such argument. A `createFilter` without `field` is a manual filter, and its `default` and `options` values are not read.
 
 | Code | Problem |
 |---|---|
-| `dynamic_argument` | A recognized call's arguments are built at runtime: an argument the table names is a variable, a call, a handle, a fragment or a template literal with `${}`; the declaration isn't an object literal, or has a spread or a computed key; or a required key is missing. |
+| `literal_argument` | A string or template literal passed as the `dataset` or `aql` of `createQuery`, the `field` or `dataset` of `createFilter`, or the `field` of `mapControl`'s options. Strict mode throws on it at runtime, and in an apps-only template it names a field or dataset nothing satisfies. |
 | `dynamic_dataset` | An `Anfra.dataset` name that isn't a literal, so the dataset isn't listed. |
-| `escaped_literal` | A literal argument, dataset name or tagged literal contains a backslash, a line continuation included. |
-| `call_shape` | A recognized call has more arguments than the method takes, or fewer when one is an object literal, or repeats a key. |
+| `escaped_literal` | A dataset name or tagged literal contains a backslash, a line continuation included. |
+| `call_shape` | An `Anfra.dataset` call has the wrong number of arguments. |
 | `unreadable_script` | A script the browser would run can't be read: it doesn't parse, its type isn't JS, it is an SVG script holding markup, character references or CDATA, or it sits inside a `<template>`. An unclosed comment or text element, or input that ends inside a tag, too. |
 | `aliased_sdk_name` | `Anfra`, its `aql` tag, `Anfra.dataset` or `Anfra.createApp` is read where its use can't be followed, so a fragment, a handle, a raw or the strict flag may go unlisted: bound to another name, assigned, passed, returned, stored, or read by a computed key. Also `dataset` destructured from `Anfra`, `aql` destructured under another name or with a default, and a tagged literal whose tag is a name `aql` that isn't the SDK's tag where it stands. `const { aql } = Anfra` is followed, and is the way to write the tag short. The tag read from the global object (`window.aql`, `globalThis.aql`, `self`, `frames`, `top`, `parent`, a top-level `this`) is followed, or reported. |
 
@@ -357,19 +346,11 @@ type Problem[Code ~string] struct {
 func (c *Client) AppExtract(ctx context.Context, html string) (AppExtractResult, error)
 
 type AppExtractResult struct {
-	Calls     []ExtractedCall
 	Fragments []ExtractedFragment
 	Datasets  []ExtractedDataset
 	Raws      []ExtractedRaw
 	Strict    bool
 	Problems  []Problem[AppExtractProblemCode]
-}
-
-type ExtractedCall struct {
-	Method SDKMethod
-	Name   *string // nil when the first argument is not a string literal; "" is a literal
-	Line   int
-	Args   []ExtractedArg // Arg is ArgDataset, ArgAQL or ArgField; Value; Span
 }
 
 type ExtractedFragment struct {
@@ -401,7 +382,7 @@ type AQLReferencesResult struct {
 
 anfra-node lists the two kinds of reference in one array, in source order. Go splits them in two lists, each in that order, so a caller never branches on a kind. Both call types are plain values, built whole.
 
-The problem codes are typed constants: `ProblemDynamicArgument`, `ProblemDynamicDataset`, `ProblemEscapedLiteral`, `ProblemCallShape`, `ProblemUnreadableScript` and `ProblemAliasedSDKName` for `app.extract`; `ProblemGlobalModule`, `ProblemAmbiguousModel`, `ProblemParseError`, `ProblemUnparsableFragment`, `ProblemMisplacedHole` and `ProblemHoleInName` for `aql.references`.
+The problem codes are typed constants: `ProblemLiteralArgument`, `ProblemDynamicDataset`, `ProblemEscapedLiteral`, `ProblemCallShape`, `ProblemUnreadableScript` and `ProblemAliasedSDKName` for `app.extract`; `ProblemGlobalModule`, `ProblemAmbiguousModel`, `ProblemParseError`, `ProblemUnparsableFragment`, `ProblemMisplacedHole` and `ProblemHoleInName` for `aql.references`.
 
 **Composing the calls.** For each fragment `f` of `html`, as the mapper does:
 
@@ -414,11 +395,11 @@ The tests hold this: against a real anfra-node, splicing every span (dataset nam
 
 ### What `check` does with the codes
 
-`dynamic_argument` is the one problem a template is expected to have. In a strict app every `createQuery` and `createFilter` is built from a handle or a fragment, so each reports it. Everything else fails `check` in a template with modeling, because what can't be read could hide a name the mapper must rewrite. In a template without modeling a name nothing satisfies is the failure, so the codes that only say what the app builds at runtime are expected there too.
+Every problem fails `check` in a template with modeling, because what can't be read could hide a name the mapper must rewrite. In a template without modeling a name nothing satisfies is the failure, so `dynamic_dataset`, which only says what the app builds at runtime, is allowed there. `literal_argument` fails in both.
 
 | Result | With modeling | Without modeling |
 |---|---|---|
-| `dynamic_argument` | Ignored. The declaration reader validates each startup query. | Ignored. |
+| `literal_argument` | Fails: strict mode refuses it, so it is never mapped. | Fails: a field or dataset nothing satisfies. |
 | `dynamic_dataset` | Fails: a handle whose name is not a literal can't be mapped. | Ignored: a runtime handle is what an explorer builds. |
 | `escaped_literal`, `call_shape`, `unreadable_script`, `aliased_sdk_name` | Fails. | Fails: the unread part could hold a field. |
 | `strict` is false | Fails. | Not required. |
@@ -427,7 +408,6 @@ The tests hold this: against a real anfra-node, splicing every span (dataset nam
 | `unparsable_fragment`, `misplaced_hole`, `hole_in_name` | Fails. | Fails: an unread fragment could hold a field. |
 | `global_module`, `ambiguous_model` | Fails. | Fails. |
 | A field reference or literal in a fragment | Mapped. | Fails: a field nothing satisfies. |
-| A literal `dataset`, `aql` or `field` argument in `calls` | Fails: strict mode refuses it, so it is never mapped. | Fails: a field nothing satisfies. |
 | An `Anfra.dataset('<literal>')` in `datasets` | Mapped, to the user's dataset. | Fails: a dataset nothing satisfies. |
 
 `check` also runs each fragment's references under v1 and v2 ([v1 and v2](#v1-and-v2)), and the rules in [what authors may write](#what-authors-may-write).
@@ -570,7 +550,7 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 - a data source isn't DuckDB, its file isn't under `example-data/`, or it isn't opened read-only;
 - a model, dataset or data source has the same name as one in another template of the repo, but different content;
 - `network` isn't empty;
-- the parser calls' results break the rules in [what `check` does with the codes](#what-check-does-with-the-codes): in a template with modeling, a problem other than `dynamic_argument`, no literal `strict: true`, an `aql.raw`, a hole that is a string literal or a const bound to one, or a fragment that reads in no form; in one without, a field reference, a literal `dataset`, `field` or `aql` argument or an `Anfra.dataset` literal, or a problem other than `dynamic_argument` and `dynamic_dataset`;
+- the parser calls' results break the rules in [what `check` does with the codes](#what-check-does-with-the-codes): in a template with modeling, any problem, no literal `strict: true`, an `aql.raw`, a hole that is a string literal or a const bound to one, or a fragment that reads in no form; in one without, a field reference, an `Anfra.dataset` literal, or a problem other than `dynamic_dataset`;
 - `aql.references` gives different references under v1 and v2, a name the query defines reuses the name of a field of the template's dataset, a bare name it lists is a model of that dataset, or two of the template's datasets define the same bare dataset-level field name;
 - a startup query has an output column without an alias, or doesn't validate against the template's own modeling and data under both v1 and v2, as the app declaration reader collects them;
 - a metric the apps use has no `description`, or `fields` describes a field no query uses;
@@ -583,7 +563,7 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 The parser calls ship in an anfra-node release before core can use them. A sidecar's wire contract is versioned with anfra ([sidecars](sidecars.md#where-the-binaries-come-from)), so:
 
 1. anfra-node adds `app.extract` and `aql.references` with tagged fragments, dataset handles and fragment mode (in review), and cuts a release.
-2. Core adds `AppExtract`, `AQLReferences` and `AQLFragmentReferences` to its client, with tests against the real binary, and bumps `manifest.yml`'s anfra-node pin once the release has them. Until the release, the tests run against a local build through `ANFRA_NODE_BIN` and skip without it. The SDK drift test, which holds the calls `app.extract` recognizes to `web/sdk`, is in `internal/appdeclaration`: it checks the calls the SDK has today, and the strict-mode fixture waits for the SDK to gain `Anfra.aql`, `aql.join`, `aql.raw`, `Anfra.dataset` and `strict` (its test fails when it does, until its switch is set).
+2. Core adds `AppExtract`, `AQLReferences` and `AQLFragmentReferences` to its client, with tests against the real binary, and bumps `manifest.yml`'s anfra-node pin once the release has them. Until the release, the tests run against a local build through `ANFRA_NODE_BIN` and skip without it. The SDK drift test, which holds the literal arguments `app.extract` refuses to `web/sdk`, is in `internal/appdeclaration`: it checks the calls the SDK has today, and the strict-mode fixture waits for the SDK to gain `Anfra.aql`, `aql.join`, `aql.raw`, `Anfra.dataset` and `strict` (its test fails when it does, until its switch is set).
 3. In parallel, nothing needing the parser: the install record and its `Publishable` change.
 4. `shared/templates`: Fetch and Apply with the app handler, then Plan.
 5. The commands, then installing the modeling and data parts, then the skill and the user docs.
@@ -593,3 +573,4 @@ The parser calls ship in an anfra-node release before core can use them. A sidec
 1. **Apps-only templates and `aliased_sdk_name`.** `check` fails on it in any template today. Whether an apps-only template may alias the global (`const H = window.Anfra`), and whether `check` refuses `<script src>` and handler attributes that touch `Anfra`, is decided with `check`.
 2. **Mapper weights and the `--yes` threshold.** These need a set of realistic user datasets to tune on.
 3. **Template data in cloud.** Whether cloud hosts template data itself, or only receives it through `anfra publish`'s MotherDuck copy, is decided with the demo gallery. Until then, cloud's install doesn't offer data.
+4. **Literals in updates.** `app.extract` doesn't yet check `query.update(changes)` or `app.updateQuery(query, changes)` for a literal `aql` or `dataset`, which strict mode throws on at runtime. A follow-up in anfra-node.
