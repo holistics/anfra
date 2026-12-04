@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Café – Überblick ✓</title></head>
+<body>
+<h1>Überblick</h1>
+<script>
+const app = Anfra.createApp({ strict: true });
+const SALES = Anfra.dataset('ecommerce');
+const STOCK = Anfra.dataset('inventory');
+const DONE = 'completed';
+const MIN = 10;
+const LABEL = 'Überblick – ✓'; // naïve café
+
+const REVENUE = aql`sum(ecommerce_orders.total)`;
+const FIELDS = {
+  status: aql`ecommerce_orders.status`,
+  placed: aql`ecommerce_orders.placed_at | month()`,
+};
+const MEASURES = aql`${REVENUE}, n: count(ecommerce_orders.id)`;
+const where = (cond) => aql`ecommerce_orders | where(${cond})`;
+const done = aql`ecommerce_orders.status == ${DONE}`;
+const shipped = aql`ecommerce_orders.status == ${'shipped'}`;
+const city = aql`ecommerce_orders.city == 'Zürich ✓' and ecommerce_orders.total > ${MIN}`;
+const nested = aql`${done} and ecommerce_orders.total > ${MIN}`;
+</script>
+<script>
+Anfra.createQuery('top', { dataset: SALES, aql: where(nested) });
+// Übergang – ✓
+const q = aql`stock.sku`;
+const r = aql.raw('select 1');
+</script>
+</body>
+</html>
