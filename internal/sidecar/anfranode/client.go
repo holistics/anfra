@@ -14,6 +14,7 @@ import (
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/warehouse"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -607,6 +608,17 @@ type CatalogIngestRequest struct {
 type CatalogContext struct {
 	RepoRef
 	CanalQueryBaseURL string `json:"canalQueryBaseUrl"`
+
+	// DataSources is sent by ingest only. Other catalog calls read the kept catalog.
+	DataSources []CatalogDataSource `json:"dataSources,omitempty"`
+}
+
+// CatalogDataSource is a data source the catalog is built from: its name,
+// dbtype and schema snapshot, without its connection.
+type CatalogDataSource struct {
+	Name     string                   `json:"name"`
+	DBType   string                   `json:"dbtype"`
+	Snapshot warehouse.SchemaSnapshot `json:"snapshot"`
 }
 
 // CatalogContextOf is r's catalog context, its context sources reached through
