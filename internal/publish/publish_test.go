@@ -471,7 +471,8 @@ func TestPublish(t *testing.T) {
 }
 
 // Line endings alone aren't a change: a folder saved with CRLF publishes
-// nothing more than the LF one did, and an edited CRLF file is sent as LF.
+// nothing more than the LF one did, and an edited CRLF file is sent as LF. A
+// binary file is sent as it is, CRLF bytes included.
 func TestPublishLineEndings(t *testing.T) {
 	s, url := newServer(t)
 	dir := t.TempDir()
@@ -485,13 +486,17 @@ func TestPublishLineEndings(t *testing.T) {
 	if out, _, err := run(t, dir, o, never(t)); err != nil || !strings.Contains(out, "Nothing changed") || s.uploads != uploads {
 		t.Errorf("saved with CRLF: %q, %v, %d uploads; want nothing changed", out, err, s.uploads-uploads)
 	}
-	write(t, dir, map[string]string{"models/a.aml": "a\r\n2\r\n"})
+	pdf := "%PDF-1.7\r\n%\xe2\xe3\xcf\xd3\r\n1 0 obj\r\n" // no zero byte
+	write(t, dir, map[string]string{"models/a.aml": "a\r\n2\r\n", "apps/doc.pdf": pdf})
 	if _, _, err := run(t, dir, o, never(t)); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range s.deployed {
 		if f.Path == "models/a.aml" && string(s.blobs[f.OID]) != "a\n2\n" {
 			t.Errorf("sent %q, want the LF content", s.blobs[f.OID])
+		}
+		if f.Path == "apps/doc.pdf" && string(s.blobs[f.OID]) != pdf {
+			t.Errorf("sent the PDF as %q, want it as it is", s.blobs[f.OID])
 		}
 	}
 }
