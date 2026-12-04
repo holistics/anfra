@@ -3,12 +3,13 @@ package workdir
 import (
 	"bytes"
 	"os"
+	"unicode/utf8"
 )
 
 // AsPublished is content as publish sends it, and as pull compares it: a text
 // file's CRLF line breaks as LF, as git stores text, so a file saved on Windows
-// matches the same file saved on a Mac. A binary file (a zero byte in its first
-// 8,000 bytes, git's rule) and a lone CR are left as they are.
+// matches the same file saved on a Mac. A binary file and a lone CR are left as
+// they are.
 func AsPublished(content []byte) []byte {
 	if binary(content) || !bytes.Contains(content, []byte("\r\n")) {
 		return content
@@ -16,9 +17,11 @@ func AsPublished(content []byte) []byte {
 	return bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
 }
 
-// binary reports whether content is a binary file, by git's rule.
+// binary reports whether content is a binary file: a zero byte in its first
+// 8,000 bytes, git's rule, or bytes that aren't UTF-8, as a PDF has and no text
+// file of a repo does.
 func binary(content []byte) bool {
-	return bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0
+	return bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0 || !utf8.Valid(content)
 }
 
 // ReadFile reads the file at path as published (AsPublished).

@@ -10,16 +10,19 @@ import (
 )
 
 // A text file's CRLF line breaks read as LF; a lone CR, and a binary file,
-// stay as they are.
+// with a zero byte or bytes that aren't UTF-8, stay as they are.
 func TestAsPublished(t *testing.T) {
 	binary := append([]byte("PNG\x00\r\n"), bytes.Repeat([]byte("x"), 10)...)
 	lateNUL := append(bytes.Repeat([]byte("a\r\n"), 3000), 0) // past 8,000 bytes: text, by git's rule
+	// A PDF's header marks it binary with bytes that aren't UTF-8, and no zero byte.
+	pdf := "%PDF-1.7\r\n%\xe2\xe3\xcf\xd3\r\n1 0 obj\r\n"
 	for _, c := range []struct{ name, in, want string }{
 		{"crlf", "a\r\nb\r\n", "a\nb\n"},
 		{"lf", "a\nb\n", "a\nb\n"},
 		{"lone cr", "a\rb\r\n", "a\rb\n"},
 		{"mixed", "a\r\nb\n", "a\nb\n"},
 		{"binary", string(binary), string(binary)},
+		{"binary without a zero byte", pdf, pdf},
 		{"nul past 8,000 bytes", string(lateNUL), string(bytes.ReplaceAll(lateNUL, []byte("\r\n"), []byte("\n")))},
 		{"empty", "", ""},
 	} {
