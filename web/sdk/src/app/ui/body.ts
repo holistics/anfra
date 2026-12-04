@@ -5,6 +5,7 @@
  * shadow root, and keeps one open at a time. Also the annotations badge, and the list its popover
  * shows (docs/designs/sdk-plugins.md, Annotations).
  */
+import { ICONS, type IconName } from '@holistics/anfra-design/icons';
 import type { AnnotationSeverity } from '../../common/types';
 
 export interface Rect {
@@ -63,7 +64,23 @@ export interface PopoverOptions {
   dismiss?: 'outside';
   /** false: no close button, for content that draws its own. */
   closeButton?: boolean;
+  /**
+   * true: a bar along its top with a grip and the close button, that the reader drags it by. Once
+   * dropped, it stays there rather than following its anchor. It keeps its right edge as its
+   * content changes width, so a wider view opens to the left.
+   */
+  grip?: boolean;
+  /** With a grip: where the reader dropped it when it was last open, so it opens there again. */
+  dropped?: DropPlace;
+  /** With a grip: the reader dropped it here. */
+  onDrop?: (place: DropPlace) => void;
   onClose: () => void;
+}
+
+/** Where a reader dropped a popover by its grip, in the viewport: its right edge and its top. */
+export interface DropPlace {
+  right: number;
+  top: number;
 }
 
 /** One badge: on a query's marked element, for the annotations it doesn't draw. */
@@ -147,6 +164,14 @@ const STYLES = `
 .popover { max-width: min(360px, calc(100vw - 16px)); outline: none; }
 .popover > .close { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; font-size: 16px; }
 .popover.closable > .content { padding-right: 26px; }
+/* A popover with a grip: a bar along its top on the sunken ground, the content a white sheet on it, rounded where they meet. */
+.popover.gripped { display: flex; flex-direction: column; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: hidden; background: var(--anfra-color-bg-sunken, oklch(0.973 0.005 95.1)); }
+.popover.gripped > .content { padding-right: 0; background: var(--anfra-color-bg, oklch(1 0 0)); border-radius: calc(var(--anfra-radius, 10px) + 2px) calc(var(--anfra-radius, 10px) + 2px) 0 0; }
+.grip { flex: none; display: flex; align-items: center; height: 28px; padding: 0 6px 0 12px; color: var(--anfra-color-muted, oklch(0.485 0.022 306.3)); cursor: grab; touch-action: none; user-select: none; }
+.grip.dragging { cursor: grabbing; }
+.grip > svg { width: 16px; height: 16px; }
+.grip > .close { width: 20px; height: 20px; margin-left: auto; }
+.grip > .close > svg { width: 14px; height: 14px; }
 
 .notes { margin: 0; padding: 4px 6px; list-style: none; }
 ${SEVERITY_COLORS}
@@ -222,6 +247,22 @@ function contentRoot (doc: Document, className: string): { element: HTMLElement,
   const element = doc.createElement('div');
   element.className = className;
   return { element, root: element.attachShadow({ mode: 'open' }) };
+}
+
+/** One of anfra-design's icons, as the chrome draws it: a 2px round stroke on the current colour. */
+function iconOf (doc: Document, name: IconName): SVGSVGElement {
+  const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
 }
 
 /** Run a plugin's mount, keeping what it returns; a failure is logged, not thrown at the reader. */
@@ -438,16 +479,27 @@ function popover (root: ShadowRoot, options: PopoverOptions): () => void {
   // Focusable, and focused, so Escape reaches it at once, whatever had focus before.
   box.tabIndex = -1;
   const content = contentRoot(doc, 'content');
-  box.append(content.element);
-  if (options.closeButton !== false) {
-    box.classList.add('closable');
-    const closeButton = doc.createElement('button');
-    closeButton.type = 'button';
-    closeButton.className = 'close';
-    closeButton.setAttribute('aria-label', 'Close');
-    closeButton.textContent = '×';
-    closeButton.addEventListener('click', () => close());
-    box.append(closeButton);
+  const closeButton = doc.createElement('button');
+  closeButton.type = 'button';
+  closeButton.className = 'close';
+  closeButton.setAttribute('aria-label', 'Close');
+  closeButton.addEventListener('click', () => close());
+  const grip = options.grip ? doc.createElement('div') : undefined;
+  if (grip) {
+    box.classList.add('gripped');
+    grip.className = 'grip';
+    grip.title = 'Drag to move';
+    closeButton.append(iconOf(doc, 'close'));
+    grip.append(iconOf(doc, 'grip'));
+    if (options.closeButton !== false) grip.append(closeButton);
+    box.append(grip, content.element);
+  } else {
+    box.append(content.element);
+    if (options.closeButton !== false) {
+      box.classList.add('closable');
+      closeButton.textContent = '×';
+      box.append(closeButton);
+    }
   }
   container.append(box);
   const unmount = mountContent(win, options.mount, content.root);
@@ -455,16 +507,31 @@ function popover (root: ShadowRoot, options: PopoverOptions): () => void {
   if (!content.root.activeElement) box.focus();
 
   // Beside the anchor, on its side (right unless asked) or the next that fits; following it as the
-  // page scrolls, at most once a frame.
+  // page scrolls, at most once a frame. With a grip, its right edge and top keep their offset from
+  // the anchor that first placing gave them, until the reader drops it somewhere of their own.
   let pending = false;
+  let offset: { right: number, top: number } | undefined;
+  let dropped = options.grip ? options.dropped : undefined;
   const position = () => {
     pending = false;
     const anchor = options.anchor();
     if (!anchor) { close(); return; }
     const size = box.getBoundingClientRect();
-    const { left, top } = beside(win, size, anchor, options.side ?? 'right');
-    box.style.left = `${left}px`;
-    box.style.top = `${top}px`;
+    if (!grip) {
+      const { left, top } = beside(win, size, anchor, options.side ?? 'right');
+      box.style.left = `${left}px`;
+      box.style.top = `${top}px`;
+      return;
+    }
+    if (!offset) {
+      const { left, top } = beside(win, size, anchor, options.side ?? 'right');
+      offset = { right: left + size.width - anchor.x, top: top - anchor.y };
+    }
+    const right = dropped ? dropped.right : anchor.x + offset.right;
+    const top = dropped ? dropped.top : anchor.y + offset.top;
+    const { width, height } = viewport(win);
+    box.style.left = `${Math.max(MARGIN, Math.min(right - size.width, width - MARGIN - size.width))}px`;
+    box.style.top = `${Math.max(MARGIN, Math.min(top, height - MARGIN - size.height))}px`;
   };
   const schedule = () => {
     if (pending) return;
@@ -476,11 +543,41 @@ function popover (root: ShadowRoot, options: PopoverOptions): () => void {
   position();
   if (closed) return close;
 
+  // Escape closes it. Pressed inside it, its content hears it first, and keeps it (preventDefault)
+  // to close something of its own instead: a side panel, say.
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') { event.preventDefault(); close(); }
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (event.eventPhase === 1 && event.composedPath().includes(box)) return;
+    event.preventDefault();
+    close();
   };
   const onOutside = (event: Event) => { if (!event.composedPath().includes(box)) close(); };
   doc.addEventListener('keydown', onKey, true);
+  box.addEventListener('keydown', onKey);
+  // Dragged by its grip: where the pointer took the box's top-left corner.
+  grip?.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || (event.target as Element).closest('button')) return;
+    event.preventDefault();
+    const start = box.getBoundingClientRect();
+    const dx = event.clientX - start.left;
+    const dy = event.clientY - start.top;
+    grip.setPointerCapture?.(event.pointerId);
+    grip.classList.add('dragging');
+    const move = (at: PointerEvent) => {
+      dropped = { right: at.clientX - dx + box.getBoundingClientRect().width, top: at.clientY - dy };
+      schedule();
+    };
+    const up = () => {
+      if (dropped) options.onDrop?.(dropped);
+      grip.classList.remove('dragging');
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+      grip.removeEventListener('pointercancel', up);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+  });
   win.addEventListener('scroll', schedule, true);
   win.addEventListener('resize', schedule);
   if (options.dismiss === 'outside') doc.addEventListener('pointerdown', onOutside, true);
