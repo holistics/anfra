@@ -1,3 +1,8 @@
+## [0.25.0-rc.3](https://github.com/holistics/anfra/compare/v0.25.0-rc.2...v0.25.0-rc.3) (2026-12-04)
+
+### Features
+
+* **engine:** expose hook to refine/narrow the answer of an op ([2b3d1fb](https://github.com/holistics/anfra/commit/2b3d1fb6a646165441285f7e6f5799e9884534a5))
 ## [0.25.0-rc.2](https://github.com/holistics/anfra/compare/v0.25.0-rc.1...v0.25.0-rc.2) (2026-12-02)
 
 ### Features
