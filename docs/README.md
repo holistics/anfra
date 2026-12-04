@@ -1,6 +1,6 @@
 # docs
 
-How anfra is designed, and how to use it beyond what the user docs cover. The user docs, for people building analytics with anfra, are at [docs.anfra.ai](https://docs.anfra.ai).
+How anfra is designed, and how to use it beyond what the user docs cover. The user docs, for people building analytics with anfra, are at [anfra.ai/docs](https://anfra.ai/docs).
 
 ## Designs
 

@@ -226,7 +226,7 @@ echo "       \$ ${bold}cd my-project${reset}"
 echo
 echo "  ${green}3${reset}  ${bold}Connect your warehouse${reset}"
 echo "     Fill in your credentials in ${bold}.anfra/data_sources.yml${reset}"
-echo "     ${dim}Supported warehouses: https://docs.anfra.ai/docs/self-hosted/data-sources${reset}"
+echo "     ${dim}Supported warehouses: https://anfra.ai/docs/connect-your-data${reset}"
 echo
 echo "  ${green}4${reset}  ${bold}Build an app${reset}"
 echo "     Open the project in your coding agent and ask:"
@@ -250,5 +250,5 @@ echo
 echo "       ${bold}\"Use the anfra-setup-repo skill to set up Anfra and connect my warehouse.\"${reset}"
 echo
 echo "${dim}──────────────────────────────────────────────────────────────${reset}"
-echo "${bold}Docs${reset}      https://docs.anfra.ai"
+echo "${bold}Docs${reset}      https://anfra.ai/docs"
 echo "${bold}Feedback${reset}  https://github.com/holistics/anfra/discussions"

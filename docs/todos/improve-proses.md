@@ -14,7 +14,7 @@ Text is ranked by how many readers see it and how much they depend on it to act.
 | 4 | CLI help | `Short`, `Long` and flag usages in `cmd/anfra` | ~30 commands, ~80 flags | The first thing a new user reads. Progressive disclosure matters most here. |
 | 5 | SDK errors and appserve UI text | `web/sdk/src`, `web/appserve/src` | ~40 errors | Data App authors and their agents see these. |
 | 6 | Skills | `skills/plugins/anfra/skills` | 8 skills, ~190 files | Agent-facing, but large. They probably need their own pass, checked with agent evals. |
-| 7 | User docs | `README.md`, `skills/README.md`, docs.anfra.ai | — | Mostly written for people. They're read less often than errors and help. |
+| 7 | User docs | `README.md`, `skills/README.md`, anfra.ai/docs | — | Mostly written for people. They're read less often than errors and help. |
 | 8 | Design docs and code comments | `docs/`, code | — | Secondary. Fix when a doc is next touched, not in a sweep. |
 
 ## Steps

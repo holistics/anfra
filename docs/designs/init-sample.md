@@ -125,5 +125,5 @@ This is a signal, not a measurement: one model, few runs.
 
 - **Separate repo or App templates.** The sample stays in its own repo for now. Once [App templates](https://app.notion.com/p/holistics/App-templates-40df89dc7e4981e385e3c3eb00c7077b) (`holistics/anfra-templates`, `anfra template add`) support datasets and data, it moves there.
 - **The two-run agent path.** The second run keeps the `data_sources.yml` the first run wrote, still the Postgres template, and prints the block to paste. Replacing a file still identical to the template would fix it.
-- **User docs:** whether docs.anfra.ai should mention the sample.
+- **User docs:** whether anfra.ai/docs should mention the sample.
 - **More samples:** a second one would need a way to name it, such as `--example=<name>`.
