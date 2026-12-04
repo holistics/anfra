@@ -73,7 +73,7 @@ export function createBreakdowns (kernel: FrameKernel, records: QueryRecords, ho
     state.breakdown?.controller.abort();
     const controller = new AbortController();
     const breakdown: Breakdown = {
-      findings, at, fields, page: 0, results: new Map(fields.map((field) => [field, { status: 'loading' }])), controller,
+      findings, at, fields, results: new Map(fields.map((field) => [field, { status: 'loading' }])), controller,
     };
     state.breakdown = breakdown;
     state.expanded.clear();

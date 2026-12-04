@@ -119,6 +119,7 @@ const layer = () => document.querySelector('[data-anfra-layer] [data-part="anfra
 const panel = () => layer()?.querySelector('.popover .content')?.shadowRoot ?? undefined;
 const modal = () => ({ title: layer()?.querySelector('.modal h2')?.textContent, content: layer()?.querySelector('.modal .content')?.shadowRoot ?? undefined });
 const closeModal = () => (layer()?.querySelector('.modal .close') as HTMLButtonElement).click();
+const closePanel = () => (layer()?.querySelector('.popover .grip .close') as HTMLButtonElement).click();
 const press = (root: ShadowRoot | undefined, selector: string) => (root!.querySelector(selector) as HTMLElement).click();
 
 // Steady weeks, then a spike in week 9 and the return after it.
@@ -127,7 +128,7 @@ const SPIKES = { 8: 5.6, 9: -3.8 };
 
 afterEach(() => {
   layer()?.querySelectorAll<HTMLButtonElement>('.modal .close').forEach((button) => button.click());
-  (panel()?.querySelector('[data-key="close"]') as HTMLButtonElement | null)?.click();
+  if (layer()?.querySelector('.popover')) closePanel();
   document.body.innerHTML = '';
   picks.clear();
 });
@@ -193,8 +194,8 @@ describe('query.anomalies', () => {
 
     await expect(anomalies().showDetails()).resolves.toBe(true);
     await flush();
-    expect(panel()?.querySelector('.period')?.textContent).toBe('Revenue: 5 Jan 2026 – 16 Mar 2026');
-    expect(panel()?.querySelector('.headline')?.textContent).toBe('2 unusual weeks');
+    expect(panel()?.querySelector('.period')?.textContent).toBe('5 Jan 2026 – 16 Mar 2026');
+    expect(panel()?.querySelector('.headline')?.textContent).toBe('2 unusual weeks of Revenue');
   });
 
   it('reports only the weeks on the chart, judged against the whole series before them', async () => {
@@ -233,8 +234,8 @@ describe('query.anomalies', () => {
     await flush();
     expect(layer()?.querySelector('.popover')?.getAttribute('role')).toBe('dialog');
     expect(panel()?.querySelectorAll('.bucket')).toHaveLength(2);
-    // Its own close button closes it.
-    press(panel(), '[data-key="close"]');
+    // The close button in its grip closes it.
+    closePanel();
     await flush();
     expect(panel()).toBeUndefined();
   });
@@ -254,7 +255,7 @@ describe('query.anomalies', () => {
     expect(anomalies()).toMatchObject({ status: 'ready', summary: { label: 'Nothing unusual', unusual: [] } });
     expect(query.annotations.filter((annotation) => annotation.kind === 'mark')).toEqual([]);
     // The open panel shows the new check.
-    expect(panel()?.querySelector('.headline')?.textContent).toBe('Nothing unusual');
+    expect(panel()?.querySelector('.headline')?.textContent).toBe('No unusual weeks of Revenue');
 
     anomalies().clear();
     await flush();
@@ -351,17 +352,16 @@ describe('query.anomalies', () => {
       await anomalies().detect();
       await anomalies().showDetails({ at: weekAt(6) });
       await flush();
-      press(panel(), '[data-key="query"]');
+      press(panel(), '[data-key="tab:query"]');
       await flush();
-      const { content } = modal();
-      expect(content!.querySelector('tr.on')?.textContent).toContain('30');
+      const content = panel();
+      expect(content!.querySelector('.qd-rows tr.on')?.textContent).toContain('30');
       expect(content!.querySelector('.ran')?.textContent).toContain('checked with 1 other measure in one query');
-      press(content, '.a-tab:nth-child(2)');
-      const aql = content!.querySelector('.qd-body')?.textContent ?? '';
+      const aql = content!.querySelector('.qd-code')?.textContent ?? '';
       expect(aql).toContain('anomaly_actual     = orders;');
       expect(aql).not.toContain('revenue');
-      press(content, '.a-tab:nth-child(3)');
-      expect(content!.querySelector('.qd-body')?.textContent).toContain('SELECT both');
+      press(content, '[data-key="code:sql"]');
+      expect(content!.querySelector('.qd-code')?.textContent).toContain('SELECT both');
     });
 
     it('shows one measure in the panel, the one the app asks for; a mark\'s click opens its measure, and the chart draws that one\'s range', async () => {
@@ -372,17 +372,23 @@ describe('query.anomalies', () => {
       // The first measure with an unusual week, as the panel always drew: no tabs.
       await anomalies().showDetails();
       await flush();
-      expect(panel()?.querySelector('.period')?.textContent).toContain('Revenue:');
-      expect(panel()?.querySelector('.headline')?.textContent).toBe('2 unusual weeks');
+      expect(panel()?.querySelector('.headline')?.textContent).toBe('2 unusual weeks of Revenue');
       expect(panel()?.querySelector('[role="tab"]')).toBeNull();
 
       // The app's own control for orders: the panel opens again on it, and the range moves to its line.
       await anomalies().showDetails({ measure: 'orders' });
       await flush();
-      expect(panel()?.querySelector('.period')?.textContent).toContain('Orders:');
-      expect(panel()?.querySelector('.headline')?.textContent).toBe('1 unusual week');
+      expect(panel()?.querySelector('.headline')?.textContent).toBe('1 unusual week of Orders');
       expect(layer()?.querySelectorAll('.popover')).toHaveLength(1);
       expect(bands()).toEqual(['orders']);
+      // The title's measure menu switches back: the panel opens again on revenue, and the range moves with it.
+      press(panel(), '.headline button.metric');
+      press(panel(), '[data-key="metric:revenue"]');
+      await flush();
+      expect(panel()?.querySelector('.headline')?.textContent).toBe('2 unusual weeks of Revenue');
+      expect(bands()).toEqual(['revenue']);
+      await anomalies().showDetails({ measure: 'orders' });
+      await flush();
       press(panel(), '.bucket');
       await flush();
       expect(anomalies().selected).toMatchObject({ measure: 'orders', at: weekAt(6) });
@@ -466,7 +472,7 @@ describe('query.anomalies', () => {
       press(panel(), '.bucket');
       await flush();
       expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(8) });
-      press(panel(), '[data-key="close"]');
+      closePanel();
       await flush();
       expect(anomalies().selected).toBeUndefined();
     });
@@ -482,50 +488,41 @@ describe('query.anomalies', () => {
       expect(panel()?.querySelector('.finding .sentence')?.textContent).toBe('Revenue increased from 101 to 180 between the week of 23 Feb 2026 and the week of 2 Mar 2026');
     });
 
-    it('explains a bucket in a modal in its place, and opens again as it was once the modal closes', async () => {
+    it('explains a bucket in its Details tab, with the check\'s own numbers', async () => {
       const { anomalies } = await atSpike();
-      press(panel(), '[data-key="explain"]');
+      press(panel(), '[data-key="tab:details"]');
       await flush();
-      const { title, content } = modal();
-      expect(title).toBe('How this week was flagged');
-      expect(panel()).toBeUndefined();
-      // The chart keeps the bucket highlighted while its modal is open.
+      const content = panel();
+      expect(modal().content).toBeUndefined();
       expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(8) });
       expect([...content!.querySelectorAll('.cd-item-t')].map((item) => item.textContent)).toEqual(['Expected value', 'Expected range', 'Flag']);
-      expect(content!.querySelector('.sub')?.textContent).toBe('Revenue · 2 Mar 2026');
       // The skill's rows: previous 101, expected 100, range 70 to 130 (a swing of 10), actual 180.
       const rows = (step: number) => [...content!.querySelectorAll('.cd-panel')[step].querySelectorAll('.calc-row')].map((row) => [...row.children].map((cell) => cell.textContent));
       expect(rows(0)).toEqual([['', 'Previous week\'s revenue', '101'], ['−', 'Average weekly change', '1'], ['=', 'Expected value', '100']]);
       expect(rows(2).at(-1)).toEqual(['=', 'Usual swings off', '8×']);
       expect(content!.querySelectorAll('.cd-panel')[0].querySelector('svg')).not.toBeNull();
       expect(content!.querySelectorAll('.cd-panel')[1].querySelector('svg')).not.toBeNull();
-
-      closeModal();
-      await flush();
-      expect(modal().content).toBeUndefined();
-      expect(panel()?.querySelector('.week')?.textContent).toContain('2 Mar 2026');
-      expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(8) });
     });
 
     it('shows the check\'s rows, with the bucket\'s highlighted, and its AQL and SQL', async () => {
       await atSpike();
-      press(panel(), '[data-key="query"]');
+      press(panel(), '[data-key="tab:query"]');
       await flush();
-      const { title, content } = modal();
-      expect(title).toBe('Query & data');
-      // The class layer draws the tabs and badges; the modal's own styles read anfra-design's type tokens, with fallbacks.
-      const css = content!.querySelector('style')?.textContent ?? '';
+      const content = panel();
+      expect(modal().content).toBeUndefined();
+      // The class layer draws the tabs and badges; the panel's own styles read anfra-design's type tokens, with fallbacks.
+      const css = [...content!.querySelectorAll('style')].map((style) => style.textContent).join('');
       expect(css).toContain('.a-tab');
       expect(css).toContain('var(--anfra-type-body, ');
       expect(content!.querySelector('tr.on .a-badge')?.getAttribute('data-variant')).toBe('destructive');
-      expect([...content!.querySelectorAll('.a-tabs .a-tab')].map((tab) => tab.textContent)).toEqual(['Data', 'AQL', 'SQL']);
-      expect(content!.querySelectorAll('tbody tr')).toHaveLength(SPIKY.length);
+      expect([...content!.querySelectorAll('.qd-head .a-tab')].map((tab) => tab.textContent)).toEqual(['AQL', 'SQL']);
+      expect(content!.querySelectorAll('.qd-rows tbody tr')).toHaveLength(SPIKY.length);
       expect(content!.querySelector('tr.on td')?.textContent).toBe('2 Mar 2026');
-      expect((content!.querySelector('.copy') as HTMLButtonElement).hidden).toBe(true);
-      (content!.querySelectorAll('.a-tabs .a-tab')[2] as HTMLButtonElement).click();
-      expect(content!.querySelector('pre')?.textContent).toBe('SELECT 1');
+      expect(content!.querySelector('.copy')?.getAttribute('aria-label')).toBe('Copy the AQL');
+      press(content, '[data-key="code:sql"]');
+      expect(content!.querySelector('.qd-code pre')?.textContent).toBe('SELECT 1');
       // Coloured as the panel's code blocks are, from the same tokenizer and colours.
-      expect(content!.querySelector('pre .tok-kw')?.textContent).toBe('SELECT');
+      expect(content!.querySelector('.qd-code pre .tok-kw')?.textContent).toBe('SELECT');
       expect(css).toContain('.tok-kw');
       // The copy button copies the shown code, as a selection does (the frame may not use the Clipboard API).
       const copied: string[] = [];
@@ -571,8 +568,37 @@ describe('query.anomalies', () => {
       expect(compareRequests[0].aql).toContain(`orders.ordered_at >= @${weekAt(7)}`);
       expect(compareRequests[0].aql).toContain(`orders.ordered_at < @${weekAt(9)}`);
       expect(f.calls.find((call) => call.request === compareRequests[0])?.stamp).toMatchObject({ query: query.name, variant: 'anomalies' });
-      expect(panel()?.querySelector('.field-head .name')?.textContent).toBe('By Country');
+      expect(panel()?.querySelector('.field-head .field-name')?.textContent).toBe('Country');
+      press(panel(), '[data-key="field:orders.country"]');
       expect([...panel()!.querySelectorAll('.bar-name')].map((name) => name.textContent)).toEqual(['VN', 'SG']);
+    });
+
+    it('opens with a grip to drag it by, and again where it was dropped once the field picker closes', async () => {
+      const { anomalies } = await atSpike();
+      const box = () => layer()!.querySelector<HTMLElement>('.popover')!;
+      const grip = box().querySelector<HTMLElement>('.grip')!;
+      expect(grip.querySelector('.close')?.getAttribute('aria-label')).toBe('Close');
+      const placed = [box().style.left, box().style.top];
+      grip.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+      grip.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 210, clientY: 130 }));
+      grip.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 210, clientY: 130 }));
+      await new Promise((resolve) => { requestAnimationFrame(resolve); });
+      const dropped = [box().style.left, box().style.top];
+      expect(dropped).not.toEqual(placed);
+
+      press(panel(), '[data-key="break-down"]');
+      await flush();
+      expect(modal().title).toBe('Choose fields to break down by');
+      closeModal();
+      await flush();
+      expect([box().style.left, box().style.top]).toEqual(dropped);
+      expect(panel()?.querySelector('.week')?.textContent).toContain('2 Mar 2026');
+
+      // Closed by the reader, it opens beside the chart again.
+      closePanel();
+      await anomalies().showDetails();
+      await flush();
+      expect([box().style.left, box().style.top]).toEqual(placed);
     });
 
     it('leaves the breakdown as it was when the picker is cancelled', async () => {
@@ -603,7 +629,7 @@ describe('query.anomalies', () => {
       await flush();
       await flush();
       expect(compareRequests).toHaveLength(1);
-      expect(panel()?.querySelector('.behind .behind-body > .prompt')?.textContent).toBe('The chart shows VN only, so there\'s no split by Country');
+      expect(panel()?.querySelector('.field-row.note .field-note')?.textContent).toBe('The chart shows VN only, so there\'s no split by Country');
     });
   });
 });

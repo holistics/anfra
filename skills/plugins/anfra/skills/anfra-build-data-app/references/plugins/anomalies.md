@@ -43,19 +43,22 @@ chart split by a second dimension, or one by category, can't be checked.
 - `await query.anomalies.showDetails()` opens the Anomalies panel, on this query: a popover the SDK
   draws over the page beside the block the chart is in (or the element marked `data-anfra-query`),
   following it as the page scrolls. Beside a chart as wide as the page there's no room, so it covers
-  the chart's right side, its header controls too: the panel has its own close button, and Escape
-  closes it. Call `showDetails()` from the reader's click, such as the count's.
+  the chart's right side, its header controls too. The reader drags it away by the grip bar along
+  its top, which has its close button; Escape closes it too. Call `showDetails()` from the reader's
+  click, such as the count's.
   It resolves with whether the panel opened: it doesn't before the first check has finished.
   The panel shows one measure at a time. On a query of several, `showDetails({ measure })` opens it
-  on that measure, and `showDetails()` on the first measure with an unusual bucket. Offer each
-  measure from your controls: see [The controls](#the-controls).
+  on that measure, and `showDetails()` on the first measure with an unusual bucket. The panel's
+  title names the measure, and lets the reader switch to another. Still offer each measure from your
+  controls, so a reader can reach it before the panel is open: see [The controls](#the-controls).
 - `query.anomalies.selected` is the unusual bucket the reader has open in the panel, one of
   `summary.unusual`, or `undefined`.
   Draw it highlighted: see [Highlight the open bucket](#highlight-the-open-bucket).
-- `await query.anomalies.showDetails({ at })` opens the panel at one unusual bucket's details: its
-  value against its expected range, how it was flagged, the check's query and data, and what's behind
-  its change from the bucket before: how it splits across the values of fields the reader picks (the dataset's text fields, with
-  the query's filters). `at` is
+- `await query.anomalies.showDetails({ at })` opens the panel at one unusual bucket's page: its
+  value against its expected range, then three tabs. Breakdown, which it opens on, shows its change
+  from the bucket before and how that splits across the values of fields the reader picks (the
+  dataset's text fields, with the query's filters). Details shows how it was flagged, and Query &
+  data the check's query and rows. `at` is
   the bucket's period as the rows carry it. On a query of several measures, it opens the first
   measure unusual in that bucket, unless you name one with `measure`. Call it from a click on the
   bucket's mark, so the reader can go from the chart straight to the reason:

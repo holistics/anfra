@@ -5,6 +5,28 @@ import { drawPanel, filtersOf, gaugeReach } from './panel';
 import type { Findings } from './findings';
 import { panelState, type Breakdown } from './state';
 import type { Comparison } from './breakdown';
+import type { Explanation } from './explain';
+import type { QueryData } from './queryView';
+
+/** How a bucket was flagged, as the frame half works it out for Details. */
+const explanationOf = (at: string): Explanation => ({
+  at, grain: 'week', measureLabel: 'Revenue', k: 3, actual: 140, previousAt: '2026-01-05', previous: 100, averageChange: 4, expected: 104, swing: 5,
+  lower: 89, upper: 119, delta: 36, swings: 7.2, nonNegative: true,
+  values: [{ at: '2026-01-05', value: 100 }, { at, value: 140 }],
+  changes: [{ at: '2026-01-05', change: 10 }, { at, change: 40 }],
+});
+
+/** The check's query and rows, as the frame half hands them to Query & data. */
+const queryDataOf = (at: string): QueryData => ({
+  measureLabel: 'Revenue',
+  at,
+  columns: [{ name: 'bucket', label: 'Week' }, { name: 'actual', label: 'Revenue' }, { name: 'verdict', label: 'Verdict' }],
+  rows: [['2026-01-05', 100, 'normal'], [at, 140, 'unusual']],
+  aql: `explore { revenue at ${at} }`,
+  sql: 'SELECT 1',
+  label: (bucket) => bucket,
+  ran: 'Ran at 4:48 PM · 2 rows · 0.1 s',
+});
 const findings = (query: string, overrides: Partial<Findings> = {}): Findings => ({
   measure: query,
   measureLabel: query === 'revenue' ? 'Revenue' : 'Orders',
@@ -31,12 +53,12 @@ const findings = (query: string, overrides: Partial<Findings> = {}): Findings =>
 });
 
 /** The panel drawn with a stand-in for the frame half: what it was asked, and a way to report a new check. */
-function mountPanel (initial: Findings | undefined) {
+function mountPanel (initial: Findings | undefined, measures: { measure: string, label: string }[] = [{ measure: 'revenue', label: 'Revenue' }]) {
   let current = initial;
   const listeners = new Set<() => void>();
   const state = panelState();
   const asked = {
-    highlight: [] as (string | null)[], explain: [] as string[], queryData: [] as string[], breakDown: [] as string[], run: [] as [string, string[]][], close: 0,
+    highlight: [] as (string | null)[], explanation: [] as string[], queryData: [] as string[], breakDown: [] as string[], run: [] as [string, string[]][], showMeasure: [] as string[],
   };
   const host = document.createElement('div');
   document.body.append(host);
@@ -52,11 +74,18 @@ function mountPanel (initial: Findings | undefined) {
       return () => { listeners.delete(listener); };
     },
     highlight: (at) => { asked.highlight.push(at); },
-    explain: (at) => { asked.explain.push(at); },
-    queryData: (at) => { asked.queryData.push(at); },
+    explanation: (at) => {
+      asked.explanation.push(at);
+      return explanationOf(at);
+    },
+    queryData: (at) => {
+      asked.queryData.push(at);
+      return queryDataOf(at);
+    },
     breakDown: (at) => { asked.breakDown.push(at); },
     run: (at, fields) => { asked.run.push([at, fields]); },
-    close: () => { asked.close += 1; },
+    measures: () => measures,
+    showMeasure: (measure) => { asked.showMeasure.push(measure); },
   });
   mounted.push(() => { dispose(); host.remove(); });
   return {
@@ -72,7 +101,7 @@ function mountPanel (initial: Findings | undefined) {
     /** Start a breakdown as the frame half does, each field loading. */
     breakdown: (at: string, fields: string[]): Breakdown => {
       const breakdown: Breakdown = {
-        findings: current!, at, fields, page: 0, results: new Map(fields.map((field) => [field, { status: 'loading' }])), controller: new AbortController(),
+        findings: current!, at, fields, results: new Map(fields.map((field) => [field, { status: 'loading' }])), controller: new AbortController(),
       };
       state.breakdown = breakdown;
       changed();
@@ -92,22 +121,31 @@ afterEach(() => {
 describe('the Anomalies panel', () => {
   it('shows the chart\'s findings: the series, the counts, and a card per unusual week', () => {
     const { root } = mountPanel(findings('revenue'));
-    expect(text(root, '.headline')).toEqual(['3 unusual weeks']);
-    expect(root.querySelector('.period')?.textContent).toBe('Revenue: 24 Nov 2025 – 16 Nov 2026');
-    expect(root.querySelector('.list-head .a-badge')?.textContent).toBe('Method & limits');
+    expect(text(root, '.headline')).toEqual(['3 unusual weeks of Revenue']);
+    // One measure: it names it, with no menu.
+    expect(root.querySelector('.headline button.metric')).toBeNull();
+    expect(root.querySelector('.period')?.textContent).toBe('24 Nov 2025 – 16 Nov 2026');
+    expect(root.querySelector('[data-key="method"]')?.textContent).toBe('See method & limitations');
     expect(root.querySelectorAll('.label-row svg.mark rect')).toHaveLength(9);
     // Type and radii come from anfra-design's tokens, each with a fallback for hosts without them.
     const css = [...root.querySelectorAll('style')].map((style) => style.textContent).join('');
     expect(css).toContain('font: var(--anfra-type-label, ');
     expect(css).toContain('border-radius: var(--anfra-radius-lg, ');
-    expect(text(root, '.counts li')).toEqual(['1 above range', '1 below range', '1 rebound']);
+    expect(root.querySelector('.list-head h3')?.textContent).toBe('All unusual weeks');
     expect(text(root, '.bucket .when')).toEqual(['12 Jan 2026', '19 Jan 2026Rebound', '1 Jun 2026']);
     expect(text(root, '.bucket .swing')).toEqual(['↑ 5.6× usual swing', '↓ 3.8× usual swing', '↓ 4.2× usual swing']);
 
-    expect(root.querySelector('.sort')?.textContent).toBe('By date');
-    (root.querySelector('.sort') as HTMLButtonElement).click();
+    // Sort is an icon with a menu of the two orders.
+    const sort = () => root.querySelector('[data-key="sort"]') as HTMLButtonElement;
+    expect(sort().getAttribute('aria-label')).toBe('Sort: By date');
+    sort().click();
+    expect(sort().getAttribute('aria-expanded')).toBe('true');
+    expect(text(root, '.menu [role="menuitemradio"]')).toEqual(['By date', 'By most unusual']);
+    expect(root.querySelector('.menu [aria-checked="true"]')?.textContent).toBe('By date');
+    (root.querySelector('[data-key="sort:size"]') as HTMLButtonElement).click();
+    expect(root.querySelector('.menu')).toBeNull();
     expect(text(root, '.bucket .when')).toEqual(['12 Jan 2026', '1 Jun 2026', '19 Jan 2026Rebound']);
-    expect(root.querySelector('.sort')?.textContent).toBe('By most unusual');
+    expect(sort().getAttribute('aria-label')).toBe('Sort: By most unusual');
   });
 
   it('draws every row\'s gauge on one scale, in usual swings, with the range k swings either side', () => {
@@ -127,20 +165,69 @@ describe('the Anomalies panel', () => {
     const { root } = mountPanel(findings('revenue', {
       unusual: [], unjudged: 'history', assessed: 0, notAssessed: 3,
     }));
-    expect(text(root, '.headline')).toEqual(['Not enough history']);
+    expect(text(root, '.headline')).toEqual(['Not enough history in Revenue']);
     expect(text(root, '.line')).toEqual(['Detection needs at least 7 weeks in a row, and the chart has 3. Widen its date range to check it.']);
     expect(root.textContent).not.toMatch(/0 unusual/);
   });
 
-  it('says nothing was unusual, with Method & limits by the label', () => {
+  it('says nothing was unusual, with Method & limitations still at its foot', () => {
     const { root } = mountPanel(findings('orders', { unusual: [] }));
-    expect(text(root, '.headline')).toEqual(['Nothing unusual']);
+    expect(text(root, '.headline')).toEqual(['No unusual weeks of Orders']);
     expect(text(root, '.line')).toEqual(['Every week moved in line with the trend']);
-    expect(root.querySelector('.counts, .rows')).toBeNull();
-    expect(root.querySelector('.label-row .a-badge')?.textContent).toBe('Method & limits');
+    expect(root.querySelector('.list-head, .rows')).toBeNull();
+    expect(root.querySelector('[data-key="method"]')?.textContent).toBe('See method & limitations');
   });
 
-  it('notes an unfinished week and weeks with no data, and puts the conditional limits in Method & limits', () => {
+  it('filters the list by kind from the filter menu, with each kind\'s count; the title and the pager follow', () => {
+    const { root, state } = mountPanel(findings('revenue'));
+    const filter = () => root.querySelector('[data-key="filter"]') as HTMLButtonElement;
+    expect(filter().hasAttribute('data-on')).toBe(false);
+    filter().click();
+    const entries = [...root.querySelectorAll<HTMLButtonElement>('.menu [role="menuitemradio"]')];
+    expect(entries.map((entry) => [entry.querySelector('.entry')?.textContent, entry.querySelector('.n')?.textContent])).toEqual([
+      ['All unusual weeks', '3'], ['Weeks above range', '1'], ['Weeks below range', '1'], ['Rebound weeks', '1'],
+    ]);
+    (root.querySelector('[data-key="filter:below"]') as HTMLButtonElement).click();
+    expect(state.filter).toBe('below');
+    expect(text(root, '.headline')).toEqual(['1 unusual week of Revenue, below range']);
+    expect(root.querySelector('.list-head h3')?.textContent).toBe('Weeks below range');
+    expect(text(root, '.bucket .when')).toEqual(['1 Jun 2026']);
+    expect(filter().hasAttribute('data-on')).toBe(true);
+    // The pager walks the filtered list.
+    (root.querySelector('.bucket') as HTMLElement).click();
+    expect(root.querySelector('.pager .count')?.textContent).toBe('1/1');
+    (root.querySelector('.back') as HTMLButtonElement).click();
+
+    // A kind with none can't be picked, and rebounds aren't offered when there are none.
+    const plain = mountPanel(findings('revenue', { unusual: findings('revenue').unusual.filter((bucket) => !bucket.rebound && bucket.z > 0) }));
+    (plain.root.querySelector('[data-key="filter"]') as HTMLButtonElement).click();
+    expect([...plain.root.querySelectorAll<HTMLButtonElement>('.menu button')].map((entry) => [entry.dataset.key, entry.disabled])).toEqual([
+      ['filter:all', false], ['filter:above', false], ['filter:below', true],
+    ]);
+    // A press outside it shuts the menu; so does Escape.
+    plain.root.querySelector('.headline')!.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+    expect(plain.root.querySelector('.menu')).toBeNull();
+    (plain.root.querySelector('[data-key="filter"]') as HTMLButtonElement).click();
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true });
+    plain.root.querySelector('[data-key="filter"]')!.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(plain.root.querySelector('.menu')).toBeNull();
+  });
+
+  it('names the measure in the title, which offers the chart\'s other measures', () => {
+    const { root, asked } = mountPanel(findings('revenue'), [{ measure: 'revenue', label: 'Revenue' }, { measure: 'orders', label: 'Orders' }]);
+    const metric = root.querySelector('.headline button.metric') as HTMLButtonElement;
+    expect(metric.textContent).toBe('Revenue');
+    metric.click();
+    expect(text(root, '.menu .entry')).toEqual(['Revenue', 'Orders']);
+    expect(root.querySelector('.menu [aria-checked="true"] .entry')?.textContent).toBe('Revenue');
+    // Its entries stack: the menu takes no class another part of the panel styles.
+    expect(root.querySelector('.headline .menu')?.className).toBe('menu align-start');
+    (root.querySelector('[data-key="metric:orders"]') as HTMLButtonElement).click();
+    expect(asked.showMeasure).toEqual(['orders']);
+  });
+
+  it('notes an unfinished week and weeks with no data, and puts the conditional limits in Limitations', () => {
     const { root } = mountPanel(findings('revenue', {
       inProgress: '2026-11-23', missing: 2, firstMissing: '2026-04-06', widenedBy: '2026-01-12', assessedFrom: '2025-12-15',
     }));
@@ -149,16 +236,46 @@ describe('the Anomalies panel', () => {
       '23 Nov 2026 isn\'t over yet, so it\'s left out',
       '2 weeks have no data, the first in 6 Apr 2026. The change across each gap counts as one step.',
     ]);
-    expect(root.querySelector('.list-head .a-badge')?.textContent).toBe('Method & limits');
+    (root.querySelector('[data-key="method"]') as HTMLButtonElement).click();
+    (root.querySelector('[data-key="method:limitations"]') as HTMLButtonElement).click();
+    expect(text(root, '.side .limit-t')).toEqual(['Early data points', 'The whole history', 'A widened range', 'No seasonality', 'Not the cause']);
+    expect(root.querySelector('.side .limits')?.textContent).toContain('The flag in 12 Jan 2026 widened the expected range');
   });
 
-  it('closes from its own button, on the list and on a bucket', () => {
-    const { root, asked } = mountPanel(findings('revenue'));
-    (root.querySelector('.label-row [data-key="close"]') as HTMLButtonElement).click();
-    expect(asked.close).toBe(1);
+  it('opens Method & limitations beside the list, on two tabs, and shuts it from its link or with Escape', () => {
+    const { root, state } = mountPanel(findings('revenue'));
+    expect(root.querySelector('.side')).toBeNull();
+    (root.querySelector('[data-key="method"]') as HTMLButtonElement).click();
+    // On the list's left, before it, so the popover widens to the left.
+    expect(root.querySelector('.anomalies')?.firstElementChild?.className).toBe('side');
+    expect(root.querySelector('.side h2')?.textContent).toBe('How weeks are flagged');
+    expect(text(root, '.side .a-tab')).toEqual(['Method', 'Limitations']);
+    expect(root.querySelector('.side .a-tab[aria-selected="true"]')?.textContent).toBe('Method');
+    expect(text(root, '.side .method-step-t')).toEqual(['Expected value', 'Expected range', 'Flag']);
+    expect(root.querySelector('[data-key="method"]')?.textContent).toBe('Close method & limitations');
+    expect(root.querySelector('[data-key="method"]')?.getAttribute('aria-expanded')).toBe('true');
+
+    (root.querySelector('[data-key="method:limitations"]') as HTMLButtonElement).click();
+    expect(state.method).toBe('limitations');
+    expect(root.querySelector('.side .method-steps')).toBeNull();
+    (root.querySelector('[data-key="method"]') as HTMLButtonElement).click();
+    expect(root.querySelector('.side')).toBeNull();
+
+    // Escape inside the popover shuts the side panel, and keeps the key from the kernel, which would close the popover.
+    (root.querySelector('[data-key="method"]') as HTMLButtonElement).click();
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true });
+    root.querySelector('[data-key="method"]')!.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(root.querySelector('.side')).toBeNull();
+    const again = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true });
+    root.querySelector('[data-key="method"]')!.dispatchEvent(again);
+    expect(again.defaultPrevented).toBe(false);
+
+    // A bucket's page and the side panel never show together.
+    (root.querySelector('[data-key="method"]') as HTMLButtonElement).click();
     (root.querySelector('.bucket') as HTMLElement).click();
-    (root.querySelector('.back-row [data-key="close"]') as HTMLButtonElement).click();
-    expect(asked.close).toBe(2);
+    expect(root.querySelector('.side')).toBeNull();
+    expect(state.method).toBeUndefined();
   });
 
   it('says detection is off once the chart\'s detection stopped', () => {
@@ -205,7 +322,9 @@ describe('the Anomalies panel', () => {
       expect(root.querySelector('.hero')?.textContent).toBe('278,322');
       expect(root.querySelector('.verdict')?.textContent).toBe('↑ 23,322 above the expected range');
       expect([...root.querySelectorAll('.value-gauge .edge')].map((edge) => edge.textContent)).toEqual(['205,000', '255,000']);
-      expect([...root.querySelectorAll('.bucket-actions button')].map((button) => button.textContent)).toEqual(['Details', 'Query & data']);
+      expect(text(root, '.bucket-tabs .a-tab')).toEqual(['Breakdown', 'Details', 'Query & data']);
+      expect(root.querySelector('.bucket-tabs [aria-selected="true"]')?.textContent).toBe('Breakdown');
+      expect(root.querySelector('.bucket-page')).not.toBeNull();
       expect((root.querySelector('[data-key="pager:-1"]') as HTMLButtonElement).disabled).toBe(true);
 
       press(root, '.back');
@@ -229,13 +348,39 @@ describe('the Anomalies panel', () => {
       expect(root.querySelector('.pager .count')?.textContent).toBe('2/3');
     });
 
-    it('asks the frame half for Details and Query & data, about the bucket shown', () => {
-      const { root, asked } = mountPanel(findings('revenue'));
+    it('shows Details and Query & data as tabs under the card, about the bucket shown', () => {
+      const panel = mountPanel(findings('revenue'));
+      const { root, asked, state } = panel;
       press(root, '.bucket');
-      press(root, '[data-key="explain"]');
-      press(root, '[data-key="query"]');
-      expect(asked.explain).toEqual(['2026-01-12']);
+      press(root, '[data-key="tab:details"]');
+      expect(asked.explanation).toEqual(['2026-01-12']);
+      expect(root.querySelector('.bucket-tabs [aria-selected="true"]')?.textContent).toBe('Details');
+      expect(text(root, '.cd-item-t')).toEqual(['Expected value', 'Expected range', 'Flag']);
+      // The legend's keys take no class the panel's shared styles give a size to (.dot, .line): they'd squash and overlap.
+      expect(root.querySelectorAll('.legend .key')).not.toHaveLength(0);
+      expect(root.querySelectorAll('.legend :is(.dot, .line, .dash)')).toHaveLength(0);
+      // The step open stays open as the page draws again.
+      press(root, '[data-key="step:2"]');
+      panel.changed();
+      expect(root.querySelector('.cd-item[aria-selected="true"] .cd-item-t')?.textContent).toBe('Flag');
+      expect(state.step).toBe(2);
+
+      press(root, '[data-key="tab:query"]');
       expect(asked.queryData).toEqual(['2026-01-12']);
+      expect(root.querySelector('.qd-code')?.textContent).toBe('explore { revenue at 2026-01-12 }');
+      expect(root.querySelector('.qd-rows tr.on')?.textContent).toContain('2026-01-12');
+      expect(root.querySelector('.ran')?.textContent).toBe('Ran at 4:48 PM · 2 rows · 0.1 s');
+      press(root, '[data-key="code:sql"]');
+      expect(root.querySelector('.qd-code')?.textContent).toBe('SELECT 1');
+      // Stepping keeps the tab, for the next bucket.
+      press(root, '[data-key="pager:1"]');
+      expect(root.querySelector('.qd-code')?.textContent).toBe('SELECT 1');
+      press(root, '[data-key="code:aql"]');
+      expect(root.querySelector('.qd-code')?.textContent).toBe('explore { revenue at 2026-01-19 }');
+      // Back on the list, a bucket opens on its breakdown again.
+      press(root, '.back');
+      press(root, '.bucket');
+      expect(root.querySelector('.bucket-tabs [aria-selected="true"]')?.textContent).toBe('Breakdown');
     });
 
     it('tells the frame half which bucket is open, so the chart highlights it, and none on the way back', async () => {
@@ -300,56 +445,58 @@ describe('the Anomalies panel', () => {
       };
     };
 
-    it('states the change from the week before, then breaks it down by the fields picked, one per page', () => {
+    it('states the change from the week before, then breaks it down by the fields picked, a row each', () => {
       const panel = mountPanel(withPrevious());
       const { root, asked } = panel;
       press(root, '.bucket');
-      expect(root.querySelector('.behind > summary')?.textContent).toBe('What\'s behind the change?');
+      expect(root.querySelector('.behind')?.getAttribute('role')).toBe('tabpanel');
       expect(text(root, '.finding p')).toEqual(['↑ 21.9% week over week', 'Revenue increased from 228,322 to 278,322 between the week of 5 Jan 2026 and the week of 12 Jan 2026']);
-      expect(root.querySelector('.behind .behind-body > .prompt')?.textContent).toBe('Break down by fields to see what drove it, against the previous week');
+      expect(root.querySelector('.start .prompt')?.textContent).toBe('See which fields drove the change from the week before');
 
       press(root, '[data-key="break-down"]');
       expect(asked.breakDown).toEqual(['2026-01-12']);
       const breakdown = panel.breakdown('2026-01-12', ['orders.region', 'orders.status']);
-      expect(root.querySelector('.behind .behind-body > .prompt')?.textContent).toBe('Comparing…');
+      expect(root.querySelector('.fields-head')?.textContent).toBe('Break down by 2 fields');
+      expect(text(root, '.field-cols span')).toEqual(['Field', 'Value', 'Contribution']);
+      expect(text(root, '.field-row.note')).toEqual(['regionComparing…', 'statusComparing…']);
       breakdown.results.set('orders.region', { status: 'ready', comparison: regions });
       panel.changed();
-      expect(root.querySelector('.field-head .name')?.textContent).toBe('By Region');
-      // Ranked by their change, as the skill ranks a rise: the biggest rise first, the offset last.
+      // A row per field: its top value and that value's share of the change, as the skill ranks a rise.
+      expect(text(root, '.field-head .field-name')).toEqual(['Region']);
+      expect(text(root, '.field-head .field-top')).toEqual(['North']);
+      expect(text(root, '.field-head .field-share')).toEqual(['80%']);
+      expect(root.querySelector<HTMLElement>('.field-head .share-bar')?.style.width).toBe('80%');
+      expect(root.querySelector('.key-finding .key')?.textContent).toBe('North accounts for 80% of the increase');
+      expect(root.querySelector('.fields-head .info')).toBeNull();
+      // Closed until the reader opens it: then every value, ranked, the offset last and in grey.
+      expect(root.querySelector('.bar-row')).toBeNull();
+      press(root, '[data-key="field:orders.region"]');
+      expect(root.querySelector('[data-key="field:orders.region"]')?.getAttribute('aria-expanded')).toBe('true');
       expect(text(root, '.bar-name')).toEqual(['North', 'South', 'East']);
-      expect(text(root, '.bar-delta')).toEqual(['+40,000', '+15,000', '−5,000']);
       expect([...root.querySelectorAll('.bar-row')].map((row) => row.getAttribute('data-impact'))).toEqual(['driver', 'driver', 'offset']);
-      expect(root.querySelector('.finding .key')?.textContent).toBe('North accounts for 80% of the increase');
+      expect(root.querySelectorAll('.bar-row .share-bar.off')).toHaveLength(1);
       expect(text(root, '.field-notes li')).toEqual(['East moved the other way, offsetting part of the increase']);
-      expect(root.querySelector('.field-head .info')).toBeNull();
-      expect(root.querySelector('.field-head .count')?.textContent).toBe('1/2');
 
-      press(root, '[data-key="field:1"]');
-      expect(root.querySelector('.field-head .count')?.textContent).toBe('2/2');
-      expect(root.querySelector('.behind .behind-body > .prompt')?.textContent).toBe('Comparing…');
       breakdown.results.set('orders.status', { status: 'ready', comparison: statuses });
       panel.changed();
-      expect(root.querySelectorAll('.bar-row')).toHaveLength(4);
-      expect(text(root, '.field-notes li')).toEqual([
-        'Status 9 moved the other way, offsetting part of the increase',
-        'Status 0 has rows in 12 Jan 2026 only: it\'s new, not a change in rate',
-        'Status 9 has rows in 5 Jan 2026 only: it left the data',
-      ]);
-      // The key finding is the field whose top value drives the most, whichever page is shown.
-      expect(root.querySelector('.finding .key')?.textContent).toBe('North accounts for 80% of the increase');
-      // An average's values don't add up to its total: the caveat sits behind an (i) by the field.
-      expect(root.querySelector('.field-head .info')?.getAttribute('aria-label')).toBe('Shares are approximate');
-      press(root, '.show-all');
-      expect(root.querySelectorAll('.bar-row')).toHaveLength(10);
-      expect(root.querySelector('.show-all')?.textContent).toBe('Show top 4');
-      press(root, '.show-all');
-      expect(root.querySelectorAll('.bar-row')).toHaveLength(4);
-      // The section folds shut, and stays shut as the view redraws.
-      press(root, '.behind > summary');
-      expect(root.querySelector('.behind')?.hasAttribute('open')).toBe(false);
+      // The other fields' top values join the key finding.
+      expect(root.querySelector('.key-finding .key')?.textContent).toBe('North accounts for 80% of the increase');
+      expect(root.querySelector('.key-finding .also')?.textContent).toMatch(/^Also concentrated in status Status 0 \(/);
+      // An average's values don't add up to its total: the caveat sits behind an (i) by the heading.
+      expect(root.querySelector('.fields-head .info')?.getAttribute('aria-label')).toBe('Shares are approximate');
+      press(root, '[data-key="field:orders.status"]');
+      const statusRows = () => root.querySelectorAll('.field-row')[1].querySelectorAll('.bar-row');
+      expect(statusRows()).toHaveLength(4);
+      press(root, '[data-key="show-all:orders.status"]');
+      expect(statusRows()).toHaveLength(10);
+      expect(root.querySelector('[data-key="show-all:orders.status"]')?.textContent).toBe('Show top 4');
+      press(root, '[data-key="show-all:orders.status"]');
+      expect(statusRows()).toHaveLength(4);
+      // Rows stay open as the view redraws, and close again.
       panel.changed();
-      expect(root.querySelector('.behind')?.hasAttribute('open')).toBe(false);
-
+      expect(root.querySelectorAll('.field-row[data-open]')).toHaveLength(2);
+      press(root, '[data-key="field:orders.region"]');
+      expect(root.querySelectorAll('.field-row[data-open]')).toHaveLength(1);
       press(root, '[data-key="change-fields"]');
       expect(asked.breakDown).toEqual(['2026-01-12', '2026-01-12']);
     });
@@ -360,17 +507,17 @@ describe('the Anomalies panel', () => {
       const breakdown = panel.breakdown('2026-01-12', ['orders.region']);
       breakdown.results.set('orders.region', { status: 'failed', message: 'Couldn\'t compare by this field. The query failed.' });
       panel.changed();
-      expect(panel.root.querySelector('.behind .behind-body > .prompt')?.textContent).toBe('Couldn\'t compare by this field. The query failed.');
+      expect(panel.root.querySelector('.field-row.note .field-note')?.textContent).toBe('Couldn\'t compare by this field. The query failed.');
     });
 
     it('has nothing to break down when the value didn\'t change, or has no week before', () => {
       const flat = withPrevious();
       const { root } = mountPanel({ ...flat, unusual: [{ ...flat.unusual[0], previous: flat.unusual[0].actual }, { ...findings('revenue').unusual[1] }] });
       press(root, '.bucket');
-      expect(root.querySelector('.behind .behind-body > .prompt')?.textContent).toBe('Revenue did not change between the week of 5 Jan 2026 and the week of 12 Jan 2026, so there is nothing to break down');
+      expect(root.querySelector('.behind > .prompt')?.textContent).toBe('Revenue did not change between the week of 5 Jan 2026 and the week of 12 Jan 2026, so there is nothing to break down');
       expect(root.querySelector('[data-key="break-down"]')).toBeNull();
       press(root, '[data-key="pager:1"]');
-      expect(root.querySelector('.behind .behind-body > .prompt')?.textContent).toBe('This is the series\' first week, so there\'s no week before it to compare with');
+      expect(root.querySelector('.behind > .prompt')?.textContent).toBe('This is the series\' first week, so there\'s no week before it to compare with');
     });
 
     it('breaks the bucket down afresh when a new check still finds it unusual', async () => {
@@ -379,7 +526,7 @@ describe('the Anomalies panel', () => {
       const breakdown = panel.breakdown('2026-01-12', ['orders.region']);
       breakdown.results.set('orders.region', { status: 'ready', comparison: regions });
       panel.changed();
-      expect(panel.root.querySelector('.value-changes')).not.toBeNull();
+      expect(panel.root.querySelector('.field-head')).not.toBeNull();
 
       // A new check: the findings are new, though they say the same.
       panel.report(withPrevious());
