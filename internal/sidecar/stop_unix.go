@@ -2,22 +2,10 @@
 
 package sidecar
 
-import (
-	"syscall"
-	"time"
-)
+import "syscall"
 
-// stop sends SIGTERM, then SIGKILL to the sidecar's process group if it has
-// not exited within wait.
-func (p *Process) stop(wait time.Duration) {
-	_ = p.cmd.Process.Signal(syscall.SIGTERM)
+// interrupt sends the sidecar SIGTERM.
+func (p *Process) interrupt() { _ = p.cmd.Process.Signal(syscall.SIGTERM) }
 
-	select {
-	case <-p.done:
-	case <-time.After(wait):
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-	}
-	if p.stdin != nil {
-		p.stdin.Close()
-	}
-}
+// kill sends SIGKILL to the sidecar's process group.
+func (p *Process) kill() { _ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL) }
