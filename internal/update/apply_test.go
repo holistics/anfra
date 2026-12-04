@@ -1,11 +1,15 @@
 package update
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -81,4 +85,52 @@ func TestApplyRefusesACutShortDownload(t *testing.T) {
 		t.Errorf("target holds %q, want the old anfra untouched", b)
 	}
 	checkNoDownloadLeft(t, tmp)
+}
+
+// Windows' .zip gives anfra.exe from its top; one without it refuses, saying
+// so. Tested on every OS: unpack picks the format by the asset's name.
+func TestUnpackZip(t *testing.T) {
+	for _, c := range []struct {
+		name, file, want string
+	}{
+		{"at its top", "anfra.exe", "new"},
+		{"in a folder", "bin/anfra.exe", ""},
+	} {
+		path := filepath.Join(t.TempDir(), "asset")
+		if err := os.WriteFile(path, zipOf(t, c.file, []byte("new")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		bin, err := unpack(path, "https://example.com/anfra-windows-x64.zip")
+		if c.want == "" {
+			if err == nil || !strings.Contains(err.Error(), "anfra.exe") {
+				t.Errorf("%s: %v, want a refusal naming anfra.exe", c.name, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		b, _ := io.ReadAll(bin)
+		_ = bin.Close()
+		if string(b) != c.want {
+			t.Errorf("%s: %q, want %q", c.name, b, c.want)
+		}
+	}
+}
+
+func zipOf(t *testing.T, name string, content []byte) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	w, err := zw.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }
