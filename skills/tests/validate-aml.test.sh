@@ -58,8 +58,11 @@ fake "Expected '}'"
 check "not an AML file: silent" '' "$(edit "$tmp/repo/notes.md")"
 check "not an AML file: anfra not run" '' "$( [ -e "$tmp/args" ] && echo ran)"
 
-# A path's backslashes come JSON-escaped (\\), as every Windows path's do: the hook
-# must read them back, to find the file and to show it as it is.
+# On Windows, a path's backslashes come JSON-escaped (\\): the hook must read them
+# back, to find the file and to show it as it is. A fake uname says Windows, as
+# Git Bash's does.
+printf '#!/bin/sh\necho MINGW64_NT-10.0-26100\n' > "$tmp/bin/uname"
+chmod +x "$tmp/bin/uname"
 fake "Expected '}'"
 out=$(edit "$tmp/back\\slash/y.model.aml")
 check "a path with a backslash: validated" "validate $tmp/back\\slash/y.model.aml" "$(cat "$tmp/args" 2>/dev/null)"
@@ -71,6 +74,12 @@ fake "Expected '}'"
 printf '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Update File: %s\\n@@\\n*** End Patch"}}' "$(json "$tmp/back\\slash/y.model.aml")" \
   | env PATH="$tmp/bin:/usr/bin:/bin" sh "$hook" > /dev/null
 check "apply_patch, a path with a backslash: validated" "validate $tmp/back\\slash/y.model.aml" "$(cat "$tmp/args" 2>/dev/null)"
+rm -f "$tmp/bin/uname"
+
+# Linux and macOS take a path as it comes, as before Windows: the escaped one
+# names no file, so nothing is validated.
+fake "Expected '}'"
+check "Linux and macOS, a path with a backslash: taken as it comes" '' "$(edit "$tmp/back\\slash/y.model.aml")"
 
 rm -f "$tmp/bin/anfra"
 check "anfra not installed: warned" 'the `anfra` CLI is not installed' "$(edit "$tmp/repo/models/x.model.aml")"

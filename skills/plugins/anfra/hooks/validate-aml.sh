@@ -14,14 +14,28 @@ emit_warning() {
   printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' "$esc"
 }
 
+# On Windows (Git Bash, MSYS2, Cygwin), a path comes with its backslashes
+# JSON-escaped, C:\\Users\\...: read the escapes back, and let an escaped
+# backslash (\\) carry a patch header's path on; it ends at the next line (\n).
+# Linux and macOS take paths as they come.
+case $(uname -s 2>/dev/null) in
+MINGW* | MSYS* | CYGWIN*)
+  header='([^"\\]|\\\\)*'
+  unescape() { sed 's/\\\(["\\/]\)/\1/g'; }
+  ;;
+*)
+  header='[^"\\]*'
+  unescape() { cat; }
+  ;;
+esac
+
 input=$(cat)
 files=$(
   {
     printf '%s' "$input" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
-    # A header ends at the patch's next line (\n): an escaped backslash (\\) is part of a path.
-    printf '%s' "$input" | grep -oE '\*\*\* (Add File|Update File|Move to): ([^"\\]|\\\\)*' \
+    printf '%s' "$input" | grep -oE '\*\*\* (Add File|Update File|Move to): '"$header" \
       | sed 's/^\*\*\* [A-Za-z ]*: //'
-  } | sed 's/\\\(["\\/]\)/\1/g' | grep '\.aml$' | sort -u # a JSON string's escapes read back: a Windows path comes as C:\\Users\\...
+  } | unescape | grep '\.aml$' | sort -u
 )
 
 [ -n "$files" ] || exit 0
