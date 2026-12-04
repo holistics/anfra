@@ -234,7 +234,7 @@ func applyTo(ctx context.Context, r *Release, progress io.Writer, target string)
 		return err
 	}
 	defer os.Remove(asset)
-	bin, err := unpack(asset)
+	bin, err := unpack(asset, r.AssetURL)
 	if err != nil {
 		return fmt.Errorf("unpack %s: %w", r.Tag, err)
 	}
