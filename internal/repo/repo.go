@@ -32,6 +32,12 @@ import (
 // format, as .git is, so the same for everyone who clones it.
 const ConfigDirName = ".anfra"
 
+// DotEnvName is the file at a repo's root that holds values for the variables
+// its config refers to, beside the environment, one NAME=value per line
+// (docs/designs/data-sources-env.md). It holds credentials, so it is
+// git-ignored.
+const DotEnvName = ".env"
+
 // Local is a repo in a directory on this machine: its directory, its identity,
 // and where its state lives.
 type Local struct {
@@ -45,6 +51,7 @@ func (p Local) LogsDir() string    { return filepath.Join(p.DataDir, "logs") }
 func (p Local) CacheDir() string   { return filepath.Join(p.DataDir, "cache") }
 func (p Local) RuntimeDir() string { return filepath.Join(p.DataDir, "runtime") }
 func (p Local) CatalogDir() string { return filepath.Join(p.DataDir, "catalog") }
+func (p Local) DotEnvPath() string { return filepath.Join(p.Dir, DotEnvName) }
 func (p Local) CatalogPath() string {
 	return filepath.Join(p.CatalogDir(), "catalog.duckdb")
 }

@@ -246,6 +246,31 @@ describe('render', () => {
     expect(saved[0].type).toBe('application/pdf');
   });
 
+  it('saves a Blob or a File made in another realm, as a host that mounts the frame in a document of its own receives it', async () => {
+    const other = document.createElement('iframe');
+    document.body.append(other);
+    const realm = other.contentWindow as unknown as { Blob: typeof Blob, File: typeof File };
+    const blob = new realm.Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])]);
+    const file = new realm.File(['%PDF-1.4\n'], 'drawn.pdf');
+    expect(blob instanceof Blob || file instanceof Blob).toBe(false);
+    try {
+      mount(renderPlugin({ renderer: 'R' }));
+      save(1, blob, 'Sales.png');
+      await answered(1);
+      save(2, file, 'Sales.pdf');
+      await answered(2);
+      expect(replies).toEqual([
+        { type: 'anfra:result', id: 1, ok: true, result: null },
+        { type: 'anfra:result', id: 2, ok: true, result: null },
+      ]);
+      expect(clicked).toEqual([{ href: 'blob:1', download: 'Sales.png' }, { href: 'blob:2', download: 'Sales.pdf' }]);
+      expect(saved.every((saving) => saving instanceof Blob)).toBe(true);
+      expect(saved.map((saving) => saving.type)).toEqual(['image/png', 'application/pdf']);
+    } finally {
+      other.remove();
+    }
+  });
+
   it('refuses to save what is not a PNG or a PDF, whatever it is called', async () => {
     mount(renderPlugin({ renderer: 'R' }));
     save(1, new Blob(['MZ\x90\x00'], { type: 'image/png' }), 'Sales.png');

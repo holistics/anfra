@@ -1,3 +1,45 @@
+## [0.25.0-rc.2](https://github.com/holistics/anfra/compare/v0.25.0-rc.1...v0.25.0-rc.2) (2026-12-02)
+
+### Features
+
+* add app.declaration, what a Data App declares ([94efbbd](https://github.com/holistics/anfra/commit/94efbbd0a686d0a7a788636d76faea235d6b3523))
+* **engine:** add ReadAppDeclaration ([ad0f0c9](https://github.com/holistics/anfra/commit/ad0f0c9df93aca9eab082563a45cedce66b546d0))
+* **engine:** support "index" detail for `anfra show` to get object locations ([b36d001](https://github.com/holistics/anfra/commit/b36d001c70b28abdc937a3b89799380b32f69807))
+* **sdk:** build the entry that reads a Data App's declaration ([2077ab1](https://github.com/holistics/anfra/commit/2077ab151896aab4c770b68af89d1fcb678a4f52))
+* **sdk:** ship the declaration bundle in dist with its protocol ([b4461f2](https://github.com/holistics/anfra/commit/b4461f2467dc72e3f8f0ea18cdab53c6c24aeeb6))
+* **shared:** read a Data App's declaration in a wasm sandbox ([4dd845f](https://github.com/holistics/anfra/commit/4dd845f33420bc9b4b93e1b24febdc2358af0da5))
+
+### Bug Fixes
+
+* **sdk:** keep the SDK's version out of the embedded declaration entry ([08676d3](https://github.com/holistics/anfra/commit/08676d37789891029fcdbad8ace09c2257e1c93b))
+* **sdk:** save a rendering whose Blob comes from another realm ([0256bcd](https://github.com/holistics/anfra/commit/0256bcd90f757bb5c989f9c5302610b37553ba09))
+* **sdk:** save a rendering sent as a File from another realm too ([34ed73e](https://github.com/holistics/anfra/commit/34ed73e1be72e52001739eb750e58df552c4cc52))
+* **shared:** report no_app only when nothing else went wrong ([7993a13](https://github.com/holistics/anfra/commit/7993a137d576300c03fe02351b66c95788e3c27f))
+
+### Performance Improvements
+
+* **engine:** load the app declaration SDK entry as bytecode ([2e7f5d4](https://github.com/holistics/anfra/commit/2e7f5d477f8d5f8b51daebc0457d6b87063f31b6))
+## [0.25.0-rc.1](https://github.com/holistics/anfra/compare/v0.24.0-rc.1...v0.25.0-rc.1) (2026-12-02)
+
+### ⚠ BREAKING CHANGES
+
+* core.lineage's target.child is optional, in the input
+and in each result's target. A client that reads results[].target.child
+must handle it being absent.
+
+### Features
+
+* allow only parent in lineage besides { parent, child } ([b359be1](https://github.com/holistics/anfra/commit/b359be198528d2223e85bc4c6749fd19dbcdfa2a))
+* support env variables in data_sources.yml ([3af47e0](https://github.com/holistics/anfra/commit/3af47e00143500a3564879321951dd4f5b2fcf19))
+* expose tags ([7ca7f93](https://github.com/holistics/anfra/commit/7ca7f9343c6d3ee1183becf1fede070f2ee67dd0))
+* **engine.sidecar:** bump anfra-node ([b9138cb](https://github.com/holistics/anfra/commit/b9138cb36a96f1f3fb37958c33d668a47d572376))
+* **engine.sidecar:** bump anfra node ([67c6014](https://github.com/holistics/anfra/commit/67c601442dfb1555b3775fa0cfaef60904686e10))
+* **engine.sidecar:** bump anfra-node to v0.18.4 ([5961e79](https://github.com/holistics/anfra/commit/5961e79cfe5d9f05feda594cc690c50ddfb33ec6))
+
+### Bug Fixes
+
+* **sdk.app:** wait for a run in flight with the same inputs instead of resending it ([7ec2ae1](https://github.com/holistics/anfra/commit/7ec2ae1aba907e9ec591b659560ec7c46d1b4ac2))
+* **sdk.app:** resend after an abort or a cache bust, and join from listeners ([19f81bd](https://github.com/holistics/anfra/commit/19f81bd0cc2c688b6042d1cbd6f2c7ad75572d42))
 ## [0.24.0](https://github.com/holistics/anfra/compare/v0.23.1...v0.24.0) (2026-11-20)
 
 ### Features

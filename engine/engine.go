@@ -14,9 +14,10 @@
 // Keeping the surface small is the point, not an accident. Everything the
 // engine knows how to do is reachable through Dispatch, and everything else
 // here exists only to build one call: connect to sidecars, open a repo, state
-// what the caller may see. If a symbol below is not needed for that, it should
-// not be here — and if something in internal/ is needed and is not here, adding
-// it is a deliberate act rather than an import away.
+// what the caller may see. The one exception is AppDeclarationReader, which is
+// not a command and nothing serves it. If a symbol below is not needed for
+// that, it should not be here — and if something in internal/ is needed and is
+// not here, adding it is a deliberate act rather than an import away.
 //
 // # What this package is NOT for
 //
@@ -44,6 +45,7 @@ import (
 	"net/http"
 
 	"github.com/holistics/anfra/internal/app"
+	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/attribution"
 	"github.com/holistics/anfra/internal/command"
 	querycmd "github.com/holistics/anfra/internal/command/query"
@@ -360,6 +362,8 @@ type (
 
 	// ShowInput is core.show's input.
 	ShowInput = show.ShowInput
+	// ShowResult is core.show's answer: what Dispatch gives as a show's Data.
+	ShowResult = anfranode.ShowResult
 )
 
 // Refs to the ops a host authorizes on, with their input types: what a host
@@ -467,4 +471,62 @@ func (f closerFunc) Close() error { return f() }
 // nothing runs until the host has said what the caller may see.
 func Dispatch(ctx context.Context, inv Invocation, req Request) (Response, error) {
 	return app.Dispatch(ctx, inv, req)
+}
+
+// AppDeclaration is what a Data App's definition declares: one declaration per app it creates,
+// as App.toJSON() returns it in a running page, and what kept it from being complete. A
+// permission decided on one with Problems should fail closed. See
+// docs/designs/app-declaration.md.
+type AppDeclaration = appdeclaration.Result
+
+// AppDeclarationProblem is something that may have kept an AppDeclaration from being complete.
+type AppDeclarationProblem = appdeclaration.Problem
+
+// AppDeclarationProblemKind is what kind of thing an AppDeclarationProblem is.
+type AppDeclarationProblemKind = appdeclaration.ProblemKind
+
+// The kinds of AppDeclarationProblem.
+const (
+	// AppDeclarationScriptError: a script threw, and what it would have declared after that is missing.
+	AppDeclarationScriptError = appdeclaration.ScriptError
+	// AppDeclarationLimit: the run took too long or used too much memory, and was stopped.
+	AppDeclarationLimit = appdeclaration.Limit
+	// AppDeclarationNoApp: the definition creates no app.
+	AppDeclarationNoApp = appdeclaration.NoApp
+)
+
+// AppDeclarationReader reads Data App declarations with one SDK's declaration bundle.
+type AppDeclarationReader struct {
+	reader *appdeclaration.Reader
+}
+
+// NewAppDeclarationReader compiles QuickJS and bundle, the SDK's declaration bundle
+// (@holistics/anfra-sdk/declaration.js, the version the host's Data Apps run), once. It refuses a
+// bundle that is not one, or whose protocol this version of the engine does not read.
+func NewAppDeclarationReader(bundle []byte) (*AppDeclarationReader, error) {
+	reader, err := appdeclaration.NewReader(bundle)
+	if err != nil {
+		return nil, err
+	}
+	return &AppDeclarationReader{reader: reader}, nil
+}
+
+// Read runs a Data App definition and returns what its apps declare, against the datasets the
+// show op answers for inv's repo.
+//
+// It takes the definition's bytes because a managed repo has no files in the engine: the
+// platform reads the blob at a revision. It runs the definition in a sandbox that reaches no
+// network or filesystem, so inv is admitted as Dispatch admits it and needs its Node client. A
+// definition that declares less than it should is an answer with Problems, not an error; an error
+// means the run could not take place.
+func (r *AppDeclarationReader) Read(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error) {
+	out, err := app.Invoke(ctx, inv, "show", []byte("{}"))
+	if err != nil {
+		return AppDeclaration{}, err
+	}
+	shown, ok := out.(anfranode.ShowResult)
+	if !ok || shown.Object.Repo == nil {
+		return AppDeclaration{}, fmt.Errorf("show answered %T, not the repo", out)
+	}
+	return r.reader.Read(ctx, definition, shown.Object.Repo.Datasets)
 }

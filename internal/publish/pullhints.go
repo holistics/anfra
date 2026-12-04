@@ -40,16 +40,18 @@ func missingDataSources(ctx context.Context, dir string, client *cloudapi.Client
 			used[string(m[1])] = true
 		}
 	}
-	configDir := filepath.Join(dir, repo.ConfigDirName)
-	var have datasource.Set
-	if _, err := os.Stat(filepath.Join(configDir, datasource.FileName)); err == nil {
-		if have, err = datasource.Load(configDir); err != nil {
+	local := repo.Resolve(dir)
+	var have []string
+	if _, err := os.Stat(filepath.Join(local.ConfigDir, datasource.FileName)); err == nil {
+		f, err := datasource.Load(local)
+		if err != nil {
 			return "" // a file that doesn't load says so on every command
 		}
+		have = f.Names()
 	}
 	var missing []string
 	for name := range used {
-		if _, ok := have[name]; !ok {
+		if !slices.Contains(have, name) {
 			missing = append(missing, name)
 		}
 	}

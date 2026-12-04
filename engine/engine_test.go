@@ -2,9 +2,11 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/holistics/anfra/internal/sdkscript/sdkscripttest"
 	"github.com/holistics/anfra/shared/apikit"
 
 	"github.com/holistics/anfra/engine"
@@ -146,5 +148,27 @@ func TestRefsNameTheirOps(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// AppDeclarationReader is outside Dispatch, and refuses what Dispatch refuses.
+func TestAppDeclarationReaderRefusesWhatDispatchRefuses(t *testing.T) {
+	reader, err := engine.NewAppDeclarationReader(sdkscripttest.Load(t, sdkscripttest.Declaration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := []byte(`<script>Anfra.createApp({});</script>`)
+
+	_, err = reader.Read(context.Background(), engine.Invocation{Repo: engine.OpenRepo(t.TempDir()), AllowLocalRepo: true}, definition)
+	if !errors.Is(err, engine.DataPermsMissing) {
+		t.Errorf("undecided DataPerms: %v", err)
+	}
+	_, err = reader.Read(context.Background(), engine.Invocation{Repo: engine.OpenRepo(t.TempDir()), DataPerms: engine.Ungoverned()}, definition)
+	if !errors.Is(err, engine.LocalRepoNotAllowed) {
+		t.Errorf("local repo not allowed: %v", err)
+	}
+	_, err = reader.Read(context.Background(), engine.Invocation{Repo: engine.OpenRepo(t.TempDir()), AllowLocalRepo: true, DataPerms: engine.Ungoverned()}, definition)
+	if !errors.Is(err, engine.SidecarUnavailable) {
+		t.Errorf("no anfra-node: %v", err)
 	}
 }

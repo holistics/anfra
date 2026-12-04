@@ -101,3 +101,59 @@ connections.
     connection:
       path: /home/me/data/shop.duckdb
 ```
+
+## Values from the environment
+
+Any value can come from an environment variable, so the file holds no credentials:
+
+```yaml
+data_sources:
+  prod:
+    type: postgresql
+    connection: ${PROD_CONNECTION|fromjson}   # the whole connection, as a JSON object
+  sales:
+    type: mysql
+    connection:
+      host: ${SALES_HOST}
+      port: ${SALES_PORT|fromjson}            # a number, so |fromjson (below)
+      user: ${SALES_USER:-analyst}            # analyst when SALES_USER is unset or empty
+      password: ${SALES_PASSWORD}
+```
+
+| Written | Becomes |
+|---|---|
+| `${VAR}` | `VAR`'s value, as text |
+| `${VAR:-default}` | `VAR`'s value, or `default` when `VAR` is unset or empty |
+| `${VAR\|fromjson}` | `VAR`'s value read as JSON (an object, a number, `true`…), in place of the whole value |
+| `$${` | A literal `${`. A `$` anywhere else needs no escape. |
+
+anfra reads a variable from its environment first, then from `.env` at the repo's root (the folder
+holding `.anfra/`). Put the values in `.env`, one `NAME=value` per line. Put a value holding a `$`
+in single quotes, or `$word` is read as another variable:
+
+```sh
+SALES_HOST=db.internal
+SALES_PORT=3306
+SALES_PASSWORD='p@ss$word'
+PROD_CONNECTION='{"host": "prod.internal", "port": 5432, "user": "anfra", "password": "...", "dbname": "analytics"}'
+```
+
+- **An edit to `.env` needs no restart.** anfra reads `.env` whenever it reads `data_sources.yml`,
+  so the edit applies on the next command, even with `anfra serve` running.
+- **Keep `.env` out of git.** `anfra init` adds it to `.gitignore`. Check with
+  `git check-ignore .env`.
+- **Use `|fromjson` for anything that isn't text.** Without it, a value is always text, so
+  `port: ${PORT}` fails with `invalid config for dbtype`, because `port` must be a number.
+  `port: ${PORT|fromjson}` works.
+- **`|fromjson` only works when `${...}` is the whole value.** Don't use it for text: a JSON string
+  needs quotes inside the value (`'"db.internal"'`). To pass JSON as text, such as BigQuery's
+  `credentials_json`, leave the filter out: `credentials_json: ${BQ_KEY}`.
+- **A variable that isn't set fails only the queries on its data source.** Other data sources, and
+  commands that don't query, still work.
+- **The org doesn't read your environment or `.env`.** When `anfra publish` offers to add a data
+  source the org lacks and the user agrees, the org gets a copy of its current values. A later
+  change here doesn't reach it.
+
+`data_sources.yml` stays git-ignored by default. Once it holds references only, a team may commit it
+in place of `data_sources.yml.example`, by removing its line from `.gitignore`. Ask the user before
+you do: committing it is their choice, and a literal credential left in it would be committed too.

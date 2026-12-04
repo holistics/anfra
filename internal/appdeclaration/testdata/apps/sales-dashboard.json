@@ -1,0 +1,275 @@
+[
+  {
+    "dateDrills": {
+      "grain": {
+        "default": "month",
+        "label": "Grain"
+      }
+    },
+    "filters": {
+      "dates": {
+        "dataset": "ecommerce",
+        "field": "orders.ordered_at",
+        "label": "Order date"
+      },
+      "status": {
+        "dataset": "ecommerce",
+        "default": {
+          "operator": "is",
+          "values": [
+            "completed",
+            "shipped"
+          ]
+        },
+        "field": "orders.status",
+        "label": "Order status"
+      }
+    },
+    "mappings": [
+      {
+        "field": "orders.status",
+        "from": {
+          "kind": "filter",
+          "name": "status"
+        },
+        "id": "status.kpis.orders.status",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "kpis"
+        }
+      },
+      {
+        "field": "orders.ordered_at",
+        "from": {
+          "kind": "filter",
+          "name": "dates"
+        },
+        "id": "dates.kpis.orders.ordered_at",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "kpis"
+        }
+      },
+      {
+        "field": "orders.status",
+        "from": {
+          "kind": "filter",
+          "name": "status"
+        },
+        "id": "status.trend.orders.status",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "trend"
+        }
+      },
+      {
+        "field": "orders.ordered_at",
+        "from": {
+          "kind": "filter",
+          "name": "dates"
+        },
+        "id": "dates.trend.orders.ordered_at",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "trend"
+        }
+      },
+      {
+        "field": "orders.status",
+        "from": {
+          "kind": "filter",
+          "name": "status"
+        },
+        "id": "status.byCategory.orders.status",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "byCategory"
+        }
+      },
+      {
+        "field": "orders.ordered_at",
+        "from": {
+          "kind": "filter",
+          "name": "dates"
+        },
+        "id": "dates.byCategory.orders.ordered_at",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "byCategory"
+        }
+      },
+      {
+        "field": "orders.status",
+        "from": {
+          "kind": "filter",
+          "name": "status"
+        },
+        "id": "status.byCountry.orders.status",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "byCountry"
+        }
+      },
+      {
+        "field": "orders.ordered_at",
+        "from": {
+          "kind": "filter",
+          "name": "dates"
+        },
+        "id": "dates.byCountry.orders.ordered_at",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "byCountry"
+        }
+      },
+      {
+        "field": "orders.ordered_at",
+        "from": {
+          "kind": "dateDrill",
+          "name": "grain"
+        },
+        "id": "grain.trend.orders.ordered_at",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "trend"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "trend"
+        },
+        "id": "trend.kpis",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "kpis"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "trend"
+        },
+        "id": "trend.byCategory",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "byCategory"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "trend"
+        },
+        "id": "trend.byCountry",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "byCountry"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "byCategory"
+        },
+        "id": "byCategory.kpis",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "kpis"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "byCategory"
+        },
+        "id": "byCategory.trend",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "trend"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "byCategory"
+        },
+        "id": "byCategory.byCountry",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "byCountry"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "byCountry"
+        },
+        "id": "byCountry.kpis",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "kpis"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "byCountry"
+        },
+        "id": "byCountry.trend",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "trend"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "byCountry"
+        },
+        "id": "byCountry.byCategory",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "byCategory"
+        }
+      }
+    ],
+    "queries": {
+      "byCategory": {
+        "aql": "\n        explore {\n          dimensions { category: products.category }\n          measures { revenue: revenue }\n          sorts { revenue desc }\n        }\n      ",
+        "dataset": "ecommerce"
+      },
+      "byCountry": {
+        "aql": "\n        explore {\n          dimensions { country: customers.country }\n          measures { revenue: revenue }\n          sorts { revenue desc }\n        }\n      ",
+        "dataset": "ecommerce"
+      },
+      "kpis": {
+        "aql": "\n        explore {\n          measures { revenue: revenue, orders: order_count, aov: revenue / order_count, units: units_sold }\n        }\n      ",
+        "dataset": "ecommerce"
+      },
+      "trend": {
+        "aql": "\n        explore {\n          dimensions { period: orders.ordered_at | month() }\n          measures { revenue: revenue, orders: order_count }\n          sorts { period asc }\n        }\n      ",
+        "dataset": "ecommerce"
+      }
+    },
+    "title": "Sales Dashboard"
+  }
+]

@@ -36,14 +36,29 @@ export function pictureFilename (filename: unknown, ext: string): string {
 }
 
 /**
+ * Whether a value is a Blob, or a File (a Blob too), from this page's realm or another's. A host may
+ * mount the frame in a document of its own (an iframe of the page), whose window receives the
+ * frame's messages, so the Blob it sends belongs to that document's realm and fails `instanceof
+ * Blob` here. A message's data is a structured clone, which carries no symbols, so the tag can't be
+ * faked by the frame.
+ */
+function isBlob (value: unknown): value is Blob {
+  if (value instanceof Blob) return true;
+  const tag = Object.prototype.toString.call(value);
+  return tag === '[object Blob]' || tag === '[object File]';
+}
+
+/**
  * Save a file the frame made, from the host's page: the frame has no `allow-downloads`, and this
  * gives back only what a rendering needs. The file must be a PNG or a PDF by its bytes; it is saved
  * as that type, under a name ending in that extension. The object URL is kept a moment, since the
  * browser reads it after the click returns.
  */
 export async function saveBlob (doc: Document, request: SaveFileRequest): Promise<void> {
-  const blob = request?.blob;
-  if (!(blob instanceof Blob)) throw invalidRequest('A rendering must be saved as a file.');
+  const sent = request?.blob;
+  if (!isBlob(sent)) throw invalidRequest('A rendering must be saved as a file.');
+  // Read this realm's copy, so nothing depends on the other realm's Blob.
+  const blob = sent instanceof Blob ? sent : new Blob([sent]);
   const head = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
   const picture = PICTURES.find(({ signature }) => signature.every((byte, i) => head[i] === byte));
   if (!picture) throw invalidRequest('Only a PNG or a PDF rendering can be saved.');

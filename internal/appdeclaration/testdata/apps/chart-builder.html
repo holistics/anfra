@@ -1,0 +1,189 @@
+<!doctype html>
+<!--
+  Chart builder: the reader adds, edits and deletes bar-chart widgets, each one query. A status
+  filter is mapped onto every widget; clicking a bar cross-filters the other widgets.
+
+  Shows the dynamic SDK API: query.update (edit a widget), query.remove (delete one, with its
+  edges), filter mappings and cross-filters added as widgets come and go, and one app.execute()
+  after each change. Widgets are named by stable ids (w1, w2, ...); the reader's title lives here.
+-->
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chart Builder</title>
+  <style>
+    :root { --bg: #f6f4f1; --card: #fff; --fg: #2a2230; --muted: #6b6470; --border: #e2ddd8; --accent: #7c4dce; --dim: #cdbfe8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 20px; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+    header { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 16px; }
+    h1 { font-size: 18px; margin: 0 auto 0 0; }
+    label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+    select, input, button { font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--fg); }
+    button { cursor: pointer; }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .card-head { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+    .card-head strong { margin-right: auto; }
+    .editor { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .bar { display: grid; grid-template-columns: 110px 1fr 70px; gap: 6px; align-items: center; cursor: pointer; padding: 2px 0; }
+    .bar span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar i { display: block; height: 14px; border-radius: 3px; background: var(--accent); }
+    .bar.unpicked i { background: var(--dim); }
+    .bar span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .error { color: #b3261e; }
+    .empty { padding: 40px; text-align: center; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Chart builder</h1>
+    <label>Status <select id="status"><option value="">All</option></select></label>
+    <button id="clear">Clear selection</button>
+    <button id="add" class="primary">Add widget</button>
+  </header>
+  <div id="grid" class="grid"></div>
+
+  <script>
+    const DATASET = 'ecommerce';
+    const DIMENSIONS = {
+      country: { label: 'Country', aql: 'customers.country' },
+      category: { label: 'Category', aql: 'products.category' },
+      status: { label: 'Status', aql: 'orders.status' },
+      month: { label: 'Month', aql: 'orders.ordered_at | month()' },
+    };
+    const MEASURES = {
+      revenue: 'Revenue',
+      order_count: 'Order Count',
+      units_sold: 'Units Sold',
+    };
+    const aqlOf = ({ dimension, measure }) =>
+      `explore {\n  dimensions { label: ${DIMENSIONS[dimension].aql} }\n  measures { value: ${measure} }\n  sorts { label asc }\n}`;
+
+    const app = Anfra.createApp({ title: 'Chart builder' });
+    const status = app.createFilter('status', { dataset: DATASET, field: 'orders.status', label: 'Status' });
+
+    /** The reader's widgets, by query name: what the SDK doesn't keep (its title, its editor). */
+    const widgets = new Map();
+    let nextId = 1;
+
+    function addWidget (spec) {
+      const name = `w${nextId++}`;
+      const query = app.createQuery(name, { dataset: DATASET, aql: aqlOf(spec) });
+      app.mapControl(status, query, { field: 'orders.status' });
+      // Every widget may drive every other: one cross-filter each way.
+      for (const other of widgets.values()) {
+        app.mapCrossFilter(query, other.query);
+        app.mapCrossFilter(other.query, query);
+      }
+      widgets.set(name, { query, spec, title: `${MEASURES[spec.measure]} by ${DIMENSIONS[spec.dimension].label}`, editing: false });
+    }
+
+    function editWidget (name, spec) {
+      const widget = widgets.get(name);
+      widget.spec = spec;
+      widget.title = `${MEASURES[spec.measure]} by ${DIMENSIONS[spec.dimension].label}`;
+      // Same name, same edges: only the declaration changes, and it reruns at execute().
+      widget.query.update({ aql: aqlOf(spec) });
+    }
+
+    function deleteWidget (name) {
+      // Takes the status mapping and the cross-filters with it.
+      widgets.get(name).query.remove();
+      widgets.delete(name);
+    }
+
+    const grid = document.getElementById('grid');
+    const options = (map, selected) => Object.entries(map)
+      .map(([value, text]) => `<option value="${value}"${value === selected ? ' selected' : ''}>${typeof text === 'string' ? text : text.label}</option>`).join('');
+
+    function render () {
+      if (!widgets.size) {
+        grid.innerHTML = '<div class="empty">No widgets yet. Add one.</div>';
+        return;
+      }
+      grid.replaceChildren(...[...widgets].map(([name, widget]) => {
+        const { query } = widget;
+        const card = document.createElement('section');
+        card.className = 'card';
+        card.setAttribute('data-anfra-query', name);
+        const head = document.createElement('div');
+        head.className = 'card-head';
+        head.innerHTML = `<strong></strong><span class="muted">${query.state === 'executing' ? 'running…' : query.isDirty ? 'changed' : ''}</span>`;
+        head.querySelector('strong').textContent = widget.title;
+        const edit = document.createElement('button');
+        edit.textContent = widget.editing ? 'Done' : 'Edit';
+        edit.onclick = () => { widget.editing = !widget.editing; render(); };
+        const del = document.createElement('button');
+        del.textContent = 'Delete';
+        del.onclick = () => { deleteWidget(name); render(); app.execute(); };
+        head.append(edit, del);
+        card.append(head);
+
+        if (widget.editing) {
+          const editor = document.createElement('div');
+          editor.className = 'editor';
+          editor.innerHTML = `<label>Dimension <select data-k="dimension">${options(DIMENSIONS, widget.spec.dimension)}</select></label>`
+            + `<label>Measure <select data-k="measure">${options(MEASURES, widget.spec.measure)}</select></label>`;
+          editor.querySelectorAll('select').forEach((select) => {
+            select.onchange = () => {
+              editWidget(name, { ...widget.spec, [select.dataset.k]: select.value });
+              render();
+              app.execute();
+            };
+          });
+          card.append(editor);
+        }
+
+        if (query.error) {
+          const error = document.createElement('p');
+          error.className = 'error';
+          error.textContent = query.error.message;
+          card.append(error);
+        }
+        const rows = query.result?.rows ?? [];
+        const max = Math.max(1, ...rows.map((row) => Number(row.value) || 0));
+        const picked = query.selectedRows;
+        rows.forEach((row) => {
+          const bar = document.createElement('div');
+          bar.className = `bar${picked.length && !picked.includes(row) ? ' unpicked' : ''}`;
+          bar.innerHTML = `<span></span><i style="width:${(100 * (Number(row.value) || 0)) / max}%"></i><span>${Number(row.value).toLocaleString()}</span>`;
+          bar.firstChild.textContent = String(row.label ?? '∅');
+          bar.onclick = () => {
+            const selected = query.selectedRows;
+            query.select(selected.includes(row) ? selected.filter((r) => r !== row) : [...selected, row]);
+            app.execute();
+          };
+          card.append(bar);
+        });
+        if (!rows.length && query.state === 'success') card.append(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'No rows.' }));
+        return card;
+      }));
+    }
+
+    document.getElementById('add').onclick = () => {
+      const dims = Object.keys(DIMENSIONS);
+      addWidget({ dimension: dims[widgets.size % dims.length], measure: 'revenue' });
+      render();
+      app.execute();
+    };
+    document.getElementById('clear').onclick = () => { app.clearSelection(); app.execute(); };
+    const statusSelect = document.getElementById('status');
+    statusSelect.onchange = () => {
+      status.setCondition({ operator: 'is', values: statusSelect.value ? [statusSelect.value] : [] });
+      app.execute();
+    };
+    status.loadOptions().then((values) => {
+      statusSelect.insertAdjacentHTML('beforeend', values.map((v) => `<option>${String(v)}</option>`).join(''));
+    }).catch(() => {});
+
+    addWidget({ dimension: 'country', measure: 'revenue' });
+    addWidget({ dimension: 'category', measure: 'order_count' });
+    app.subscribe(render);
+    render();
+    app.execute();
+  </script>
+</body>
+</html>

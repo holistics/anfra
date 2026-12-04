@@ -41,6 +41,10 @@ const dataSourcesHeader = `# The data sources this repo's models query, by name:
 # data_sources.yml holds credentials, so it is git-ignored; this repo commits
 # data_sources.yml.example instead, without them.
 #
+# Any value can come from an environment variable instead, as in
+# password: ${PG_PASSWORD}. anfra reads it from its environment, or from .env
+# at the repo's root, which is git-ignored too.
+#
 # settings, optional, are how the query engine connects and queries: timeouts,
 # requiring SSL and the like. Without them, the engine's defaults.
 data_sources:
@@ -140,13 +144,13 @@ func newInitCmd() *cobra.Command {
 			"  .anfra/context_sources.yml       what anfra ingest reads for anfra search\n" +
 			"  .anfra/config.yml                the repo's settings, such as its queries' defaults, each at anfra's own\n" +
 			"  models/, datasets/, apps/        AML models, AML datasets, Data Apps\n" +
-			"  .gitignore                       + .anfra/data_sources.yml, .anfra/config.local.yml\n" +
+			"  .gitignore                       + .anfra/data_sources.yml, .env, .anfra/config.local.yml\n" +
 			"  .gitattributes                   + models/, datasets/, apps/, .anfra/ stored with LF line endings\n" +
 			"  AGENTS.md                        + the anfra block, telling coding agents to use the anfra skills\n" +
 			"                                     (and @AGENTS.md in an existing CLAUDE.md)\n\n" +
 			"It changes no existing file beyond adding those, so it is safe to run in a repo that has some of these already.\n" +
 			"data_sources.yml is made from data_sources.yml.example when the repo has one, as a clone of it does.\n" +
-			"--data-sources sets up only the data source files: data_sources.yml, its example, and the .gitignore line.\n\n" +
+			"--data-sources sets up only the data source files: data_sources.yml, its example, and the .gitignore lines.\n\n" +
 			"Sample project: --example also adds an e-commerce sample from github.com/" + sampleRepo + ":\n" +
 			"a Data App, its semantic layer, and a small DuckDB file.\n" +
 			"In a terminal, init asks whether to add it (default no). Without one, it never asks.\n" +
@@ -181,7 +185,7 @@ func newInitCmd() *cobra.Command {
 			return writeResult(cmd, res)
 		},
 	}
-	cmd.Flags().BoolVar(&dataSourcesOnly, "data-sources", false, "set up only the data source files: data_sources.yml, its example, and the .gitignore line")
+	cmd.Flags().BoolVar(&dataSourcesOnly, "data-sources", false, "set up only the data source files: data_sources.yml, its example, and the .gitignore lines")
 	cmd.Flags().BoolVar(&example, "example", false, "add the e-commerce sample project, downloaded from GitHub (agents: ask the user first)")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "take every default without asking: no sample")
 	markPrettyOutput(cmd)
@@ -255,7 +259,10 @@ func initRepo(ctx context.Context, dir string, opts initOptions) (initResult, er
 		{sources, writeNew(dataSources, 0o600)},
 		{sources + ".example", writeNew([]byte(template), 0o644)},
 	}
-	ignored := []ignoreEntry{{sources, "data source credentials"}}
+	ignored := []ignoreEntry{
+		{sources, "data source credentials"},
+		{repo.DotEnvName, "values for the variables data_sources.yml refers to"},
+	}
 	if !opts.dataSourcesOnly {
 		// A member's own settings, laid over the repo's on their machine only.
 		ignored = append(ignored, ignoreEntry{filepath.ToSlash(filepath.Join(config, "config.local.yml")), "this machine's own settings"})
@@ -351,7 +358,7 @@ func initRepo(ctx context.Context, dir string, opts initOptions) (initResult, er
 		res.Hints = []string{fmt.Sprintf("Fill in your database's connection in %s.", sources)}
 	case opts.sample:
 		res.Message += fmt.Sprintf(" The sample is %s@%s.", sampleRepo, commit)
-		res.Hints = sampleHints(dir, r.ConfigDir, sources)
+		res.Hints = sampleHints(r, sources)
 	default:
 		res.Hints = []string{
 			fmt.Sprintf("Put your database in %s, write models and datasets, then run `anfra validate`.", sources),
@@ -380,9 +387,10 @@ func runSteps(dir string, steps []initStep, res *initResult) error {
 
 // sampleHints are the next steps after adding the sample. anfra reads the
 // repo from the current directory, so they run from dir.
-func sampleHints(dir, configDir, sources string) []string {
+func sampleHints(r repo.Local, sources string) []string {
+	dir := r.Dir
 	var hints []string
-	if have, err := datasource.Load(configDir); err != nil || have["ecommerce_duckdb"].DBType == "" {
+	if have, err := datasource.Load(r); err != nil || !slices.Contains(have.Names(), "ecommerce_duckdb") {
 		hints = append(hints, fmt.Sprintf("%s was there already, so it has no ecommerce_duckdb data source, which the sample queries. Add this under data_sources:\n%s", sources, sampleSource))
 	}
 	if filepath.Clean(dir) != "." {

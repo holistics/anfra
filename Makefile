@@ -90,6 +90,7 @@ REAL_SIDECARS = $(and $(ANFRA_NODE_BIN),$(or $(ANFRA_CANAL_BIN),$(ANFRA_CANAL_QU
 
 test-sidecars: ## Run the Go tests, those against real sidecars too (needs the dev warehouse: DEVELOPMENT.md)
 	scripts/sidecars.sh check
+	pnpm --filter @holistics/anfra-sdk build:declaration >/dev/null
 	go test ./...
 
 # What CI checks (docs/designs/ci.md), by CI job: make ci-<area> runs what that job runs, and CI's
@@ -100,10 +101,10 @@ test-sidecars: ## Run the Go tests, those against real sidecars too (needs the d
 # ci-api-breaking judges the change against the branch it lands on (CI_BASE) rather than its files
 # alone. What only CI can check stays in the workflow: commitlint, the dependency review, and
 # whether a release PR is the bot's.
-.PHONY: ci ci-lint ci-go ci-api ci-api-breaking ci-web ci-skills ci-manifest
-.PHONY: lint-static go-static go-runtime api-static web-static web-runtime skills-runtime manifest-static manifest-runtime
+.PHONY: ci ci-lint ci-go ci-sdk-scripts ci-api ci-api-breaking ci-web ci-skills ci-manifest
+.PHONY: lint-static go-static go-runtime sdk-scripts-runtime api-static web-static web-runtime skills-runtime manifest-static manifest-runtime
 
-CI_AREAS := lint go api api-breaking web skills manifest
+CI_AREAS := lint go sdk-scripts api api-breaking web skills manifest
 
 # The branch a change lands on, which make ci and the API's breaking-change check compare with.
 CI_BASE ?= origin/main
@@ -125,7 +126,8 @@ ci: ## Run the checks CI would for your branch: the areas it changed since origi
 		for area in $$run; do $(MAKE) --no-print-directory ci-$$area || exit 1; done
 
 ci-lint: lint-static ## Run CI's lint job: golangci-lint
-ci-go: go-static go-runtime ## Run CI's go job: tidy, generated SQL code, vet, build, the Go tests
+ci-go: go-static go-runtime ## Run CI's go job: tidy, generated SQL code, vet, build, the Go tests but those that run the SDK's scripts
+ci-sdk-scripts: sdk-scripts-runtime ## Run CI's sdk-scripts job: the Go tests that run the SDK's scripts, with the scripts built
 ci-api: api-static ## Run CI's api job: the API contract is fresh
 ci-api-breaking: ## Run CI's api-breaking job: a breaking change to the contract, against CI_BASE's, is declared by a commit
 	scripts/openapi.sh declared "$$(git merge-base $(CI_BASE) HEAD)"
@@ -135,7 +137,7 @@ ci-manifest: manifest-static manifest-runtime ## Run CI's manifest job: the vers
 
 check: lint-static go-static api-static ci-api-breaking web-static manifest-static ## Run every static check CI runs: lint, vet, type-checks, generated files fresh, breaking changes declared, versions agree
 
-test: go-runtime web-runtime skills-runtime manifest-runtime ## Run every build and test CI runs: Go, SDK, frontend, skills
+test: go-runtime sdk-scripts-runtime web-runtime skills-runtime manifest-runtime ## Run every build and test CI runs: Go, the SDK's scripts in Go, SDK, frontend, skills
 	$(if $(REAL_SIDECARS),,@echo "WARNING: the real-sidecar tests were skipped: ANFRA_NODE_BIN and ANFRA_CANAL_BIN are not both set. make test-sidecars runs them.")
 
 lint-static:
@@ -148,10 +150,26 @@ go-static:
 	# Nobody develops anfra on Windows, so a change that breaks its Windows build would go unseen.
 	GOOS=windows go vet ./...
 
+# The Go tests that load the SDK's declaration bundle skip here (ANFRA_TEST_SKIP_SDK_SCRIPTS), so
+# the go job needs no SDK: sdk-scripts-runtime runs them. A run without the skip and without the
+# bundle fails them.
 go-runtime:
 	$(if $(REAL_SIDECARS),scripts/sidecars.sh check)
 	go build ./...
-	go test $(GO_TEST_FLAGS) ./...
+	ANFRA_TEST_SKIP_SDK_SCRIPTS=1 go test $(GO_TEST_FLAGS) ./...
+
+# The Go tests that run the SDK's scripts: the packages whose tests import sdkscripttest, found rather
+# than listed, so a new one runs with no edit here. The bundle is built first, whatever dist holds:
+# a stale one would test another protocol.
+SDKSCRIPTTEST := github.com/holistics/anfra/internal/sdkscript/sdkscripttest
+
+sdk-scripts-runtime:
+	pnpm --filter @holistics/anfra-sdk build:declaration >/dev/null
+	@pkgs="$$(go list -f '{{.ImportPath}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}' ./... \
+		| awk '{ for (i = 2; i <= NF; i++) if ($$i == "$(SDKSCRIPTTEST)") { print $$1; break } }')" && \
+		if [ -z "$$pkgs" ]; then echo "no Go test imports $(SDKSCRIPTTEST), so none runs the SDK's scripts" >&2; exit 1; fi && \
+		echo go test $(GO_TEST_FLAGS) $$pkgs && \
+		go test $(GO_TEST_FLAGS) $$pkgs
 
 api-static:
 	scripts/openapi.sh diff

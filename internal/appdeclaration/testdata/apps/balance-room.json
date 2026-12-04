@@ -1,0 +1,240 @@
+[
+  {
+    "dateDrills": {
+      "grain": {
+        "default": "week"
+      }
+    },
+    "filters": {
+      "patch": {
+        "dataset": "monsterleague",
+        "field": "ml_patches.version",
+        "label": "Patch"
+      },
+      "region": {
+        "dataset": "monsterleague",
+        "field": "ml_battles.region",
+        "label": "Region"
+      }
+    },
+    "mappings": [
+      {
+        "field": "ml_patches.version",
+        "from": {
+          "kind": "filter",
+          "name": "patch"
+        },
+        "id": "patch.kpis.ml_patches.version",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "kpis"
+        }
+      },
+      {
+        "field": "ml_patches.version",
+        "from": {
+          "kind": "filter",
+          "name": "patch"
+        },
+        "id": "patch.roster.ml_patches.version",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "roster"
+        }
+      },
+      {
+        "field": "ml_patches.version",
+        "from": {
+          "kind": "filter",
+          "name": "patch"
+        },
+        "id": "patch.matchups.ml_patches.version",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "matchups"
+        }
+      },
+      {
+        "field": "ml_battles.region",
+        "from": {
+          "kind": "filter",
+          "name": "region"
+        },
+        "id": "region.kpis.ml_battles.region",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "kpis"
+        }
+      },
+      {
+        "field": "ml_battles.region",
+        "from": {
+          "kind": "filter",
+          "name": "region"
+        },
+        "id": "region.roster.ml_battles.region",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "roster"
+        }
+      },
+      {
+        "field": "ml_battles.region",
+        "from": {
+          "kind": "filter",
+          "name": "region"
+        },
+        "id": "region.meta.ml_battles.region",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "meta"
+        }
+      },
+      {
+        "field": "ml_battles.region",
+        "from": {
+          "kind": "filter",
+          "name": "region"
+        },
+        "id": "region.matchups.ml_battles.region",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "matchups"
+        }
+      },
+      {
+        "field": "ml_battles.region",
+        "from": {
+          "kind": "filter",
+          "name": "region"
+        },
+        "id": "region.activity.ml_battles.region",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "activity"
+        }
+      },
+      {
+        "field": "ml_battles.started_at",
+        "from": {
+          "kind": "dateDrill",
+          "name": "grain"
+        },
+        "id": "grain.meta.ml_battles.started_at",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "meta"
+        }
+      },
+      {
+        "field": "ml_battles.started_at",
+        "from": {
+          "kind": "dateDrill",
+          "name": "grain"
+        },
+        "id": "grain.activity.ml_battles.started_at",
+        "kind": "control",
+        "to": {
+          "kind": "query",
+          "name": "activity"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "roster"
+        },
+        "id": "roster.meta",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "meta"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "roster"
+        },
+        "id": "roster.matchups",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "matchups"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "roster"
+        },
+        "id": "roster.regions",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "regions"
+        }
+      },
+      {
+        "from": {
+          "kind": "query",
+          "name": "roster"
+        },
+        "id": "roster.profile",
+        "kind": "crossFilter",
+        "to": {
+          "kind": "query",
+          "name": "profile"
+        }
+      }
+    ],
+    "queries": {
+      "activity": {
+        "aql": "\n      explore {\n        dimensions { period: ml_battles.started_at | week() }\n        measures { players: count_distinct(ml_battle_picks.player_id), battles: count_distinct(ml_battle_picks.battle_id) }\n        sorts { period asc }\n      }",
+        "dataset": "monsterleague"
+      },
+      "kpis": {
+        "aql": "\n      explore {\n        measures {\n          battles: count_distinct(ml_battle_picks.battle_id),\n          players: count_distinct(ml_battle_picks.player_id),\n          avg_duration: avg(ml_battles.duration_seconds)\n        }\n      }",
+        "dataset": "monsterleague"
+      },
+      "matchups": {
+        "aql": "\n      explore {\n        dimensions { opponent: ml_opposing_picks.opponent_type }\n        measures { win_rate: matchup_win_rate }\n        sorts { win_rate desc }\n      }",
+        "dataset": "monsterleague"
+      },
+      "meta": {
+        "aql": "\n      explore {\n        dimensions { period: ml_battles.started_at | week() }\n        measures { win_rate: win_rate, pick_rate: pick_rate }\n        sorts { period asc }\n      }",
+        "dataset": "monsterleague"
+      },
+      "patches": {
+        "aql": "\n      explore {\n        dimensions { version: ml_patches.version, released_at: ml_patches.released_at, notes: ml_patches.notes }\n        sorts { version asc }\n      }",
+        "dataset": "monsterleague"
+      },
+      "profile": {
+        "aql": "\n      explore {\n        dimensions {\n          patch: ml_creature_stats_by_patch.patch_version,\n          hp: ml_creature_stats_by_patch.hp,\n          attack: ml_creature_stats_by_patch.attack,\n          defense: ml_creature_stats_by_patch.defense,\n          speed: ml_creature_stats_by_patch.speed,\n          total: ml_creature_stats_by_patch.stat_total\n        }\n        sorts { patch asc }\n      }",
+        "dataset": "monsterleague"
+      },
+      "regions": {
+        "aql": "\n      explore {\n        dimensions { period: ml_battles.started_at | month(), region: ml_battles.region }\n        measures { pick_rate: pick_rate }\n        sorts { period asc }\n      }",
+        "dataset": "monsterleague"
+      },
+      "roster": {
+        "aql": "\n      explore {\n        dimensions {\n          creature: ml_creatures.name,\n          type: ml_types.name,\n          color: ml_types.color_hex,\n          rarity: ml_creatures.rarity,\n          description: ml_creatures.description,\n          icon: ml_creatures.icon_svg,\n          author: ml_creatures.icon_author\n        }\n        measures { pick_rate: pick_rate, win_rate: win_rate, picks: count(ml_battle_picks.id) }\n        sorts { win_rate desc }\n      }",
+        "dataset": "monsterleague"
+      },
+      "types": {
+        "aql": "\n      explore { dimensions { name: ml_types.name, color: ml_types.color_hex } }",
+        "dataset": "monsterleague"
+      }
+    },
+    "title": "Balance Room"
+  }
+]

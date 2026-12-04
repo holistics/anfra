@@ -9,8 +9,9 @@
 #
 # Two kinds of area:
 #
-# - A file area is what a job's result depends on alone: lint, go, api, web, skills, manifest.
-#   CI skips the job when the area's hash already passed (an artifact, passed-<area>-<hash>).
+# - A file area is what a job's result depends on alone: lint, go, sdk-scripts, api, web,
+#   skills, manifest. CI skips the job when the area's hash already passed (an artifact,
+#   passed-<area>-<hash>).
 # - A base area is what a check judges against the branch the change lands on: api-breaking,
 #   release, dependencies. CI runs it on pull requests, when the area changed from the PR's base.
 #
@@ -25,7 +26,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-file_areas=(lint go api web skills manifest)
+file_areas=(lint go sdk-scripts api web skills manifest)
 base_areas=(api-breaking release dependencies)
 
 # CI's own files: how every job runs.
@@ -58,12 +59,21 @@ in_area() {
     *.go | go.mod | go.sum | tools/go.mod | tools/go.sum | .golangci.yml) return 0 ;;
     esac
     ;;
-  go) # tidy, the generated SQL code, vet, build, the Go tests
+  go) # tidy, the generated SQL code, vet, build, the Go tests but those that run the SDK's scripts
     case "$file" in
     # The Go folders whole: testdata, embedded files, queries.sql and migrations,
     # internal/cloudapi's openapi.yaml.
     cmd/* | internal/* | engine/* | shared/*) return 0 ;;
     scripts/*.go | go.mod | go.sum | tools/go.mod | tools/go.sum | scripts/sqlc.sh) return 0 ;;
+    esac
+    ;;
+  sdk-scripts) # the Go tests that run the SDK's scripts (the declaration bundle), with them built
+    case "$file" in
+    # The Go folders whole, as for go: the tests' packages and what they import.
+    cmd/* | internal/* | engine/* | shared/*) return 0 ;;
+    go.mod | go.sum) return 0 ;;
+    # The scripts' build reads the SDK's sources and its dependencies.
+    web/sdk/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc) return 0 ;;
     esac
     ;;
   api) # the contract is fresh: what the commands publish

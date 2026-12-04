@@ -1,0 +1,830 @@
+<!doctype html>
+<!--
+  Sales dashboard: KPIs, revenue over time with a date drill, revenue by category and by country.
+  The three charts cross-filter each other and the KPIs; status and order date filter everything.
+
+  Two layers:
+  - Design layer: the Basecoat links, the <style> block (anfra tokens), the markup, chartTheme().
+  - SDK wiring: everything in the last <script> that touches `app`, a query, a filter or a drill.
+-->
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sales Dashboard</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/index.css" integrity="sha384-ZTIcl2CmY0wyM9ANOhomBco7rEUIlWztf6lGcLKCocKUrIgGCsfisuZyE+hadW8K" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/basecoat-css@1.0.2/dist/basecoat.cdn.min.css" integrity="sha384-XWKdrxzE2X33lI8Q03C9fIbqdLWV11whVNycR2/3bMNJY73EEQOa7rmN+SeiSCor" crossorigin="anonymous">
+  <script src="https://cdn.jsdelivr.net/npm/basecoat-css@1.0.2/dist/js/all.min.js" integrity="sha384-rD2ZCuReXV7nIneJcn1lsTn6yOv87YARLQyUsemVAxrYYHdy5hcAW8XZEQxx87Dj" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js" integrity="sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --background: oklch(0.955 0.007 88.6);
+      --foreground: oklch(0.201 0.022 301.1);
+      --card: oklch(1 0 0);
+      --card-foreground: oklch(0.201 0.022 301.1);
+      --popover: oklch(1 0 0);
+      --popover-foreground: oklch(0.201 0.022 301.1);
+      --primary: oklch(0.565 0.194 300.3);
+      --primary-foreground: oklch(1 0 0);
+      --secondary: oklch(0.973 0.005 95.1);
+      --secondary-foreground: oklch(0.392 0.021 304.3);
+      --muted: oklch(0.973 0.005 95.1);
+      --muted-foreground: oklch(0.485 0.022 306.3);
+      --accent: oklch(0.946 0.027 304.8);
+      --accent-foreground: oklch(0.201 0.022 301.1);
+      --border: oklch(0.201 0.022 301.1 / 0.12);
+      --input: oklch(0.201 0.022 301.1 / 0.22);
+      --ring: oklch(0.565 0.194 300.3);
+      --radius: 0.625rem;
+      /* ECharts cannot parse oklch, so chart colors are hex. Violet first. */
+      --chart-text: #5b5560;
+      --chart-grid: #e7e4e0;
+      --chart-cat-1: #7c4dce; --chart-cat-2: #1f9aa6; --chart-cat-3: #d9972b; --chart-cat-4: #d4527a;
+    }
+    .dark {
+      --background: oklch(0.17 0.015 301);
+      --foreground: oklch(0.961 0.007 304.2);
+      --card: oklch(0.215 0.017 301);
+      --card-foreground: oklch(0.961 0.007 304.2);
+      --popover: oklch(0.245 0.018 301);
+      --popover-foreground: oklch(0.961 0.007 304.2);
+      --primary: oklch(0.7 0.16 300);
+      --primary-foreground: oklch(0.17 0.015 301);
+      --secondary: oklch(0.26 0.018 301);
+      --secondary-foreground: oklch(0.86 0.01 304);
+      --muted: oklch(0.26 0.018 301);
+      --muted-foreground: oklch(0.72 0.02 304);
+      --accent: oklch(0.32 0.05 301);
+      --accent-foreground: oklch(0.961 0.007 304.2);
+      --border: oklch(1 0 0 / 0.1);
+      --input: oklch(1 0 0 / 0.16);
+      --ring: oklch(0.7 0.16 300);
+      --chart-text: #b4aebb;
+      --chart-grid: #38333d;
+      --chart-cat-1: #a98af0; --chart-cat-2: #4cc3cf; --chart-cat-3: #f0b252; --chart-cat-4: #f07ea0;
+    }
+
+    body {
+      font: 14px/20px "Inter Variable", Inter, system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      background: var(--background); color: var(--foreground);
+      margin: 0; padding: 24px; max-width: 1280px; margin-inline: auto;
+    }
+    h1 { font-size: 20px; line-height: 28px; font-weight: 600; margin: 0; text-wrap: balance; }
+    .caption { font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
+    .header { margin-bottom: 16px; display: flex; flex-direction: column; gap: 4px; }
+    .btn, .input { height: 32px; font-size: 14px; }
+    .card { border-radius: 14px; box-shadow: none; position: relative; }
+    .card > header { padding-bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .card h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
+
+    .filters { display: flex; flex-direction: row; flex-wrap: wrap; gap: 16px; align-items: end; padding: 12px 16px; margin-bottom: 16px;
+               /* Basecoat's .card clips its content; the status popover must hang below the bar. */
+               overflow: visible; z-index: 10; }
+    .field-group { display: flex; flex-direction: column; gap: 8px; }
+    .field-group > label, .field-group > .label { font-weight: 500; }
+    .date-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .date-range .input { width: 9.5rem; }
+    .presets { display: flex; gap: 4px; }
+    .spacer { flex: 1; }
+    .button-group .btn[aria-pressed="true"] { background: var(--accent); color: var(--primary); border-color: var(--input); }
+
+    .selection { display: none; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;
+                 padding: 8px 12px; border-radius: 10px; background: var(--accent); color: var(--accent-foreground); }
+    .selection.visible { display: flex; }
+    .selection .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 16px; }
+    @media (max-width: 800px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { padding: 16px; gap: 4px; }
+    .kpi .value { font-size: 20px; line-height: 28px; font-weight: 600; }
+    .kpi .value.loading { color: var(--muted-foreground); }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+    .chart { height: 320px; }
+    .chart.short { height: 260px; }
+    .status { position: absolute; inset: 56px 16px 16px; display: none; align-items: center;
+              justify-content: center; background: color-mix(in oklab, var(--card) 85%, transparent); border-radius: 10px; }
+    .status.visible { display: flex; }
+    .status > * { width: 100%; }
+    .status .skeleton { height: 100%; border-radius: 10px; }
+    .status .empty { text-align: center; color: var(--muted-foreground); }
+    .notes { margin-top: 16px; }
+
+    /* Lineage: an info button on each tile and chart, opening a side sheet. */
+    .title { display: flex; align-items: center; gap: 4px; }
+    .info-btn { width: 24px; height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+                border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
+    .info-btn:hover { background: var(--accent); color: var(--primary); }
+    .info-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+    .info-btn svg { width: 16px; height: 16px; }
+    .kpi .info-btn { position: absolute; top: 12px; right: 12px; }
+    body:not(.has-lineage) .info-btn { display: none; }
+
+    dialog.sheet { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(720px, 100vw); max-width: 100vw;
+                   padding: 0; border: 0; border-left: 1px solid var(--border); background: var(--card); color: var(--card-foreground);
+                   box-shadow: -8px 0 24px oklch(0 0 0 / 0.08); }
+    dialog.sheet::backdrop { background: oklch(0 0 0 / 0.3); }
+    .sheet-inner { display: flex; flex-direction: column; height: 100%; }
+    .sheet-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; padding: 20px 24px 12px;
+                  border-bottom: 1px solid var(--border); }
+    .sheet-head h2 { font-size: 20px; line-height: 28px; font-weight: 600; margin: 0; }
+    .sheet-body { flex: 1; overflow: auto; padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 24px; }
+    .trace h3 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 0 0 4px; }
+    .trace .definition { font: 12px/16px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--muted);
+                         border-radius: 6px; padding: 6px 8px; margin: 8px 0; overflow-x: auto; white-space: pre-wrap; }
+    .diagram { position: relative; display: flex; gap: 48px; align-items: center; margin-top: 12px; overflow-x: auto; padding: 4px 2px; }
+    .diagram svg.edges { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+    .diagram svg.edges path { fill: none; stroke: var(--muted-foreground); stroke-opacity: 0.5; stroke-width: 1.5; }
+    .layer { display: flex; flex-direction: column; gap: 12px; flex: 0 0 auto; }
+    .layer-title { font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
+    .entity { border: 1px solid var(--border); border-radius: 10px; min-width: 180px; background: var(--card); position: relative; z-index: 1; }
+    .entity > header { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    .entity > header strong { display: block; font-weight: 600; }
+    .entity .mono { font: 12px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted-foreground); }
+    .entity ul { list-style: none; margin: 0; padding: 4px; }
+    .entity li { padding: 4px 6px; border-radius: 6px; display: flex; justify-content: space-between; gap: 12px; }
+    .entity li.target { background: var(--accent); color: var(--primary); font-weight: 600; }
+    .entity li .caption { font-size: 12px; }
+    .trace .skeleton { height: 96px; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <main data-anfra-container="page" data-anfra-label="Sales dashboard">
+    <div class="header">
+      <h1>Sales dashboard</h1>
+      <div class="caption">Click a bar to filter the rest of the page; Shift+click to pick several. Esc clears.</div>
+    </div>
+
+    <div class="card filters" data-anfra-container="controls" data-anfra-label="Controls">
+      <div class="field-group" data-anfra-block="status-picker" data-anfra-label="Order status" data-anfra-control="status">
+        <label for="status-input">Order status</label>
+        <div id="status-combobox" class="combobox" style="width: 260px" data-auto-highlight="true">
+          <input id="status-input" type="text" role="combobox" placeholder="All statuses" autocomplete="off"
+                 autocorrect="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="status-listbox">
+          <div id="status-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="status-listbox" aria-orientation="vertical" aria-multiselectable="true"
+                 data-empty="No statuses found."></div>
+          </div>
+          <input type="hidden" name="status" value="[]">
+        </div>
+      </div>
+
+      <div class="field-group" data-anfra-block="date-picker" data-anfra-label="Order date" data-anfra-control="dates">
+        <label for="date-from">Order date</label>
+        <div class="date-range">
+          <input id="date-from" class="input" type="date" aria-label="From">
+          <span class="caption">to</span>
+          <input id="date-to" class="input" type="date" aria-label="To">
+          <div class="presets">
+            <button class="btn" data-variant="outline" type="button" data-months="3">3M</button>
+            <button class="btn" data-variant="outline" type="button" data-months="6">6M</button>
+            <button class="btn" data-variant="outline" type="button" data-months="ytd">YTD</button>
+            <button class="btn" data-variant="ghost" type="button" data-months="all">All</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="selection" class="selection" data-anfra-render="skip" aria-live="polite">
+      <span class="caption" style="color: inherit">Filtered by</span>
+      <span id="selection-chips" class="chips"></span>
+      <div class="spacer"></div>
+      <button id="clear-selection" class="btn" data-variant="ghost" type="button">Clear selection</button>
+    </div>
+
+    <div class="kpis" data-anfra-container="kpis" data-anfra-label="KPIs">
+      <div class="card kpi" data-anfra-block="kpi-revenue" data-anfra-label="Revenue" data-anfra-query="kpis">
+        <span class="caption">Revenue</span><span class="value" id="kpi-revenue">…</span>
+        <button class="info-btn" type="button" data-lineage="revenue" data-anfra-render="skip" aria-label="How Revenue is built" title="How it's built"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
+      </div>
+      <div class="card kpi" data-anfra-block="kpi-orders" data-anfra-label="Orders" data-anfra-query="kpis">
+        <span class="caption">Orders</span><span class="value" id="kpi-orders">…</span>
+        <button class="info-btn" type="button" data-lineage="orders" data-anfra-render="skip" aria-label="How Orders is built" title="How it's built"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
+      </div>
+      <div class="card kpi" data-anfra-block="kpi-aov" data-anfra-label="Avg order value" data-anfra-query="kpis">
+        <span class="caption">Avg order value</span><span class="value" id="kpi-aov">…</span>
+        <button class="info-btn" type="button" data-lineage="aov" data-anfra-render="skip" aria-label="How Avg order value is built" title="How it's built"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
+      </div>
+      <div class="card kpi" data-anfra-block="kpi-units" data-anfra-label="Units sold" data-anfra-query="kpis">
+        <span class="caption">Units sold</span><span class="value" id="kpi-units">…</span>
+        <button class="info-btn" type="button" data-lineage="units" data-anfra-render="skip" aria-label="How Units sold is built" title="How it's built"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
+      </div>
+    </div>
+
+    <section class="card" data-anfra-block="trend" data-anfra-label="Revenue and orders over time">
+      <header>
+        <div class="title"><h2>Revenue and orders over time</h2><button class="info-btn" type="button" data-lineage="trend" data-anfra-render="skip" aria-label="How Revenue and orders over time is built" title="How it's built"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button></div>
+        <div class="button-group" role="group" aria-label="Date grain" data-anfra-control="grain">
+          <button class="btn" data-variant="outline" type="button" data-grain="day">Day</button>
+          <button class="btn" data-variant="outline" type="button" data-grain="week">Week</button>
+          <button class="btn" data-variant="outline" type="button" data-grain="month" aria-pressed="true">Month</button>
+          <button class="btn" data-variant="outline" type="button" data-grain="quarter">Quarter</button>
+          <button class="btn" data-variant="outline" type="button" data-grain="year">Year</button>
+        </div>
+      </header>
+      <section><div id="trend" class="chart" data-anfra-query="trend"></div></section>
+      <div id="trend-status" class="status"></div>
+    </section>
+
+    <div class="grid" data-anfra-container="breakdowns" data-anfra-label="Breakdowns">
+      <section class="card" data-anfra-block="by-category" data-anfra-label="Revenue by category">
+        <header><div class="title"><h2>Revenue by category</h2><button class="info-btn" type="button" data-lineage="category" data-anfra-render="skip" aria-label="How Revenue by category is built" title="How it's built"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button></div></header>
+        <section><div id="by-category" class="chart short" data-anfra-query="byCategory"></div></section>
+        <div id="by-category-status" class="status"></div>
+      </section>
+      <section class="card" data-anfra-block="by-country" data-anfra-label="Revenue by country">
+        <header><div class="title"><h2>Revenue by country</h2><button class="info-btn" type="button" data-lineage="country" data-anfra-render="skip" aria-label="How Revenue by country is built" title="How it's built"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button></div></header>
+        <section><div id="by-country" class="chart short" data-anfra-query="byCountry"></div></section>
+        <div id="by-country-status" class="status"></div>
+      </section>
+    </div>
+
+    <p class="caption notes" data-anfra-block="notes" data-anfra-label="Definitions">
+      Revenue is quantity × product price over order items, in USD, rounded to whole dollars. Orders counts orders;
+      average order value is revenue ÷ orders. Dates are the order date. Cancelled orders are left out until you add
+      them in Order status. Data runs from June 2025 to September 2026.
+    </p>
+  </main>
+
+  <dialog id="lineage-sheet" class="sheet" aria-labelledby="lineage-title"
+          data-anfra-block="lineage" data-anfra-label="How it's built" data-anfra-render="skip">
+    <div class="sheet-inner">
+      <div class="sheet-head">
+        <div>
+          <h2 id="lineage-title">How it's built</h2>
+          <div class="caption">Where each number comes from: its definition, the model fields it uses and their source tables. Data flows left to right.</div>
+        </div>
+        <button id="lineage-close" class="btn" data-variant="ghost" type="button" aria-label="Close">Close</button>
+      </div>
+      <div id="lineage-body" class="sheet-body"></div>
+    </div>
+  </dialog>
+
+  <script>
+    // ---- Design layer: follow the OS light/dark setting (no storage: the frame is sandboxed). ----
+    const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => document.documentElement.classList.toggle('dark', darkQuery.matches);
+    applyTheme();
+
+    function chartTheme () {
+      const css = getComputedStyle(document.documentElement);
+      const get = (name) => css.getPropertyValue(name).trim();
+      return {
+        text: get('--chart-text'),
+        grid: get('--chart-grid'),
+        cat: [1, 2, 3, 4].map((n) => get(`--chart-cat-${n}`)),
+      };
+    }
+
+    // ---- SDK wiring ----
+    const DATASET = 'ecommerce';
+    const app = Anfra.createApp({ title: 'Sales Dashboard' });
+
+    const kpis = app.createQuery('kpis', {
+      dataset: DATASET,
+      aql: `
+        explore {
+          measures { revenue: revenue, orders: order_count, aov: revenue / order_count, units: units_sold }
+        }
+      `,
+    });
+    const trend = app.createQuery('trend', {
+      dataset: DATASET,
+      aql: `
+        explore {
+          dimensions { period: orders.ordered_at | month() }
+          measures { revenue: revenue, orders: order_count }
+          sorts { period asc }
+        }
+      `,
+    });
+    const byCategory = app.createQuery('byCategory', {
+      dataset: DATASET,
+      aql: `
+        explore {
+          dimensions { category: products.category }
+          measures { revenue: revenue }
+          sorts { revenue desc }
+        }
+      `,
+    });
+    const byCountry = app.createQuery('byCountry', {
+      dataset: DATASET,
+      aql: `
+        explore {
+          dimensions { country: customers.country }
+          measures { revenue: revenue }
+          sorts { revenue desc }
+        }
+      `,
+    });
+
+    const DEFAULT_STATUSES = ['completed', 'shipped'];
+    const status = app.createFilter('status', {
+      dataset: DATASET, field: 'orders.status', label: 'Order status',
+      default: { operator: 'is', values: DEFAULT_STATUSES },
+    });
+    const dates = app.createFilter('dates', { dataset: DATASET, field: 'orders.ordered_at', label: 'Order date' });
+    const grain = app.createDateDrill('grain', { default: 'month', label: 'Grain' });
+
+    const allQueries = [kpis, trend, byCategory, byCountry];
+    for (const query of allQueries) {
+      app.mapControl(status, query, { field: 'orders.status' });
+      app.mapControl(dates, query, { field: 'orders.ordered_at' });
+    }
+    app.mapControl(grain, trend, { field: 'orders.ordered_at' });
+
+    // Every chart filters every other chart and the KPIs.
+    const sources = [trend, byCategory, byCountry];
+    for (const from of sources) {
+      for (const to of allQueries) {
+        if (to !== from) app.mapCrossFilter(from, to);
+      }
+    }
+
+    // ---- Formatting ----
+    const money = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+    const moneyShort = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
+    const count = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+
+    // Periods arrive as ISO dates; read them as UTC so the label never shifts a day.
+    function periodLabel (value, g = currentGrain) {
+      if (value == null) return '—';
+      const d = new Date(String(value).length === 10 ? `${value}T00:00:00Z` : value);
+      const fmt = (opts) => d.toLocaleDateString(undefined, { timeZone: 'UTC', ...opts });
+      switch (g) {
+        case 'year': return fmt({ year: 'numeric' });
+        case 'quarter': return `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}`;
+        case 'month': return fmt({ month: 'short', year: 'numeric' });
+        case 'week': return `Wk of ${fmt({ month: 'short', day: 'numeric', year: 'numeric' })}`;
+        default: return fmt({ month: 'short', day: 'numeric', year: 'numeric' });
+      }
+    }
+
+    // ---- Rendering ----
+    const charts = {
+      trend: echarts.init(document.getElementById('trend')),
+      byCategory: echarts.init(document.getElementById('by-category')),
+      byCountry: echarts.init(document.getElementById('by-country')),
+    };
+    const lastResult = new Map();   // query name -> the result object last drawn
+    const logged = new Set();
+    let currentGrain = 'month';
+
+    function renderStatus (query, elementId, emptyText) {
+      const el = document.getElementById(elementId);
+      el.replaceChildren();
+      if (query.state === 'executing' && !query.result) {
+        el.append(Object.assign(document.createElement('div'), { className: 'skeleton' }));
+      } else if (query.state === 'error') {
+        const alert = Object.assign(document.createElement('div'), { className: 'alert' });
+        alert.dataset.variant = 'destructive';
+        const title = document.createElement('h2');
+        title.textContent = "Couldn't load this chart";
+        const detail = document.createElement('section');
+        detail.textContent = query.error.message;
+        alert.append(title, detail);
+        el.append(alert);
+      } else if (query.state === 'success' && query.result.rows.length === 0) {
+        el.append(Object.assign(document.createElement('div'), { className: 'empty', textContent: emptyText }));
+      }
+      el.classList.toggle('visible', el.childElementCount > 0);
+      // Stale data under a re-run: dim it rather than blanking it.
+      document.getElementById(elementId.replace('-status', '')).style.opacity =
+        query.state === 'executing' && query.result ? 0.5 : 1;
+    }
+
+    function logFirstResult (query) {
+      if (query.state !== 'success' || logged.has(query.name)) return;
+      logged.add(query.name);
+      console.log(query.name, 'columns', query.result.columns, 'first row', query.result.rows[0],
+        'executed AQL', query.result.debug?.executedAql);
+    }
+
+    function axisStyle (theme) {
+      return {
+        axisLabel: { color: theme.text },
+        axisLine: { lineStyle: { color: theme.grid } },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: theme.grid } },
+      };
+    }
+
+    // Draw a chart: rebuild it when its result is new, otherwise only merge the restyled marks,
+    // so a click never redraws the series.
+    function draw (query, option) {
+      const chart = charts[query.name];
+      const isNew = lastResult.get(query.name) !== query.result;
+      lastResult.set(query.name, query.result);
+      chart.setOption(option, isNew ? { notMerge: true } : undefined);
+    }
+
+    const opacityFor = (selectedKeys, key) => (selectedKeys.size === 0 || selectedKeys.has(key) ? 1 : 0.25);
+
+    function renderKpis () {
+      const ids = ['revenue', 'orders', 'aov', 'units'];
+      const row = kpis.result?.rows[0];
+      const els = Object.fromEntries(ids.map((id) => [id, document.getElementById(`kpi-${id}`)]));
+      if (kpis.state === 'error') {
+        ids.forEach((id) => { els[id].textContent = 'Error'; els[id].title = kpis.error.message; });
+        return;
+      }
+      for (const id of ids) {
+        els[id].classList.toggle('loading', kpis.state === 'executing');
+        els[id].title = '';
+      }
+      if (!row) return;
+      const hasOrders = row.orders != null && Number(row.orders) > 0;
+      els.revenue.textContent = hasOrders ? money.format(row.revenue ?? 0) : 'No orders';
+      els.orders.textContent = hasOrders ? count.format(row.orders) : '0';
+      els.aov.textContent = hasOrders && row.aov != null ? money.format(row.aov) : '—';
+      els.units.textContent = hasOrders && row.units != null ? count.format(row.units) : '0';
+    }
+
+    function renderTrend (theme) {
+      if (!trend.result) return;
+      const rows = trend.result.rows;
+      const selected = new Set(trend.selectedRows.map((r) => r.period));
+      draw(trend, {
+        animation: false,
+        textStyle: { color: theme.text, fontFamily: 'Inter Variable, Inter, system-ui, sans-serif' },
+        grid: { left: 8, right: 8, top: 36, bottom: 8, containLabel: true },
+        legend: { top: 0, right: 0, textStyle: { color: theme.text }, itemWidth: 12, itemHeight: 8 },
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'shadow' },
+          formatter: (items) => {
+            const row = rows[items[0].dataIndex];
+            return `${periodLabel(row.period)}<br>Revenue: <b>${money.format(row.revenue ?? 0)}</b><br>Orders: <b>${count.format(row.orders ?? 0)}</b>`;
+          },
+        },
+        xAxis: { type: 'category', data: rows.map((r) => periodLabel(r.period)), ...axisStyle(theme), splitLine: { show: false } },
+        yAxis: [
+          { type: 'value', ...axisStyle(theme),
+            axisLabel: { color: theme.text, formatter: (v) => moneyShort.format(v) } },
+          { type: 'value', ...axisStyle(theme),
+            splitLine: { show: false }, axisLabel: { color: theme.text, formatter: (v) => count.format(v) } },
+        ],
+        series: [
+          {
+            name: 'Revenue', type: 'bar', yAxisIndex: 0, barMaxWidth: 40,
+            itemStyle: { color: theme.cat[0], borderRadius: [4, 4, 0, 0] },
+            data: rows.map((r) => ({
+              value: r.revenue == null ? null : Number(r.revenue),
+              itemStyle: { opacity: opacityFor(selected, r.period) },
+            })),
+          },
+          {
+            name: 'Orders', type: 'line', yAxisIndex: 1, smooth: true, showSymbol: rows.length <= 40, symbolSize: 6,
+            lineStyle: { color: theme.cat[1], width: 2 }, itemStyle: { color: theme.cat[1] },
+            data: rows.map((r) => (r.orders == null ? null : Number(r.orders))),
+          },
+        ],
+      });
+    }
+
+    function renderBars (query, key, theme, color) {
+      if (!query.result) return;
+      const rows = query.result.rows;
+      const selected = new Set(query.selectedRows.map((r) => r[key]));
+      draw(query, {
+        animation: false,
+        textStyle: { color: theme.text, fontFamily: 'Inter Variable, Inter, system-ui, sans-serif' },
+        grid: { left: 8, right: 56, top: 8, bottom: 8, containLabel: true },
+        tooltip: { trigger: 'item', valueFormatter: (v) => money.format(v) },
+        xAxis: { type: 'value', ...axisStyle(theme), axisLabel: { color: theme.text, formatter: (v) => moneyShort.format(v) } },
+        yAxis: { type: 'category', inverse: true, data: rows.map((r) => r[key] ?? '(none)'), ...axisStyle(theme), splitLine: { show: false } },
+        series: [{
+          type: 'bar', name: 'Revenue', barMaxWidth: 28,
+          itemStyle: { color, borderRadius: [0, 4, 4, 0] },
+          label: { show: true, position: 'right', color: theme.text, formatter: (p) => moneyShort.format(p.value) },
+          data: rows.map((r) => ({
+            value: r.revenue == null ? null : Number(r.revenue),
+            itemStyle: { opacity: opacityFor(selected, r[key]) },
+          })),
+        }],
+      });
+    }
+
+    function renderSelection () {
+      const parts = [
+        ...trend.selectedRows.map((r) => periodLabel(r.period)),
+        ...byCategory.selectedRows.map((r) => r.category),
+        ...byCountry.selectedRows.map((r) => r.country),
+      ];
+      const chips = document.getElementById('selection-chips');
+      chips.replaceChildren(...parts.map((text) => Object.assign(document.createElement('span'), { className: 'badge', textContent: text })));
+      document.getElementById('selection').classList.toggle('visible', parts.length > 0);
+    }
+
+    function render () {
+      const theme = chartTheme();
+      allQueries.forEach(logFirstResult);
+      renderStatus(trend, 'trend-status', 'No orders for these filters');
+      renderStatus(byCategory, 'by-category-status', 'No orders for these filters');
+      renderStatus(byCountry, 'by-country-status', 'No orders for these filters');
+      renderKpis();
+      renderTrend(theme);
+      renderBars(byCategory, 'category', theme, theme.cat[0]);
+      renderBars(byCountry, 'country', theme, theme.cat[0]);
+      renderSelection();
+    }
+
+    app.subscribe(render);
+    darkQuery.addEventListener('change', () => { applyTheme(); lastResult.clear(); render(); });
+
+    // ---- Cross-filter clicks: click picks one bar (or clears it), Shift+click toggles it in a set. ----
+    function wireClicks (query) {
+      charts[query.name].on('click', (params) => {
+        if (params.seriesIndex !== 0 || !query.result) return;
+        const row = query.result.rows[params.dataIndex];
+        const selected = query.selectedRows;
+        const isPicked = selected.includes(row);
+        let next;
+        if (params.event?.event?.shiftKey) {
+          next = isPicked ? selected.filter((r) => r !== row) : [...selected, row];
+        } else {
+          next = isPicked && selected.length === 1 ? [] : [row];
+        }
+        query.select(next);
+        app.execute();
+      });
+    }
+    sources.forEach(wireClicks);
+
+    function clearSelection () {
+      app.clearSelection();
+      app.execute();
+    }
+    document.getElementById('clear-selection').addEventListener('click', clearSelection);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !document.getElementById('lineage-sheet').open && app.selection && sources.some((q) => q.selectedRows.length > 0)) clearSelection();
+    });
+
+    // ---- Status multi-select (Basecoat combobox) ----
+    const statusBox = document.getElementById('status-combobox');
+    const statusList = document.getElementById('status-listbox');
+    const domReady = document.readyState === 'loading'
+      ? new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve))
+      : Promise.resolve();
+    const titleCase = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    Promise.all([status.loadOptions(), domReady]).then(([options]) => {
+      statusList.replaceChildren(...options.map((value) => {
+        const option = document.createElement('div');
+        option.setAttribute('role', 'option');
+        option.dataset.value = String(value);
+        option.textContent = titleCase(String(value));
+        // Preselect the filter's default; refresh() reads aria-selected without firing change.
+        if (DEFAULT_STATUSES.includes(String(value))) option.setAttribute('aria-selected', 'true');
+        return option;
+      }));
+      statusBox.refresh();
+    }).catch((err) => console.error('Could not load status options', err));
+    statusBox.addEventListener('change', (event) => {
+      const values = Array.isArray(event.detail.value) ? event.detail.value : [];
+      status.setCondition({ operator: 'is', values });
+      app.execute();
+    });
+
+    // ---- Date range: two inputs and presets. Empty means no filter. ----
+    const fromInput = document.getElementById('date-from');
+    const toInput = document.getElementById('date-to');
+    const isoDay = (d) => d.toISOString().slice(0, 10);
+    function applyDateRange () {
+      const from = fromInput.value, to = toInput.value;
+      if (from && to) dates.setCondition({ operator: 'between', values: [from, to] });
+      else if (from) dates.setCondition({ operator: 'after', values: [from] });
+      else if (to) dates.setCondition({ operator: 'before', values: [to] });
+      else dates.setCondition({ operator: 'is', values: [] });
+      app.execute();
+    }
+    fromInput.addEventListener('change', applyDateRange);
+    toInput.addEventListener('change', applyDateRange);
+    document.querySelectorAll('[data-months]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const today = new Date();
+        const kind = button.dataset.months;
+        if (kind === 'all') {
+          fromInput.value = '';
+          toInput.value = '';
+        } else {
+          const from = kind === 'ytd'
+            ? new Date(Date.UTC(today.getUTCFullYear(), 0, 1))
+            : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - Number(kind), today.getUTCDate()));
+          fromInput.value = isoDay(from);
+          toInput.value = isoDay(today);
+        }
+        applyDateRange();
+      });
+    });
+
+    // ---- Grain: segmented control in the trend card. ----
+    document.querySelectorAll('[data-grain]').forEach((button) => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('[data-grain]').forEach((other) => {
+          const on = other === button;
+                    other.setAttribute('aria-pressed', String(on));
+        });
+        currentGrain = button.dataset.grain;
+        // A selection made at the old grain no longer matches the new periods.
+        if (trend.selectedRows.length > 0) app.clearSelection();
+        grain.setGrain(currentGrain);
+        app.execute();
+      });
+    });
+
+    // ---- Lineage: each info button traces the fields behind its tile or chart, when opened. ----
+    const REVENUE = { parent: DATASET, child: 'revenue' };
+    const ORDER_COUNT = { parent: DATASET, child: 'order_count' };
+    const LINEAGE = {
+      revenue: { title: 'Revenue', targets: [REVENUE] },
+      orders: { title: 'Orders', targets: [ORDER_COUNT] },
+      aov: { title: 'Avg order value', note: 'Computed in this dashboard as Revenue ÷ Order Count, so it is built from both.', targets: [REVENUE, ORDER_COUNT] },
+      units: { title: 'Units sold', targets: [{ parent: DATASET, child: 'units_sold' }] },
+      trend: { title: 'Revenue and orders over time', targets: [REVENUE, ORDER_COUNT, { parent: 'orders', child: 'ordered_at' }] },
+      category: { title: 'Revenue by category', targets: [REVENUE, { parent: 'products', child: 'category' }] },
+      country: { title: 'Revenue by country', targets: [REVENUE, { parent: 'customers', child: 'country' }] },
+    };
+    const lineageCache = new Map();   // block key -> results
+    const tableByModel = new Map();   // model fqn -> table_name, learned from any diagram
+    let lineageController = null;
+
+    const sheet = document.getElementById('lineage-sheet');
+    const sheetBody = document.getElementById('lineage-body');
+    const el = (tag, props = {}, ...children) => {
+      const node = Object.assign(document.createElement(tag), props);
+      node.append(...children.filter((c) => c != null));
+      return node;
+    };
+
+    // A target's own label and type, from the dataset descriptor.
+    function describeTarget ({ parent, child }) {
+      const ds = Anfra.datasets[DATASET];
+      if (parent === DATASET) {
+        const metric = ds?.metrics.find((m) => m.name === child);
+        return { label: metric?.label ?? child, kind: 'Metric' };
+      }
+      const model = ds?.data_models.find((m) => m.name === parent);
+      const field = model?.fields.find((f) => f.name === child);
+      return { label: field?.label ?? child, kind: 'Dimension', modelLabel: model?.label ?? parent };
+    }
+
+    // Every node of a diagram, nested sections included, with the card that holds it.
+    function indexNodes (diagram) {
+      const nodes = new Map();
+      const walk = (node, card) => {
+        nodes.set(node.id, { node, card });
+        for (const section of node.sections ?? []) section.nodes.forEach((child) => walk(child, card));
+      };
+      for (const card of diagram.cards) {
+        if (card.type === 'aml.model' && card.props?.table_name) tableByModel.set(card.props.fqn, card.props.table_name);
+        for (const section of card.sections ?? []) section.nodes.forEach((child) => walk(child, card));
+      }
+      return nodes;
+    }
+
+    // Follow `refers` links from the traced node: only what it actually uses is drawn.
+    function reach (diagram, fqn) {
+      const nodes = indexNodes(diagram);
+      const start = [...nodes.values()].find(({ node }) => node.props?.fqn === fqn);
+      if (!start) return null;
+      const reached = new Set([start.node.id]);
+      const edges = [];
+      const queue = [start.node];
+      while (queue.length) {
+        const node = queue.shift();
+        for (const link of node.links ?? []) {
+          if (link.type !== 'refers' || !nodes.has(link.to)) continue;
+          edges.push({ from: link.to, to: node.id });   // data flows from the used node into its user
+          if (!reached.has(link.to)) { reached.add(link.to); queue.push(nodes.get(link.to).node); }
+        }
+      }
+      return { nodes, start: start.node, reached, edges };
+    }
+
+    function entityCard (card, items, targetId) {
+      const isModel = card.type === 'aml.model';
+      return el('div', { className: 'entity' },
+        el('header', {},
+          el('strong', { textContent: card.label }),
+          el('span', { className: 'mono', textContent: isModel ? (card.props?.table_name ?? card.props?.fqn) : `dataset ${card.props?.fqn ?? ''}` })),
+        el('ul', {}, ...items.map((node) => {
+          const li = el('li', { className: node.id === targetId ? 'target' : '' },
+            el('span', { textContent: node.label }),
+            el('span', { className: 'caption', textContent: node.type === 'aml.metric' ? 'metric' : (node.props?.data_type ?? '') }));
+          li.dataset.nodeId = node.id;
+          return li;
+        })));
+    }
+
+    function drawEdges (diagramEl, edges) {
+      diagramEl.querySelector('svg.edges')?.remove();
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.classList.add('edges');
+      const box = diagramEl.getBoundingClientRect();
+      const ox = box.left - diagramEl.scrollLeft, oy = box.top - diagramEl.scrollTop;
+      svg.setAttribute('width', diagramEl.scrollWidth);
+      svg.setAttribute('height', diagramEl.scrollHeight);
+      for (const { from, to } of edges) {
+        const a = diagramEl.querySelector(`[data-node-id="${from}"]`)?.getBoundingClientRect();
+        const b = diagramEl.querySelector(`[data-node-id="${to}"]`)?.getBoundingClientRect();
+        if (!a || !b) continue;
+        const x1 = a.right - ox, y1 = a.top + a.height / 2 - oy, x2 = b.left - ox, y2 = b.top + b.height / 2 - oy;
+        const mid = (x1 + x2) / 2;
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
+        svg.append(path);
+      }
+      diagramEl.prepend(svg);
+    }
+
+    function renderTrace (result) {
+      const { target } = result;
+      const info = describeTarget(target);
+      const section = el('section', { className: 'trace' }, el('h3', { textContent: `${info.label} · ${info.kind.toLowerCase()}` }));
+      if (result.error) {
+        const alert = el('div', { className: 'alert' }, el('h2', { textContent: "Couldn't trace this field" }), el('section', { textContent: result.error }));
+        alert.dataset.variant = 'destructive';
+        section.append(alert);
+        return section;
+      }
+      const traced = result.diagram.total > 0 ? reach(result.diagram, `${target.parent}.${target.child}`) : null;
+      if (!traced) {
+        // A plain column: nothing upstream, so show where it is stored.
+        const table = tableByModel.get(target.parent);
+        section.append(
+          el('div', { className: 'caption', textContent: `A column of the ${info.modelLabel} model, read as stored: no other field feeds it.` }),
+          el('div', { className: 'diagram' }, el('div', { className: 'entity' },
+            el('header', {}, el('strong', { textContent: info.modelLabel }), el('span', { className: 'mono', textContent: table ?? `model ${target.parent}` })),
+            el('ul', {}, el('li', { className: 'target' }, el('span', { textContent: info.label }), el('span', { className: 'mono', textContent: target.child }))))));
+        return section;
+      }
+      const { start, reached, edges, nodes } = traced;
+      if (start.props?.definition) section.append(el('div', { className: 'definition', textContent: start.props.definition.trim() }));
+      if (start.props?.description) section.append(el('div', { className: 'caption', textContent: start.props.description }));
+      const diagramEl = el('div', { className: 'diagram' });
+      for (const layer of [...result.diagram.layers].sort((a, b) => a.index - b.index)) {
+        const cards = layer.card_ids.map((id) => result.diagram.cards.find((c) => c.id === id)).filter(Boolean)
+          .map((card) => ({ card, items: [...reached].map((id) => nodes.get(id)).filter((n) => n.card === card).map((n) => n.node) }))
+          .filter(({ items }) => items.length > 0);
+        if (cards.length === 0) continue;
+        const title = layer.types.includes('aml.model') ? 'Models and source tables' : 'Dataset';
+        diagramEl.append(el('div', { className: 'layer' }, el('div', { className: 'layer-title', textContent: title }),
+          ...cards.map(({ card, items }) => entityCard(card, items, start.id))));
+      }
+      section.append(diagramEl);
+      section._edges = { diagramEl, edges };
+      return section;
+    }
+
+    function showTraces (key, results) {
+      const spec = LINEAGE[key];
+      sheetBody.replaceChildren(
+        ...(spec.note ? [el('div', { className: 'caption', textContent: spec.note })] : []),
+        ...results.map(renderTrace));
+      // Edges need the laid-out boxes.
+      requestAnimationFrame(() => sheetBody.querySelectorAll('.trace').forEach((s) => s._edges && drawEdges(s._edges.diagramEl, s._edges.edges)));
+    }
+
+    async function openLineage (key) {
+      const spec = LINEAGE[key];
+      document.getElementById('lineage-title').textContent = spec.title;
+      if (!sheet.open) sheet.showModal();
+      if (lineageCache.has(key)) { showTraces(key, lineageCache.get(key)); return; }
+      sheetBody.replaceChildren(...spec.targets.map(() => el('div', { className: 'trace' }, el('div', { className: 'skeleton' }))));
+      lineageController?.abort();
+      const controller = lineageController = new AbortController();
+      try {
+        const { results } = await Anfra.lineage(spec.targets, { signal: controller.signal });
+        if (!logged.has(`lineage:${key}`)) { logged.add(`lineage:${key}`); console.log('lineage', key, results); }
+        lineageCache.set(key, results);
+        if (controller === lineageController) showTraces(key, results);
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        const alert = el('div', { className: 'alert' }, el('h2', { textContent: "Couldn't load lineage" }), el('section', { textContent: err.message }));
+        alert.dataset.variant = 'destructive';
+        sheetBody.replaceChildren(alert);
+      }
+    }
+
+    if (Anfra.plugins.has('lineage')) {
+      document.body.classList.add('has-lineage');
+      document.querySelectorAll('[data-lineage]').forEach((button) => {
+        button.addEventListener('click', () => openLineage(button.dataset.lineage));
+      });
+      document.getElementById('lineage-close').addEventListener('click', () => sheet.close());
+      sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });   // click on the backdrop
+    }
+
+    window.addEventListener('resize', () => {
+      Object.values(charts).forEach((c) => c.resize());
+      sheetBody.querySelectorAll('.trace').forEach((s) => s._edges && drawEdges(s._edges.diagramEl, s._edges.edges));
+    });
+
+    app.execute();
+  </script>
+</body>
+</html>

@@ -20,6 +20,7 @@ import (
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/fileperm"
 	"github.com/holistics/anfra/internal/publish/workdir"
+	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/shared/apperr"
 	sharedrepoconfig "github.com/holistics/anfra/shared/repoconfig"
@@ -59,11 +60,11 @@ func TestInitSetsUpARepo(t *testing.T) {
 	}
 
 	// The template is a data source anfra reads, so a repo works once it is filled in.
-	sources, err := datasource.Load(filepath.Join(dir, ".anfra"))
+	sources, err := datasource.Load(repo.Resolve(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ds := sources["warehouse"]; ds.DBType != "postgresql" || ds.Connection["host"] != "localhost" {
+	if ds, err := sources.DataSource("warehouse"); err != nil || ds.DBType != "postgresql" || ds.Connection["host"] != "localhost" {
 		t.Errorf("the template: %+v", sources)
 	}
 	// It holds credentials: the owner's alone, and out of Git.
@@ -71,7 +72,7 @@ func TestInitSetsUpARepo(t *testing.T) {
 		t.Errorf("data_sources.yml: only you can read it = %v, %v", ok, err)
 	}
 	ignore, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
-	if !strings.Contains(string(ignore), "\n.anfra/data_sources.yml\n") {
+	if !strings.Contains(string(ignore), "\n.anfra/data_sources.yml\n") || !strings.Contains(string(ignore), "\n.env\n") {
 		t.Errorf(".gitignore: %q", ignore)
 	}
 }
@@ -276,12 +277,12 @@ func TestInitWithSample(t *testing.T) {
 		t.Errorf("the commit is not reported: %q", res.Message)
 	}
 	// The repo's one data source is the sample's DuckDB file.
-	sources, err := datasource.Load(filepath.Join(dir, ".anfra"))
+	sources, err := datasource.Load(repo.Resolve(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ds, ok := sources["ecommerce_duckdb"]; !ok || ds.DBType != "duckdb" || len(sources) != 1 {
-		t.Errorf("data sources: %+v", sources)
+	if ds, err := sources.DataSource("ecommerce_duckdb"); err != nil || ds.DBType != "duckdb" || len(sources.Names()) != 1 {
+		t.Errorf("data sources: %v", sources.Names())
 	}
 	// A clone can query the sample: the DuckDB file is not git-ignored, and the
 	// committed example has its data source.

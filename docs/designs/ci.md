@@ -20,12 +20,19 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 | Job | Checks | Its area, roughly |
 |---|---|---|
 | `lint` | golangci-lint | Go files, the Go modules, `.golangci.yml` |
-| `go` | tidy, generated SQL code, vet (for Windows too), build, the Go tests | the Go folders whole (`cmd/`, `internal/`, `engine/`, `shared/`), the Go modules |
+| `go` | tidy, generated SQL code, vet (for Windows too), build, the Go tests but those that run the SDK's scripts | the Go folders whole (`cmd/`, `internal/`, `engine/`, `shared/`), the Go modules |
 | `windows` | the Go tests of the packages whose code differs on Windows, on a Windows runner | `go`'s area: the two jobs share it, and its pass is recorded only once both passed |
+| `sdk-scripts` | the Go tests that run the SDK's scripts (its declaration bundle), with them built | the Go folders whole, the Go modules, `web/sdk/`, the pnpm workspace |
 | `api` | the API contract is fresh | Go files, `api/` |
 | `web` | the SDK, the design package and the frontend | `web/`, the pnpm workspace, `api/openapi.yaml` |
 | `skills` | `pnpm skills:check` | `skills/`, the pnpm workspace |
 | `manifest` | the versions agree, the cloud servers parse | `manifest.yml`, the web packages' `package.json`, the release scripts |
+
+The Go tests that run the SDK's scripts have a job of their own, so `go` needs no Node, and a change to the SDK alone doesn't rerun every Go test. They load the SDK's scripts through one package, `internal/sdkscript/sdkscripttest`:
+
+- `make ci-sdk-scripts` builds the scripts, then tests the packages whose tests import `sdkscripttest`, found by `go list` rather than listed.
+- `make ci-go` sets `ANFRA_TEST_SKIP_SDK_SCRIPTS`, and `sdkscripttest` skips those tests. Any other run without the scripts fails them, so a run that forgets to build them can't pass quietly.
+- A test that read a script itself, not through `sdkscripttest`, would fail in the `go` job, which builds no SDK.
 
 Three rules complete the lists:
 
