@@ -38,7 +38,7 @@ func zipOf(t *testing.T, name string, content []byte) []byte {
 // A .zip without anfra.exe at its top refuses, saying so; nothing is replaced.
 func TestApplyRefusesAZipWithoutAnfra(t *testing.T) {
 	asset := zipOf(t, "bin/anfra.exe", []byte("new"))
-	r := fakeRelease(t, asset, sumOf(asset)+"  "+assetFile(t)+"\n")
+	r := fakeRelease(t, asset)
 	path, _ := target(t)
 	if err := applyTo(context.Background(), r, nil, path); err == nil || !strings.Contains(err.Error(), "anfra.exe") {
 		t.Errorf("got %v, want a refusal naming anfra.exe", err)
@@ -50,7 +50,7 @@ func TestApplyRefusesAZipWithoutAnfra(t *testing.T) {
 // folder's [ ] would be a pattern to Glob.
 func TestApplyAroundLeftoverOldBinaries(t *testing.T) {
 	asset := packAsset(t, []byte("new"))
-	r := fakeRelease(t, asset, sumOf(asset)+"  "+assetFile(t)+"\n")
+	r := fakeRelease(t, asset)
 	dir := filepath.Join(t.TempDir(), "bin[1]")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -74,15 +74,5 @@ func TestApplyAroundLeftoverOldBinaries(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".anfra.exe.old-1")); !os.IsNotExist(err) {
 		t.Error("a stale leftover is still there")
-	}
-}
-
-// On Windows, a refusal points to install.ps1.
-func TestApplyAdviceOnWindows(t *testing.T) {
-	asset := packAsset(t, []byte("new"))
-	r := fakeRelease(t, asset, "")
-	path, _ := target(t)
-	if err := applyTo(context.Background(), r, nil, path); err == nil || !strings.Contains(err.Error(), "install.ps1") {
-		t.Errorf("got %v, want advice to use install.ps1", err)
 	}
 }
