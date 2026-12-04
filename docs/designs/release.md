@@ -189,7 +189,7 @@ A release's GitHub release shows its section of `CHANGELOG.md`, under "Changelog
 6. **The GitHub Release,** created (or, on a re-run, edited) with the binaries and `CHANGELOG.md`, which `anfra update` reads its notes from ([Updates](#updates)). An rc's is marked as a prerelease.
 7. **The SDK,** once the release is out: below.
 8. **The skills,** for a release: below.
-10. **The release PR,** after an rc ([The release PR](#the-release-pr)).
+9. **The release PR,** after an rc ([The release PR](#the-release-pr)).
 
 ## Installing
 

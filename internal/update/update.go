@@ -220,10 +220,9 @@ func canonicalVersion(v string) string {
 	return "v" + tagVersion(v)
 }
 
-// Apply downloads the platform asset and atomically replaces the running
-// binary. If progress is
-// non-nil, download progress is rendered to it (a single, in-place updated
-// line); pass nil for a silent download (agents/CI).
+// Apply downloads the platform asset and atomically replaces the running binary.
+// If progress is non-nil, download progress is rendered to it (a single, in-place
+// updated line); pass nil for a silent download (agents/CI).
 func Apply(ctx context.Context, r *Release, progress io.Writer) error {
 	return applyTo(ctx, r, progress, "")
 }

@@ -3,8 +3,9 @@
 #   irm https://anfra.ai/install.ps1 | iex
 #
 # Downloads the anfra release for Windows from GitHub Releases, and installs
-# anfra.exe to %USERPROFILE%\.anfra\bin (override with ANFRA_HOME or ANFRA_INSTALL_DIR). The
-# release embeds both sidecars, so it's large (~130 MB to download).
+# anfra.exe to %USERPROFILE%\.anfra\bin (override with ANFRA_HOME or
+# ANFRA_INSTALL_DIR). The release embeds both sidecars, so it's large (~130 MB
+# to download).
 #
 # Environment:
 #   ANFRA_HOME           anfra's folder, where it keeps everything (default: %USERPROFILE%\.anfra)
