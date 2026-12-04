@@ -77,7 +77,7 @@ Replace the text in brackets with the app you want, or leave it and the agent wi
 curl -fsSL https://anfra.ai/install.sh | bash
 ```
 
-The installer puts `anfra` in `~/.anfra/bin` and adds it to your `PATH`. Works on macOS and Linux; see [Installation](https://anfra.ai/docs/local-dev/installation) for other options.
+The installer puts `anfra` in `~/.anfra/bin` and adds it to your `PATH`. Works on macOS and Linux; see [Installation](https://anfra.ai/docs/install-cli) for other options.
 
 Open a new terminal, then install the skills that teach your coding agent to build with anfra:
 
@@ -98,7 +98,7 @@ This creates the `models/`, `datasets/`, and `apps/` folders and a `.anfra/data_
 
 To try anfra before connecting a warehouse, run `anfra init my-project --example` instead. It adds an e-commerce sample from [holistics/anfra-sample-ecommerce](https://github.com/holistics/anfra-sample-ecommerce): models, a dataset, a small DuckDB file to query right away and a Data App to open with `anfra serve`. In a terminal, a plain `anfra init` asks whether to add it.
 
-Replace the placeholders in `.anfra/data_sources.yml` with your warehouse credentials. See [Data sources](https://anfra.ai/docs/local-dev/data-sources) for Snowflake, BigQuery, ClickHouse and the others.
+Replace the placeholders in `.anfra/data_sources.yml` with your warehouse credentials. See [Data sources](https://anfra.ai/docs/connect-your-data) for Snowflake, BigQuery, ClickHouse and the others.
 
 #### 3. Ask your agent for an app
 
@@ -186,7 +186,7 @@ GROUP BY
   1
 ```
 
-The page never wrote that SQL, and `revenue` means the same thing in every app that uses it. See the [Semantic UI guide](https://anfra.ai/docs/reference/semantic-ui) for queries, controls, and interaction mappings.
+The page never wrote that SQL, and `revenue` means the same thing in every app that uses it. See the [Semantic UI guide](https://anfra.ai/docs/concepts/semantic-ui) for queries, controls, and interaction mappings.
 
 ## anfra OSS vs anfra Cloud (coming soon)
 
@@ -288,10 +288,10 @@ anfra is built by the team behind Holistics, and AMQL is the semantic layer Holi
 
 ## Learn more
 
-- [Concepts](https://anfra.ai/docs/overview/concepts): models, datasets, dimensions, and metrics
-- [Semantic UI](https://anfra.ai/docs/reference/semantic-ui): queries, controls, interaction mappings, and inspect
+- [Concepts](https://anfra.ai/docs/concepts): models, datasets, dimensions, and metrics
+- [Semantic UI](https://anfra.ai/docs/concepts/semantic-ui): queries, controls, interaction mappings, and inspect
 - [CLI reference](https://anfra.ai/docs/reference/cli)
-- [Installation](https://anfra.ai/docs/local-dev/installation)
+- [Installation](https://anfra.ai/docs/install-cli)
 - [anfra.ai](https://anfra.ai): product overview
 
 ## About the team
