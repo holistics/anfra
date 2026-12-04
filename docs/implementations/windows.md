@@ -116,7 +116,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 | A new skill, hook or doc page with shell commands | It works only in bash | None: review |
 | Signing, once added | An expired certificate stops releases | Not signed yet |
 
-Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `internal/cliauth`, `cmd/anfra`, `internal/publish`, `internal/exports`, `internal/home`, `internal/update`, `internal/fileperm`, `internal/robustio` and `internal/appserve` fails the pull request (`GOOS=windows go vet`, and the `windows` job).
+Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `internal/cliauth`, `cmd/anfra`, `internal/publish`, `internal/exports`, `internal/home`, `internal/update`, `internal/fileperm`, `internal/robustio`, `internal/appserve`, `internal/cliui`, `internal/pretty` and `internal/filelock` fails the pull request (`GOOS=windows go vet`, and the `windows` job). The job's list of packages is written by hand: a package that gets a `_windows.go` file goes on it, or its Windows tests never run.
 
 ## What's left
 
