@@ -75,7 +75,7 @@ func TestAQLReferencesModeOnTheWire(t *testing.T) {
 func TestAQLReferencesResultSplitsKinds(t *testing.T) {
 	c, _ := stubNode(t, `{"references":[
 		{"kind":"field","model":"orders","name":"status","span":{"start":0,"end":13}},
-		{"kind":"literal","value":"'x'","field":"orders.status","span":{"start":17,"end":20}},
+		{"kind":"literal","value":"x","field":"orders.status","span":{"start":17,"end":20}},
 		{"kind":"field","name":"revenue","span":{"start":22,"end":29}}
 	],"problems":[{"code":"global_module","message":"m","line":1,"column":2}]}`)
 	res, err := c.AQLReferences(context.Background(), anfranode.AQLQueryRequest{AQL: "x"})
@@ -89,7 +89,7 @@ func TestAQLReferencesResultSplitsKinds(t *testing.T) {
 	if !slices.Equal(res.Fields, wantFields) {
 		t.Errorf("fields = %+v", res.Fields)
 	}
-	if want := (anfranode.LiteralReference{Value: "'x'", Field: "orders.status", Span: anfranode.Span{Start: 17, End: 20}}); !slices.Equal(res.Literals, []anfranode.LiteralReference{want}) {
+	if want := (anfranode.LiteralReference{Value: "x", Field: "orders.status", Span: anfranode.Span{Start: 17, End: 20}}); !slices.Equal(res.Literals, []anfranode.LiteralReference{want}) {
 		t.Errorf("literals = %+v", res.Literals)
 	}
 	if len(res.Problems) != 1 || res.Problems[0].Code != anfranode.ProblemGlobalModule || res.Problems[0].Column != 2 {
