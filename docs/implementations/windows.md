@@ -51,7 +51,7 @@ anfra ◄── Unix socket in %TEMP% ──► sidecar
 | CPU | x64 only. On ARM, `install.ps1` installs x64, which Windows runs emulated | A native arm64 canal needs DuckDB 2.0 first ([details](#why-no-arm64-build)) |
 | Builds | Each repo builds Windows natively, on its own runner, like its other platforms. canal builds only `anfra-canal` for Windows | Each sidecar's release then tests its Windows binary where it runs. canal-query and canal-lake run on Linux servers, so a Windows failure mustn't block their releases |
 | Tests | `GOOS=windows go vet ./...` on every pull request, and `go test` on a Windows runner for the packages whose code differs there | Nobody develops anfra on Windows, so a Windows break must show in the pull request that causes it |
-| Line endings | publish and pull read text files as LF. A file the org itself stores with CRLF counts as unchanged when its text is the same. `anfra init` writes `.gitattributes` | A file saved with CRLF on Windows publishes only when it really changed, and merges cleanly |
+| Line endings | publish and pull read text files as LF. A file the org itself stores with CRLF counts as unchanged when its text is the same. How git stores line endings is left to the team | A file saved with CRLF on Windows publishes only when it really changed, and merges cleanly. anfra reads git but never changes how it stores files; a mixed-OS team that wants LF in git sets `core.autocrlf` or its own `.gitattributes` |
 
 ## Status
 
