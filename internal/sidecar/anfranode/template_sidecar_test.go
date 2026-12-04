@@ -87,18 +87,8 @@ func TestTemplateCallsStrictApp(t *testing.T) {
 	if len(app.Raws) != 1 || !strings.HasPrefix(app.Raws[0].Span.Of(html), "aql.raw(") {
 		t.Errorf("raws = %+v", app.Raws)
 	}
-	if len(app.Calls) != 1 || app.Calls[0].Method != anfranode.MethodCreateQuery {
-		t.Errorf("calls = %+v", app.Calls)
-	}
-	// In a strict app a createQuery is built from handles and fragments, so it is
-	// always dynamic: the one problem the mapper ignores for a template with modeling.
-	for _, p := range app.Problems {
-		if p.Code != anfranode.ProblemDynamicArgument {
-			t.Errorf("problem %+v, want only %s", p, anfranode.ProblemDynamicArgument)
-		}
-	}
-	if len(app.Problems) == 0 {
-		t.Error("no problem for the createQuery built from a handle and fragments")
+	if len(app.Problems) != 0 {
+		t.Errorf("a strict app built from handles and fragments has problems: %+v", app.Problems)
 	}
 
 	// Each fragment by its own text: the references it lists, and its holes' kinds.
@@ -301,5 +291,28 @@ func TestTemplateCallsAppFlags(t *testing.T) {
 	}
 	if !slices.Contains(codes, anfranode.ProblemDynamicDataset) || !slices.Contains(codes, anfranode.ProblemAliasedSDKName) {
 		t.Errorf("problems = %v, want dynamic_dataset and aliased_sdk_name", codes)
+	}
+}
+
+func TestTemplateCallsLiteralArgument(t *testing.T) {
+	c := anfranodetest.Start(t)
+	html := "<script>const app = Anfra.createApp({});\n" +
+		"app.createQuery('q', { dataset: 'sales', aql: `orders | select(orders.id)` });\n" +
+		"app.createFilter('f', { field: 'orders.status' });\n" +
+		"app.mapControl(f, q, { field: 'orders.status' });\n" +
+		"app.createQuery('ok', { dataset: Anfra.dataset('sales'), aql: Anfra.aql`orders` });</script>"
+	res, err := c.AppExtract(context.Background(), html)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []int
+	for _, p := range res.Problems {
+		if p.Code != anfranode.ProblemLiteralArgument {
+			t.Errorf("problem %+v, want only %s", p, anfranode.ProblemLiteralArgument)
+		}
+		lines = append(lines, p.Line)
+	}
+	if !slices.Equal(lines, []int{2, 2, 3, 4}) {
+		t.Errorf("literal_argument lines = %v, want [2 2 3 4]", lines)
 	}
 }
