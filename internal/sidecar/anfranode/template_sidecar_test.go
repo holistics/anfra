@@ -59,7 +59,10 @@ func fragmentReferences(ctx context.Context, t *testing.T, c *anfranode.Client, 
 //
 //	ANFRA_NODE_BIN=<anfra-node built from its branch> go test ./internal/sidecar/anfranode -run TestTemplateCalls
 //
-// Without it they are skipped.
+// Without it, or with a binary that answers method-not-found for the calls (the pinned release
+// today), they are skipped.
+//
+// This one reads an app with non-ASCII text inside its scripts, between and inside its spans.
 func TestTemplateCallsStrictApp(t *testing.T) {
 	c := anfranodetest.Start(t)
 	ctx := context.Background()
@@ -95,25 +98,31 @@ func TestTemplateCallsStrictApp(t *testing.T) {
 	type want struct {
 		text   string
 		fields []string
+		lits   []string
 		holes  []anfranode.HoleKind
 	}
 	wants := []want{
-		{"sum(ecommerce_orders.total)", []string{"ecommerce_orders.total"}, nil},
-		{"ecommerce_orders.status", []string{"ecommerce_orders.status"}, nil},
-		{"ecommerce_orders.placed_at | month()", []string{"ecommerce_orders.placed_at"}, nil},
-		{"${REVENUE}, n: count(ecommerce_orders.id)", []string{"ecommerce_orders.id"}, []anfranode.HoleKind{anfranode.HoleOther}},
-		{"ecommerce_orders | where(${cond})", []string{"ecommerce_orders"}, []anfranode.HoleKind{anfranode.HoleOther}},
-		{"ecommerce_orders.status == ${DONE}", []string{"ecommerce_orders.status"}, []anfranode.HoleKind{anfranode.HoleConstString}},
-		{"ecommerce_orders.status == ${'shipped'}", []string{"ecommerce_orders.status"}, []anfranode.HoleKind{anfranode.HoleStringLiteral}},
-		{"${done} and ecommerce_orders.total > ${MIN}", []string{"ecommerce_orders.total"}, []anfranode.HoleKind{anfranode.HoleOther, anfranode.HoleOther}},
-		{"stock.sku", []string{"stock.sku"}, nil},
+		{text: "sum(ecommerce_orders.total)", fields: []string{"ecommerce_orders.total"}},
+		{text: "ecommerce_orders.status", fields: []string{"ecommerce_orders.status"}},
+		{text: "ecommerce_orders.placed_at | month()", fields: []string{"ecommerce_orders.placed_at"}},
+		{text: "${REVENUE}, n: count(ecommerce_orders.id)", fields: []string{"ecommerce_orders.id"}, holes: []anfranode.HoleKind{anfranode.HoleOther}},
+		{text: "ecommerce_orders | where(${cond})", fields: []string{"ecommerce_orders"}, holes: []anfranode.HoleKind{anfranode.HoleOther}},
+		{text: "ecommerce_orders.status == ${DONE}", fields: []string{"ecommerce_orders.status"}, holes: []anfranode.HoleKind{anfranode.HoleConstString}},
+		{text: "ecommerce_orders.status == ${'shipped'}", fields: []string{"ecommerce_orders.status"}, holes: []anfranode.HoleKind{anfranode.HoleStringLiteral}},
+		{text: "ecommerce_orders.city == 'Zürich ✓' and ecommerce_orders.total > ${MIN}", fields: []string{"ecommerce_orders.city", "ecommerce_orders.total"}, lits: []string{"'Zürich ✓'"}, holes: []anfranode.HoleKind{anfranode.HoleOther}},
+		{text: "${done} and ecommerce_orders.total > ${MIN}", fields: []string{"ecommerce_orders.total"}, holes: []anfranode.HoleKind{anfranode.HoleOther, anfranode.HoleOther}},
+		{text: "stock.sku", fields: []string{"stock.sku"}},
 	}
 	if len(app.Fragments) != len(wants) {
 		t.Fatalf("%d fragments, want %d", len(app.Fragments), len(wants))
 	}
-	var rs []replacement
+	var leaves, fragments []replacement
+	keep := func(rs *[]replacement, sp anfranode.Span) { *rs = append(*rs, replacement{sp, sp.Of(html)}) }
 	for _, d := range app.Datasets {
-		rs = append(rs, replacement{d.Span, d.Span.Of(html)})
+		keep(&leaves, d.Span)
+	}
+	for _, r := range app.Raws {
+		keep(&leaves, r.Span)
 	}
 	var all []anfranode.FieldReference
 	for i, f := range app.Fragments {
@@ -124,9 +133,11 @@ func TestTemplateCallsStrictApp(t *testing.T) {
 		if len(f.Chunks) != len(f.Holes)+1 {
 			t.Errorf("fragment %d: %d chunks for %d holes", i, len(f.Chunks), len(f.Holes))
 		}
+		keep(&fragments, f.Span)
 		var kinds []anfranode.HoleKind
 		for _, h := range f.Holes {
 			kinds = append(kinds, h.Kind)
+			keep(&leaves, h.Span)
 			if !strings.HasPrefix(h.Span.Of(html), "${") || !strings.HasSuffix(h.Span.Of(html), "}") {
 				t.Errorf("fragment %d: hole %q is not a ${...}", i, h.Span.Of(html))
 			}
@@ -136,8 +147,19 @@ func TestTemplateCallsStrictApp(t *testing.T) {
 		}
 
 		res := fragmentReferences(ctx, t, c, html, f)
-		if len(res.Problems) != 0 || len(res.Literals) != 0 {
-			t.Errorf("fragment %d: problems %+v, literals %+v", i, res.Problems, res.Literals)
+		if len(res.Problems) != 0 {
+			t.Errorf("fragment %d: problems %+v", i, res.Problems)
+		}
+		var lits []string
+		for _, l := range res.Literals {
+			lits = append(lits, l.Span.Of(html))
+			if l.Value != strings.Trim(l.Span.Of(html), "'") || l.Field != "ecommerce_orders.city" {
+				t.Errorf("fragment %d: literal %+v spans %q", i, l, l.Span.Of(html))
+			}
+			keep(&leaves, l.Span)
+		}
+		if !slices.Equal(lits, w.lits) {
+			t.Errorf("fragment %d literals = %v, want %v", i, lits, w.lits)
 		}
 		var names []string
 		for _, r := range res.Fields {
@@ -145,7 +167,7 @@ func TestTemplateCallsStrictApp(t *testing.T) {
 			if r.Model != "" && r.Model+"."+r.Name != r.Span.Of(html) {
 				t.Errorf("fragment %d: %s.%s spans %q in the HTML", i, r.Model, r.Name, r.Span.Of(html))
 			}
-			rs = append(rs, replacement{r.Span, r.Span.Of(html)})
+			keep(&leaves, r.Span)
 		}
 		if !slices.Equal(names, w.fields) {
 			t.Errorf("fragment %d fields = %v, want %v", i, names, w.fields)
@@ -153,14 +175,23 @@ func TestTemplateCallsStrictApp(t *testing.T) {
 		all = append(all, res.Fields...)
 	}
 
-	// Splicing every span with its own text gives the app back, byte for byte.
-	if got := splice(t, html, slices.Clone(rs)); got != html {
-		t.Error("splicing each span with its own text changed the app")
+	// Splicing each span with its own text gives the app back, byte for byte: the leaves (dataset
+	// names, field and literal references, holes, raws) together, since none overlaps another, and
+	// the fragments' spans together, since a nested fragment is a hole of the outer one and no
+	// fragment's span contains another's.
+	if len(leaves) == 0 || len(fragments) != len(wants) {
+		t.Fatalf("%d leaves, %d fragments to splice", len(leaves), len(fragments))
+	}
+	if got := splice(t, html, slices.Clone(leaves)); got != html {
+		t.Error("splicing each leaf span with its own text changed the app")
+	}
+	if got := splice(t, html, slices.Clone(fragments)); got != html {
+		t.Error("splicing each fragment span with its own text changed the app")
 	}
 
 	// A real rewrite: each dataset and model name mapped to the user's. The
 	// result is an app the same calls read again, with nothing of the template's.
-	rs = rs[:0]
+	var rs []replacement
 	for _, d := range app.Datasets {
 		rs = append(rs, replacement{d.Span, map[string]string{"ecommerce": "sales", "inventory": "warehouse"}[d.Span.Of(html)]})
 	}
