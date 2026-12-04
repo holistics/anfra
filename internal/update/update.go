@@ -237,14 +237,23 @@ func Apply(ctx context.Context, r *Release, progress io.Writer) error {
 
 // applyTo is Apply, replacing the binary at target ("": the running one).
 func applyTo(ctx context.Context, r *Release, progress io.Writer, target string) error {
-	asset, err := download(ctx, r, progress)
+	resp, err := get(ctx, r.AssetURL, downloadTimeout)
+	if err != nil {
+		return clierr.Unreachablef(clierr.GitHub, err, "download %s: %v", r.Tag, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return clierr.Unreachablef(clierr.GitHub, nil, "download %s: GitHub returned %s", r.Tag, resp.Status)
+	}
+	// Progress tracks the compressed bytes actually transferred; unpack then
+	// gives the real binary for the self-replace (embed stays uncompressed).
+	var src io.Reader = resp.Body
+	if progress != nil {
+		src = &progressReader{r: resp.Body, total: resp.ContentLength, w: progress}
+	}
+	bin, err := unpack(r, src)
 	if err != nil {
 		return err
-	}
-	defer os.Remove(asset)
-	bin, err := unpack(asset, r.AssetURL)
-	if err != nil {
-		return fmt.Errorf("unpack %s: %w", r.Tag, err)
 	}
 	defer bin.Close()
 	if err := selfupdate.Apply(bin, selfupdate.Options{TargetPath: target, OldSavePath: oldSavePath(target)}); err != nil {
@@ -257,37 +266,6 @@ func applyTo(ctx context.Context, r *Release, progress io.Writer, target string)
 		return fmt.Errorf("apply update: %w", err)
 	}
 	return nil
-}
-
-// download writes r's asset to a temporary file, never held in memory (a
-// release with its sidecars is hundreds of MB), and answers its path. The
-// caller removes the file.
-func download(ctx context.Context, r *Release, progress io.Writer) (string, error) {
-	resp, err := get(ctx, r.AssetURL, downloadTimeout)
-	if err != nil {
-		return "", clierr.Unreachablef(clierr.GitHub, err, "download %s: %v", r.Tag, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", clierr.Unreachablef(clierr.GitHub, nil, "download %s: GitHub returned %s", r.Tag, resp.Status)
-	}
-	var src io.Reader = resp.Body
-	if progress != nil {
-		src = &progressReader{r: resp.Body, total: resp.ContentLength, w: progress}
-	}
-	f, err := os.CreateTemp("", "anfra-update-*")
-	if err != nil {
-		return "", err
-	}
-	_, err = io.Copy(f, src)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-		return "", clierr.Unreachablef(clierr.GitHub, err, "download %s: %v", r.Tag, err)
-	}
-	return f.Name(), nil
 }
 
 // readCloser is an unpacked binary that closes what it's read from too.
