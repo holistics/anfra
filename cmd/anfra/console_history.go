@@ -72,7 +72,7 @@ func (h consoleHistory) add(entry string) {
 		return
 	}
 	defer f.Close()
-	if fileperm.OwnerOnly(f) != nil {
+	if fileperm.Created(f) != nil {
 		return
 	}
 	_, _ = f.Write(append(line, '\n'))
@@ -94,7 +94,7 @@ func (h consoleHistory) rewrite(entries []string) {
 		return
 	}
 	defer os.Remove(tmp.Name())
-	if fileperm.OwnerOnly(tmp) != nil {
+	if fileperm.Created(tmp) != nil {
 		_ = tmp.Close()
 		return
 	}
