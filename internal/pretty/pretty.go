@@ -10,7 +10,9 @@ import (
 	"io"
 	"maps"
 	"math"
+	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -734,6 +736,22 @@ func treeLines(paths []string, utf8 bool) []prettyCell {
 	}
 	walk(root, "")
 	return out
+}
+
+// utf8Terminal reports whether the terminal shows tree's lines: a UTF-8 locale.
+// Always on Windows, which sets no locale variables, and where Go writes to a
+// console in UTF-16, whatever its code page.
+func utf8Terminal() bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	for _, k := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			v = strings.ToUpper(v)
+			return strings.Contains(v, "UTF-8") || strings.Contains(v, "UTF8")
+		}
+	}
+	return false
 }
 
 // relativeTime is t as a person says it, from now: today, yesterday, n days
