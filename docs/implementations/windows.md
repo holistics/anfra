@@ -80,15 +80,15 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 | Area | Code | When you add or change code here |
 |---|---|---|
 | Starting a sidecar | `internal/sidecar/process.go` (`configureProc` in `proc_windows.go`) | Start every long-lived child through it. On Windows it puts the child in its own process group, with no console window, and in the Job Object anfra creates (`tieToHost`), so the child dies with anfra. A process started elsewhere outlives anfra, holding DuckDB's lock. |
-| Stopping a sidecar | `internal/sidecar/stop_windows.go` | Windows has no SIGTERM: anfra sends Ctrl-Break, and a sidecar must shut down on it (`SIGBREAK` in anfra-node, `os.Interrupt` in canal). A new sidecar needs the same. |
+| Stopping a sidecar | `internal/sidecar/process.go` (`stop`), `stop_windows.go` (`interrupt`, `kill`) | Windows has no SIGTERM: anfra sends Ctrl-Break, and a sidecar must shut down on it (`SIGBREAK` in anfra-node, `os.Interrupt` in canal). A new sidecar needs the same. |
 | A sidecar's files | `internal/sidecar/unpack_windows.go`, `anfracanal/embed_release_windows.go` | A running `.exe` or `.dll` can't be replaced, so each version unpacks to a folder of its own. `duckdb.dll` sits beside `anfra-canal.exe`. |
 | Sockets | `internal/sidecar/socket_windows.go` | Unix sockets work on Windows, but their path must stay short, under `%TEMP%`. |
 | Replacing a file | `internal/robustio` (`Rename`) | Windows refuses a rename while another program has the file open, briefly, such as antivirus. Save files through `robustio.Rename`, not `os.Rename`. |
 | Private files | `internal/fileperm` (`OwnerOnly`, `IsOwnerOnly`) | Windows ignores `chmod`. A login or token file is made private with `fileperm.OwnerOnly`, which sets an owner-only access list. |
-| Publish and pull | `internal/publish/workdir` (`AsPublished`, `names_windows.go`) | Read a repo's text files through `AsPublished`, which turns CRLF into LF, before hashing or comparing. A name Windows can't hold (`CON`, a trailing dot) is refused on pull. |
-| The terminal | `internal/cliui/escapes_windows.go`, `internal/pretty/utf8_windows.go`, `cmd/anfra/linereader_windows.go` | Write output through `internal/cliui`. Reading a typed answer must give the console its mode back afterwards, or the next prompt can't be typed into. |
+| Publish and pull | `internal/publish/workdir` (`AsPublished`, `nameProblem` in `names.go`) | Read a repo's text files through `AsPublished`, which turns CRLF into LF, before hashing or comparing. A name Windows can't hold (`CON`, a trailing dot) is refused on pull. |
+| The terminal | `internal/cliui/escapes_windows.go`, `internal/pretty` (`utf8Terminal`), `cmd/anfra/linereader_windows.go` | Write output through `internal/cliui`. Reading a typed answer must give the console its mode back afterwards, or the next prompt can't be typed into. |
 | Running anfra again | `cmd/anfra/detach_windows.go`, `console_restart_windows.go`, `console_server_windows.go` | Windows has no `exec`: the console runs the new anfra as a child, waits, and exits with its code. |
-| Update | `internal/update` (`unpack_windows.go`, `oldbinary_windows.go`) | Windows lets a running `.exe` be renamed but not overwritten, so update moves it aside to `.anfra.exe.old` and cleans it up the next time. |
+| Update | `internal/update` (`unpack.go`, `oldbinary_windows.go`) | Windows lets a running `.exe` be renamed but not overwritten, so update moves it aside to `.anfra.exe.old` and cleans it up the next time. |
 
 ### Pitfalls we hit
 
