@@ -139,8 +139,7 @@ func anfraRepoDir() (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	r := repo.Resolve(dir)
-	if fi, err := os.Stat(r.ConfigDir); err != nil || !fi.IsDir() || r.ConfigIsHome() {
+	if fi, err := os.Stat(repo.Resolve(dir).ConfigDir); err != nil || !fi.IsDir() {
 		return "", false
 	}
 	return dir, true
