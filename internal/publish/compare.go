@@ -54,11 +54,14 @@ func compare(ctx context.Context, client *cloudapi.Client, settings orgSettings,
 }
 
 // asLocal is tree with each file the org stores as the folder's text with CRLF
-// line breaks named by the folder's own blob id. The folder hashes its files
-// with LF line breaks (workdir.AsPublished), so such a file would otherwise
-// read as changed on one side, and conflict on every line once the other side
-// changed it too.
+// line breaks named by the folder's own blob id. On Windows, the folder hashes
+// its files with LF line breaks (workdir.ReadsCRLFAsLF), so such a file would
+// otherwise read as changed on one side, and conflict on every line once the
+// other side changed it too. Elsewhere, tree as it is.
 func asLocal(tree treemerge.Tree, local workdir.Tree) treemerge.Tree {
+	if !workdir.ReadsCRLFAsLF {
+		return tree
+	}
 	var out treemerge.Tree
 	for p, id := range tree {
 		mine := local.Files()[p]

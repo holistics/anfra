@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -201,11 +202,11 @@ func lookup(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// appendBlock is original with block after it, in original's line ending:
-// a file saved on Windows (CRLF) stays CRLF.
+// appendBlock is original with block after it. On Windows, in original's line
+// ending: a file saved there with CRLF stays CRLF.
 func appendBlock(original []byte, block string) []byte {
 	nl := "\n"
-	if n := bytes.Count(original, []byte("\n")); n > 0 && bytes.Count(original, []byte("\r\n")) == n {
+	if n := bytes.Count(original, []byte("\n")); runtime.GOOS == "windows" && n > 0 && bytes.Count(original, []byte("\r\n")) == n {
 		nl = "\r\n"
 	}
 	out := bytes.Clone(original)

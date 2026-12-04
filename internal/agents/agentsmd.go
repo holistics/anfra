@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/holistics/anfra/internal/clierr"
@@ -82,10 +83,14 @@ func CheckBlock(repoDir string) (Block, error) {
 		return Block{}, err
 	}
 	var b Block
-	switch current, found := currentBlock(md); {
+	current, found := currentBlock(md)
+	if keepsCRLF { // a CRLF file's block reads as LF
+		current = strings.ReplaceAll(current, "\r\n", "\n")
+	}
+	switch {
 	case !found:
 		b.State = BlockMissing
-	case strings.ReplaceAll(current, "\r\n", "\n") != block: // a CRLF file's block reads as LF
+	case current != block:
 		b.State = BlockOutdated
 	default:
 		b.State = BlockUpToDate
@@ -202,18 +207,23 @@ func currentBlock(md []byte) (string, bool) {
 	switch {
 	case strings.HasPrefix(s[end:], "\n"):
 		end++
-	case strings.HasPrefix(s[end:], "\r\n"):
+	case keepsCRLF && strings.HasPrefix(s[end:], "\r\n"):
 		end += 2
 	}
 	return s[begin:end], true
 }
+
+// keepsCRLF reports whether a file saved with CRLF line breaks keeps them when
+// anfra adds its block, and reads its block as LF: on Windows, where editors
+// save CRLF. Linux and macOS take the file's bytes as they are.
+const keepsCRLF = runtime.GOOS == "windows"
 
 // withBlock is md with this anfra's block: in place of the block it has, else
 // appended after a blank line.
 func withBlock(md []byte) []byte {
 	s := string(md)
 	nl, b := "\n", block
-	if n := strings.Count(s, "\n"); n > 0 && strings.Count(s, "\r\n") == n { // saved on Windows: kept CRLF
+	if n := strings.Count(s, "\n"); keepsCRLF && n > 0 && strings.Count(s, "\r\n") == n {
 		nl, b = "\r\n", strings.ReplaceAll(block, "\n", "\r\n")
 	}
 	if current, ok := currentBlock(md); ok {

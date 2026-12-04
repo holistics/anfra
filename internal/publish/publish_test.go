@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/holistics/anfra/internal/publish/workdir"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -474,6 +475,9 @@ func TestPublish(t *testing.T) {
 // nothing more than the LF one did, and an edited CRLF file is sent as LF. A
 // binary file is sent as it is, CRLF bytes included.
 func TestPublishLineEndings(t *testing.T) {
+	if !workdir.ReadsCRLFAsLF {
+		t.Skip("CRLF reads as LF on Windows only (workdir.ReadsCRLFAsLF)")
+	}
 	s, url := newServer(t)
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"models/a.aml": "a\n1\n", "models/b.aml": "b\n"})

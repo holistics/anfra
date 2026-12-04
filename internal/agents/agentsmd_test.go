@@ -124,6 +124,9 @@ func TestWriteBlockRefusesASymlink(t *testing.T) {
 // An AGENTS.md saved on Windows (CRLF) gets the block in CRLF, which then
 // reads as up to date: written once, not again.
 func TestWriteBlockKeepsCRLF(t *testing.T) {
+	if !keepsCRLF {
+		t.Skip("AGENTS.md keeps CRLF on Windows only (keepsCRLF)")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "AGENTS.md")
 	mine := "# Our repo\r\n\r\nRun the tests.\r\n"
