@@ -167,10 +167,10 @@ func (c *Client) Publish(ctx context.Context, in PublishIn) (PublishOut, error) 
 	return call[PublishOut](ctx, c, OpPublish, in)
 }
 
-// ListFiles is a revision's files, as paths and blob ids, the repo's settings
-// file among them withConfig.
-func (c *Client) ListFiles(ctx context.Context, revision string, withConfig bool) ([]File, error) {
-	out, err := call[ListFilesOut](ctx, c, OpListFiles, ListFilesIn{Revision: revision, WithConfig: withConfig})
+// ListFiles is the files of in.Revision, as paths and blob ids, the settings
+// file and the templates install record among them as in asks.
+func (c *Client) ListFiles(ctx context.Context, in ListFilesIn) ([]File, error) {
+	out, err := call[ListFilesOut](ctx, c, OpListFiles, in)
 	return out.Files, err
 }
 

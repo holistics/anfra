@@ -26,19 +26,20 @@ type comparison struct {
 }
 
 // compare lists the published revision's files, and the base's when it
-// differs, and classifies every path, the settings file among them when the
-// org's server takes it (orgSettings.scope).
+// differs, and classifies every path, the settings file and the templates
+// install record among them when the org's server takes them
+// (orgSettings.scope).
 func compare(ctx context.Context, client *cloudapi.Client, settings orgSettings, status cloudapi.StatusOut, base string, local workdir.Tree) (comparison, error) {
 	c := comparison{status: status, base: base, local: settings.scope(local)}
 	var err error
-	if c.live, err = listTree(ctx, client, status.Revision, settings.supported); err != nil {
+	if c.live, err = listTree(ctx, client, settings.listFiles(status.Revision)); err != nil {
 		return comparison{}, err
 	}
 	switch {
 	case base == status.Revision:
 		c.baseTree = c.live
 	case base != "":
-		if c.baseTree, err = listTree(ctx, client, base, settings.supported); err != nil {
+		if c.baseTree, err = listTree(ctx, client, settings.listFiles(base)); err != nil {
 			if !cloudapi.IsCode(err, "not_found") {
 				return comparison{}, err
 			}
