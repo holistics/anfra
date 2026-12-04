@@ -247,15 +247,15 @@ func TestContextPlugins(t *testing.T) {
 		return strings.Join(got.Plugins, " ")
 	}
 
-	if got := plugins(); got != "inspect lineage view-underlying-data render export" {
+	if got := plugins(); got != "inspect lineage view-underlying-data anomalies render export" {
 		t.Errorf("no settings: %s", got)
 	}
 	write("config.yml", "apps:\n  plugins:\n    render:\n      enabled: false\n    lineage:\n      enabled: false\n")
-	if got := plugins(); got != "inspect view-underlying-data export" {
+	if got := plugins(); got != "inspect view-underlying-data anomalies export" {
 		t.Errorf("off in config.yml: %s", got)
 	}
 	write("config.local.yml", "apps:\n  plugins:\n    render:\n      enabled: true\n    export:\n      enabled: false\n")
-	if got := plugins(); got != "inspect view-underlying-data render" {
+	if got := plugins(); got != "inspect view-underlying-data anomalies render" {
 		t.Errorf("with config.local.yml: %s", got)
 	}
 	write("config.local.yml", "apps:\n  plugins:\n    charts:\n      enabled: true\n")

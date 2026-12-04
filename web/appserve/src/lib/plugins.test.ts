@@ -7,8 +7,8 @@ const names = (settings: string[]) => installedPlugins(settings, backend).map((p
 
 describe('installedPlugins', () => {
   it('installs core and every plugin the settings leave on', () => {
-    expect(names(['inspect', 'lineage', 'view-underlying-data', 'render', 'export']))
-      .toEqual(['core', 'export', 'lineage', 'render', 'inspect', 'view-underlying-data']);
+    expect(names(['inspect', 'lineage', 'view-underlying-data', 'anomalies', 'render', 'export']))
+      .toEqual(['core', 'export', 'lineage', 'render', 'inspect', 'view-underlying-data', 'anomalies']);
   });
 
   it('leaves out a plugin the settings turn off, never core', () => {

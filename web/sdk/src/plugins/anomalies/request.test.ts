@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import type { ColumnMeta, QueryRequest } from '../../common/types';
+import {
+  combinedDetectionRequest, comparisonRequest, detectionAql, detectionPlan,
+} from './request';
+
+const period = {
+  name: 'period', fieldName: 'ordered_at', modelId: 'orders', label: 'Ordered At', adhoc: false, isMeasure: false, semantic_type: 'date',
+} as ColumnMeta;
+const revenue = {
+  name: 'revenue', fieldName: 'revenue', label: 'Revenue', adhoc: false, isMeasure: true, expression: 'revenue', semantic_type: 'number',
+} as ColumnMeta;
+
+const chart = (overrides: Partial<QueryRequest> = {}, input: Partial<QueryRequest['input']> = {}): QueryRequest => ({
+  dataset: 'ecommerce',
+  aql: 'explore {\n  dimensions { period: orders.ordered_at }\n  measures { revenue: revenue }\n  sorts { period asc }\n}',
+  input: {
+    filters: [], conditions: [], sorts: [], dateDrills: [], ...input,
+  },
+  ...overrides,
+});
+
+describe('detectionAql', () => {
+  it('is the skill\'s query, with the measure in a metric of its own', () => {
+    const aql = detectionAql({
+      preamble: '', measure: 'revenue', time: 'orders.ordered_at', grain: 'week', k: 3, filters: [],
+    });
+    expect(aql).toContain('metric anomaly_actual     = revenue;');
+    expect(aql).toContain('window_avg(anomaly_actual, -1..-1, order: orders.ordered_at | week() | asc(), partition: [])');
+    expect(aql).toContain('window_stdev(anomaly_delta, ..-1, order: orders.ordered_at | week() | asc(), partition: [])');
+    expect(aql).toContain("when: abs(anomaly_z) > 3,  then: 'unusual',");
+    expect(aql).toContain('bucket: orders.ordered_at | week()');
+    // No time filter: the baseline reaches the start of the series.
+    expect(aql).not.toContain('filters {');
+  });
+});
+
+describe('combinedDetectionRequest', () => {
+  const planOf = (measure: ColumnMeta) => {
+    const plan = detectionPlan(chart({}, { filters: [{ field: 'orders.country', operator: 'is', values: ['VN'] }] }), period, measure, 'week');
+    if ('refused' in plan) throw new Error(plan.refused);
+    return plan;
+  };
+
+  it('is one measure\'s own query for one measure', () => {
+    const plan = planOf(revenue);
+    expect(combinedDetectionRequest([plan])).toEqual(plan.request);
+  });
+
+  it('checks several measures in one query, each one\'s part as its own query has it, its names numbered', () => {
+    const orders = { ...revenue, name: 'orders', fieldName: 'order_count', expression: 'order_count' } as ColumnMeta;
+    const plans = [planOf(revenue), planOf(orders)];
+    const request = combinedDetectionRequest(plans);
+    expect(request.input).toEqual(plans[0].request.input);
+    expect(request.aql).toContain('metric anomaly_1_actual     = revenue;');
+    expect(request.aql).toContain('metric anomaly_2_actual     = order_count;');
+    expect(request.aql).toContain('metric anomaly_2_prev       = window_avg(anomaly_2_actual, -1..-1, order: orders.ordered_at | week() | asc(), partition: [])');
+    expect(request.aql).toContain('actual_1: anomaly_1_actual,');
+    expect(request.aql).toContain('verdict_2: anomaly_2_verdict\n');
+    // Each measure's part is its own query's, renamed.
+    const own = plans[1].request.aql.split('\n').filter((line) => line.startsWith('metric') || line.startsWith('  when') || line.startsWith('  else') || line === ');');
+    const part = own.map((line) => line.replace(/anomaly_/g, 'anomaly_2_'));
+    expect(request.aql.split('\n')).toEqual(expect.arrayContaining(part));
+  });
+});
+
+describe('detectionPlan', () => {
+  it('groups by the chart\'s date field, at its date drill\'s grain', () => {
+    const plan = detectionPlan(chart({}, { dateDrills: [{ field: 'orders.ordered_at', grain: 'week' }] }), period, revenue, 'month');
+    expect(plan).toMatchObject({ time: 'orders.ordered_at', grain: 'week' });
+    if ('refused' in plan) throw new Error(plan.refused);
+    expect(plan.request.input.dateDrills).toEqual([]);
+  });
+
+  it('takes the grain from the chart\'s dates when it has no date drill', () => {
+    expect(detectionPlan(chart(), period, revenue, 'month')).toMatchObject({ grain: 'month' });
+  });
+
+  it('keeps the chart\'s filters but drops those on its dates, and its sorts', () => {
+    const plan = detectionPlan(chart({}, {
+      filters: [
+        { field: 'orders.ordered_at', operator: 'last', values: [52], modifier: 'week' },
+        { field: 'orders.country', operator: 'is', values: ['VN'] },
+      ],
+      conditions: [{ expr: 'orders.ordered_at >= @2026-01-01' }, { expr: 'products.category == "Toys"' }],
+      sorts: [{ field: 'period', direction: 'desc' }] as never,
+      timezone: 'Asia/Ho_Chi_Minh',
+    }), period, revenue, 'week');
+    if ('refused' in plan) throw new Error(plan.refused);
+    expect(plan.request.input).toEqual({
+      filters: [{ field: 'orders.country', operator: 'is', values: ['VN'] }],
+      conditions: [{ expr: 'products.category == "Toys"' }],
+      sorts: [],
+      dateDrills: [],
+      timezone: 'Asia/Ho_Chi_Minh',
+    });
+  });
+
+  it('drops only conditions on the date field itself, not on a field whose name starts with it', () => {
+    const plan = detectionPlan(chart({}, {
+      conditions: [{ expr: 'orders.ordered_at_utc >= @2026-01-01' }, { expr: "orders.note == 'orders.ordered_at'" }, { expr: 'orders.ordered_at >= @2026-01-01' }],
+    }), period, revenue, 'week');
+    if ('refused' in plan) throw new Error(plan.refused);
+    expect(plan.request.input.conditions).toEqual([{ expr: 'orders.ordered_at_utc >= @2026-01-01' }, { expr: "orders.note == 'orders.ordered_at'" }]);
+  });
+
+  it('keeps the chart\'s own conditions and declarations, but not one on its dates or on its aliases', () => {
+    const aql = [
+      'metric aov = revenue / order_count;',
+      'explore {',
+      '  dimensions { period: orders.ordered_at }',
+      '  measures { aov: aov }',
+      "  filters { orders.status != 'cancelled', orders.ordered_at >= @2025-01-01, aov > 10 }",
+      '}',
+    ].join('\n');
+    const plan = detectionPlan(chart({ aql }), period, { ...revenue, name: 'aov', expression: 'aov' }, 'week');
+    if ('refused' in plan) throw new Error(plan.refused);
+    expect(plan.request.aql.startsWith('metric aov = revenue / order_count;')).toBe(true);
+    expect(plan.request.aql).toContain("filters {\n    orders.status != 'cancelled'\n  }");
+    expect(plan.request.aql).not.toContain('@2025-01-01');
+    expect(plan.request.aql).not.toContain('aov > 10');
+  });
+
+  it('refuses a date column worked out in the query, and dates of no grain it knows', () => {
+    expect(detectionPlan(chart(), { ...period, adhoc: true }, revenue, 'week')).toMatchObject({ refused: expect.stringContaining('worked out in the query') });
+    expect(detectionPlan(chart(), period, revenue, undefined)).toMatchObject({ refused: expect.stringContaining('day, week, month') });
+    expect(detectionPlan(chart({}, { dateDrills: [{ field: 'orders.ordered_at', grain: 'hour' }] }), period, revenue, 'week'))
+      .toMatchObject({ refused: expect.stringContaining('by hour') });
+  });
+
+  it('compares two buckets by a field in the chart\'s scope: from the first bucket\'s start to the last one\'s end', () => {
+    const aql = "metric aov = revenue / order_count;\nexplore {\n  dimensions { period: orders.ordered_at }\n  measures { aov: aov }\n  filters { orders.status != 'cancelled', orders.ordered_at >= @2025-01-01 }\n}";
+    const plan = detectionPlan(chart({ aql }, { filters: [{ field: 'orders.country', operator: 'is', values: ['VN'] }] }), period, { ...revenue, name: 'aov', expression: 'aov' }, 'week');
+    if ('refused' in plan) throw new Error(plan.refused);
+    const request = comparisonRequest(plan.scope, {
+      time: plan.time, grain: 'week', field: 'products.category', from: Date.UTC(2026, 7, 31), to: Date.UTC(2026, 8, 14),
+    });
+    expect(request.aql).toBe([
+      'metric aov = revenue / order_count;',
+      'metric breakdown_value = aov;',
+      'explore {',
+      '  dimensions {',
+      '    bucket: orders.ordered_at | week(),',
+      '    segment: products.category',
+      '  }',
+      '  measures {',
+      '    value: breakdown_value',
+      '  }',
+      '  filters {',
+      '    orders.ordered_at >= @2026-08-31,',
+      '    orders.ordered_at < @2026-09-14,',
+      "    orders.status != 'cancelled'",
+      '  }',
+      '}',
+    ].join('\n'));
+    expect(request.input.filters).toEqual([{ field: 'orders.country', operator: 'is', values: ['VN'] }]);
+  });
+});

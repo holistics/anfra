@@ -134,6 +134,9 @@ const STYLES = `
 .menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--anfra-color-border, oklch(0.201 0.022 301.1 / 0.12)); }
 .backdrop { position: fixed; inset: 0; background: oklch(0 0 0 / 40%); }
 .modal { display: flex; flex-direction: column; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); }
+/* Centred on whole pixels: a modal of odd height otherwise sits on a half pixel, which blurs its text
+   and can leave scrolled rows showing above a sticky header. Browsers without round() keep the rule above. */
+.modal { transform: translate(round(-50%, 1px), round(-50%, 1px)); }
 .modal.sm { width: 360px; } .modal.md { width: 560px; } .modal.lg { width: 860px; }
 .modal.full { width: calc(100vw - 32px); height: calc(100vh - 32px); }
 .modal header { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--anfra-color-border, oklch(0.201 0.022 301.1 / 0.12)); }
@@ -481,9 +484,15 @@ function popover (root: ShadowRoot, options: PopoverOptions): () => void {
   win.addEventListener('scroll', schedule, true);
   win.addEventListener('resize', schedule);
   if (options.dismiss === 'outside') doc.addEventListener('pointerdown', onOutside, true);
+  // Content that grows or shrinks (a view that changes, a list that opens) is placed again, so it
+  // stays in the viewport and on its side of the anchor.
+  const Observer = (win as Window & typeof globalThis).ResizeObserver;
+  const resized = typeof Observer === 'function' ? new Observer(schedule) : undefined;
+  resized?.observe(box);
   function close (): void {
     if (closed) return;
     closed = true;
+    resized?.disconnect();
     doc.removeEventListener('keydown', onKey, true);
     win.removeEventListener('scroll', schedule, true);
     win.removeEventListener('resize', schedule);
