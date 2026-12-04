@@ -106,3 +106,28 @@ func TestSpan(t *testing.T) {
 		t.Errorf("Shifted round trip = %+v", got)
 	}
 }
+
+// A span counts bytes of valid UTF-8. The JSON encoding would replace bad bytes with U+FFFD, which
+// is longer, and every span after one would point past its text, so no call is made.
+func TestCallsRefuseInvalidUTF8(t *testing.T) {
+	c, params := stubNode(t, `{}`)
+	ctx := context.Background()
+	bad := "a\xffb"
+	calls := map[string]func() error{
+		"AppExtract":    func() error { _, err := c.AppExtract(ctx, "<p>"+bad+"</p>"); return err },
+		"AQLReferences": func() error { _, err := c.AQLReferences(ctx, anfranode.AQLQueryRequest{AQL: bad}); return err },
+		"AQLFragmentReferences": func() error {
+			_, err := c.AQLFragmentReferences(ctx, anfranode.AQLFragmentRequest{AQL: bad})
+			return err
+		},
+	}
+	for name, call := range calls {
+		err := call()
+		if err == nil || !strings.Contains(err.Error(), "not valid UTF-8") {
+			t.Errorf("%s: err = %v, want one naming invalid UTF-8", name, err)
+		}
+		if len(*params) != 0 {
+			t.Errorf("%s: called anfra-node with %s", name, *params)
+		}
+	}
+}

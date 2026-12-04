@@ -44,11 +44,11 @@ type Catalog interface {
 
 // Parser is the parser process: extraction, references and validation. Its result types are
 // the ones of the Go client below, which a package outside internal/ can't import,
-// so the CLI's wrapper converts them.
+// so the CLI's wrapper converts them. `useV2` is nil for anfra-node's default (true).
 type Parser interface {
 	AppExtract(ctx context.Context, html string) (Extraction, error)
-	AQLReferences(ctx context.Context, aql string, v2 bool) (References, error)
-	AQLFragmentReferences(ctx context.Context, aql string, holes []Span, v2 bool) (References, error)
+	AQLReferences(ctx context.Context, aql string, useV2 *bool) (References, error)
+	AQLFragmentReferences(ctx context.Context, aql string, holes []Span, useV2 *bool) (References, error)
 	ValidateAQL(ctx context.Context, dataset, aql string) ([]Diagnostic, error)
 }
 ```
@@ -391,7 +391,7 @@ The problem codes are typed constants: `ProblemLiteralArgument`, `ProblemDynamic
 3. `AQLFragmentReferences` answers spans relative to the text. Move each by `+f.Span.Start` to have its place in the HTML.
 4. Splice from the last span to the first. A fragment's references never overlap its holes, and a nested fragment is a hole of the outer one, so no two spans overlap.
 
-The tests hold this: against a real anfra-node, splicing every span (dataset names, field references, literals, and the fragment's own) with its own text gives the HTML back byte for byte, on an app with non-ASCII text before every span, and a rewrite that renames every dataset and model leaves none of the template's names.
+The tests hold this, against a real anfra-node, on an app with non-ASCII text inside its scripts, between spans and inside a fragment, and a literal compared with a field in a tagged literal. Splicing each span with its own text gives the HTML back byte for byte, once for the leaf spans (dataset names, field references, literal references, holes and raws, which never overlap) and once for the fragments' spans. A rewrite that renames every dataset and model leaves none of the template's names. The calls refuse input that is not valid UTF-8 before they reach anfra-node, since the JSON encoding would replace the bad bytes and shift every span.
 
 ### What `check` does with the codes
 

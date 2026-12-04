@@ -2,7 +2,9 @@ package anfranode
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -40,9 +42,14 @@ type Problem[Code ~string] struct {
 
 // AppExtract lists what an app's inline scripts write that the mapper rewrites
 // or check refuses: tagged AQL fragments, dataset handles, raw escapes and the
-// strict flag, and as problems the literal arguments an SDK call must not take. html is the app's HTML,
-// valid UTF-8.
+// strict flag, and as problems the literal arguments an SDK call must not take.
+// html is the app's HTML. It must be valid UTF-8: anything else is refused
+// before the call, because the JSON encoding would replace the bad bytes and
+// shift every span.
 func (c *Client) AppExtract(ctx context.Context, html string) (AppExtractResult, error) {
+	if !utf8.ValidString(html) {
+		return AppExtractResult{}, errors.New("app.extract: html is not valid UTF-8")
+	}
 	var res AppExtractResult
 	err := c.Call(ctx, "app.extract", struct {
 		HTML string `json:"html"`
@@ -181,6 +188,9 @@ type AQLFragmentRequest struct {
 
 // AQLReferences lists a whole AQL query's references.
 func (c *Client) AQLReferences(ctx context.Context, req AQLQueryRequest) (AQLReferencesResult, error) {
+	if err := checkUTF8(req.AQL); err != nil {
+		return AQLReferencesResult{}, err
+	}
 	return c.aqlReferences(ctx, struct {
 		AQL     string               `json:"aql"`
 		Options AQLReferencesOptions `json:"options,omitzero"`
@@ -191,6 +201,9 @@ func (c *Client) AQLReferences(ctx context.Context, req AQLQueryRequest) (AQLRef
 // takes "holes" as the switch to fragment mode, even empty, so the field is
 // always on the wire, as an array.
 func (c *Client) AQLFragmentReferences(ctx context.Context, req AQLFragmentRequest) (AQLReferencesResult, error) {
+	if err := checkUTF8(req.AQL); err != nil {
+		return AQLReferencesResult{}, err
+	}
 	holes := req.Holes
 	if holes == nil {
 		holes = []Span{}
@@ -200,6 +213,14 @@ func (c *Client) AQLFragmentReferences(ctx context.Context, req AQLFragmentReque
 		Holes   []Span               `json:"holes"`
 		Options AQLReferencesOptions `json:"options,omitzero"`
 	}{req.AQL, holes, req.Options})
+}
+
+// checkUTF8 refuses aql that is not valid UTF-8, for the reason AppExtract does.
+func checkUTF8(aql string) error {
+	if !utf8.ValidString(aql) {
+		return errors.New("aql.references: aql is not valid UTF-8")
+	}
+	return nil
 }
 
 func (c *Client) aqlReferences(ctx context.Context, params any) (AQLReferencesResult, error) {

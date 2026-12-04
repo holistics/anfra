@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/anfranode/anfranodetest"
 )
@@ -31,7 +32,7 @@ func fixture(t *testing.T, name string) string {
 	return string(raw)
 }
 
-func TestEveryCallExtractRecognizesRunsAgainstTheSDK(t *testing.T) {
+func TestEveryCallExtractReadsRunsAgainstTheSDK(t *testing.T) {
 	res, err := reader(t).Read(context.Background(), []byte(fixture(t, "sdk-calls.html")), sales)
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +148,14 @@ func TestTemplateCallsAreNotInTheSDKYet(t *testing.T) {
 		}
 		return
 	}
-	if len(res.Problems) == 0 {
-		t.Fatal("the SDK now runs the template calls (#85): set sdkHasTemplateCalls to true, so this fixture is checked against it")
+	html := fixture(t, "sdk-template-calls.html")
+	at := strings.Index(html, "Anfra.dataset(")
+	if at < 0 {
+		t.Fatal("the fixture has no Anfra.dataset call")
+	}
+	line := 1 + strings.Count(html[:at], "\n")
+	want := []appdeclaration.Problem{{Kind: appdeclaration.ScriptError, Message: "TypeError: not a function", Line: line}}
+	if !slices.Equal(res.Problems, want) {
+		t.Errorf("the SDK fails the template calls differently than by lacking Anfra.dataset, or now runs them (#85: then set sdkHasTemplateCalls to true, so this fixture is checked against it): %+v, want %+v", res.Problems, want)
 	}
 }
