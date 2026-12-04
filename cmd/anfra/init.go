@@ -259,21 +259,21 @@ func initRepo(ctx context.Context, dir string, opts initOptions) (initResult, er
 		{sources, writeNew(dataSources, 0o600)},
 		{sources + ".example", writeNew([]byte(template), 0o644)},
 	}
-	ignored := []ignoreEntry{
+	ignored := []gitRule{
 		{sources, "data source credentials"},
 		{repo.DotEnvName, "values for the variables data_sources.yml refers to"},
 	}
 	if !opts.dataSourcesOnly {
 		// A member's own settings, laid over the repo's on their machine only.
-		ignored = append(ignored, ignoreEntry{filepath.ToSlash(filepath.Join(config, "config.local.yml")), "this machine's own settings"})
+		ignored = append(ignored, gitRule{filepath.ToSlash(filepath.Join(config, "config.local.yml")), "this machine's own settings"})
 	}
 	steps = append(steps, initStep{".gitignore", ignoreLines(ignored)})
 	if !opts.dataSourcesOnly {
 		// LF in git for anfra's folders, as publish sends them, whatever the OS
 		// each member saves on; text=auto leaves binaries, as images, alone.
-		var lf []ignoreEntry
+		var lf []gitRule
 		for _, d := range append(slices.Clone(initLayout), filepath.ToSlash(config)) {
-			lf = append(lf, ignoreEntry{d + "/** text=auto eol=lf", d + "/ stored with LF line endings"})
+			lf = append(lf, gitRule{d + "/** text=auto eol=lf", d + "/ stored with LF line endings"})
 		}
 		steps = append(steps, initStep{".gitattributes", attributeLines(lf)})
 		steps = append(steps, initStep{filepath.ToSlash(filepath.Join(config, "context_sources.yml")), writeNew([]byte(contextSourcesTemplate), 0o644)})
@@ -540,30 +540,30 @@ func writeNew(content []byte, perm fs.FileMode) func(path string) (bool, error) 
 	}
 }
 
-// ignoreEntry is a line for a .gitignore or a .gitattributes, and what the
+// gitRule is a line for a .gitignore or a .gitattributes, and what the
 // comment above it says it is.
-type ignoreEntry struct{ pattern, what string }
+type gitRule struct{ pattern, what string }
 
 // ignoreLines adds each entry's pattern to a .gitignore, creating it, unless a
 // line already is that pattern. Reported as created when it adds a line. A
 // .gitignore that is not a regular file is refused: Git does not follow a
 // symlinked one, so the lines would not ignore anything, and writing through
 // the link would change a file outside the repo.
-func ignoreLines(entries []ignoreEntry) func(path string) (bool, error) {
+func ignoreLines(entries []gitRule) func(path string) (bool, error) {
 	return gitLines(entries, hasLine, "ignore rules")
 }
 
 // attributeLines adds each entry's line to a .gitattributes, as ignoreLines
 // does to a .gitignore, unless a line already sets attributes for its path:
 // the repo has decided for those files.
-func attributeLines(entries []ignoreEntry) func(path string) (bool, error) {
+func attributeLines(entries []gitRule) func(path string) (bool, error) {
 	return gitLines(entries, setsPath, "attributes")
 }
 
 // gitLines adds each entry not yet in a git file (has) to it, after a comment
 // saying what it is for, creating the file; refused when the file is not a
 // regular one, saying to add them to the repo's rules (what) by hand.
-func gitLines(entries []ignoreEntry, has func(content []byte, line string) bool, rules string) func(path string) (bool, error) {
+func gitLines(entries []gitRule, has func(content []byte, line string) bool, rules string) func(path string) (bool, error) {
 	return func(path string) (bool, error) {
 		if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 			patterns := make([]string, len(entries))
