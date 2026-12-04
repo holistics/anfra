@@ -147,6 +147,8 @@ go-static:
 	go mod tidy --diff
 	scripts/sqlc.sh diff
 	go vet ./...
+	# Nobody develops anfra on Windows, so a change that breaks its Windows build would go unseen.
+	GOOS=windows go vet ./...
 
 # The Go tests that load the SDK's declaration bundle skip here (ANFRA_TEST_SKIP_SDK_SCRIPTS), so
 # the go job needs no SDK: sdk-scripts-runtime runs them. A run without the skip and without the

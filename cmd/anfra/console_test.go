@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/holistics/anfra/internal/fileperm"
 )
 
 func TestSplitArgs(t *testing.T) {
@@ -242,8 +244,8 @@ func TestConsoleHistory(t *testing.T) {
 	if got := openConsoleHistory().load(); !slices.Equal(got, []string{"validate", "orders\n| count()"}) {
 		t.Fatalf("the next session's history = %q", got)
 	}
-	if info, err := os.Stat(first.path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("history file: %v, %v", info, err)
+	if ok, err := fileperm.IsOwnerOnly(first.path); !ok || err != nil {
+		t.Fatalf("history file: only you can read it = %v, %v", ok, err)
 	}
 
 	for i := range 2*historyKept + 1 {
@@ -278,6 +280,26 @@ func TestReplaced(t *testing.T) {
 	}
 	if f.replaced() {
 		t.Fatal("replaced, with nothing at the path yet")
+	}
+	if err := os.WriteFile(path, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !f.replaced() {
+		t.Fatal("a new file at the path not told apart")
+	}
+}
+
+// The console asks only after update: the file it started from has to be
+// known by then, not looked up at its path again.
+func TestReplacedAskedOnlyAfter(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "anfra")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := anfraFileAt(path)
+	if err := os.Rename(path, filepath.Join(dir, ".anfra.old")); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("new"), 0o600); err != nil {
 		t.Fatal(err)

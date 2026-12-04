@@ -91,7 +91,7 @@ Two places, with different owners.
 
 ```
 <ANFRA_HOME>/
-├── bin/anfra                  the installer's binary (install.sh)
+├── bin/anfra                  the installer's binary (install.sh; bin\anfra.exe from install.ps1 on Windows)
 ├── sidecars/<name>-<hash>     embedded sidecars, unpacked to run (internal/sidecar/binary.go)
 ├── update-check.json          the last update check (internal/update)
 └── repos/<repo id>/           one per repo: <folder name>-<hash of its path>

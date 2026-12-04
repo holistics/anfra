@@ -47,10 +47,11 @@ Under a dev frontend (`ANFRA_APPSERVE_DEV_URL`, maintainers only), pages redirec
 
 Data source credentials live in the repo's `.anfra/data_sources.yml`, or in environment variables it refers to, set in anfra's environment or in `.env` at the repo's root ([environment variables in data sources](data-sources-env.md)).
 
-- `anfra init` creates `data_sources.yml` readable by its owner only, adds it and `.env` to `.gitignore`, and writes a `data_sources.yml.example` without credentials to commit instead (`cmd/anfra/init.go`). A repo whose file holds only references may commit it. anfra doesn't check that it holds no literal credential.
+- `anfra init` creates `data_sources.yml` readable by its owner only (mode `600`; on Windows an access list of the owner alone, nothing inherited: `internal/fileperm`), adds it and `.env` to `.gitignore`, and writes a `data_sources.yml.example` without credentials to commit instead (`cmd/anfra/init.go`). A repo whose file holds only references may commit it. anfra doesn't check that it holds no literal credential.
 - `.env`'s file mode is up to its owner: anfra never creates it. It is read only for the references, never into anfra's own environment or a sidecar's.
 - No error prints a variable's value, `.env`'s text, or JSON a `|fromjson` couldn't read (`internal/datasource`).
 - anfra reads it per call and passes each connection only to canal-query, which runs queries. anfra-node, which compiles them, receives only each source's name and type, for its SQL dialect (`CompileDataSources` in `internal/sidecar/anfranode/client.go`), so credentials never cross into the compiler.
+- The other files only their owner may read are kept so the same way: anfra's logins (`credentials.json`, which anfra also refuses to use when others can read or change it), the console history, `serve.json`, export files and the copy of a DuckDB file publish uploads to MotherDuck. Windows has no file modes, so `internal/fileperm` gives each an owner-only access list there; SYSTEM and Administrators may still read a login file, as root may on Unix.
 - An image built with the repo copied in carries the file, and `.env` if it is there. Such an image is as secret as the credentials, and belongs only in a private registry.
 
 ## The engine makes no access decisions

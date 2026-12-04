@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/holistics/anfra/internal/cliui"
@@ -35,6 +34,7 @@ type consoleServer struct {
 	mu       sync.Mutex
 	url      string        // the server's, once it answers; "" before
 	started  *os.Process   // the server this console started; nil for one it found
+	exited   chan struct{} // closed when started exits
 	starting chan struct{} // closed when a start ends, ready or not; nil when none is under way
 }
 
@@ -96,14 +96,15 @@ func (cs *consoleServer) ensure(ctx context.Context) {
 	cmd := exec.Command(exe, "serve", "--idle-timeout", consoleServerIdle.String()) //nolint:gosec // our own binary, fixed args
 	cmd.Dir = cs.repoDir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil // it logs to the repo's log
-	detachProcess(cmd)
+	configureServer(cmd)
 	if err := cmd.Start(); err != nil {
 		return
 	}
-	cs.started = cmd.Process
+	exited := make(chan struct{})
+	cs.started, cs.exited = cmd.Process, exited
 	done := make(chan struct{})
 	cs.starting = done
-	go func() { _ = cmd.Wait() }() // reaped when it stops
+	go func() { _ = cmd.Wait(); close(exited) }()
 	go func() {
 		defer close(done)
 		deadline := time.Now().Add(consoleServerWait)
@@ -159,8 +160,13 @@ func (cs *consoleServer) ready(ctx context.Context, out io.Writer) {
 func (cs *consoleServer) stop() {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if cs.started != nil {
-		_ = cs.started.Signal(syscall.SIGTERM)
-		cs.started, cs.url = nil, ""
+	if cs.started == nil {
+		return
 	}
+	select {
+	case <-cs.exited: // it stopped itself, idle: its pid may be another process's now
+	default:
+		stopServer(cs.started)
+	}
+	cs.started, cs.exited, cs.url = nil, nil, ""
 }
