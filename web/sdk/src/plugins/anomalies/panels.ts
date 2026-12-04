@@ -1,19 +1,22 @@
 /**
  * The panel controller: opens the Anomalies panel, a popover beside the chart in the frame's plugin
- * layer, drawn by the frame body (./panel.ts), on one measure of a chart. Its Details, Query & data
- * and Break down open modals in its place, since one popover or modal shows at a time, and it opens
- * again as it was when the modal closes.
+ * layer that the reader drags by its grip, drawn by the frame body (./panel.ts), on one measure of
+ * a chart. It hands the panel what Details and Query & data show. Break down's field picker opens
+ * as a modal in its place, since one popover or modal shows at a time, and the panel opens again as
+ * it was, where the reader dropped it, when the modal closes.
  */
 import type { FrameKernel } from '../../app/kernel';
 import type { PopoverInput } from '../../app/menu';
+import type { DropPlace } from '../../app/ui/body';
 import type { App } from '../../app/app';
 import type { Query } from '../../app/query';
 import type { BackendQueryResult, StructureNode } from '../../common/types';
 import { periodLabel } from './findings';
-import { explain } from './explain';
+import { explain, type Explanation } from './explain';
 import { findField } from './breakdown';
 import type bodyExports from './body';
 import type { PanelInput } from './panel';
+import type { QueryData } from './queryView';
 import { createBreakdowns } from './breakdowns';
 import type { Detections } from './detection';
 import type {
@@ -24,7 +27,7 @@ import type {
 type Body = typeof bodyExports;
 
 /**
- * When a check ran, its rows and how long it took, as the Query & data modal says it: "Ran at 4:48
+ * When a check ran, its rows and how long it took, as Query & data says it: "Ran at 4:48
  * PM · 104 rows · 0.1 s"; and for a check of several measures, that one query checked them all,
  * so its SQL is theirs too.
  */
@@ -39,11 +42,17 @@ function ranLine (answer: BackendQueryResult, rows: number, measures = 1): strin
   return parts.join(' · ');
 }
 
-/** The panel on screen: what it shows, and how to close it. `replacing`: a modal, or the panel of another measure, is opening in its place. */
+/** The panel on screen: what it shows, and how to close it. `replacing`: the field picker, or the panel of another measure, is opening in its place. */
 interface ShownPanel {
   target: ChartMeasure;
   close: () => void;
   replacing: boolean;
+}
+
+/** Where the reader dropped a query's panel by its grip: it opens there again until the reader closes it. */
+interface Dropped {
+  query: Query;
+  place: DropPlace;
 }
 
 export type Panels = ReturnType<typeof createPanels>;
@@ -54,6 +63,7 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
   const warn = (what: string, err: unknown) => realm.console?.warn(`anfra: anomalies: ${what}:`, err);
 
   let shown: ShownPanel | undefined;
+  let dropped: Dropped | undefined;
   /** Counts what the plugin opens, so a modal closing reopens the panel only when nothing of the plugin's opened since. */
   let opens = 0;
 
@@ -126,12 +136,18 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     const opened = await kernel.popover({
       about: { app: app.index, query: query.name },
       anchor: anchorOf(app, query),
-      closeButton: false,
-      mount: (root) => body.panel(root, inputOf(target, entry)),
+      grip: true,
+      ...(dropped?.query === query ? { dropped: dropped.place } : {}),
+      onDrop: (place) => { dropped = { query, place }; },
+      mount: (root) => body.panel(root, inputOf(target)),
       onClose: () => {
         if (shown === entry) shown = undefined;
-        // The reader closed it, not one of its modals: the chart has no bucket open.
-        if (!entry.replacing) detections.highlight(query, null);
+        // The reader closed it, not the field picker: the chart has no bucket open, and the panel
+        // opens beside the chart again next time.
+        if (!entry.replacing) {
+          detections.highlight(query, null);
+          if (dropped?.query === query) dropped = undefined;
+        }
       },
     });
     entry.close = opened.close;
@@ -139,7 +155,7 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     return true;
   }
 
-  /** Open one of the panel's modals in its place, and the panel again, as it was, once the modal closes. */
+  /** Open a modal in the panel's place, and the panel again, as it was, once the modal closes. */
   async function overPanel ({ app, query }: ChartMeasure, openModal: (reopen: () => void) => Promise<unknown>): Promise<void> {
     if (shown?.target.query === query) shown.replacing = true;
     opens += 1;
@@ -149,48 +165,35 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     });
   }
 
-  /** "Details": how the bucket was flagged, with its own numbers. */
-  async function explainBucket (target: ChartMeasure, at: string): Promise<void> {
+  /** Details: how the bucket was flagged, with its own numbers; undefined when the check has no judgement of it. */
+  function explanationOf (target: ChartMeasure, at: string): Explanation | undefined {
     const check = checkOf(target);
-    const { grain } = check.plan;
-    const explanation = explain(check.rows, at, {
-      grain, measureLabel: check.findings.measureLabel, k: check.detection.k, nonNegative: check.detection.nonNegative,
+    return explain(check.rows, at, {
+      grain: check.plan.grain, measureLabel: check.findings.measureLabel, k: check.detection.k, nonNegative: check.detection.nonNegative,
     });
-    if (!explanation) throw invalidRequest(`The check of query '${target.query.name}' has no judgement for ${at} to explain.`, target.query.name);
-    const body = await kernel.body<Body>();
-    await overPanel(target, (reopen) => kernel.modal({
-      title: `How this ${grain} was flagged`, size: 'lg', about: { app: target.app.index, query: target.query.name }, mount: (root) => body.explainView(root, explanation), onClose: reopen,
-    }));
   }
 
-  /** "Query & data": the check's rows, its AQL and its SQL. */
-  async function showQueryData (target: ChartMeasure, at: string): Promise<void> {
+  /** Query & data: the check's rows, its AQL and its SQL. */
+  function queryDataOf (target: ChartMeasure, at: string): QueryData {
     const check = checkOf(target);
     const { measureLabel } = check.findings;
     const { grain, request } = check.plan;
     const grainName = `${grain[0].toUpperCase()}${grain.slice(1)}`;
-    const body = await kernel.body<Body>();
-    await overPanel(target, (reopen) => kernel.modal({
-      title: 'Query & data',
-      size: 'lg',
-      about: { app: target.app.index, query: target.query.name },
-      onClose: reopen,
-      mount: (root) => body.queryView(root, {
-        measureLabel,
-        at,
-        columns: [
-          { name: 'bucket', label: grainName }, { name: 'actual', label: measureLabel }, { name: 'expected', label: 'Expected' },
-          { name: 'lower_bound', label: 'Lower bound' }, { name: 'upper_bound', label: 'Upper bound' }, { name: 'z_score', label: 'Usual swings off' },
-          { name: 'verdict', label: 'Verdict' },
-        ],
-        rows: check.rows.map((row) => [row.bucket, row.actual, row.expected, row.lower, row.upper, row.z, row.verdict]),
-        // The measure's own query: with others, its part of the one that ran, which the SQL is of.
-        aql: check.checkedTogether > 1 ? request.aql : check.answer.debug?.executedAql ?? request.aql,
-        ...(check.answer.debug?.executedSql ? { sql: check.answer.debug.executedSql } : {}),
-        label: (bucket) => periodLabel(bucket, grain),
-        ran: ranLine(check.answer, check.rows.length, check.checkedTogether),
-      }),
-    }));
+    return {
+      measureLabel,
+      at,
+      columns: [
+        { name: 'bucket', label: grainName }, { name: 'actual', label: measureLabel }, { name: 'expected', label: 'Expected' },
+        { name: 'lower_bound', label: 'Lower bound' }, { name: 'upper_bound', label: 'Upper bound' }, { name: 'z_score', label: 'Usual swings off' },
+        { name: 'verdict', label: 'Verdict' },
+      ],
+      rows: check.rows.map((row) => [row.bucket, row.actual, row.expected, row.lower, row.upper, row.z, row.verdict]),
+      // The measure's own query: with others, its part of the one that ran, which the SQL is of.
+      aql: check.checkedTogether > 1 ? request.aql : check.answer.debug?.executedAql ?? request.aql,
+      ...(check.answer.debug?.executedSql ? { sql: check.answer.debug.executedSql } : {}),
+      label: (bucket) => periodLabel(bucket, grain),
+      ran: ranLine(check.answer, check.rows.length, check.checkedTogether),
+    };
   }
 
   /** "Break down": pick the fields in a modal, ticked as last time, then break the bucket down by them. */
@@ -230,7 +233,7 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
   }
 
   /** What the panel is given for one measure of a chart: its findings and state, and these actions on them. */
-  function inputOf (target: ChartMeasure, entry: { close: () => void }): PanelInput {
+  function inputOf (target: ChartMeasure): PanelInput {
     const { app, query, measure } = target;
     const failed = (what: string) => (err: unknown) => warn(`${what} failed`, err);
     const record = records.of(query);
@@ -246,11 +249,24 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
         return () => { record.panelListeners.delete(listener); };
       },
       highlight: (at) => detections.highlight(query, at === null ? null : { measure, at }),
-      explain: (at) => { explainBucket(target, at).catch(failed('Details')); },
-      queryData: (at) => { showQueryData(target, at).catch(failed('Query & data')); },
+      explanation: (at) => explanationOf(target, at),
+      queryData: (at) => queryDataOf(target, at),
       breakDown: (at) => { breakDown(target, at).catch(failed('Break down')); },
       run: (at, fields) => breakdowns.run(target, at, fields),
-      close: () => entry.close(),
+      measures: () => {
+        const watch = records.watchOf(query);
+        if (!watch) return [];
+        return watch.measures.flatMap((name) => {
+          const check = watch.checks.get(name);
+          return check ? [{ measure: name, label: check.findings.measureLabel }] : [];
+        });
+      },
+      showMeasure: (name) => {
+        const watch = records.watchOf(query);
+        if (!watch?.checks.has(name)) return;
+        detections.showMeasure(query, watch, name);
+        open(app, query, null).catch(failed('Showing another measure'));
+      },
     };
   }
 

@@ -1,17 +1,20 @@
 /**
  * The Anomalies panel: what detection found in one measure of a chart, in a popover beside the
- * chart, which the frame half opens (`showDetails()`). A header (the measure, the dates checked and
- * the filters applied), the count as the one focal point, and a row per unusual bucket with a gauge of how many usual
- * swings it is from its expected value.
+ * chart that the reader drags by its grip, which the frame half opens (`showDetails()`).
  *
- * A row opens its bucket's details: a back link to the list, the bucket with a pager through the
- * list (and ← →), its value against its expected range, and two ways into the numbers: Details (how
- * it was flagged) and Query & data, modals the frame half opens in the popover's place.
+ * The list: a header (the measure, the dates checked and the filters applied), the count as the
+ * one focal point, and a row per unusual bucket with a gauge of how many usual swings it is from
+ * its expected value. At its foot, "See method & limitations" opens a side panel on its left, with
+ * a Method tab and a Limitations tab.
  *
- * Under it, "What's behind the change?": Break down opens a picker of the dataset's fields (another
- * of the frame half's modals), and each field picked compares the bucket with the one before it, one
- * field per page: its values as bars of their change, ranked as the analyze-contribution skill ranks
- * them, with the skill's notes.
+ * A row opens its bucket's page, wider than the list: a back link, the bucket with a pager through
+ * the list (and ← →), its value against its expected range in a card, then three tabs:
+ * - Breakdown: the change from the bucket before. Break down opens a picker of the dataset's fields
+ *   (a modal the frame half opens), and each field picked compares the two buckets, one field per
+ *   page: its values as bars of their change, ranked as the analyze-contribution skill ranks them,
+ *   with the skill's notes.
+ * - Details: how the bucket was flagged, step by step (./explainView.ts).
+ * - Query & data: the check's AQL and SQL, and its rows (./queryView.ts).
  *
  * Drawn in the frame body, so a frame loads it only once a reader opens the panel.
  */
@@ -25,33 +28,72 @@ import {
   contributionOf, keyFinding, netChange, shareLabel, type FieldContribution, type NetChange, type ValueChange,
 } from './contribution';
 import { LEAD_IN, type FlaggedBucket, type Grain } from './detect';
+import type { Explanation } from './explain';
+import { EXPLAIN_STYLES, explainView } from './explainView';
 import {
   formatChange, formatValue, grainWord, periodLabel, statusLabel, swingMultiple, type Findings,
 } from './findings';
-import type { Breakdown, PanelState, Sort } from './state';
+import { METHOD_STYLES, methodView } from './methodView';
+import { QUERY_STYLES, queryView, type QueryData } from './queryView';
+import type {
+  Breakdown, BucketTab, ListFilter, PanelState, Sort,
+} from './state';
 
 const STYLES = `
 :host { height: auto; background: none; }
-/* As tall as what it shows, up to the frame's height: the kernel places the popover again as it grows. */
-.anomalies { display: grid; align-content: start; gap: 12px; width: 340px; max-width: calc(100vw - 18px); max-height: calc(100vh - 18px); overflow: auto; padding: 8px 12px 12px; font: var(--anfra-type-body); }
+/* One height for the list and a bucket's page, whatever they hold: each scrolls inside. The side
+   panel opens on the list's left, and the bucket's page is wider than the list: the kernel keeps
+   the popover's right edge, so both widen it to the left. The 44px are the grip's 28 and the kernel's margins. */
+.anomalies { display: flex; align-items: stretch; height: min(520px, calc(100vh - 44px)); max-width: calc(100vw - 18px); font: var(--anfra-type-body); }
+.page, .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; overflow: auto; padding: 20px; }
+.page { flex: 0 1 420px; width: 420px; }
+.page.bucket-page { flex-basis: 640px; width: 640px; }
+.side { flex: 0 1 420px; width: 420px; border-right: 1px solid var(--anfra-color-border); }
+.page > *, .side > * { flex: none; }
 .label-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-.label-row .close, .back-row .close { margin-left: auto; margin-right: -6px; }
 .back-row { display: flex; align-items: center; gap: 8px; }
+/* At the list's foot: its last rows, or the bottom of the popover when the list is short. */
+.method-link { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: auto; padding: 0; border: 0; background: none; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-weight: 500; cursor: pointer; }
+.method-link:hover, .method-link[aria-expanded="true"] { color: var(--anfra-color-fg); }
+.method-link:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: 2px; }
+.bucket-tabs { align-self: flex-start; margin-top: 12px; }
+.tab-body { display: grid; gap: 12px; align-content: start; }
 .label-row .mark { flex: none; width: 16px; height: 16px; }
 .panel-label { font: var(--anfra-type-mono-label); letter-spacing: 0.025em; text-transform: uppercase; color: var(--anfra-color-muted); margin: 0; }
-.period { display: flex; align-items: center; gap: 4px; margin: 0; font-weight: 500; color: var(--anfra-color-fg); }
-.label-row + .period { margin-top: 0; }
+.list-top { display: grid; gap: 4px; }
+.period { display: flex; align-items: center; gap: 4px; margin: 0; font-weight: 500; color: var(--anfra-color-muted); }
 .info { display: inline-flex; padding: 2px; border: 0; background: none; color: var(--anfra-color-muted); border-radius: var(--anfra-radius-md); }
 .info:hover { color: var(--anfra-color-fg); }
-.headline { margin: 0; font: var(--anfra-type-title); color: var(--anfra-color-fg); }
-.line { margin: 4px 0 0; color: var(--anfra-color-muted); }
-.counts { display: flex; flex-wrap: wrap; margin: 4px 0 0; padding: 0; list-style: none; font-weight: 500; color: var(--anfra-color-muted); }
-.counts li + li { border-left: 1px solid var(--anfra-color-border); margin-left: 12px; padding-left: 12px; }
+/* The title, the list's focal point, in the accent darkened toward ink; its measure opens the measure menu on a chart of several. */
+.headline { margin: 0; font: var(--anfra-type-title); color: color-mix(in oklab, var(--anfra-color-accent) 70%, var(--anfra-color-fg)); }
+.headline .metric { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+button.metric { cursor: pointer; }
+button.metric:hover, button.metric[aria-expanded="true"] { color: var(--anfra-color-accent); }
+button.metric:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: 1px; border-radius: var(--anfra-radius-md); }
+button.metric > svg { transform: rotate(90deg); }
+.line { margin: 0; color: var(--anfra-color-muted); }
+/* The list's menus: under their button, over the rows. */
+.menu-wrap { position: relative; display: inline-flex; }
+.list-tools { display: flex; gap: 2px; margin-left: auto; margin-right: -4px; }
+.icon-menu { position: relative; color: var(--anfra-color-muted); }
+.icon-menu[aria-expanded="true"] { background: var(--anfra-color-hover); color: var(--anfra-color-fg); }
+/* A filter is on: a dot at the icon's top right. */
+.icon-menu[data-on]::after { content: ''; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-accent); box-shadow: 0 0 0 1.5px var(--anfra-color-bg); }
+.menu { position: absolute; top: calc(100% + 2px); z-index: 5; min-width: 180px; padding: 4px; border-radius: var(--anfra-radius-xl); background: var(--anfra-color-bg); box-shadow: var(--anfra-e2); }
+.menu.align-start { left: 0; }
+.menu.align-end { right: 0; }
+.menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--anfra-radius-md); background: none; color: var(--anfra-color-fg); font: var(--anfra-type-body); white-space: nowrap; text-align: left; cursor: pointer; }
+.menu button:hover:not(:disabled) { background: var(--anfra-color-hover); }
+.menu button:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: -2px; }
+.menu button:disabled { color: var(--anfra-color-muted); cursor: default; }
+.menu button[aria-checked="true"] { font-weight: 500; }
+.menu .entry { flex: 1; }
+.menu .n { font-variant-numeric: tabular-nums; }
+.menu .check { display: inline-grid; width: 14px; color: var(--anfra-color-accent); }
 .notes { display: grid; gap: 4px; }
 .notes p { margin: 0; color: var(--anfra-color-muted); }
 .list-head { display: flex; align-items: center; gap: 8px; }
 .list-head h3 { margin: 0; font: var(--anfra-type-label); }
-.list-head .sort { margin-left: auto; }
 .rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .bucket { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 10px; border-radius: var(--anfra-radius-lg); background: var(--subtle); }
 .bucket .when { display: flex; align-items: center; gap: 8px; font-weight: 500; }
@@ -59,7 +101,8 @@ const STYLES = `
 .bucket .swing { text-align: right; white-space: nowrap; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-variant-numeric: tabular-nums; }
 .gauge { position: relative; align-self: center; height: 12px; }
 .gauge .track { position: absolute; left: 0; right: 0; top: 5px; height: 2px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
-.gauge .range { position: absolute; top: 4px; height: 4px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 22%, transparent); }
+/* The expected range in the accent, as the chart's band is. */
+.gauge .range { position: absolute; top: 4px; height: 4px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-accent) 40%, transparent); }
 .gauge .expected { position: absolute; top: 1px; width: 1px; height: 10px; background: var(--anfra-color-fg-weak); }
 .gauge .actual { position: absolute; top: 2px; width: 8px; height: 8px; margin-left: -4px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-fg); }
 .bucket { cursor: pointer; border: 1px solid transparent; }
@@ -80,55 +123,64 @@ const STYLES = `
 .verdict b { font-weight: 500; }
 .value-gauge { position: relative; height: 48px; margin: 4px 6px 0; }
 .value-gauge .track { position: absolute; left: 0; right: 0; top: 23px; height: 2px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
-.value-gauge .range { position: absolute; top: 20px; height: 8px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 18%, transparent); }
+.value-gauge .range { position: absolute; top: 20px; height: 8px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-accent) 30%, transparent); }
 .value-gauge .tick { position: absolute; top: 16px; width: 1px; height: 16px; background: var(--anfra-color-fg-weak); }
 .value-gauge .dot { position: absolute; top: 18px; width: 12px; height: 12px; margin-left: -6px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-danger); box-shadow: 0 0 0 2px var(--anfra-color-bg); }
 .value-gauge .edge { position: absolute; top: 34px; transform: translateX(-50%); font: var(--anfra-type-caption); color: var(--anfra-color-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .value-gauge .mid { position: absolute; top: 0; transform: translateX(-50%); font: var(--anfra-type-caption); color: var(--anfra-color-muted); white-space: nowrap; }
-.finding-card { display: grid; gap: 0; padding: 12px; border-radius: var(--anfra-radius-xl); background: var(--subtle); }
-.bucket-actions { display: flex; gap: 16px; margin-top: 8px; }
-.bucket-actions .a-button[data-variant] { padding-left: 0; padding-right: 0; color: var(--anfra-color-fg); }
-.bucket-actions .a-button[data-variant]:hover { background: none; color: var(--anfra-color-fg); }
+.finding-card { display: grid; gap: 0; padding: 16px; border-radius: var(--anfra-radius-xl); background: var(--subtle); }
 .rebound-tag { color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
 .list-head { margin-top: 4px; }
 .pager .tip-wrap { display: inline-flex; }
-.behind { display: grid; gap: 8px; margin-top: 4px; }
-.behind > summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; font: var(--anfra-type-label); }
-.behind > summary::-webkit-details-marker { display: none; }
-.behind > summary::after { content: '›'; color: var(--anfra-color-muted); transition: transform 0.1s; }
-.behind[open] > summary::after { transform: rotate(90deg); }
-.behind > .behind-body { display: grid; gap: 8px; margin-top: 8px; }
+.behind { display: grid; gap: 16px; }
 .bar-tip caption { padding-bottom: 4px; text-align: left; font-weight: 600; }
 .bar-tip tr.rule th, .bar-tip tr.rule td { padding-top: 4px; border-top: 1px solid var(--anfra-color-border); }
 .behind .prompt { margin: 0; color: var(--anfra-color-muted); }
-.behind .start { justify-self: start; }
-.field-head { display: flex; align-items: center; gap: 8px; }
-.field-head .name { font-weight: 600; }
-.field-head .change { margin-left: auto; }
+.start { display: flex; align-items: center; gap: 12px; }
 .finding { display: grid; gap: 2px; padding: 2px 0 2px 12px; border-left: 2px solid var(--anfra-color-accent); }
 .finding p { margin: 0; }
 .finding .change { font-weight: 600; font-variant-numeric: tabular-nums; }
 .finding .sentence { color: var(--anfra-color-fg); }
-.finding .key { margin-top: 6px; font-weight: 600; }
-.finding .key b { font-weight: 600; }
-.field-notes { display: grid; gap: 4px; margin: 0; padding-left: 16px; color: var(--anfra-color-fg-weak); }
-.value-changes { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.bar-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--anfra-radius-md); }
+.key-finding { display: grid; gap: 4px; padding-left: 12px; border-left: 2px solid var(--anfra-color-accent); }
+.key-finding p { margin: 0; }
+.key-finding .key { font-weight: 500; }
+.key-finding .also { color: var(--anfra-color-muted); }
+.fields-head { display: flex; align-items: center; gap: 4px; font: var(--anfra-type-label); }
+.fields-link { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--anfra-color-accent); font: inherit; cursor: pointer; }
+.fields-link:hover { color: color-mix(in oklab, var(--anfra-color-accent) 70%, var(--anfra-color-fg)); }
+.fields-link > svg { transform: rotate(90deg); }
+/* A row per field: its name, its top value, that value's share as a bar and a number, and the angle that opens it. */
+.field-rows { display: grid; margin: -8px -8px 0; padding: 0; list-style: none; }
+.field-cols, .field-head, .field-row.note { display: grid; grid-template-columns: 96px minmax(0, 1fr) 96px 48px 14px; align-items: center; column-gap: 8px; min-height: 32px; padding: 0 8px; }
+.field-cols { min-height: 24px; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-weight: 500; }
+.cols-share { grid-column: 3 / 5; }
+.field-row { border-top: 1px solid var(--anfra-color-border); }
+.field-row.note { grid-template-columns: 96px minmax(0, 1fr); }
+.field-head { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.field-head:hover { background: var(--anfra-color-hover); }
+.field-head:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: -2px; }
+.field-head > svg { color: var(--anfra-color-muted); transition: transform 0.15s; }
+.field-row[data-open] > .field-head > svg { transform: rotate(90deg); }
+.field-name, .field-top, .bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field-name { color: var(--anfra-color-fg-weak); }
+.field-top { font-weight: 500; }
+.field-share { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.field-note { color: var(--anfra-color-muted); }
+.share-track { display: block; height: 6px; overflow: hidden; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 8%, transparent); }
+.share-bar { display: block; height: 100%; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-muted); }
+.share-bar.off { background: color-mix(in srgb, var(--anfra-color-fg) 20%, transparent); }
+/* Open: the field's values under its top value's column, their bars and shares on the row's. */
+.field-body { display: grid; gap: 4px; padding: 0 30px 8px 112px; }
+.value-changes { display: grid; margin: 0; padding: 0; list-style: none; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 48px; align-items: center; column-gap: 8px; min-height: 24px; margin: 0 -8px; padding: 0 8px; border-radius: var(--anfra-radius-md); font: var(--anfra-type-caption); }
 .bar-row:hover, .bar-row:focus-visible { background: var(--anfra-color-hover); outline: none; }
-.bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar-track { position: relative; height: 12px; }
-.bar-track::before { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--anfra-color-border); }
-.change-bar { position: absolute; top: 2px; height: 8px; min-width: 1px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-fg-weak); }
-.bar-row[data-impact="offset"] .change-bar { background: color-mix(in srgb, var(--anfra-color-fg) 28%, transparent); }
-.bar-delta { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; color: var(--anfra-color-fg-weak); }
+.bar-row .field-share { font-weight: 400; }
+.field-notes { display: grid; gap: 4px; margin: 0; padding-left: 16px; color: var(--anfra-color-fg-weak); font: var(--anfra-type-caption); }
 .bar-tip { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .bar-tip th { padding: 1px 12px 1px 0; text-align: left; font-weight: 400; color: var(--anfra-color-muted); }
 .bar-tip td { padding: 1px 0; text-align: right; }
-.show-all { justify-self: start; }
-.method { display: grid; gap: 8px; max-width: 320px; }
-.method p, .method ul { margin: 0; }
-.method ul { padding-left: 16px; display: grid; gap: 4px; }
-.method h4 { margin: 0; font: var(--anfra-type-caption); font-weight: 500; }
+.show-all { justify-self: start; padding: 0; border: 0; background: none; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-weight: 500; cursor: pointer; }
+.show-all:hover { color: var(--anfra-color-fg); }
 .filters { display: grid; gap: 4px; max-width: 280px; }
 .filters ul { margin: 0; padding-left: 16px; }
 `;
@@ -189,25 +241,6 @@ function row (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: n
     h(doc, 'div', { class: 'swing' }, `${arrow} ${swingMultiple(bucket.z)}× usual swing`));
 }
 
-/** How the method works, and its limits: the general ones, and those this chart's findings raise. */
-function method (doc: Document, findings: Findings): Children {
-  const one = grainWord(findings.grain);
-  const many = grainWord(findings.grain, 2);
-  const label = (at: string) => periodLabel(at, findings.grain);
-  return h(doc, 'div', { class: 'method' },
-    h(doc, 'h4', {}, 'Method'),
-    h(doc, 'p', {}, `Each ${one} is compared with the ${one} before it. Its expected value is the previous value plus the average change so far. Its expected range spans ${findings.k} times the usual swing either side. A ${one} outside its range is unusual.`),
-    h(doc, 'h4', {}, 'Limits'),
-    h(doc, 'ul', {},
-      h(doc, 'li', {}, `The baseline reaches back to the first ${one} of the series. The chart's date range sets only which ${many} are shown.`),
-      h(doc, 'li', {}, `The first ${LEAD_IN} ${many} of the series aren't judged, because there is too little history before them`),
-      findings.widenedBy && h(doc, 'li', {}, `The flag in ${label(findings.widenedBy)} widened the expected range for every ${one} after it, so milder changes later may not be flagged`),
-      findings.seasonal
-        ? h(doc, 'li', {}, `Flags fall in ${findings.seasonal} of different years. There is no seasonal term, so this may be a yearly pattern rather than a surprise.`)
-        : h(doc, 'li', {}, 'There is no seasonal term, so a peak that repeats every year can be flagged'),
-      h(doc, 'li', {}, 'It finds which values are unusual, not why')));
-}
-
 /**
  * The filters the check ran with, from the app as it is now: the chart's controls and cross-filters
  * with a value. A control that transforms the query instead (a date drill to week or month, a
@@ -247,7 +280,7 @@ function notes (doc: Document, findings: Findings): Children {
   return lines.length > 0 && h(doc, 'div', { class: 'notes' }, lines.map((line) => h(doc, 'p', {}, line)));
 }
 
-/** Under the headline: why nothing was judged, that nothing was unusual, or the counts by kind. */
+/** Under the title: why nothing was judged, or that nothing was unusual. The counts by kind are the filter menu's. */
 function summaryLine (doc: Document, findings: Findings): Children {
   const one = grainWord(findings.grain);
   const many = grainWord(findings.grain, 2);
@@ -259,23 +292,110 @@ function summaryLine (doc: Document, findings: Findings): Children {
     return h(doc, 'p', { class: 'line' }, `${findings.measureLabel} stayed${value} every ${one}, so there is no usual swing to compare with`);
   }
   if (findings.unusual.length === 0) return h(doc, 'p', { class: 'line' }, `Every ${one} moved in line with the trend`);
-  const { unusual } = findings;
-  const above = unusual.filter((bucket) => !bucket.rebound && bucket.z > 0).length;
-  const below = unusual.filter((bucket) => !bucket.rebound && bucket.z < 0).length;
-  const rebounds = unusual.filter((bucket) => bucket.rebound).length;
-  return h(doc, 'ul', { class: 'counts' },
-    h(doc, 'li', {}, `${above} above range`),
-    h(doc, 'li', {}, `${below} below range`),
-    rebounds > 0 && h(doc, 'li', {}, `${rebounds} ${rebounds === 1 ? 'rebound' : 'rebounds'}`));
+  return undefined;
 }
 
-/** The unusual buckets in the list's order: by date, or the most unusual first. The pager walks the same order. */
-const ordered = (findings: Findings, sort: Sort) => (sort === 'size' ? [...findings.unusual].sort((a, b) => Math.abs(b.z) - Math.abs(a.z)) : findings.unusual);
+/** Whether the list shows `bucket` under `filter`. A rebound counts only as a rebound. */
+export const shows = (bucket: FlaggedBucket, filter: ListFilter): boolean => {
+  if (filter === 'all') return true;
+  if (filter === 'rebound') return bucket.rebound === true;
+  return !bucket.rebound && (filter === 'above' ? bucket.z > 0 : bucket.z < 0);
+};
 
-/** The chart's header: its measure and the dates checked, with the filters applied behind an (i). */
-function header (doc: Document, filters: readonly string[], findings: Findings): HTMLElement {
+/** The list's filters, each with its count: those with none can't be picked, and rebounds show only when there are some. */
+function filterCounts (findings: Findings): [ListFilter, number][] {
+  const counts = (['all', 'above', 'below', 'rebound'] as const).map((filter): [ListFilter, number] => [filter, findings.unusual.filter((bucket) => shows(bucket, filter)).length]);
+  return counts.filter(([filter, count]) => filter !== 'rebound' || count > 0);
+}
+
+/** A filter as the list's heading and the filter menu name it: "Weeks above range". */
+function filterName (filter: ListFilter, grain: Grain | undefined): string {
+  const many = grainWord(grain, 2);
+  const Many = `${many[0]?.toUpperCase() ?? ''}${many.slice(1)}`;
+  return {
+    all: `All unusual ${many}`, above: `${Many} above range`, below: `${Many} below range`, rebound: `Rebound ${many}`,
+  }[filter];
+}
+
+/** What the title adds under a filter: "6 unusual weeks of Revenue, above range". */
+const FILTER_SUFFIX: Record<Exclude<ListFilter, 'all'>, string> = { above: 'above range', below: 'below range', rebound: 'rebounds' };
+
+/**
+ * The unusual buckets in the list's order (by date, or the most unusual first), those its filter
+ * shows. The pager walks the same list, or every bucket when the one open isn't in it (opened from
+ * a mark on the chart, say).
+ */
+export function ordered (findings: Findings, sort: Sort, filter: ListFilter = 'all', open?: string): FlaggedBucket[] {
+  const sorted = sort === 'size' ? [...findings.unusual].sort((a, b) => Math.abs(b.z) - Math.abs(a.z)) : findings.unusual;
+  const shown = sorted.filter((bucket) => shows(bucket, filter));
+  return open !== undefined && !shown.some((bucket) => bucket.at === open) ? sorted : shown;
+}
+
+/** The dates checked, with the filters applied behind an (i). */
+function period (doc: Document, filters: readonly string[], findings: Findings): HTMLElement {
   const range = `${periodLabel(findings.from, findings.grain)}${DATE_RANGE_SEPARATOR}${periodLabel(findings.to, findings.grain)}`;
-  return h(doc, 'p', { class: 'period' }, `${findings.measureLabel}: ${range}`, filtersButton(doc, filters));
+  return h(doc, 'p', { class: 'period' }, range, filtersButton(doc, filters));
+}
+
+/** One of the list's menus: a button, and under it, while open, its entries to pick one of. */
+interface ListMenu {
+  /** Which menu: one is open at a time. */
+  key: 'metric' | 'sort' | 'filter';
+  open: boolean;
+  toggle: () => void;
+  entries: { id: string, label: string, count?: number, checked: boolean, disabled?: boolean }[];
+  pick: (id: string) => void;
+  /** The menu's edge that lines up with its button's. */
+  align: 'start' | 'end';
+}
+
+function menuOf (doc: Document, menu: ListMenu): HTMLElement | false {
+  return menu.open && h(doc, 'div', { class: `menu align-${menu.align}`, role: 'menu' }, menu.entries.map((entry) => h(doc, 'button', {
+    type: 'button',
+    role: 'menuitemradio',
+    'aria-checked': String(entry.checked),
+    'data-key': `${menu.key}:${entry.id}`,
+    disabled: entry.disabled,
+    onclick: () => menu.pick(entry.id),
+  }, h(doc, 'span', { class: 'entry' }, entry.label), entry.count !== undefined && h(doc, 'span', { class: 'n' }, String(entry.count)), h(doc, 'span', { class: 'check' }, entry.checked && icon(doc, 'check', 14)))));
+}
+
+/** An icon button that opens one of the list's menus: Sort, or Filter, with a dot while a filter is on. */
+function iconMenu (doc: Document, menu: ListMenu, glyph: 'sort' | 'filter', label: string, on = false): HTMLElement {
+  return h(doc, 'div', { class: 'menu-wrap' },
+    h(doc, 'button', {
+      type: 'button',
+      class: 'a-button icon-menu',
+      'data-variant': 'ghost',
+      'data-size': 'icon-sm',
+      'data-key': menu.key,
+      'aria-haspopup': 'menu',
+      'aria-expanded': String(menu.open),
+      'aria-label': label,
+      ...(menu.open ? {} : { 'data-tip': label }),
+      ...(on ? { 'data-on': '' } : {}),
+      onclick: menu.toggle,
+    }, icon(doc, glyph, 16)),
+    menuOf(doc, menu));
+}
+
+/**
+ * The list's title, the one focal point: how many unusual buckets the list shows, of which measure,
+ * and under a filter which ones: "6 unusual weeks of Revenue", "1 unusual week of Revenue, above
+ * range". On a chart of several measures the measure opens a menu of them.
+ */
+function title (doc: Document, findings: Findings, filter: ListFilter, measures: ListMenu | undefined): HTMLElement {
+  const metric = measures
+    ? h(doc, 'span', { class: 'menu-wrap' },
+      h(doc, 'button', {
+        type: 'button', class: 'metric', 'data-key': 'metric', 'aria-haspopup': 'menu', 'aria-expanded': String(measures.open), 'aria-label': `${findings.measureLabel}: show another measure`, onclick: measures.toggle,
+      }, findings.measureLabel, icon(doc, 'chevron', 16)),
+      menuOf(doc, measures))
+    : h(doc, 'span', { class: 'metric' }, findings.measureLabel);
+  if (findings.unjudged) return h(doc, 'p', { class: 'headline' }, `${statusLabel(0, findings.grain, findings.unjudged)} in `, metric);
+  if (findings.unusual.length === 0) return h(doc, 'p', { class: 'headline' }, `No unusual ${grainWord(findings.grain, 2)} of `, metric);
+  const count = findings.unusual.filter((bucket) => shows(bucket, filter)).length;
+  return h(doc, 'p', { class: 'headline' }, `${count} unusual ${grainWord(findings.grain, count)} of `, metric, filter !== 'all' && `, ${FILTER_SUFFIX[filter]}`);
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -306,30 +426,34 @@ const bucketName = (at: string, grain: Grain | undefined) => (grain === 'week' ?
 
 const filtersButton = (doc: Document, filters: readonly string[]) => popover(doc, icon(doc, 'info', 14), () => filtersTip(doc, filters), { class: 'info pop-trigger', 'aria-label': 'Filters applied' });
 
-function listView (doc: Document, filters: readonly string[], findings: Findings, sort: Sort, onSort: (sort: Sort) => void, open: (at: string) => void, badge: Children): Children {
-  const many = grainWord(findings.grain, 2);
+/** What the list draws besides the findings: its order and filter, the measures to switch to, and its menus. */
+interface ListNav {
+  sort: Sort;
+  filter: ListFilter;
+  /** The menus: the measure's (on a chart of several), Sort and Filter. */
+  measures: ListMenu | undefined;
+  sorts: ListMenu;
+  filters: ListMenu;
+  open: (at: string) => void;
+}
+
+function listView (doc: Document, filters: readonly string[], findings: Findings, nav: ListNav): Children {
   const { unusual } = findings;
-  const sorted = ordered(findings, sort);
+  const shown = ordered(findings, nav.sort, nav.filter);
   const reach = gaugeReach(findings);
+  const sortName = nav.sort === 'date' ? 'By date' : 'By most unusual';
   return [
-    header(doc, filters, findings),
-    h(doc, 'div', {},
-      h(doc, 'p', { class: 'headline' }, statusLabel(unusual.length, findings.grain, findings.unjudged)),
-      summaryLine(doc, findings)),
+    h(doc, 'div', { class: 'list-top' },
+      title(doc, findings, nav.filter, nav.measures),
+      period(doc, filters, findings)),
+    summaryLine(doc, findings),
     notes(doc, findings),
     unusual.length > 0 && h(doc, 'div', { class: 'list-head' },
-      h(doc, 'h3', {}, `All unusual ${many}`),
-      badge,
-      unusual.length > 1 && h(doc, 'button', {
-        type: 'button',
-        class: 'a-button sort',
-        'data-variant': 'ghost',
-        'data-size': 'xs',
-        'data-key': 'sort',
-        'data-tip': sort === 'date' ? 'Sort by most unusual' : 'Sort by date',
-        onclick: () => onSort(sort === 'date' ? 'size' : 'date'),
-      }, sort === 'date' ? 'By date' : 'By most unusual')),
-    unusual.length > 0 && h(doc, 'ol', { class: 'rows' }, sorted.map((bucket) => row(doc, findings, bucket, reach, open))),
+      h(doc, 'h3', {}, filterName(nav.filter, findings.grain)),
+      h(doc, 'div', { class: 'list-tools' },
+        shown.length > 1 && iconMenu(doc, nav.sorts, 'sort', `Sort: ${sortName}`),
+        iconMenu(doc, nav.filters, 'filter', `Filter: ${filterName(nav.filter, findings.grain)}`, nav.filter !== 'all'))),
+    unusual.length > 0 && h(doc, 'ol', { class: 'rows' }, shown.map((bucket) => row(doc, findings, bucket, reach, nav.open))),
   ];
 }
 
@@ -363,14 +487,12 @@ function valueGauge (doc: Document, findings: Findings, bucket: FlaggedBucket): 
   h(doc, 'span', { class: 'edge', style: `left: ${right}%` }, formatValue(bucket.upper)));
 }
 
-interface BehindNav {
+interface BreakdownNav {
   breakDown: () => void;
-  page: (delta: number) => void;
-  /** Show every value of the field, or only the first again. */
+  /** Open a field's row, or close it. */
+  toggle: (field: string) => void;
+  /** List every value of the field, or only the first again. */
   showAll: (field: string, all: boolean) => void;
-  /** The section folded open or shut. */
-  open: boolean;
-  fold: (open: boolean) => void;
 }
 
 /** The most values a field's breakdown lists before Show all. */
@@ -414,24 +536,20 @@ export function contributionsOf (breakdown: Breakdown | undefined, net: NetChang
   });
 }
 
-/** One field's values as bars of their change, from a middle line, each with its numbers on hover. */
-function valueBars (doc: Document, findings: Findings, contribution: FieldContribution, comparison: { previousAt: string, at: string }, all: boolean, change: string): HTMLElement {
-  const values = all ? contribution.values : contribution.values.slice(0, FIRST_VALUES);
-  const reach = Math.max(...contribution.values.map((value) => Math.abs(value.delta)), 1);
-  const cell = (value: number | null) => (value === null ? 'No rows' : formatValue(value));
-  return h(doc, 'ol', { class: 'value-changes' }, values.map((value) => {
-    const width = (Math.abs(value.delta) / reach) * 50;
-    const item = h(doc, 'li', { class: 'bar-row', 'data-impact': value.impact, tabindex: 0 },
-      h(doc, 'span', { class: 'bar-name' }, valueName(value)),
-      h(doc, 'span', { class: 'bar-track' },
-        h(doc, 'span', { class: 'change-bar', style: `${value.delta < 0 ? 'right: 50%' : 'left: 50%'}; width: ${width}%` })),
-      h(doc, 'span', { class: 'bar-delta' }, formatChange(value.delta)));
-    return tip(item, () => h(doc, 'table', { class: 'bar-tip' }, h(doc, 'caption', {}, valueName(value)), h(doc, 'tbody', {},
-      h(doc, 'tr', {}, h(doc, 'th', {}, periodLabel(comparison.previousAt, findings.grain)), h(doc, 'td', {}, cell(value.previous))),
-      h(doc, 'tr', {}, h(doc, 'th', {}, periodLabel(comparison.at, findings.grain)), h(doc, 'td', {}, cell(value.current))),
-      h(doc, 'tr', { class: 'rule' }, h(doc, 'th', {}, 'Change'), h(doc, 'td', {}, formatChange(value.delta))),
-      h(doc, 'tr', {}, h(doc, 'th', {}, `Share of the ${change}`), h(doc, 'td', {}, shareCell(value.share))))));
-  }));
+/** A value's share of the net change as a bar out of 100%, its offsets in grey. */
+function shareBar (doc: Document, value: ValueChange): HTMLElement {
+  return h(doc, 'span', { class: 'share-track' },
+    h(doc, 'span', { class: `share-bar${value.impact === 'offset' ? ' off' : ''}`, style: `width: ${Math.max(2, Math.min(100, Math.abs(value.share)))}%` }));
+}
+
+/** What a value's row shows on hover or focus: its two buckets' values, the change, and its share of it. */
+function valueTip (doc: Document, findings: Findings, value: ValueChange, comparison: { previousAt: string, at: string }, change: string): HTMLElement {
+  const cell = (number: number | null) => (number === null ? 'No rows' : formatValue(number));
+  return h(doc, 'table', { class: 'bar-tip' }, h(doc, 'caption', {}, valueName(value)), h(doc, 'tbody', {},
+    h(doc, 'tr', {}, h(doc, 'th', {}, periodLabel(comparison.previousAt, findings.grain)), h(doc, 'td', {}, cell(value.previous))),
+    h(doc, 'tr', {}, h(doc, 'th', {}, periodLabel(comparison.at, findings.grain)), h(doc, 'td', {}, cell(value.current))),
+    h(doc, 'tr', { class: 'rule' }, h(doc, 'th', {}, 'Change'), h(doc, 'td', {}, formatChange(value.delta))),
+    h(doc, 'tr', {}, h(doc, 'th', {}, `Share of the ${change}`), h(doc, 'td', {}, shareCell(value.share)))));
 }
 
 /** The skill's notes on a field, each when it applies: offsets, new or gone values, and a net change smaller than one value's. */
@@ -449,22 +567,64 @@ function fieldNotes (doc: Document, findings: Findings, contribution: FieldContr
   return notes.length > 0 ? h(doc, 'ul', { class: 'field-notes' }, notes.map((note) => h(doc, 'li', {}, note))) : undefined;
 }
 
+/** A field's row that has no values to show: why, beside the field's name. */
+const noteRow = (doc: Document, label: string, text: string) => h(doc, 'li', { class: 'field-row note' }, h(doc, 'span', { class: 'field-name' }, label), h(doc, 'span', { class: 'field-note' }, text));
+
 /**
- * "What's behind the change?": the change from the bucket before as a ruled block; before a run,
- * what Break down does; after, the field driving the most of it joins the block, and each field
- * picked gets a page: its values as bars of their change, ranked as the analyze-contribution skill
- * ranks them, with the skill's notes.
+ * One field's row: its name, its top value, that value's share of the change as a bar and a
+ * number. Open, it lists the field's values ranked as the analyze-contribution skill ranks them,
+ * the first few until Show all, and the skill's notes on them.
  */
-function behindView (doc: Document, findings: Findings, bucket: FlaggedBucket, breakdown: Breakdown | undefined, expanded: ReadonlySet<string>, nav: BehindNav): HTMLElement {
+function fieldRow (doc: Document, findings: Findings, contribution: FieldContribution, comparison: { previousAt: string, at: string }, change: string, open: boolean, all: boolean, nav: BreakdownNav): HTMLElement {
+  const { field, label, top } = contribution;
+  if (!top) return noteRow(doc, label, `No ${label} moved in the direction of the ${change}`);
+  const head = tip(h(doc, 'button', {
+    type: 'button', class: 'field-head', 'data-key': `field:${field}`, 'aria-expanded': String(open), onclick: () => nav.toggle(field),
+  },
+  h(doc, 'span', { class: 'field-name' }, label),
+  h(doc, 'span', { class: 'field-top' }, valueName(top)),
+  shareBar(doc, top),
+  h(doc, 'span', { class: 'field-share' }, shareCell(top.share)),
+  icon(doc, 'chevron', 14)), () => valueTip(doc, findings, top, comparison, change));
+  const item = h(doc, 'li', { class: 'field-row', ...(open ? { 'data-open': '' } : {}) }, head);
+  if (!open) return item;
+  const values = all ? contribution.values : contribution.values.slice(0, FIRST_VALUES);
+  item.append(h(doc, 'div', { class: 'field-body' },
+    h(doc, 'ol', { class: 'value-changes' }, values.map((value) => tip(h(doc, 'li', { class: 'bar-row', 'data-impact': value.impact, tabindex: 0 },
+      h(doc, 'span', { class: 'bar-name' }, valueName(value)),
+      shareBar(doc, value),
+      h(doc, 'span', { class: 'field-share' }, shareCell(value.share))), () => valueTip(doc, findings, value, comparison, change)))),
+    contribution.values.length > FIRST_VALUES && h(doc, 'button', {
+      type: 'button', class: 'show-all', 'data-key': `show-all:${field}`, onclick: () => nav.showAll(field, !all),
+    }, all ? `Show top ${FIRST_VALUES}` : `Show all ${contribution.values.length}`),
+    fieldNotes(doc, findings, contribution, comparison, change)));
+  return item;
+}
+
+/** The key finding, after a run: the value driving the most of the change, then the other fields' top values. */
+function keyView (doc: Document, contributions: readonly FieldContribution[], change: string): HTMLElement | false {
+  const key = keyFinding(contributions);
+  if (!key?.top) return false;
+  const others = contributions
+    .filter((contribution) => contribution !== key && contribution.top?.impact === 'driver')
+    .map((contribution) => `${contribution.label.toLowerCase()} ${valueName(contribution.top!)} (${shareCell(contribution.top!.share)})`);
+  const listed = others.length > 1 ? `${others.slice(0, -1).join(', ')} and ${others.at(-1)}` : others[0];
+  return h(doc, 'div', { class: 'key-finding' },
+    h(doc, 'p', { class: 'key' }, `${valueName(key.top)} ${'times' in shareLabel(key.top.share) ? 'moved' : 'accounts for'} ${shareWords(key.top.share, change)}`),
+    listed && h(doc, 'p', { class: 'also' }, `Also concentrated in ${listed}`));
+}
+
+/**
+ * The Breakdown tab: the change from the bucket before as a ruled block. Before a run, Break down
+ * and what it does. After, the key finding as a ruled block, "Break down by N fields" (the count
+ * opens the picker again), and a row per field picked, in the order they were ticked.
+ */
+function breakdownView (doc: Document, findings: Findings, bucket: FlaggedBucket, breakdown: Breakdown | undefined, opened: ReadonlySet<string>, expanded: ReadonlySet<string>, nav: BreakdownNav): HTMLElement {
   const one = grainWord(findings.grain);
-  const details = h(doc, 'details', {
-    class: 'behind', 'data-key': 'behind', ...(nav.open ? { open: '' } : {}),
-  }, h(doc, 'summary', { onclick: (event: Event) => { event.preventDefault(); nav.fold(!nav.open); } }, 'What\'s behind the change?'));
-  const section = h(doc, 'div', { class: 'behind-body' });
-  details.append(section);
+  const section = h(doc, 'div', { class: 'behind', role: 'tabpanel' });
   if (bucket.previousAt === undefined) {
     section.append(h(doc, 'p', { class: 'prompt' }, `This is the series' first ${one}, so there's no ${one} before it to compare with`));
-    return details;
+    return section;
   }
   const net = netChange(bucket.previous, bucket.actual);
   const name = (at: string) => (findings.grain === 'week' ? `the week of ${periodLabel(at, findings.grain)}` : periodLabel(at, findings.grain));
@@ -472,88 +632,66 @@ function behindView (doc: Document, findings: Findings, bucket: FlaggedBucket, b
   const now = name(bucket.at);
   if (net.delta === 0) {
     section.append(h(doc, 'p', { class: 'prompt' }, `${findings.measureLabel} did not change between ${before} and ${now}, so there is nothing to break down`));
-    return details;
+    return section;
   }
   const rising = net.delta > 0;
   const change = rising ? 'increase' : 'drop';
   const over = findings.grain ? OVER[findings.grain] : `from the ${one} before`;
-  const key = keyFinding(contributionsOf(breakdown, net));
   section.append(h(doc, 'div', { class: 'finding' },
     h(doc, 'p', { class: 'change' }, `${rising ? '↑' : '↓'} ${net.previous === 0 ? formatValue(Math.abs(net.delta)) : `${net.percent.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`} ${over}`),
-    h(doc, 'p', { class: 'sentence' }, `${findings.measureLabel} ${rising ? 'increased' : 'dropped'} from ${formatValue(net.previous)} to ${formatValue(net.current)} between ${before} and ${now}`),
-    key?.top && h(doc, 'p', { class: 'key' }, h(doc, 'b', {}, valueName(key.top)), ` ${'times' in shareLabel(key.top.share) ? 'moved' : 'accounts for'} ${shareWords(key.top.share, change)}`)));
+    h(doc, 'p', { class: 'sentence' }, `${findings.measureLabel} ${rising ? 'increased' : 'dropped'} from ${formatValue(net.previous)} to ${formatValue(net.current)} between ${before} and ${now}`)));
   if (!breakdown) {
-    section.append(
-      h(doc, 'p', { class: 'prompt' }, `Break down by fields to see what drove it, against the previous ${one}`),
+    section.append(h(doc, 'div', { class: 'start' },
       h(doc, 'button', {
-        type: 'button', class: 'a-button start', 'data-variant': 'outline', 'data-size': 'sm', 'data-key': 'break-down', onclick: nav.breakDown,
+        type: 'button', class: 'a-button', 'data-variant': 'outline', 'data-size': 'sm', 'data-key': 'break-down', onclick: nav.breakDown,
       }, 'Break down'),
-    );
-    return details;
+      h(doc, 'p', { class: 'prompt' }, `See which fields drove the change from the ${one} before`)));
+    return section;
   }
-  const { fields, page } = breakdown;
-  const field = fields[page];
-  const result = breakdown.results.get(field);
-  const pager = (delta: number, label: string, glyph: string) => h(doc, 'button', {
-    type: 'button', 'aria-label': label, 'data-tip': label, 'data-key': `field:${delta}`, disabled: page + delta < 0 || page + delta >= fields.length, onclick: () => nav.page(delta),
-  }, glyph);
-  const fieldName = result?.status === 'ready' ? result.comparison.label : field.slice(field.indexOf('.') + 1);
-  const approximate = result?.status === 'ready' && !result.comparison.fixed && contributionOf(result.comparison, net)?.additive === false;
-  section.append(h(doc, 'div', { class: 'field-head' },
-    h(doc, 'span', { class: 'name' }, `By ${fieldName}`),
-    approximate && tip(h(doc, 'span', { class: 'info', tabindex: 0, 'aria-label': 'Shares are approximate' }, icon(doc, 'info', 14)),
-      () => [`${findings.measureLabel} isn't a sum, so its values by ${fieldName} add up to its total only approximately, and so do their shares`]),
-    fields.length > 1 && h(doc, 'div', { class: 'pager' },
-      pager(-1, 'Previous field', '‹'),
-      h(doc, 'span', { class: 'count', 'aria-label': `${page + 1} of ${fields.length}` }, `${page + 1}/${fields.length}`),
-      pager(1, 'Next field', '›')),
-    h(doc, 'button', {
-      type: 'button', class: 'a-button change', 'data-variant': 'ghost', 'data-size': 'xs', 'data-key': 'change-fields', 'data-tip': 'Pick other fields to break down by', onclick: nav.breakDown,
-    }, 'Change fields')));
-  if (!result || result.status === 'loading') {
-    section.append(h(doc, 'p', { class: 'prompt' }, 'Comparing…'));
-    return details;
-  }
-  if (result.status === 'failed') {
-    section.append(h(doc, 'p', { class: 'prompt' }, result.message));
-    return details;
-  }
-  const { comparison } = result;
-  if (comparison.fixed) {
-    section.append(h(doc, 'p', { class: 'prompt' }, `${comparison.fixed}, so there's no split by ${comparison.label}`));
-    return details;
-  }
-  const contribution = contributionOf(comparison, net);
-  if (!contribution || contribution.values.length === 0) {
-    section.append(h(doc, 'p', { class: 'prompt' }, `${findings.measureLabel} has no rows for this ${one} or the one before`));
-    return details;
-  }
-  section.append(valueBars(doc, findings, contribution, comparison, expanded.has(field), change));
-  if (contribution.values.length > FIRST_VALUES) {
-    const all = expanded.has(field);
-    section.append(h(doc, 'button', {
-      type: 'button', class: 'a-button show-all', 'data-variant': 'link', 'data-size': 'sm', 'data-key': 'show-all', onclick: () => nav.showAll(field, !all),
-    }, all ? `Show top ${FIRST_VALUES}` : `Show all ${contribution.values.length}`));
-  }
-  const notesList = fieldNotes(doc, findings, contribution, comparison, change);
-  if (notesList) section.append(notesList);
-  return details;
+  const contributions = contributionsOf(breakdown, net);
+  const approximate = contributions.some((contribution) => !contribution.additive);
+  const { fields } = breakdown;
+  section.append(
+    keyView(doc, contributions, change) || '',
+    h(doc, 'div', { class: 'fields-head' },
+      h(doc, 'span', {}, 'Break down by '),
+      h(doc, 'button', {
+        type: 'button', class: 'fields-link', 'data-key': 'change-fields', 'aria-haspopup': 'dialog', 'data-tip': 'Pick other fields to break down by', onclick: nav.breakDown,
+      }, `${fields.length} ${fields.length === 1 ? 'field' : 'fields'}`, icon(doc, 'chevron', 14)),
+      approximate && tip(h(doc, 'span', { class: 'info', tabindex: 0, 'aria-label': 'Shares are approximate' }, icon(doc, 'info', 14)),
+        () => [`${findings.measureLabel} isn't a sum, so its values add up to its total only approximately, and so do their shares`])),
+    h(doc, 'ol', { class: 'field-rows' },
+      h(doc, 'li', { class: 'field-cols', 'aria-hidden': 'true' }, h(doc, 'span', {}, 'Field'), h(doc, 'span', {}, 'Value'), h(doc, 'span', { class: 'cols-share' }, 'Contribution')),
+      fields.map((field) => {
+        const result = breakdown.results.get(field);
+        const label = result?.status === 'ready' ? result.comparison.label : field.slice(field.indexOf('.') + 1);
+        if (!result || result.status === 'loading') return noteRow(doc, label, 'Comparing…');
+        if (result.status === 'failed') return noteRow(doc, label, result.message);
+        const { comparison } = result;
+        if (comparison.fixed) return noteRow(doc, label, `${comparison.fixed}, so there's no split by ${comparison.label}`);
+        const contribution = contributionOf(comparison, net);
+        if (!contribution || contribution.values.length === 0) return noteRow(doc, label, `No rows for this ${one} or the one before`);
+        return fieldRow(doc, findings, contribution, comparison, change, opened.has(field), expanded.has(field), nav);
+      })),
+  );
+  return section;
 }
 
 interface BucketNav {
   back: () => void;
   step: (delta: number) => void;
-  explain: () => void;
-  queryData: () => void;
-  behind: HTMLElement;
-  close: HTMLElement;
+  /** The tab shown under the card, what it shows, and the reader picking another. */
+  tab: BucketTab;
+  content: () => HTMLElement;
+  onTab: (tab: BucketTab) => void;
 }
 
-/** One unusual bucket: back to the list, the bucket and its pager, its value against its range, and the ways into the numbers. */
-function bucketView (doc: Document, filters: readonly string[], findings: Findings, bucket: FlaggedBucket, sort: Sort, nav: BucketNav): Children {
+const BUCKET_TABS: [BucketTab, string][] = [['breakdown', 'Breakdown'], ['details', 'Details'], ['query', 'Query & data']];
+
+/** One unusual bucket: back to the list, the bucket and its pager, its value against its range, then Breakdown, Details and Query & data as tabs. */
+function bucketView (doc: Document, filters: readonly string[], findings: Findings, bucket: FlaggedBucket, list: readonly FlaggedBucket[], nav: BucketNav): Children {
   const one = grainWord(findings.grain);
   const many = grainWord(findings.grain, 2);
-  const list = ordered(findings, sort);
   const position = list.findIndex((b) => b.at === bucket.at);
   const lower = findings.nonNegative ? Math.max(0, bucket.lower) : bucket.lower;
   const below = bucket.actual < lower;
@@ -568,8 +706,7 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
   }, glyph));
   return [
     h(doc, 'div', { class: 'back-row' },
-      h(doc, 'button', { type: 'button', class: 'back', 'data-key': 'back', onclick: nav.back }, `‹ All unusual ${many}`),
-      nav.close),
+      h(doc, 'button', { type: 'button', class: 'back', 'data-key': 'back', onclick: nav.back }, `‹ All unusual ${many}`)),
     h(doc, 'div', { class: 'week-block' },
       h(doc, 'div', { class: 'week-row' },
         h(doc, 'div', { class: 'week' },
@@ -589,15 +726,12 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
     h(doc, 'div', { class: 'finding-card' },
       h(doc, 'p', { class: 'hero' }, formatValue(bucket.actual)),
       h(doc, 'p', { class: 'verdict' }, `${below ? '↓' : '↑'} `, h(doc, 'b', {}, formatValue(gap)), ` ${below ? 'below' : 'above'} the expected range`),
-      valueGauge(doc, findings, bucket),
-      h(doc, 'div', { class: 'bucket-actions' },
-      h(doc, 'button', {
-        type: 'button', class: 'a-button', 'data-variant': 'ghost', 'data-size': 'sm', 'data-key': 'explain', 'data-tip': 'See the calculation behind this flag', onclick: nav.explain,
-      }, icon(doc, 'info', 14), 'Details'),
-      h(doc, 'button', {
-        type: 'button', class: 'a-button', 'data-variant': 'ghost', 'data-size': 'sm', 'data-key': 'query', 'data-tip': 'See the query and data behind this value', onclick: nav.queryData,
-      }, icon(doc, 'code', 14), 'Query & data'))),
-    nav.behind,
+      valueGauge(doc, findings, bucket)),
+    h(doc, 'div', { class: 'a-tabs bucket-tabs', 'data-size': 'sm', role: 'tablist', 'aria-label': `What to show for this ${one}` },
+      BUCKET_TABS.map(([id, label]) => h(doc, 'button', {
+        type: 'button', class: 'a-tab', role: 'tab', 'aria-selected': String(id === nav.tab), 'data-key': `tab:${id}`, onclick: () => nav.onTab(id),
+      }, label))),
+    nav.content(),
   ];
 }
 
@@ -624,49 +758,54 @@ export interface PanelInput {
   subscribe: (listener: () => void) => () => void;
   /** The bucket open now, or null for the list: the app draws it highlighted. */
   highlight: (at: string | null) => void;
-  explain: (at: string) => void;
-  queryData: (at: string) => void;
+  /** How the bucket was flagged, with its own numbers, for Details; undefined when the check has no judgement of it. */
+  explanation: (at: string) => Explanation | undefined;
+  /** The check's query and rows, for Query & data. */
+  queryData: (at: string) => QueryData;
   /** Pick fields in a modal, then break the bucket down by them. */
   breakDown: (at: string) => void;
   /** Break the bucket down by these fields, afresh. */
   run: (at: string, fields: string[]) => void;
-  close: () => void;
+  /** The chart's measures checked, with their labels: more than one, and the title offers the others. */
+  measures: () => { measure: string, label: string }[];
+  /** Show another measure of the chart in the panel. */
+  showMeasure: (measure: string) => void;
 }
 
 /** Draw the panel into `root`, the popover's; what it returns takes it down. */
 export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
   const doc = root.ownerDocument;
   const { state } = input;
-  const scroller = h(doc, 'div', { class: 'anomalies' });
-  root.append(h(doc, 'style', {}, SHARED_STYLES), h(doc, 'style', {}, withTokenFallbacks(STYLES)), scroller);
+  const container = h(doc, 'div', { class: 'anomalies' });
+  root.append(
+    h(doc, 'style', {}, SHARED_STYLES),
+    h(doc, 'style', {}, withTokenFallbacks(STYLES + METHOD_STYLES + EXPLAIN_STYLES + QUERY_STYLES)),
+    container,
+  );
   const tooltip = tooltips(root);
-
-  const methodBadge = (findings: Findings) => popover(doc, 'Method & limits', () => method(doc, findings), {
-    class: 'a-badge pop-trigger', 'data-variant': 'secondary', 'aria-label': 'Method and limits',
-  });
-  const closeButton = () => h(doc, 'button', {
-    type: 'button', class: 'a-button close', 'data-variant': 'ghost', 'data-size': 'icon-sm', 'data-key': 'close', 'aria-label': 'Close', 'data-tip': 'Close', onclick: input.close,
-  }, icon(doc, 'close', 14));
 
   let current: { findings: Findings, bucket: FlaggedBucket } | undefined;
   let redraw = () => {};
 
   const open = (at: string) => {
+    if (state.selected !== at) state.method = undefined;
     state.selected = at;
     redraw();
   };
   const back = () => {
     state.selected = undefined;
+    state.tab = 'breakdown';
+    state.step = 0;
     redraw();
   };
   const step = (delta: number) => {
     if (!current) return;
-    const list = ordered(current.findings, state.sort);
+    const list = ordered(current.findings, state.sort, state.filter, current.bucket.at);
     const next = list[list.findIndex((b) => b.at === current!.bucket.at) + delta];
     if (next) open(next.at);
   };
 
-  const behindOf = (findings: Findings, bucket: FlaggedBucket) => {
+  const breakdownOf = (findings: Findings, bucket: FlaggedBucket) => {
     let { breakdown } = state;
     if (breakdown && breakdown.at !== bucket.at) breakdown = undefined;
     // The check ran again (the filters changed) and the bucket is still unusual: break it down afresh.
@@ -675,11 +814,11 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
       queueMicrotask(() => input.run(bucket.at, fields));
       breakdown = undefined;
     }
-    return behindView(doc, findings, bucket, breakdown, state.expanded, {
+    return breakdownView(doc, findings, bucket, breakdown, state.opened, state.expanded, {
       breakDown: () => input.breakDown(bucket.at),
-      page: (delta) => {
-        if (!breakdown) return;
-        breakdown.page = Math.max(0, Math.min(breakdown.fields.length - 1, breakdown.page + delta));
+      toggle: (field) => {
+        if (state.opened.has(field)) state.opened.delete(field);
+        else state.opened.add(field);
         redraw();
       },
       showAll: (field, all) => {
@@ -687,12 +826,20 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
         else state.expanded.delete(field);
         redraw();
       },
-      open: state.behindOpen,
-      fold: (folded) => {
-        state.behindOpen = folded;
-        redraw();
-      },
     });
+  };
+
+  /** What the bucket's page shows under its card: the tab open. Details and Query & data keep their own picks in the state. */
+  const tabContent = (findings: Findings, bucket: FlaggedBucket): HTMLElement => {
+    if (state.tab === 'details') {
+      const explanation = input.explanation(bucket.at);
+      if (!explanation) return h(doc, 'p', { class: 'line', role: 'tabpanel' }, `The check has no judgement of this ${grainWord(findings.grain)} to explain`);
+      return h(doc, 'div', { role: 'tabpanel' }, explainView(doc, explanation, state.step, (at) => { state.step = at; }));
+    }
+    if (state.tab === 'query') {
+      return h(doc, 'div', { role: 'tabpanel' }, queryView(doc, input.queryData(bucket.at), state.code, (code) => { state.code = code; }));
+    }
+    return breakdownOf(findings, bucket);
   };
 
   /** The bucket the app was last told to highlight. */
@@ -703,6 +850,78 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     input.highlight(at);
   };
 
+  const label = () => h(doc, 'div', { class: 'label-row' }, mark(doc), h(doc, 'p', { class: 'panel-label' }, 'Anomaly detection'));
+
+  /** "See method & limitations" at the list's foot, which opens the side panel, and closes it again. */
+  const methodLink = () => {
+    const shown = state.method !== undefined;
+    return h(doc, 'button', {
+      type: 'button',
+      class: 'method-link',
+      'data-key': 'method',
+      'aria-expanded': String(shown),
+      onclick: () => {
+        state.method = shown ? undefined : 'method';
+        redraw();
+      },
+    }, icon(doc, shown ? 'close' : 'book', 14), shown ? 'Close method & limitations' : 'See method & limitations');
+  };
+
+  /** The list's menu open now, if any: one at a time, shut by a pick, a click elsewhere, or Escape. */
+  let menu: ListMenu['key'] | undefined;
+  const toggleMenu = (key: ListMenu['key']) => () => {
+    menu = menu === key ? undefined : key;
+    redraw();
+  };
+  const listNav = (findings: Findings): ListNav => {
+    // A new check can leave the filter with nothing to show: the list shows every bucket again.
+    if (!findings.unusual.some((bucket) => shows(bucket, state.filter))) state.filter = 'all';
+    const measures = input.measures();
+    return {
+      sort: state.sort,
+      filter: state.filter,
+      open,
+      measures: measures.length > 1 ? {
+        key: 'metric',
+        open: menu === 'metric',
+        toggle: toggleMenu('metric'),
+        align: 'start',
+        entries: measures.map(({ measure, label: name }) => ({ id: measure, label: name, checked: measure === findings.measure })),
+        pick: (measure) => {
+          menu = undefined;
+          if (measure === findings.measure) redraw();
+          else input.showMeasure(measure);
+        },
+      } : undefined,
+      sorts: {
+        key: 'sort',
+        open: menu === 'sort',
+        toggle: toggleMenu('sort'),
+        align: 'end',
+        entries: [{ id: 'date', label: 'By date', checked: state.sort === 'date' }, { id: 'size', label: 'By most unusual', checked: state.sort === 'size' }],
+        pick: (sort) => {
+          menu = undefined;
+          state.sort = sort as Sort;
+          redraw();
+        },
+      },
+      filters: {
+        key: 'filter',
+        open: menu === 'filter',
+        toggle: toggleMenu('filter'),
+        align: 'end',
+        entries: filterCounts(findings).map(([filter, count]) => ({
+          id: filter, label: filterName(filter, findings.grain), count, checked: filter === state.filter, disabled: count === 0,
+        })),
+        pick: (filter) => {
+          menu = undefined;
+          state.filter = filter as ListFilter;
+          redraw();
+        },
+      },
+    };
+  };
+
   const draw = (): Children => {
     const findings = input.findings();
     // A bucket no longer unusual (a filter changed the check) goes back to the list.
@@ -711,36 +930,71 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     current = findings && bucket ? { findings, bucket } : undefined;
     queueMicrotask(() => highlight(current ? current.bucket.at : null));
     if (!findings) {
-      return [
-        h(doc, 'div', { class: 'label-row' }, mark(doc), h(doc, 'p', { class: 'panel-label' }, 'Anomaly detection'), closeButton()),
-        h(doc, 'p', { class: 'line' }, 'Detection is off for this chart'),
-      ];
+      return h(doc, 'div', { class: 'page', 'data-scroll': 'list' }, label(), h(doc, 'p', { class: 'line' }, 'Detection is off for this chart'));
     }
     const filters = filtersOf(input.app(), input.chart);
     if (bucket) {
-      return bucketView(doc, filters, findings, bucket, state.sort, {
-        back, step, explain: () => input.explain(bucket.at), queryData: () => input.queryData(bucket.at), behind: behindOf(findings, bucket), close: closeButton(),
-      });
+      return h(doc, 'div', { class: 'page bucket-page', 'data-scroll': 'bucket' }, bucketView(doc, filters, findings, bucket, ordered(findings, state.sort, state.filter, bucket.at), {
+        back,
+        step,
+        tab: state.tab,
+        content: () => tabContent(findings, bucket),
+        onTab: (tab) => {
+          state.tab = tab;
+          redraw();
+        },
+      }));
     }
     return [
-      h(doc, 'div', { class: 'label-row' }, mark(doc), h(doc, 'p', { class: 'panel-label' }, 'Anomaly detection'), findings.unusual.length === 0 && methodBadge(findings), closeButton()),
-      listView(doc, filters, findings, state.sort, (sort) => {
-        state.sort = sort;
-        redraw();
-      }, open, methodBadge(findings)),
+      state.method && h(doc, 'aside', { class: 'side', 'data-scroll': 'side', 'aria-label': 'Method & limitations' },
+        methodView(doc, findings, state.method, (tab) => {
+          state.method = tab;
+          redraw();
+        })),
+      h(doc, 'div', { class: 'page', 'data-scroll': 'list' },
+        label(),
+        listView(doc, filters, findings, listNav(findings)),
+        methodLink()),
     ];
   };
 
   redraw = () => {
-    const { scrollTop } = scroller;
+    // Each scrolling part keeps its place, as long as it is the same part: the list, the side panel, or a bucket's page.
+    const scrolled = new Map([...container.querySelectorAll<HTMLElement>('[data-scroll]')].map((part) => [part.dataset.scroll, part.scrollTop]));
     const focused = (root.activeElement as HTMLElement | null)?.closest?.<HTMLElement>('[data-key]')?.dataset.key;
-    replace(doc, scroller, draw());
-    scroller.scrollTop = scrollTop;
+    replace(doc, container, draw());
+    for (const part of container.querySelectorAll<HTMLElement>('[data-scroll]')) part.scrollTop = scrolled.get(part.dataset.scroll) ?? 0;
     tooltip.redrawn();
-    if (focused !== undefined) [...scroller.querySelectorAll<HTMLElement>('[data-key]')].find((element) => element.dataset.key === focused)?.focus({ preventScroll: true });
+    if (focused !== undefined) [...container.querySelectorAll<HTMLElement>('[data-key]')].find((element) => element.dataset.key === focused)?.focus({ preventScroll: true });
   };
   redraw();
   const stop = input.subscribe(redraw);
+
+  // Escape inside the popover shuts the side panel first; the kernel closes the popover on the next.
+  const onEscape = (event: Event) => {
+    if ((event as KeyboardEvent).key !== 'Escape') return;
+    if (menu !== undefined) {
+      event.preventDefault();
+      const key = menu;
+      menu = undefined;
+      redraw();
+      container.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+      return;
+    }
+    if (state.method === undefined || current) return;
+    event.preventDefault();
+    state.method = undefined;
+    redraw();
+    container.querySelector<HTMLElement>('[data-key="method"]')?.focus({ preventScroll: true });
+  };
+  root.addEventListener('keydown', onEscape);
+  // A press outside the open menu shuts it, on the page as in the panel.
+  const onPress = (event: Event) => {
+    if (menu === undefined || event.composedPath().some((target) => (target as Element).classList?.contains('menu-wrap'))) return;
+    menu = undefined;
+    redraw();
+  };
+  doc.addEventListener('pointerdown', onPress, true);
 
   // ← and → step through the buckets while one is shown and focus is in the popover, unless a field has the keys.
   const surface = (root.host as HTMLElement).closest('.popover') ?? root.host;
@@ -748,13 +1002,15 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     if (!current || event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
     const path = event.composedPath();
     if (!path.includes(surface)) return;
-    if ((path[0] as Element | undefined)?.closest?.('input, textarea, select, [contenteditable]')) return;
+    if ((path[0] as Element | undefined)?.closest?.('input, textarea, select, [contenteditable], [role="tab"]')) return;
     event.preventDefault();
     step(event.key === 'ArrowLeft' ? -1 : 1);
   };
   doc.addEventListener('keydown', onKey);
   return () => {
     stop();
+    root.removeEventListener('keydown', onEscape);
+    doc.removeEventListener('pointerdown', onPress, true);
     doc.removeEventListener('keydown', onKey);
     tooltip.dispose();
   };
