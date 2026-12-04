@@ -4,33 +4,18 @@ package sidecar
 
 import (
 	"sync"
-	"time"
 
 	"golang.org/x/sys/windows"
 )
 
-// stop asks the sidecar to stop with Ctrl-Break, since Windows has no SIGTERM:
-// Go delivers it to canal as os.Interrupt, Bun to anfra-node as SIGBREAK. It
-// is killed if it has not exited within wait. Its stdin pipe, if any, closes
-// last: anfra-node's watchdog reads stdin closing as anfra dying.
-//
-// A sidecar that already exited gets nothing: its pid may be another
-// process's now.
-func (p *Process) stop(wait time.Duration) {
-	select {
-	case <-p.done:
-	default:
-		_ = ctrlBreak(uint32(p.cmd.Process.Pid)) //nolint:gosec // G115: a pid fits a DWORD
-		select {
-		case <-p.done:
-		case <-time.After(wait):
-			_ = p.cmd.Process.Kill()
-		}
-	}
-	if p.stdin != nil {
-		p.stdin.Close()
-	}
+// interrupt sends the sidecar Ctrl-Break, since Windows has no SIGTERM: Go
+// delivers it to canal as os.Interrupt, Bun to anfra-node as SIGBREAK.
+func (p *Process) interrupt() {
+	_ = ctrlBreak(uint32(p.cmd.Process.Pid)) //nolint:gosec // G115: a pid fits a DWORD
 }
+
+// kill ends the sidecar at once (TerminateProcess).
+func (p *Process) kill() { _ = p.cmd.Process.Kill() }
 
 var (
 	kernel32      = windows.NewLazySystemDLL("kernel32.dll")

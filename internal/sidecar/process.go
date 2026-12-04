@@ -130,3 +130,23 @@ func (p *Process) Close(ctx context.Context) {
 	p.logger.InfoContext(ctx, "Closing sidecar", logkit.EventKey, eventClosing, "name", p.name, "child_pid", p.cmd.Process.Pid)
 	p.stop(3 * time.Second)
 }
+
+// stop asks the sidecar to stop (interrupt), and kills it if it has not exited
+// within wait. Its stdin pipe, if any, closes last: anfra-node's watchdog reads
+// stdin closing as anfra dying. A sidecar that already exited gets nothing:
+// its pid may be another process's now.
+func (p *Process) stop(wait time.Duration) {
+	select {
+	case <-p.done:
+	default:
+		p.interrupt()
+		select {
+		case <-p.done:
+		case <-time.After(wait):
+			p.kill()
+		}
+	}
+	if p.stdin != nil {
+		p.stdin.Close()
+	}
+}
