@@ -4,29 +4,47 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/holistics/anfra/internal/clierr"
 )
 
-// unpack is the anfra binary in the release asset at path, downloaded from
-// assetURL: anfra.exe at the top of a .zip (Windows), else gzipped.
-func unpack(path, assetURL string) (io.ReadCloser, error) {
-	if strings.HasSuffix(assetURL, ".zip") {
-		return unpackZip(path)
+// unpack is the anfra binary in r's asset, read from src as it downloads:
+// gunzipped, on Linux and macOS. Windows' .zip is saved to a temporary file
+// first, never held in memory (a release with its sidecars is hundreds of MB),
+// since a .zip is read from its end; closing the binary removes the file.
+func unpack(r *Release, src io.Reader) (io.ReadCloser, error) {
+	if !strings.HasSuffix(r.AssetURL, ".zip") {
+		gz, err := gzip.NewReader(src)
+		if err != nil {
+			return nil, fmt.Errorf("decompress %s: %w", r.Tag, err)
+		}
+		return gz, nil
 	}
-	f, err := os.Open(path) //nolint:gosec // G304: the download Apply made
+	f, err := os.CreateTemp("", "anfra-update-*")
 	if err != nil {
 		return nil, err
 	}
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		_ = f.Close()
-		return nil, err
+	_, err = io.Copy(f, src)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	return readCloser{gz, func() error { _ = gz.Close(); return f.Close() }}, nil
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return nil, clierr.Unreachablef(clierr.GitHub, err, "download %s: %v", r.Tag, err)
+	}
+	exe, err := unpackZip(f.Name())
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return nil, fmt.Errorf("unpack %s: %w", r.Tag, err)
+	}
+	return readCloser{exe, func() error { err := exe.Close(); _ = os.Remove(f.Name()); return err }}, nil
 }
 
+// unpackZip is anfra.exe, at the top of the .zip at path.
 func unpackZip(path string) (io.ReadCloser, error) {
 	z, err := zip.OpenReader(path)
 	if err != nil {

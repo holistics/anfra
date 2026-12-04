@@ -88,7 +88,7 @@ func TestApplyRefusesACutShortDownload(t *testing.T) {
 }
 
 // Windows' .zip gives anfra.exe from its top; one without it refuses, saying
-// so. Tested on every OS: unpack picks the format by the asset's name.
+// so. Tested on every OS.
 func TestUnpackZip(t *testing.T) {
 	for _, c := range []struct {
 		name, file, want string
@@ -100,7 +100,7 @@ func TestUnpackZip(t *testing.T) {
 		if err := os.WriteFile(path, zipOf(t, c.file, []byte("new")), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		bin, err := unpack(path, "https://example.com/anfra-windows-x64.zip")
+		bin, err := unpackZip(path)
 		if c.want == "" {
 			if err == nil || !strings.Contains(err.Error(), "anfra.exe") {
 				t.Errorf("%s: %v, want a refusal naming anfra.exe", c.name, err)
