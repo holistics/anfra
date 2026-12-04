@@ -67,3 +67,18 @@ func TestApplyReplacesTheBinary(t *testing.T) {
 	}
 	checkNoDownloadLeft(t, tmp)
 }
+
+// A download cut short fails to unpack, so nothing is replaced: with no
+// checksum, the archive's own format is what catches it.
+func TestApplyRefusesACutShortDownload(t *testing.T) {
+	asset := packAsset(t, []byte("new"))
+	r := fakeRelease(t, asset[:len(asset)/2])
+	path, tmp := target(t)
+	if err := applyTo(context.Background(), r, nil, path); err == nil {
+		t.Fatal("a cut-short download was applied")
+	}
+	if b, _ := os.ReadFile(path); string(b) != "old" { //nolint:gosec // G304: the test's own file
+		t.Errorf("target holds %q, want the old anfra untouched", b)
+	}
+	checkNoDownloadLeft(t, tmp)
+}
