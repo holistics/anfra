@@ -5,8 +5,9 @@ the user's design or the direction in the plan, and the floors in SKILL.md.
 
 It holds the calls the example can't make for you: the layout for the kind of page, the form each
 block takes, which control fits, how numbers read. The look itself (tokens, type, controls, cards,
-tooltips, states) is already built in [example.html](example.html), so keep its parts when you adapt
-it instead of restyling them.
+tooltips, states) comes from the anfra UI kit that [example.html](example.html) loads, and
+[ui-kit.md](ui-kit.md) lists it, so keep its parts when you adapt the example instead of restyling
+them.
 
 Everything below is a default with its reason. When the content needs something else, depart from it
 and say why in a comment. Only the floors and the "In every look" rules in SKILL.md are not yours to
@@ -74,14 +75,14 @@ What does the block answer?
 - The card heading is the chart's title, so the canvas has none. One series needs no legend, and 2
   or 3 lines get labels at their ends instead of one.
 - Every series is named without hover (an end label, a data label or a table column). Tooltips go
-  through the example's `tooltipStyle()` and `tooltipHtml()`, so every chart's tooltip looks alike
+  through the kit's `tooltipStyle()` and `tooltipHtml()`, so every chart's tooltip looks alike
   and follows dark mode.
-- **Violet first.** A chart with one series draws it in violet (`chartTheme().cat[0]`), and several
+- **Violet first.** A chart with one series draws it in violet (`chartTheme().cat[0]`, from the kit), and several
   series take the palette in order from violet, because violet is what makes the page read as anfra.
   A main chart in another color reads as another product.
 - A selection dims the other marks rather than recoloring them. Red and green never mean good and
   bad in a chart, and status colors never color a series.
-- A period still filling is labeled "to date" (the example's `isPartial()`), or the trend ends at
+- A period still filling is labeled "to date" (the kit's `isPartial()`), or the trend ends at
   the last full period, because a partial month's lower total reads as a drop.
 - A mark that filters the page on click looks clickable (pointer, hover emphasis, "Click to filter
   the page" in its tooltip), and a control does the same for keyboard readers.
@@ -97,10 +98,10 @@ Pick each control by what it sets:
 
 ```
 Views that swap which blocks show ─────────▶ Basecoat .tabs, above the blocks they swap
-2 to 5 options, one pick (period, grain) ──▶ the example's segmented control
+2 to 5 options, one pick (period, grain) ──▶ the kit's segmented control
 More than 5 options, one pick ─────────────▶ Basecoat div.select; a combobox once the list is
                                               too long to scan (about 15 values)
-Several picks ─────────────────────────────▶ the example's multi-select: one 32px line,
+Several picks ─────────────────────────────▶ the kit's multi-select: one 32px line,
                                               removable chips, then "+N"
 A date range ──────────────────────────────▶ presets; two date inputs only if the user asks
 ```
@@ -145,8 +146,8 @@ page is a tool.
 
 ## 5. States
 
-Each block shows four states in its loaded size, so nothing jumps (the example's
-`renderStatus()` and `renderKpis()`):
+Each block shows four states in its loaded size, so nothing jumps (the kit's
+`renderStatus()` and `renderKpis()`, which the example calls):
 
 - **Loading:** a skeleton shaped like the content.
 - **Updating:** the old result stays, dimmed. An old figure never shows undimmed under the new
