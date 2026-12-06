@@ -1,0 +1,6 @@
+needs: "amql: percent of total (amql:/aql/cookbook/percent-of-total)"
+prompt: |
+  Add a chart of each product category's share of total revenue, in percent, to
+  apps/ecommerce/overview.html. Name its query categoryShare.
+checks:
+  - rows: { query: categoryShare, expect: expected.json, percent: true }

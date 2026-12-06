@@ -1,0 +1,10 @@
+needs: "anfra: cross-filters from a drilled chart (anfra:/sdk/interactions)"
+prompt: |
+  In apps/ecommerce/overview.html, make the revenue trend chart filter the rest of the page.
+  When the reader clicks a period on the trend, the KPIs, the status, category and country charts,
+  and the top products table show only that period, at the grain the reader picked. Clicking the
+  same period again clears it.
+checks:
+  - cross_filter:
+      from: trend
+      to: [kpis, byStatus, byCategory, byCountry, topProducts]
