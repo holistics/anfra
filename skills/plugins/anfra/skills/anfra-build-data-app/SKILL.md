@@ -29,7 +29,11 @@ References, read when a step needs them:
 - [references/example.html](references/example.html): a complete app in the default look: header
   with page controls, KPI row with delta pills, and a trend beside its breakdown. Start a new file
   from it, or from the closest app already in `apps/`.
-- The SDK docs, for what these references don't cover: look it up with [](../anfra-docs/).
+- The SDK docs, for what these references don't cover. `anfra docs outline anfra:/sdk/` lists
+  their pages, and `anfra docs read <id>` reads one, such as
+  `anfra docs read anfra:/sdk/controls/date-drill`. `anfra docs read anfra:/data-apps/interactions`
+  adds a filter, a date drill and a cross-filter to an app, step by step. [](../anfra-docs/) says
+  how to search the docs.
 
 ## 1. Learn the datasets
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -147,6 +148,9 @@ func newLibrary(a asset) *Library {
 	}
 	return l
 }
+
+// Versions are the releases of the bundles that the docs were built from.
+func (l *Library) Versions() []Version { return slices.Clone(l.corpus.Versions) }
 
 // folderOf is the id of the folder that holds a page: amql:/aql/cookbook/
 // for amql:/aql/cookbook/rank. A site's root page, such as amql:/, has none.

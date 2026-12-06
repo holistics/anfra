@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/internal/command"
@@ -41,6 +42,10 @@ func writeTestAsset(file string) error {
 		return docs.Page{ID: id, Title: title, Description: "About " + title + ".", URL: url, WebAnchors: webAnchors, Text: text, Chunks: docs.Chunks(text)}
 	}
 	c := docs.Corpus{
+		Versions: []docs.Version{
+			{Bundle: "amql-guides", Source: "amql", Commit: "25fad81859910794bdea50a0e7be04d077012914"},
+			{Bundle: "anfra-docs", Source: "anfra", Tag: "docs-2026.12.06", Commit: "1209272"},
+		},
 		Folders: []docs.Folder{{ID: "amql:/aql/cookbook/"}, {ID: "anfra:/data-apps/"}},
 		Pages: []docs.Page{
 			page("amql:/aql/cookbook/rank", "Ranking", "https://amql.org/docs/aql/cookbook/rank",
@@ -131,6 +136,19 @@ func TestSearchRefusesAQueryWithoutWords(t *testing.T) {
 	err := Search.Check([]byte(`{"queries": ["running", "-rank"]}`))
 	if apperr.From(err).Code != apperr.ValidationFailed.Code() {
 		t.Errorf("a query that only excludes words gave %v, want validation_failed", err)
+	}
+}
+
+func TestMCPInstructions(t *testing.T) {
+	got := MCPInstructions()
+	for _, want := range []string{
+		"core.docs.search", "core.docs.read", "core.docs.outline",
+		"- amql: the AML and AQL docs (amql-guides at 25fad81)\n",
+		"- anfra: the anfra docs (anfra-docs at docs-2026.12.06)\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the instructions don't contain %q:\n%s", want, got)
+		}
 	}
 }
 
