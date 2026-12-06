@@ -241,6 +241,7 @@ func nodeValue(n *yaml.Node) any {
 // repo log, so the sidecar's own error can't point to them.
 var codeHelp = map[string]string{
 	errcode.SidecarUnavailable.String(): "Run `anfra logs` to see what the sidecar wrote before it failed.",
+	errcode.DocsUnavailable.String():    "In the anfra checkout this anfra was built from, build the docs with `go run ./scripts/docs-corpus`, or set ANFRA_DOCS_ASSET to the docs.gob.gz it wrote.",
 }
 
 // failureHint records a failure the caller could fix, off a terminal and

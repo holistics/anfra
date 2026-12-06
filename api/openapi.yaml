@@ -450,6 +450,240 @@ components:
         - type
         - nodes
       type: object
+    Doc:
+      additionalProperties: false
+      properties:
+        candidates:
+          description: what an ambiguous id may mean, best first
+          items:
+            $ref: "#/components/schemas/DocsCandidate"
+          type: array
+        hint:
+          description: why an id wasn't found, and what to do next
+          type: string
+        id:
+          description: the id of the page or section found, whatever was asked. For an id that wasn't found, the id or name as asked.
+          type: string
+        status:
+          description: "\"found\": the page or section is in text. \"ambiguous\": the id names nothing as it's written, or several things, and candidates lists what it may mean. \"not_found\": the id names nothing, and resembles nothing."
+          enum:
+            - found
+            - ambiguous
+            - not_found
+          type: string
+        text:
+          description: the page or section, as markdown. Its links to other docs are ids, which read takes.
+          type: string
+        title:
+          description: the page's title
+          type: string
+        url:
+          description: the page or section on its website, if it's there
+          type: string
+      required:
+        - id
+        - status
+      type: object
+    DocsCandidate:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          description: the kind of the name it was found by, absent when it was found by its id or title
+          enum:
+            - function
+            - error
+            - type
+            - field
+          type: string
+        title:
+          type: string
+      required:
+        - id
+        - title
+      type: object
+    DocsFolder:
+      additionalProperties: false
+      properties:
+        id:
+          description: the folder's id, which ends with "/"
+          type: string
+        pages:
+          items:
+            $ref: "#/components/schemas/DocsFolderPage"
+          type: array
+      required:
+        - id
+        - pages
+      type: object
+    DocsFolderPage:
+      additionalProperties: false
+      properties:
+        name:
+          description: the page's name. The folder's id and the name make the page's id.
+          type: string
+        title:
+          type: string
+      required:
+        - name
+        - title
+      type: object
+    DocsHit:
+      additionalProperties: false
+      properties:
+        id:
+          description: the section's id, which read takes
+          type: string
+        section:
+          description: the page's title and the section's heading, joined with " › "
+          type: string
+        snippet:
+          description: about 200 characters of the section around the words that matched
+          type: string
+      required:
+        - id
+        - section
+        - snippet
+      type: object
+    DocsOutlineInput:
+      additionalProperties: false
+      properties:
+        ids:
+          description: folder ids, page ids, section ids, or names such as "running_total". A folder's id lists the folders and pages under it. Any other id or name lists the sections of the page that holds it. With none, every folder and its pages.
+          items:
+            type: string
+          maxItems: 10
+          type: array
+      type: object
+    DocsOutlineResult:
+      additionalProperties: false
+      properties:
+        folders:
+          description: the folders listed, each with its pages
+          items:
+            $ref: "#/components/schemas/DocsFolder"
+          type: array
+        pages:
+          description: the pages listed, each with its sections
+          items:
+            $ref: "#/components/schemas/DocsPage"
+          type: array
+        unresolved:
+          description: the ids and names that weren't found, as read returns them
+          items:
+            $ref: "#/components/schemas/Doc"
+          type: array
+      type: object
+    DocsPage:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        sections:
+          items:
+            $ref: "#/components/schemas/DocsSection"
+          type: array
+        title:
+          type: string
+      required:
+        - id
+        - title
+        - sections
+      type: object
+    DocsReadInput:
+      additionalProperties: false
+      properties:
+        ids:
+          description: "1 to 10 page ids, section ids with #<anchor>, or names such as \"running_total\", \"ERR-104\" or \"Dataset.models\""
+          items:
+            type: string
+          maxItems: 10
+          type: array
+      type: object
+    DocsReadResult:
+      additionalProperties: false
+      properties:
+        docs:
+          items:
+            $ref: "#/components/schemas/Doc"
+          type: array
+      required:
+        - docs
+      type: object
+    DocsSearchInput:
+      additionalProperties: false
+      properties:
+        limit:
+          description: the most hits per source, 3 by default
+          format: int64
+          maximum: 20
+          minimum: 1
+          type: integer
+        prefix:
+          description: only return sections whose id starts with this, such as a folder's id
+          type: string
+        queries:
+          description: the queries, 1 to 5. Any word of a query may match. A name with "_", "-", "." or "/", such as running_total, matches as a phrase. A phrase in quotes must appear, and a word after "-" must not. The results of the queries are merged, and the first query counts double.
+          items:
+            type: string
+          maxItems: 5
+          type: array
+        sources:
+          description: "only search these sources, every source by default. Possible values: \"amql\" (AML and AQL), \"anfra\" (anfra and its Data Apps)."
+          items:
+            enum:
+              - amql
+              - anfra
+            type: string
+          type: array
+      type: object
+    DocsSearchResult:
+      additionalProperties: false
+      properties:
+        hints:
+          description: what to try next, when nothing matched
+          items:
+            type: string
+          type: array
+        results:
+          description: the hits of each source, the source with the best hit first
+          items:
+            $ref: "#/components/schemas/DocsSourceHits"
+          type: array
+      required:
+        - results
+      type: object
+    DocsSection:
+      additionalProperties: false
+      properties:
+        anchor:
+          description: the section's anchor. The page's id, "#" and the anchor make the section's id.
+          type: string
+        h3:
+          description: the headings of the h3s inside the section, which reading the section returns
+          items:
+            type: string
+          type: array
+        heading:
+          description: the section's heading, after its parent headings below the page's title, joined with " › ". Absent for "top", the text before the first heading.
+          type: string
+      required:
+        - anchor
+      type: object
+    DocsSourceHits:
+      additionalProperties: false
+      properties:
+        hits:
+          items:
+            $ref: "#/components/schemas/DocsHit"
+          type: array
+        source:
+          type: string
+      required:
+        - source
+        - hits
+      type: object
     ErrorBodyCacheDisabled:
       additionalProperties: false
       description: The query cache is turned off.
@@ -512,6 +746,34 @@ components:
       properties:
         code:
           const: cache_unavailable
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: server
+          type: string
+        status:
+          const: 500
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
+    ErrorBodyDocsUnavailable:
+      additionalProperties: false
+      description: This anfra was built without its docs.
+      properties:
+        code:
+          const: docs_unavailable
           type: string
         context:
           items:
@@ -2325,6 +2587,179 @@ paths:
                 type: object
           description: internal_server_error
       summary: Show what the repo's caches hold, and where
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+  /core.docs.outline:
+    post:
+      description: |-
+        List the folders, pages and sections of the anfra, AML and AQL docs built into this anfra, with their ids. It returns no text. Read the text with `anfra docs read <id>`.
+
+        With no id, it lists every folder and the names of its pages. A page's id is its folder's id and its name. With a folder's id, it lists the folders under it. With a page's id, a section's id, or a name such as `running_total`, it lists the sections of the page.
+      operationId: core.docs.outline
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocsOutlineInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocsOutlineResult"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                      - $ref: "#/components/schemas/ErrorBodyDocsUnavailable"
+                required:
+                  - error
+                type: object
+          description: internal_server_error, docs_unavailable
+      summary: List the folders, pages and sections of the anfra, AML and AQL docs built into this anfra
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+  /core.docs.read:
+    post:
+      description: |-
+        Return docs pages or sections by id, or by a name such as `running_total`, `ERR-104` or `Dataset.models`, as markdown. A name is the name of an AQL function, an error code, an AML type, or an AML type's field.
+
+        An id that names nothing returns the pages it may mean, and never a guess. The result is invalid when an id names nothing and resembles nothing, but it still returns every id that was found.
+      operationId: core.docs.read
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocsReadInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocsReadResult"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                      - $ref: "#/components/schemas/ErrorBodyDocsUnavailable"
+                required:
+                  - error
+                type: object
+          description: internal_server_error, docs_unavailable
+      summary: Return docs pages or sections by id, or by a name such as running_total, ERR-104 or Dataset.models, as markdown
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+  /core.docs.search:
+    post:
+      operationId: core.docs.search
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocsSearchInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocsSearchResult"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                      - $ref: "#/components/schemas/ErrorBodyDocsUnavailable"
+                required:
+                  - error
+                type: object
+          description: internal_server_error, docs_unavailable
+      summary: Search the anfra, AML and AQL docs built into this anfra, and return the sections that best match
       x-destructive: false
       x-idempotent: true
       x-read-only: true

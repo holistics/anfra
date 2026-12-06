@@ -253,6 +253,9 @@ var (
 	// RepoSettingsInvalid: a query, when the Invocation's QueryDefaults carry
 	// an Err, or don't pass their Check.
 	RepoSettingsInvalid = errcode.RepoSettingsInvalid
+	// DocsUnavailable: a docs command (core.docs.*), when this anfra was
+	// built without its docs.
+	DocsUnavailable = errcode.DocsUnavailable
 )
 
 // Namespace is the engine's namespace, for its codes and its steps: anfra.

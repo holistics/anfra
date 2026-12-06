@@ -157,6 +157,47 @@ func TestMCP(t *testing.T) {
 	}
 }
 
+// greeting is an output that renders as markdown.
+type greeting struct {
+	Text string `json:"text"`
+}
+
+func (g greeting) Markdown(s apikit.Surface) string { return "# " + g.Text + " (" + string(s) + ")" }
+
+// Over MCP, an output that renders as markdown is its markdown as text, and
+// its JSON as structured content.
+func TestMCPMarkdownOutput(t *testing.T) {
+	reg := newRegistry()
+	apikit.Register(reg, admission, &apikit.Def[string, greetIn, greeting]{
+		Name: "greetings.create", Summary: "Greet someone.", MCP: true,
+		Handle: func(_ context.Context, user string, in greetIn) (greeting, error) {
+			return greeting{Text: user + " greets " + in.Name}, nil
+		},
+	})
+	m := apikit.MCP[request]{Name: "test", Version: "1", Codes: codes,
+		Request: func(r *http.Request) (request, error) { return request{user: r.Header.Get("User")}, nil }}
+	srv := httptest.NewServer(m.Handler(runtime(), reg))
+	defer srv.Close()
+	ctx := context.Background()
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "client"}, nil).Connect(ctx,
+		&mcp.StreamableClientTransport{Endpoint: srv.URL, HTTPClient: &http.Client{Transport: userHeader("ann")}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "greetings.create", Arguments: map[string]any{"name": "Zed"}})
+	if err != nil || res.IsError {
+		t.Fatalf("a call: %v %+v", err, res)
+	}
+	if got, want := text(res), "# ann greets Zed (mcp)"; got != want {
+		t.Errorf("text = %q, want %q", got, want)
+	}
+	structured, err := jsonkit.Marshal(res.StructuredContent)
+	if err != nil || string(structured) != `{"text":"ann greets Zed"}` {
+		t.Errorf("structured content = %s %v, want the output's JSON", structured, err)
+	}
+}
+
 func text(res *mcp.CallToolResult) string {
 	var b strings.Builder
 	for _, c := range res.Content {
