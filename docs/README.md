@@ -29,6 +29,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [a Data App's declaration](designs/app-declaration.md) | What a Data App declares, read without a browser by running its definition in a wasm sandbox, for a platform: `engine.AppDeclarationReader`. |
 | [SDK plugins](designs/sdk-plugins.md) | Everything a Data App reaches is a plugin the host installs: how host, frame and plugins talk, middleware, the plugin layer. |
 | [security](designs/security.md) | The trust model: what `anfra serve` protects, what it leaves to the operator. |
+| [data source safety](designs/data-source-safety.md) | Proposal: what anfra does so SQL can't easily be turned against the machines it reaches: safe defaults (DuckDB's community extensions off), refusing logins that can run shell commands unless a data source accepts the danger, and the best practices that stay the user's. |
 | [background routines](designs/background-routines.md) | Work a server runs beside its requests: its kinds, the rules, panics, and the `shared/routine` helper. |
 | [sidecars](designs/sidecars.md) | The sidecars' lifecycle: embedding, spawning, shutdown, caches, what passes between processes. |
 | [publish and pull](designs/publish.md) | The CLI's side of publishing: `anfra pull`, publishes that name their base, the sync state, the flows, and what the CLI needs from the org's server (proposal). |

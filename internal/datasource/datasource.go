@@ -47,6 +47,15 @@ type DataSource struct {
 	// the caller in its ctx. A method could only hash the fields here, and a
 	// separate call could disagree with the connection it describes.
 	Identity string `json:"-"`
+	// AllowDangerousPrivileges is whether the data source accepts the danger
+	// of a login that can run commands on its database server, or read and
+	// write its files: anfra then queries it without checking its login
+	// (docs/designs/data-source-safety.md).
+	//
+	// WARNING: unused. No File sets it, and only query.DataSourceSafetyGuard,
+	// itself unused, reads it. Reading it from a data source's settings, as
+	// allow_dangerous_privileges, is undecided.
+	AllowDangerousPrivileges bool `json:"-"`
 }
 
 // ConnectionIdentity is an identity for a data source whose access is all in
