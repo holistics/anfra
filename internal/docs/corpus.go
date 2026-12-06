@@ -13,6 +13,7 @@ type Corpus struct {
 	Versions []Version `json:"versions"`
 	Folders  []Folder  `json:"folders"`
 	Pages    []Page    `json:"pages"`
+	Names    []Name    `json:"names"`
 }
 
 // Version is the release of a bundle that the corpus was built from.
@@ -73,4 +74,25 @@ type Chunk struct {
 	// Joined are the anchors of chunks too short to stand alone that were
 	// joined into this one. They resolve to this chunk.
 	Joined []string `json:"joined,omitempty"`
+}
+
+// The kinds of thing a Name names.
+const (
+	NameFunction = "function" // an AQL function, such as running_total
+	NameError    = "error"    // an error code, such as ERR-104
+	NameType     = "type"     // an AML type, such as Dataset
+	NameField    = "field"    // a field of an AML type, with its type: Dataset.models
+)
+
+// Name is the name of a function, an error code, an AML type or a field, and
+// the page or section that defines it. `read` takes a name instead of an id,
+// and a search for exactly a name ranks its section first.
+type Name struct {
+	// Name is matched whole, ignoring case.
+	Name string `json:"name"`
+	// Kind is NameFunction, NameError, NameType or NameField.
+	Kind string `json:"kind"`
+	// ID is the page or section that defines it, such as
+	// amql:/reference/aql/error-reference#ERR-104.
+	ID string `json:"id"`
 }

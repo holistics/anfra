@@ -72,8 +72,8 @@ func (l *Library) Search(p SearchParams) ([]SourceHits, error) {
 	}
 	allowed := l.allowedChunks(p.Sources, p.Prefix)
 	var rankings [][]int32
-	for _, q := range queries {
-		rankings = append(rankings, l.rank(q, allowed))
+	for i, q := range queries {
+		rankings = append(rankings, l.rank(q, allowed, l.nameChunks(p.Queries[i], allowed)))
 	}
 	merged := l.merge(rankings)
 
@@ -126,9 +126,31 @@ func (l *Library) allowedChunks(sources []string, prefix string) []bool {
 	return allowed
 }
 
+// nameChunks returns the chunks that define a query that is exactly a name,
+// ignoring case, such as Dataset.models or ERR-104, if the sources and the
+// prefix allow them. A name of a page is the page's first chunk.
+func (l *Library) nameChunks(text string, allowed []bool) []int32 {
+	var out []int32
+	for _, i := range l.names[strings.ToLower(strings.TrimSpace(text))] {
+		r := l.Resolve(l.corpus.Names[i].ID)
+		ch := r.chunk
+		if r.Status != Found || r.page < 0 {
+			continue
+		}
+		if ch < 0 {
+			ch = l.firstChunks[r.page]
+		}
+		if (allowed == nil || allowed[ch]) && !slices.Contains(out, ch) {
+			out = append(out, ch)
+		}
+	}
+	return out
+}
+
 // rank returns the best chunks for one query, best first: at most
-// rankedPerQuery of them.
-func (l *Library) rank(q query, allowed []bool) []int32 {
+// rankedPerQuery of them. The chunks that define the name the query is,
+// if it's one, come first, whatever their scores.
+func (l *Library) rank(q query, allowed []bool, named []int32) []int32 {
 	scores := l.scores(q, allowed)
 	for ch := range scores {
 		lc := l.chunks[ch]
@@ -146,6 +168,8 @@ func (l *Library) rank(q query, allowed []bool) []int32 {
 	slices.SortFunc(ranked, func(a, b int32) int {
 		return cmp.Or(cmp.Compare(scores[b], scores[a]), cmp.Compare(l.chunks[a].id, l.chunks[b].id))
 	})
+	ranked = slices.DeleteFunc(ranked, func(ch int32) bool { return slices.Contains(named, ch) })
+	ranked = append(slices.Clone(named), ranked...)
 	return ranked[:min(len(ranked), rankedPerQuery)]
 }
 

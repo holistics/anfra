@@ -48,6 +48,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/core.docs.outline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the folders, pages and sections of the anfra, AML and AQL docs built into this anfra
+         * @description List the folders, pages and sections of the anfra, AML and AQL docs built into this anfra, with their ids. It returns no text. Read the text with `anfra docs read <id>`.
+         *
+         *     With no id, it lists every folder and the names of its pages. A page's id is its folder's id and its name. With a folder's id, it lists the folders under it. With a page's id, a section's id, or a name such as `running_total`, it lists the sections of the page.
+         */
+        post: operations["core.docs.outline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/core.docs.read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return docs pages or sections by id, or by a name such as running_total, ERR-104 or Dataset.models, as markdown
+         * @description Return docs pages or sections by id, or by a name such as `running_total`, `ERR-104` or `Dataset.models`, as markdown. A name is the name of an AQL function, an error code, an AML type, or an AML type's field.
+         *
+         *     An id that names nothing returns the pages it may mean, and never a guess. The result is invalid when an id names nothing and resembles nothing, but it still returns every id that was found.
+         */
+        post: operations["core.docs.read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/core.docs.search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search the anfra, AML and AQL docs built into this anfra, and return the sections that best match */
+        post: operations["core.docs.search"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/core.ingest": {
         parameters: {
             query?: never;
@@ -504,6 +565,107 @@ export interface components {
             nodes: components["schemas"]["DiagramNode"][];
             type: string;
         };
+        Doc: {
+            /** @description what an ambiguous id may mean, best first */
+            candidates?: components["schemas"]["DocsCandidate"][];
+            /** @description why an id wasn't found, and what to do next */
+            hint?: string;
+            /** @description the id of the page or section found, whatever was asked. For an id that wasn't found, the id or name as asked. */
+            id: string;
+            /**
+             * @description "found": the page or section is in text. "ambiguous": the id names nothing as it's written, or several things, and candidates lists what it may mean. "not_found": the id names nothing, and resembles nothing.
+             * @enum {string}
+             */
+            status: "found" | "ambiguous" | "not_found";
+            /** @description the page or section, as markdown. Its links to other docs are ids, which read takes. */
+            text?: string;
+            /** @description the page's title */
+            title?: string;
+            /** @description the page or section on its website, if it's there */
+            url?: string;
+        };
+        DocsCandidate: {
+            id: string;
+            /**
+             * @description the kind of the name it was found by, absent when it was found by its id or title
+             * @enum {string}
+             */
+            kind?: "function" | "error" | "type" | "field";
+            title: string;
+        };
+        DocsFolder: {
+            /** @description the folder's id, which ends with "/" */
+            id: string;
+            pages: components["schemas"]["DocsFolderPage"][];
+        };
+        DocsFolderPage: {
+            /** @description the page's name. The folder's id and the name make the page's id. */
+            name: string;
+            title: string;
+        };
+        DocsHit: {
+            /** @description the section's id, which read takes */
+            id: string;
+            /** @description the page's title and the section's heading, joined with " › " */
+            section: string;
+            /** @description about 200 characters of the section around the words that matched */
+            snippet: string;
+        };
+        DocsOutlineInput: {
+            /** @description folder ids, page ids, section ids, or names such as "running_total". A folder's id lists the folders and pages under it. Any other id or name lists the sections of the page that holds it. With none, every folder and its pages. */
+            ids?: string[];
+        };
+        DocsOutlineResult: {
+            /** @description the folders listed, each with its pages */
+            folders?: components["schemas"]["DocsFolder"][];
+            /** @description the pages listed, each with its sections */
+            pages?: components["schemas"]["DocsPage"][];
+            /** @description the ids and names that weren't found, as read returns them */
+            unresolved?: components["schemas"]["Doc"][];
+        };
+        DocsPage: {
+            id: string;
+            sections: components["schemas"]["DocsSection"][];
+            title: string;
+        };
+        DocsReadInput: {
+            /** @description 1 to 10 page ids, section ids with #<anchor>, or names such as "running_total", "ERR-104" or "Dataset.models" */
+            ids?: string[];
+        };
+        DocsReadResult: {
+            docs: components["schemas"]["Doc"][];
+        };
+        DocsSearchInput: {
+            /**
+             * Format: int64
+             * @description the most hits per source, 3 by default
+             */
+            limit?: number;
+            /** @description only return sections whose id starts with this, such as a folder's id */
+            prefix?: string;
+            /** @description the queries, 1 to 5. Any word of a query may match. A name with "_", "-", "." or "/", such as running_total, matches as a phrase. A phrase in quotes must appear, and a word after "-" must not. The results of the queries are merged, and the first query counts double. */
+            queries?: string[];
+            /** @description only search these sources, every source by default. Possible values: "amql" (AML and AQL), "anfra" (anfra and its Data Apps). */
+            sources?: ("amql" | "anfra")[];
+        };
+        DocsSearchResult: {
+            /** @description what to try next, when nothing matched */
+            hints?: string[];
+            /** @description the hits of each source, the source with the best hit first */
+            results: components["schemas"]["DocsSourceHits"][];
+        };
+        DocsSection: {
+            /** @description the section's anchor. The page's id, "#" and the anchor make the section's id. */
+            anchor: string;
+            /** @description the headings of the h3s inside the section, which reading the section returns */
+            h3?: string[];
+            /** @description the section's heading, after its parent headings below the page's title, joined with " › ". Absent for "top", the text before the first heading. */
+            heading?: string;
+        };
+        DocsSourceHits: {
+            hits: components["schemas"]["DocsHit"][];
+            source: string;
+        };
         /** @description The query cache is turned off. */
         ErrorBodyCacheDisabled: {
             /** @constant */
@@ -532,6 +694,18 @@ export interface components {
         ErrorBodyCacheUnavailable: {
             /** @constant */
             code: "cache_unavailable";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "server";
+            /** @constant */
+            status: 500;
+        };
+        /** @description This anfra was built without its docs. */
+        ErrorBodyDocsUnavailable: {
+            /** @constant */
+            code: "docs_unavailable";
             context?: components["schemas"]["ContextEntry"][];
             message: string;
             request_id: string;
@@ -1564,6 +1738,177 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+        };
+    };
+    "core.docs.outline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocsOutlineInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocsOutlineResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error, docs_unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyDocsUnavailable"];
+                    };
+                };
+            };
+        };
+    };
+    "core.docs.read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocsReadInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocsReadResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error, docs_unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyDocsUnavailable"];
+                    };
+                };
+            };
+        };
+    };
+    "core.docs.search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocsSearchInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocsSearchResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error, docs_unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyDocsUnavailable"];
                     };
                 };
             };

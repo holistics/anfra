@@ -4,6 +4,7 @@ import (
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/command/cache"
 	"github.com/holistics/anfra/internal/command/catalog"
+	"github.com/holistics/anfra/internal/command/docs"
 	"github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/command/show"
 	"github.com/holistics/anfra/internal/command/status"
@@ -28,6 +29,9 @@ var Commands = []command.Command{
 	validate.Validate,
 	cache.Status,
 	cache.Clean,
+	docs.Outline,
+	docs.Search,
+	docs.Read,
 }
 
 // Find returns the registered command by name.

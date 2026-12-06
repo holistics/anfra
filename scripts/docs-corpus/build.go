@@ -176,6 +176,11 @@ func build(dirs []bundleDir) (docs.Corpus, report, error) {
 		return docs.Corpus{}, report{}, problems
 	}
 
+	var namesWarning string
+	if corpus.Names, namesWarning = names(pages, anchors); namesWarning != "" {
+		rep.Warnings = append(rep.Warnings, namesWarning)
+	}
+
 	for _, id := range slices.Sorted(maps.Keys(pages)) {
 		p := pages[id]
 		f := p.frontmatter

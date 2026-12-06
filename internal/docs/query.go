@@ -82,6 +82,17 @@ func (ix index) parseQuery(text string) query {
 	return q
 }
 
+// HasWords reports whether a query has a word to search for: one that isn't
+// excluded with "-". Search refuses a query that has none with ErrNoWords.
+func HasWords(text string) bool {
+	for _, item := range queryItems(text) {
+		if !item.excluded && len(tokens(item.text)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // queryItem is a whitespace-separated item of a query, or a quoted phrase.
 type queryItem struct {
 	text     string

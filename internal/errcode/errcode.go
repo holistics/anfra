@@ -58,4 +58,8 @@ var (
 	// or a value anfra doesn't take. A query is refused rather than run with
 	// defaults the repo may not mean, such as another week start day.
 	RepoSettingsInvalid = apperr.DefinePublicCode(NS, "repo_settings_invalid", apperr.User, "The repo's settings can't be used.")
+	// DocsUnavailable: this anfra was built without the docs that `anfra docs`
+	// serves, or with a docs asset it can't read: a development build that
+	// has no .docs/docs.gob.gz, or a broken build.
+	DocsUnavailable = apperr.DefinePublicCode(NS, "docs_unavailable", apperr.Server, "This anfra was built without its docs.")
 )

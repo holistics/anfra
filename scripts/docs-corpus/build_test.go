@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -117,8 +118,58 @@ func TestBuild(t *testing.T) {
 	if want := []string{"anfra:/legal/terms: visibility: humans on the folder legal"}; !slices.Equal(excluded, want) {
 		t.Errorf("the report's excluded pages = %v, want %v", excluded, want)
 	}
-	if want := []string{`anfra-docs: pages/index.md:8: links to anfra:/#nowhere, but anfra:/ has no heading with the anchor "nowhere".`}; !slices.Equal(rep.Warnings, want) {
-		t.Errorf("warnings = %q, want %q", rep.Warnings, want)
+	// The fixture defines no AML types, which names warns of.
+	warnings := slices.DeleteFunc(rep.Warnings, func(w string) bool { return strings.HasPrefix(w, "scripts/docs-corpus/names.go: ") })
+	if want := []string{`anfra-docs: pages/index.md:8: links to anfra:/#nowhere, but anfra:/ has no heading with the anchor "nowhere".`}; !slices.Equal(warnings, want) {
+		t.Errorf("warnings = %q, want %q", warnings, want)
+	}
+}
+
+func TestBuildNames(t *testing.T) {
+	bundles := testBundles()
+	maps.Copy(bundles[0].pages, map[string]string{
+		"reference/aql/functions/time/running_total.md":     page("running_total", "## Syntax\n\nrunning_total(metric)\n"),
+		"reference/aql/functions/lod/dimensionalize.md":     page("dimensionalize (previously exact_grains)", "Text.\n"),
+		"reference/aql/functions/table.md":                  page("Table Functions", "Text.\n"),
+		"reference/aql/functions/inline/logic-functions.md": page("Logical Functions", "## Functions\n\n### average (alias: avg)\n\nText.\n\n### case when\n\nText.\n"),
+		"reference/aql/error-reference.md":                  page("Errors", "## ERR-104: Fanout detected [#ERR-104]\n\nText.\n\n## WARN-300: Should follow group [#ERR-300]\n\nText.\n"),
+		"reference/aml/objects/dataset.md": page("AML Dataset", "## Parameter definition\n\n| Parameter name | Description |\n| - | - |\n"+
+			"| label | The label |\n| [models](amql:/aql/running-total) | The models |\n\n## Example\n\n| Parameter name | Description |\n| - | - |\n| other | Not a field |\n"),
+		"reference/aml/objects/model/field.md": page("AML Model Fields", "## Dimension\n\n### Parameter definition\n\n| Parameter name | Description |\n| - | - |\n| `label` | The label |\n\n"+
+			"## Measure\n\n### Parameter definition\n\n| Parameter name | Description |\n| - | - |\n| aggregation_type | How |\n"),
+	})
+	dir := t.TempDir()
+	var dirs []bundleDir
+	for _, b := range bundles {
+		dirs = append(dirs, b.write(t, dir))
+	}
+	corpus, _, err := build(dirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range corpus.Names {
+		got = append(got, n.Kind+" "+n.Name+": "+n.ID)
+	}
+	want := []string{
+		"function average: amql:/reference/aql/functions/inline/logic-functions#average-alias-avg",
+		"function avg: amql:/reference/aql/functions/inline/logic-functions#average-alias-avg",
+		"function case when: amql:/reference/aql/functions/inline/logic-functions#case-when",
+		"type Dataset: amql:/reference/aml/objects/dataset",
+		"field Dataset.label: amql:/reference/aml/objects/dataset#parameter-definition",
+		"field Dataset.models: amql:/reference/aml/objects/dataset#parameter-definition",
+		"type Dimension: amql:/reference/aml/objects/model/field#dimension",
+		"field Dimension.label: amql:/reference/aml/objects/model/field#parameter-definition",
+		"function dimensionalize: amql:/reference/aql/functions/lod/dimensionalize",
+		"error ERR-104: amql:/reference/aql/error-reference#ERR-104",
+		"function exact_grains: amql:/reference/aql/functions/lod/dimensionalize",
+		"type Measure: amql:/reference/aml/objects/model/field#measure",
+		"field Measure.aggregation_type: amql:/reference/aml/objects/model/field#parameter-definition-1",
+		"function running_total: amql:/reference/aql/functions/time/running_total",
+		"error WARN-300: amql:/reference/aql/error-reference#ERR-300",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("names:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
