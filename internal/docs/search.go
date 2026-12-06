@@ -63,20 +63,10 @@ var ErrNoWords = errors.New("the query has no words to search for")
 // Search finds the sections that best match the queries, grouped by source.
 // The source with the best hit comes first.
 func (l *Library) Search(p SearchParams) ([]SourceHits, error) {
-	queries := make([]query, len(p.Queries))
-	for i, text := range p.Queries {
-		queries[i] = l.index.parseQuery(text)
-		if len(queries[i].optional) == 0 && len(queries[i].required) == 0 {
-			return nil, fmt.Errorf("%w: %q. Give it a word that isn't excluded with -", ErrNoWords, text)
-		}
+	queries, merged, err := l.ranked(p)
+	if err != nil {
+		return nil, err
 	}
-	allowed := l.allowedChunks(p.Sources, p.Prefix)
-	var rankings [][]int32
-	for i, q := range queries {
-		rankings = append(rankings, l.rank(q, allowed, l.nameChunks(p.Queries[i], allowed)))
-	}
-	merged := l.merge(rankings)
-
 	limit := cmp.Or(p.Limit, DefaultHitsPerSource)
 	stems := queryStems(queries)
 	var results []SourceHits
@@ -108,6 +98,24 @@ func (l *Library) Search(p SearchParams) ([]SourceHits, error) {
 	return results, nil
 }
 
+// ranked parses the queries, and returns them with every chunk they match,
+// best first, before the chunks are grouped by source and page.
+func (l *Library) ranked(p SearchParams) ([]query, []int32, error) {
+	queries := make([]query, len(p.Queries))
+	for i, text := range p.Queries {
+		queries[i] = l.index.parseQuery(text)
+		if len(queries[i].optional) == 0 && len(queries[i].required) == 0 {
+			return nil, nil, fmt.Errorf("%w: %q. Give it a word that isn't excluded with -", ErrNoWords, text)
+		}
+	}
+	allowed := l.allowedChunks(p.Sources, p.Prefix)
+	var rankings [][]int32
+	for i, q := range queries {
+		rankings = append(rankings, l.rank(q, allowed, l.nameChunks(p.Queries[i], allowed)))
+	}
+	return queries, l.merge(rankings), nil
+}
+
 // allowedChunks returns which chunks the sources and the prefix allow, or nil
 // if they allow every chunk.
 func (l *Library) allowedChunks(sources []string, prefix string) []bool {
@@ -133,18 +141,24 @@ func (l *Library) nameChunks(text string, allowed []bool) []int32 {
 	var out []int32
 	for _, i := range l.names[strings.ToLower(strings.TrimSpace(text))] {
 		r := l.Resolve(l.corpus.Names[i].ID)
-		ch := r.chunk
 		if r.Status != Found || r.page < 0 {
 			continue
 		}
-		if ch < 0 {
-			ch = l.firstChunks[r.page]
-		}
+		ch := l.chunkOf(r)
 		if (allowed == nil || allowed[ch]) && !slices.Contains(out, ch) {
 			out = append(out, ch)
 		}
 	}
 	return out
+}
+
+// chunkOf is the chunk that a page or a section found is ranked as: the
+// section's chunk, or the page's first chunk.
+func (l *Library) chunkOf(r Resolution) int32 {
+	if r.chunk >= 0 {
+		return r.chunk
+	}
+	return l.firstChunks[r.page]
 }
 
 // rank returns the best chunks for one query, best first: at most
