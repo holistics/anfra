@@ -22,6 +22,7 @@ import (
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/command"
 	cachecmd "github.com/holistics/anfra/internal/command/cache"
+	docscmd "github.com/holistics/anfra/internal/command/docs"
 	"github.com/holistics/anfra/internal/envflag"
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/exports"
@@ -363,7 +364,7 @@ func serveHandler(c serveConfig) http.Handler {
 	}
 	if c.serveMCP {
 		mux.Handle("/mcp", apikit.MCP[command.CommandContext]{
-			Name: "anfra", Version: meta.Version, Codes: codes,
+			Name: "anfra", Version: meta.Version, Codes: codes, Instructions: docscmd.MCPInstructions(),
 			Request: func(r *http.Request) (command.CommandContext, error) { return contextFor(r), nil },
 		}.Handler(rt, reg))
 	}

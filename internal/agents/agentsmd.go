@@ -37,7 +37,10 @@ This is an anfra repo.
   ` + "`code`" + ` to act on, and a failed command exits non-zero.
 - ` + "`anfra status`" + ` gives the logs' location (` + "`repo.logs`" + `). There you find the server's and the apps' logs,
   errors included, which help when building and debugging.
-- Docs: anfra at https://anfra.ai/docs, AML and AQL at https://amql.org/docs.
+- Docs: ` + "`anfra docs search <words>`" + ` finds the anfra, AML and AQL docs for this anfra's version, and
+  ` + "`anfra docs read <id>`" + ` reads them. ` + "`read`" + ` also takes the name of a function, an error code or an AML
+  type, such as ` + "`running_total`" + `, ` + "`ERR-104`" + ` or ` + "`Dataset.models`" + `. Prefer them to the websites, which
+  describe the latest version.
 
 Keeping the skills working:
 

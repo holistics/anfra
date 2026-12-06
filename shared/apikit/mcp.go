@@ -27,6 +27,9 @@ import (
 type MCP[Call any] struct {
 	// Name and Version name the server to clients.
 	Name, Version string
+	// Instructions tell a client's agent how to use the server's tools. A
+	// client usually adds them to the agent's system prompt. Empty: none.
+	Instructions string
 	// Stateless resolves the caller and tools for every HTTP request. No MCP
 	// session ID conveys authority. The default preserves stateful local serving.
 	Stateless bool
@@ -102,7 +105,7 @@ func (m MCP[Call]) server(ctx context.Context, rt *Runtime, reg OpSet[Call], req
 	if err != nil {
 		return nil, err
 	}
-	s := mcp.NewServer(&mcp.Implementation{Name: m.Name, Version: m.Version}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: m.Name, Version: m.Version}, &mcp.ServerOptions{Instructions: m.Instructions})
 	for _, o := range ops {
 		meta := o.Meta()
 		input, err := rt.Inline(o.InSchema(rt))

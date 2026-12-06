@@ -5,6 +5,7 @@
 package docs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -84,6 +85,37 @@ var Read = command.Define(command.Def[DocsReadInput, DocsReadResult]{
 	},
 	Valid: func(r DocsReadResult) bool { return !slices.ContainsFunc(r.Docs, notFound) },
 })
+
+// sourceTitles say what each source's docs are about, for MCPInstructions.
+var sourceTitles = map[string]string{"amql": "the AML and AQL docs", "anfra": "the anfra docs"}
+
+// MCPInstructions are the MCP server's instructions to an agent: which tools
+// look up the docs, and which docs this anfra holds, at which versions. They
+// are empty when this anfra was built without its docs.
+func MCPInstructions() string {
+	l, err := docs.Load()
+	if err != nil {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The anfra, AML and AQL docs for this anfra's version are built into this server. "+
+		"Look things up in them instead of answering from memory or reading the websites, which describe the latest version:\n\n"+
+		"- %s finds sections. Pass several phrasings in one call: a name, a paraphrase and a related term.\n"+
+		"- %s returns pages or sections as markdown, by id, or by the name of an AQL function, an error code or an AML type, such as running_total, ERR-104 or Dataset.models.\n"+
+		"- %s lists the folders, pages and sections. Browse with it when a search finds nothing that fits.\n",
+		command.OpName(Search.Name()), command.OpName(Read.Name()), command.OpName(Outline.Name()))
+	for i, v := range l.Versions() {
+		if i == 0 {
+			b.WriteString("\nThe docs' sources:\n\n")
+		}
+		version := v.Tag
+		if version == "" {
+			version = v.Commit[:min(len(v.Commit), 7)]
+		}
+		fmt.Fprintf(&b, "- %s: %s (%s at %s)\n", v.Source, cmp.Or(sourceTitles[v.Source], "docs"), v.Bundle, version)
+	}
+	return b.String()
+}
 
 // load loads the docs, once per process.
 func load() (*docs.Library, error) {
