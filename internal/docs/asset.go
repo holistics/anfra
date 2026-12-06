@@ -1,0 +1,101 @@
+package docs
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/gob"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+)
+
+// asset is what docs.gob.gz holds: the corpus, and its search index.
+type asset struct {
+	Corpus Corpus
+	Index  storedIndex
+}
+
+// WriteAsset indexes the corpus, and writes it with its index as the asset
+// that anfra reads: their gob encoding, gzipped. The same corpus always gives
+// the same bytes.
+func WriteAsset(w io.Writer, c Corpus) error {
+	zw, err := gzip.NewWriterLevel(w, gzip.BestCompression)
+	if err != nil {
+		return err
+	}
+	if err := gob.NewEncoder(zw).Encode(asset{Corpus: c, Index: newStoredIndex(c)}); err != nil {
+		return fmt.Errorf("encode the docs: %w", err)
+	}
+	return zw.Close()
+}
+
+// ReadAsset reads an asset that WriteAsset wrote.
+func ReadAsset(r io.Reader) (*Library, error) {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return nil, fmt.Errorf("decompress the docs: %w", err)
+	}
+	var a asset
+	if err := gob.NewDecoder(zr).Decode(&a); err != nil {
+		return nil, fmt.Errorf("decode the docs: %w", err)
+	}
+	return newLibrary(a), nil
+}
+
+// ErrUnavailable is Load's error when this anfra was built without its docs.
+var ErrUnavailable = errors.New("this anfra was built without its docs")
+
+// Load returns the docs that this anfra serves. It reads them once, and every
+// later call returns the same Library, which any number of goroutines may
+// search at once.
+func Load() (*Library, error) { return loadOnce() }
+
+var loadOnce = sync.OnceValues(func() (*Library, error) {
+	data, err := assetBytes()
+	if err != nil {
+		return nil, err
+	}
+	return ReadAsset(bytes.NewReader(data))
+})
+
+// Library is the docs that anfra serves, loaded to search and read. It's
+// never changed once loaded.
+type Library struct {
+	corpus Corpus
+	index  index
+	// chunks are every chunk of the corpus, in the order the index numbers them.
+	chunks []libraryChunk
+	// titles are each page's title, as foldedWords gives it, for the title boost.
+	titles []string
+}
+
+// libraryChunk is a chunk, with what search needs to know about it.
+type libraryChunk struct {
+	page  int // in corpus.Pages
+	chunk int // in its page's Chunks
+	id    string
+	// h3s are the chunk's own heading, if it's an h3, and the h3s inside it,
+	// as foldedWords gives them, for the h3 boost.
+	h3s []string
+}
+
+func newLibrary(a asset) *Library {
+	l := &Library{corpus: a.Corpus, index: a.Index.load()}
+	for i, p := range l.corpus.Pages {
+		l.titles = append(l.titles, foldedWords(p.Title))
+		for j, c := range p.Chunks {
+			lc := libraryChunk{page: i, chunk: j, id: p.ID + "#" + c.Anchor}
+			if c.Level == 3 {
+				lc.h3s = append(lc.h3s, foldedWords(c.Headings[len(c.Headings)-1]))
+			}
+			for _, h := range c.Subheadings {
+				if h.Level == 3 {
+					lc.h3s = append(lc.h3s, foldedWords(h.Text))
+				}
+			}
+			l.chunks = append(l.chunks, lc)
+		}
+	}
+	return l
+}
