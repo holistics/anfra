@@ -69,6 +69,7 @@ These are the operator's or the platform's to handle:
 
 - Who may reach `anfra serve`, once it is exposed beyond loopback.
 - Who may see which datasets and rows: anfra has one user. Per-viewer permissions are a platform's.
+- What a data source's login allows. SQL run through a login that can run commands on its database server, such as a Postgres superuser, can do so. anfra leaves least privilege and isolation to the user. Refusing such a login unless its data source accepts the danger is a proposal ([data source safety](data-source-safety.md)).
 - Data a Data App sends out through an image's URL, or to an origin a host or the repo allows (above).
 - The confidentiality of the machine and its files: anyone who can read the repo can read its credentials file.
 - What a Data App does with the data it is legitimately given. Its frame can still load from and send to the internet (that is how it loads its chart library from a CDN), so a malicious definition could send its query results elsewhere. The sandbox keeps it from anfra's API and from the page around it, not from the network: review a definition as you would any code you run.
