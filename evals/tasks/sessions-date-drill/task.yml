@@ -1,0 +1,8 @@
+needs: "anfra: a date drill of its own (anfra:/sdk/controls/date-drill)"
+prompt: |
+  Add a chart of website sessions over time to apps/ecommerce/overview.html: one line, the number
+  of sessions in each period. Give it a grain switch of its own, with day, week and month, that
+  opens on week and changes only this chart, not the revenue trend. Name its query sessionsTrend.
+checks:
+  - rows: { query: sessionsTrend, expect: expected.json }
+  - date_drill: { query: sessionsTrend, default: week, only: true }

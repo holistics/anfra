@@ -1,0 +1,7 @@
+needs: "amql: running_total (amql:/reference/aql/functions/time/running_total)"
+prompt: |
+  Add a chart of cumulative revenue by month to apps/ecommerce/overview.html: each month shows the
+  revenue of every order from the first one up to the end of that month. Name its query
+  runningRevenue.
+checks:
+  - rows: { query: runningRevenue, expect: expected.json }

@@ -1,0 +1,8 @@
+needs: "amql: the fan-out error, ERR-104 (amql:/reference/aql/error-reference#ERR-104)"
+# setup/ adds a units dimension to orders that reads order_items without
+# aggregating them, and a Units per order chart on it.
+prompt: |
+  The Units per order chart in apps/ecommerce/overview.html doesn't load. Fix it. An order's units
+  are the quantities of its lines added up.
+checks:
+  - rows: { query: unitsPerOrder, expect: expected.json }

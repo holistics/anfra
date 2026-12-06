@@ -1,0 +1,25 @@
+{
+  "aql": "explore { dimensions { category: products.category } measures { share: percent_of_total(revenue, \"column_total\") } sorts { category asc } }",
+  "fields": [
+    "category",
+    "share"
+  ],
+  "records": [
+    [
+      "Hardware",
+      "0.15120155407459998"
+    ],
+    [
+      "Parts",
+      "0.010645975288860838"
+    ],
+    [
+      "Services",
+      "0.45048803324913445"
+    ],
+    [
+      "Software",
+      "0.3876644373874048"
+    ]
+  ]
+}
