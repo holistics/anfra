@@ -7,8 +7,10 @@ the floors in SKILL.md.
 It holds the calls the example can't make for you: the layout for the kind of page, the form each
 block takes, which control fits, how numbers read. The look itself (tokens, type, controls, cards,
 tooltips, states) comes from the anfra UI kit that [example.html](example.html) loads, and
-[ui-kit.md](ui-kit.md) lists it, so keep its parts when you adapt the example instead of restyling
-them.
+[ui-kit.md](ui-kit.md) lists it, so keep its parts when you adapt the example instead of rebuilding
+them. A custom style on the kit changes their colors, chart palette and font through the kit's CSS
+variables, as ui-kit.md says, and nothing else. Below, "violet" means the palette's first color: in
+a custom style, the brand's color that replaces it.
 
 Everything below is a default with its reason. When the content needs something else, depart from it
 and say why in a comment. Only the floors and the "In every look" rules in SKILL.md are not yours to
@@ -80,7 +82,8 @@ What does the block answer?
   and follows dark mode.
 - **Violet first.** A chart with one series draws it in violet (`chartTheme().cat[0]`, from the kit), and several
   series take the palette in order from violet, because violet is what makes the page read as anfra.
-  A main chart in another color reads as another product.
+  A main chart in another color reads as another product. In a custom style, the palette's first color
+  takes violet's place, and the same rule holds.
 - A selection dims the other marks rather than recoloring them. Red and green never mean good and
   bad in a chart, and status colors never color a series.
 - A period still filling is labeled "to date" (the kit's `isPartial()`), or the trend ends at
@@ -107,13 +110,14 @@ Several picks ──────────────────────
 A date range ──────────────────────────────▶ presets; two date inputs only if the user asks
 ```
 
-For several picks from a long list (a country filter with 200 values), keep the one-line chip field
-and add a search input at the top of its menu that hides the options that don't match, because
-Basecoat's select has no search of its own and the combobox's chips wrap and grow the field. When
+For several picks (a country filter with 200 values), keep the one-line chip field with the search
+input at the top of its menu, which hides the options that don't match, because Basecoat's select has
+no search of its own and the combobox's chips wrap and grow the field. Keep the search input even for
+a short list: the kit's multi-select throws without it. When
 the list has a natural parent (country, then city), a parent filter can narrow it instead.
 
 Never use a native `<select>`. The browser draws it, so it reads as a second library beside
-Basecoat. Controls side by side share the example's 32px height and white surface. Basecoat's own
+Basecoat. Controls side by side share the example's 32px height and card surface. Basecoat's own
 default is 36px, so restyling one kind alone leaves a row that looks off without anyone knowing why.
 Every control has a visible label. "Clear selection" shows only while there is a selection.
 
