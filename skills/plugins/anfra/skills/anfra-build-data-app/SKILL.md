@@ -213,6 +213,11 @@ Run each query before it goes in the app, so a mistake surfaces here rather than
 anfra query --dataset <fqn> '<aql>'
 ```
 
+To test a query over some dates, put them where the app's control will: in the explore's
+`filters { }` or in `--input '{"filters":[{"field":"orders.ordered_at","operator":"between","values":["2026-07-01","2026-09-23"]}]}'`.
+A `relative_period` measure shifts those back a year, but not a `where(...)` inside the measure:
+written that way, last year's figure equals this year's, and a correct query looks broken.
+
 Check its headline number against a direct SQL query on the source, or a simple invariant (parts
 summing to the total). Trace each lineage target the same way, and check its `refers` path is the
 one you expect:
