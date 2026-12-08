@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- A Data App on anfra-ui-kit 0.3.0: its shared CSS and JS load from jsDelivr; https://github.com/holistics/anfra-ui-kit has the reference. -->
+<!-- A Data App on anfra-ui-kit 0.3.1: its shared CSS and JS load from jsDelivr; https://github.com/holistics/anfra-ui-kit has the reference. -->
 <!--
   Sample Sales Dashboard: the anfra skill's example app on the ecommerce Dataset. Leads with
   revenue, orders and average order value against the same dates a year earlier; then revenue over
@@ -10,19 +10,18 @@
   unbroken span of periods: the SDK sends a span as a date range, which relative_period shifts to
   last year, but periods with a gap as an expression it can't, which would empty last year. The SDK keeps one
   selection per app, so a pick in another widget replaces it. The source highlights its picks and is
-  not filtered by them; its Clear selection undoes them. A change to the grain, or to any control in
-  the filter panel, clears the selection. Under a selected period, the KPIs' and tables' last year
+  not filtered by them; its Clear selection undoes them. A change to any control in the filter panel
+  clears the selection; a change to the grain clears only the trend's picks. Under a selected period, the KPIs' and tables' last year
   is the same period a year earlier, and is flagged only where that period starts before the data.
   Periods end on the last day with data, not today, and start on the first of a month (12M: the
   12 calendar months to that day), so this year and last year cover the same dates. Custom picks
-  any start and end within the data's first and last day (date-range.js). Where last year's window
+  any start and end within the data's first and last day (createDateRange). Where last year's window
   starts before the data does, a KPI says so instead of showing a change.
   Below them, two tables of the same scope: revenue, orders and AOV by customer country, and
   revenue, units and orders by product, each with revenue's change against last year (a dash while
-  last year's window starts before the data does) and sortable figures (data-table.js).
-  Each widget has a trust badge and a "…" menu (widget-menu.js): Download CSV and PNG, View
-  underlying data and Inspect.
-  A sticky filter panel, as on Ecommerce Overview, holds the period and searchable lists of statuses
+  last year's window starts before the data does) and sortable figures (createDataTable).
+  Each widget has a trust badge (createTrustBadges).
+  A sticky filter panel (stickyFilterBar) holds the period and searchable lists of statuses
   beside it (orders.status, read from the data), regions and countries (customers.country); Reset
   filters puts the period back to 12M, empties the lists and clears a clicked region. The Country list offers the countries of the picked regions: a query
   of countries the Region filter is mapped onto (the SDK has no filter-to-filter link), and a picked
@@ -45,7 +44,7 @@
     integrity="sha384-rD2ZCuReXV7nIneJcn1lsTn6yOv87YARLQyUsemVAxrYYHdy5hcAW8XZEQxx87Dj" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"
     integrity="sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.0/anfra-ui.css"
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.1/anfra-ui.css"
     integrity="sha384-y2wlj4o4zJTU48BOI0TM8p09XGBCvN5oIE4+11sFo/PDlYuQJxshQNxs6XS1T59z" crossorigin="anonymous">
   <style>
     /* The page title and its description, a step up from the default (20px and 12px): the title leads the
@@ -229,14 +228,12 @@
             <p class="caption" id="trend-note" hidden></p>
           </div>
           <div class="card-tools">
-            <!-- Shown, like the download button, only while the pointer is over the card -->
-            <div class="segmented hover-tool" role="group" aria-label="Grain" data-anfra-control="grain">
+            <div class="segmented" role="group" aria-label="Grain" data-anfra-control="grain">
               <button type="button" data-grain="week" aria-pressed="false">Week</button>
               <button type="button" data-grain="month" aria-pressed="true">Month</button>
               <button type="button" data-grain="quarter" aria-pressed="false">Quarter</button>
             </div>
             <button class="btn clear-selection" data-variant="ghost" type="button" data-query="trend" hidden>Clear selection</button>
-            <div class="wm" data-anfra-render="skip" data-query="trend" data-block="trend" data-title="Revenue over time" data-measure="revenue" hidden></div>
           </div>
         </header>
         <section class="chart-body" id="trend-body">
@@ -250,7 +247,6 @@
           <div class="card-tools">
             <!-- Each source's Clear selection shows only while its picks filter the rest of the page -->
             <button class="btn clear-selection" data-variant="ghost" type="button" data-query="byRegion" hidden>Clear selection</button>
-            <div class="wm" data-anfra-render="skip" data-query="byRegion" data-block="by-region" data-title="Revenue by region" data-measure="revenue" hidden></div>
           </div>
         </header>
         <section class="chart-body" id="by-region-body">
@@ -270,7 +266,6 @@
           </div>
           <div class="card-tools">
             <button class="btn clear-selection" data-variant="ghost" type="button" data-query="byCountry" hidden>Clear selection</button>
-            <div class="wm" data-anfra-render="skip" data-query="byCountry" data-block="by-country" data-title="Revenue by country" data-measure="revenue" hidden></div>
           </div>
         </header>
         <section class="chart-body table-body" id="by-country-body">
@@ -286,7 +281,6 @@
           </div>
           <div class="card-tools">
             <button class="btn clear-selection" data-variant="ghost" type="button" data-query="byProduct" hidden>Clear selection</button>
-            <div class="wm" data-anfra-render="skip" data-query="byProduct" data-block="by-product" data-title="Revenue by product" data-measure="revenue" hidden></div>
           </div>
         </header>
         <section class="chart-body table-body" id="by-product-body">
@@ -297,8 +291,8 @@
     </section>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.0/anfra-ui.js"
-    integrity="sha384-+TcisAPoYiWOzsZEH9ak8CbWtF3P+Gk/pP0bQDS1aizdHG8TkuxA+SsxC/BvAAuT" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.1/anfra-ui.js"
+    integrity="sha384-CERRjYWetVe7MOot92KWvKToNKk5AuT/JXKsfvU/Xsvp5hcYxF8ta2jR4fl3bjGu" crossorigin="anonymous"></script>
   <script>
     // ---- SDK wiring ----
     // Queries answer from results cached up to 5 minutes ago; the host's Refresh reads them again.
@@ -326,7 +320,7 @@
     const iso = (d) => d.toISOString().slice(0, 10);
     const utc = (s) => new Date(`${String(s).slice(0, 10)}T00:00:00Z`);
     const shiftYears = (d, years) => new Date(Date.UTC(d.getUTCFullYear() + years, d.getUTCMonth(), d.getUTCDate()));
-    const longDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    const longDay = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
     let firstDay = null; // Date: the first day with data
     let lastDay = null;  // Date: the last day with data
 
@@ -403,22 +397,29 @@
     let trendLabels = []; // the trend's x-axis labels, for a click on one
     let declared = false;
 
+    // Until the dates are known every block shows a skeleton; if they can't be found, none does and
+    // the KPI row says why.
+    function bootSkeletons (on) {
+      const skeleton = () => (on ? [Object.assign(document.createElement('div'), { className: 'skeleton' })] : []);
+      ['kpi-revenue', 'kpi-orders', 'kpi-aov'].forEach((id) => document.getElementById(id).replaceChildren(...skeleton()));
+      ['trend-status', 'by-region-status', 'by-country-status', 'by-product-status'].forEach((id) => {
+        const el = document.getElementById(id);
+        el.replaceChildren(...skeleton());
+        el.classList.toggle('visible', on);
+      });
+    }
     function renderBoot () {
       if (declared) return; // the page's own render owns the blocks from here
       const status = document.getElementById('kpis-status');
-      status.replaceChildren();
-      status.classList.toggle('visible', extent.state === 'error');
-      if (extent.state === 'error') {
-        status.append(states.failure(extent, 'Couldn’t find the dates the data covers'));
-        return;
-      }
-      if (extent.state !== 'success') return;
-      const row = extent.result.rows[0] ?? {};
-      if (!row.last_day) {
-        status.append(states.message('No orders yet', 'The ecommerce data has no orders to show.'));
-        status.classList.add('visible');
-        return;
-      }
+      const row = extent.state === 'success' ? extent.result.rows[0] ?? {} : null;
+      const failed = extent.state === 'error'
+        ? states.failure(extent, 'Couldn’t find the dates the data covers')
+        : row && !row.last_day ? states.message('No orders yet', 'The ecommerce data has no orders to show.') : null;
+      status.replaceChildren(...(failed ? [failed] : []));
+      status.classList.toggle('visible', Boolean(failed));
+      bootSkeletons(!failed);
+      document.getElementById('scope').textContent = failed ? '' : 'Finding the last day with data…';
+      if (failed || !row) return;
       states.logFirstResult(extent);
       firstDay = utc(row.first_day);
       lastDay = utc(row.last_day);
@@ -426,15 +427,7 @@
       declarePage();
     }
     app.subscribe(renderBoot);
-    // Loading: skeletons in every block until the page's own queries take over.
-    ['kpi-revenue', 'kpi-orders', 'kpi-aov'].forEach((id) => {
-      document.getElementById(id).replaceChildren(Object.assign(document.createElement('div'), { className: 'skeleton' }));
-    });
-    ['trend-status', 'by-region-status', 'by-country-status', 'by-product-status'].forEach((id) => {
-      const el = document.getElementById(id);
-      el.replaceChildren(Object.assign(document.createElement('div'), { className: 'skeleton' }));
-      el.classList.add('visible');
-    });
+    renderBoot();
 
     function declarePage () {
       range = periodRange(currentKey);
@@ -551,14 +544,6 @@
       wireControls();
       declareTables();
 
-      // Every widget's "…" menu: Download CSV and PNG, View underlying data and Inspect; a right-click
-      // on a period, a bar or a row lists the records behind that one figure. Each is its query's, so
-      // it follows the filters.
-      createWidgetMenus({ appTitle: APP_TITLE, queries: { kpis, trend, byRegion, byCountry, byProduct } });
-      menuOnChart(trendChart, trend, 'revenue');
-      menuOnChart(byRegionChart, byRegion, 'revenue');
-      menuOnTable('by-country', byCountry, 'revenue');
-      menuOnTable('by-product', byProduct, 'revenue');
       const m = (key, label, extra) => ({ key, label, ...extra });
       trustBadges = createTrustBadges({
         app,
@@ -726,8 +711,12 @@
       const from = dayLabel.format(range.start);
       const to = dayLabel.format(range.end);
       const cut = rows.map((row, i) => ({ first: i === 0 && startsEarly(row), last: i === rows.length - 1 && endsEarly(row) }));
+      // Week labels carry no year: over a custom period of 5 years or more two weeks can share one,
+      // and a click on it must find its own week, so then each week names its year.
+      const base = rows.map((row) => periodLabel(row.period, currentGrain));
+      const withYear = new Set(base).size < base.length;
       const titles = rows.map((row, i) => {
-        const label = periodLabel(row.period, currentGrain);
+        const label = withYear ? `${base[i]}, ${String(row.period).slice(0, 4)}` : base[i];
         const { first, last } = cut[i];
         if (first && last) return `${label}, ${from} – ${to}`;
         if (first) return `${label}, from ${from}`;
@@ -923,6 +912,7 @@
 
     // ---- Controls ----
     function wireControls () {
+      stickyFilterBar('filters');
       // The Country list draws its options from countryOptions: mark it so the Inspect panel finds the query.
       document.getElementById('country-listbox').dataset.anfraQuery = 'countryOptions';
       LISTS.forEach((list) => {

@@ -35,17 +35,20 @@ one in your `<style>`. `onThemeChange(fn)`: call `fn` (re-render charts) when th
   table: `.chart-body.table-body` > `.table-wrap > table#X`.
 - Filters: `.filter-sentinel` + `section.filter-bar#id` > controls, `.filter-end` > last control + `.filter-actions` (Reset button).
 - Widget tools: `.wm[data-query data-block data-title data-measure hidden]` in `.card-tools` (the "…" menu);
-  `.clear-selection` button; `.hover-tool`; `span.info-term` around a title (info popover, trust badge).
+  `.clear-selection` button; `.hover-tool` (shown only on hover: for the "…" menu, not a control a reader needs); `span.info-term` around a title (info popover, trust badge).
 
 ## JS
 Query names are your `app.createQuery` names; `app` is `Anfra.createApp(...)`.
 
 - `createStates(app)` → `{ message(title, detail?), failure(query, title), renderStatus(query, bodyId, statusId, emptyText, errorTitle), logFirstResult(query) }`
 - `renderKpis(query, states, statusId, errorTitle, [{ id, value: row=>v, previous: row=>v, format: v=>text, goodWhen: 'up'|'down'|null, against?, note?: ()=>text }])`
-- `delta(current, previous, against?)` → `{ value, direction }` or `{ note }`; `arrows`
-- Formatters (en-US, USD; edit for another locale): `money`, `moneyShort`, `count`, `change` (Intl.NumberFormat), `minus(text)`,
-  `periodLabel(iso, 'week'|'month'|'quarter')`, `isPartial(iso, grain, latestIso)`
-- Charts: `chartTheme()` → `{ text, grid, context, cat[8], tooltip }`; `tooltipStyle(theme)`; `tooltipHtml(title, [{ name, color, value }], hint?)`;
+- `delta(current, previous, against = 'last year')` → `{ value: '+12.3%' | '−4.0%', direction: 'up'|'down' }`, or `{ note }` when there's
+  nothing to show ("No figure for last year", "No change vs last year"); `arrows` maps a direction to ↑ ↓
+- Formatters (en-US, USD; edit for another locale), each an `Intl` formatter to call `.format(v)` on: `money` ($1,234), `moneyShort` ($1.2K),
+  `count` (1,234), `change` (+12.3%, a ratio in), `monthLabel` (Oct 2026), `dayLabel` (Oct 6, no year); `minus(text)` puts a true minus sign.
+  `periodLabel(iso, 'week'|'month'|'quarter')` → "Week of Oct 6" (no year), "Oct 2026", "Q4 2026"; `isPartial(iso, grain, latestIso)`.
+  Full dates read "Oct 19, 2026": `new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })`
+- Charts: `CHART_FONT` (the page's font, for ECharts' `textStyle.fontFamily`); `chartTheme()` → `{ text, grid, context, cat[8], tooltip }`; `tooltipStyle(theme)`; `tooltipHtml(title, [{ name, color, value }], hint?)`;
   `axisStyle(theme)`; `separateEndLabels(chart, gap?)` after `setOption`; `resizeWithWindow(...charts)`
 - `wireSegmented(selector, onPick(button))`: presses the clicked button, then `onPick`.
 - `createMultiSelect({ id, plural, loadOptions?: () => Promise<values>, format?, onChange(values) })` → `{ values, clear(), setOptions(values), fail(err) }`
@@ -54,7 +57,7 @@ Query names are your `app.createQuery` names; `app` is `Anfra.createApp(...)`.
 - `stickyFilterBar(id)`; `resetFiltersButton(app, id, isChanged: () => bool, reset: () => void)`
 - `createDataTable({ app, query, table, label, sort?, select?: { fields }, columns: [{ key, label, num?, sortable?, bar?, className?, value: row=>text|Node, sub?, title?, info?, narrow? }] })`
   → `{ render() }` (call in your render); `changeCell(current, previous, { goodWhen?, against?, note? })` for a change pill.
-- `createWidgetMenus({ appTitle, queries: { name: query } })` mounts every `.wm` (Download CSV/PNG, View underlying data, Inspect);
+- Only when the design asks for downloads: `createWidgetMenus({ appTitle, queries: { name: query } })` mounts every `.wm` (Download CSV/PNG, View underlying data, Inspect);
   `menuOnChart(chart, query, measure)`, `menuOnTable(tableId, query, measure)` for a right-click on one figure; `appToast(text, isError?)`.
 - `createLeaderboard({ app, query, mount: 'X', label, key, none?, value, format, fullFormat?, change?: row=>Node, select? = true })` → `{ render() }`:
   one bar row per `row[key]`, sized by `row[value]`; with `select`, a click cross-filters the page.
