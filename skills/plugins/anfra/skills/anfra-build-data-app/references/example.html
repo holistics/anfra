@@ -20,7 +20,9 @@
   Below them, two tables of the same scope: revenue, orders and AOV by customer country, and
   revenue, units and orders by product, each with revenue's change against last year (a dash while
   last year's window starts before the data does) and sortable figures (createDataTable).
-  Each widget has a trust badge (createTrustBadges).
+  Each widget has the widget tools: an info popover on its title (createInfoPopovers), a trust badge
+  (createTrustBadges) and a "…" menu (createWidgetMenus): Download CSV and PNG, View underlying data
+  and Inspect.
   A sticky filter panel (stickyFilterBar) holds the period and searchable lists of statuses
   beside it (orders.status, read from the data), regions and countries (customers.country); Reset
   filters puts the period back to 12M, empties the lists and clears a clicked region. The Country list offers the countries of the picked regions: a query
@@ -234,6 +236,7 @@
               <button type="button" data-grain="quarter" aria-pressed="false">Quarter</button>
             </div>
             <button class="btn clear-selection" data-variant="ghost" type="button" data-query="trend" hidden>Clear selection</button>
+            <div class="wm" data-anfra-render="skip" data-query="trend" data-block="trend" data-title="Revenue over time" data-measure="revenue" hidden></div>
           </div>
         </header>
         <section class="chart-body" id="trend-body">
@@ -247,6 +250,7 @@
           <div class="card-tools">
             <!-- Each source's Clear selection shows only while its picks filter the rest of the page -->
             <button class="btn clear-selection" data-variant="ghost" type="button" data-query="byRegion" hidden>Clear selection</button>
+            <div class="wm" data-anfra-render="skip" data-query="byRegion" data-block="by-region" data-title="Revenue by region" data-measure="revenue" hidden></div>
           </div>
         </header>
         <section class="chart-body" id="by-region-body">
@@ -266,6 +270,7 @@
           </div>
           <div class="card-tools">
             <button class="btn clear-selection" data-variant="ghost" type="button" data-query="byCountry" hidden>Clear selection</button>
+            <div class="wm" data-anfra-render="skip" data-query="byCountry" data-block="by-country" data-title="Revenue by country" data-measure="revenue" hidden></div>
           </div>
         </header>
         <section class="chart-body table-body" id="by-country-body">
@@ -281,6 +286,7 @@
           </div>
           <div class="card-tools">
             <button class="btn clear-selection" data-variant="ghost" type="button" data-query="byProduct" hidden>Clear selection</button>
+            <div class="wm" data-anfra-render="skip" data-query="byProduct" data-block="by-product" data-title="Revenue by product" data-measure="revenue" hidden></div>
           </div>
         </header>
         <section class="chart-body table-body" id="by-product-body">
@@ -544,6 +550,14 @@
       wireControls();
       declareTables();
 
+      // Every widget's "…" menu: Download CSV and PNG, View underlying data and Inspect; a right-click
+      // on a period, a bar or a row lists the records behind that one figure. Each is its query's, so
+      // it follows the filters.
+      createWidgetMenus({ appTitle: APP_TITLE, queries: { kpis, trend, byRegion, byCountry, byProduct } });
+      menuOnChart(trendChart, trend, 'revenue');
+      menuOnChart(byRegionChart, byRegion, 'revenue');
+      menuOnTable('by-country', byCountry, 'revenue');
+      menuOnTable('by-product', byProduct, 'revenue');
       const m = (key, label, extra) => ({ key, label, ...extra });
       trustBadges = createTrustBadges({
         app,

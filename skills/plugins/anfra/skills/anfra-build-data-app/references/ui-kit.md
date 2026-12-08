@@ -36,7 +36,7 @@ one in your `<style>`. `onThemeChange(fn)`: call `fn` (re-render charts) when th
 - Filters: `.filter-sentinel` + `section.filter-bar#id` > controls, `.filter-end` > last control + `.filter-actions` (Reset button).
 - Widget tools, on every KPI, chart and table block in the default look (see SKILL.md's "Widget tools"):
   `.wm[data-query data-block data-title data-measure hidden]` in `.card-tools` (the "…" menu);
-  `span.info-term` around a title (info popover, trust badge). Also: `.clear-selection` button; `.hover-tool`.
+  `span.info-term` around a title (info popover, trust badge). Also: `.clear-selection` button; `.hover-tool` (shown only on hover, so never on a control a reader needs).
 
 ## JS
 Query names are your `app.createQuery` names; `app` is `Anfra.createApp(...)`.
