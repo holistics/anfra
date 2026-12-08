@@ -1,17 +1,41 @@
 <!doctype html>
+<!-- A Data App on anfra-ui-kit 0.3.1: its shared CSS and JS load from jsDelivr; https://github.com/holistics/anfra-ui-kit has the reference. -->
 <!--
-  A complete Data App in the default look. Dataset `ecommerce` and its fields are placeholders:
-  replace them with names from `anfra show`, and the formatters' locale and currency with the
-  dataset's. The design layer (links, <style>, markup,
-  chartTheme(), formatters) and the SDK wiring (the last <script>) change independently.
+  Sample Sales Dashboard: the anfra skill's example app on the ecommerce Dataset. Leads with
+  revenue, orders and average order value against the same dates a year earlier; then revenue over
+  time (week, month or quarter) beside revenue by region. Region is markets.region; the date is
+  orders.ordered_at (the order's local date).
+  Four widgets cross-filter the rest of the page (mapCrossFilter): a period of the trend, a region's
+  bar, a country's row and a product's row, several at once within one widget. The trend picks one
+  unbroken span of periods: the SDK sends a span as a date range, which relative_period shifts to
+  last year, but periods with a gap as an expression it can't, which would empty last year. The SDK keeps one
+  selection per app, so a pick in another widget replaces it. The source highlights its picks and is
+  not filtered by them; its Clear selection undoes them. A change to any control in the filter panel
+  clears the selection; a change to the grain clears only the trend's picks. Under a selected period, the KPIs' and tables' last year
+  is the same period a year earlier, and is flagged only where that period starts before the data.
+  Periods end on the last day with data, not today, and start on the first of a month (12M: the
+  12 calendar months to that day), so this year and last year cover the same dates. Custom picks
+  any start and end within the data's first and last day (createDateRange). Where last year's window
+  starts before the data does, a KPI says so instead of showing a change.
+  Below them, two tables of the same scope: revenue, orders and AOV by customer country, and
+  revenue, units and orders by product, each with revenue's change against last year (a dash while
+  last year's window starts before the data does) and sortable figures (createDataTable).
+  Each widget has a trust badge (createTrustBadges).
+  A sticky filter panel (stickyFilterBar) holds the period and searchable lists of statuses
+  beside it (orders.status, read from the data), regions and countries (customers.country); Reset
+  filters puts the period back to 12M, empties the lists and clears a clicked region. The Country list offers the countries of the picked regions: a query
+  of countries the Region filter is mapped onto (the SDK has no filter-to-filter link), and a picked
+  country outside the new regions is dropped. A clicked region bar leaves the list as it is, since
+  picking a country clears the bar.
 -->
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sales</title>
+  <title>Sample Sales Dashboard</title>
+  <meta name="description" content="Revenue, orders and average order value against last year, with revenue over time, by region, by country and by product. Filter by period, region, country and status, or click a region to filter the page.">
   <meta name="color-scheme" content="light dark">
-  <script>document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);</script>
+  <!-- Pinned CDN libraries, each with its hash: Inter, Basecoat (CSS and its component script) and ECharts. -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/index.css"
     integrity="sha384-ZTIcl2CmY0wyM9ANOhomBco7rEUIlWztf6lGcLKCocKUrIgGCsfisuZyE+hadW8K" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/basecoat-css@1.0.2/dist/basecoat.cdn.min.css"
@@ -20,281 +44,177 @@
     integrity="sha384-rD2ZCuReXV7nIneJcn1lsTn6yOv87YARLQyUsemVAxrYYHdy5hcAW8XZEQxx87Dj" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"
     integrity="sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.1/anfra-ui.css"
+    integrity="sha384-y2wlj4o4zJTU48BOI0TM8p09XGBCvN5oIE4+11sFo/PDlYuQJxshQNxs6XS1T59z" crossorigin="anonymous">
   <style>
-    /* anfra's tokens on Basecoat's variables; dark is derived from light. */
-    :root {
-      --background: oklch(0.955 0.007 88.6);          /* paper: the page */
-      --foreground: oklch(0.201 0.022 301.1);         /* ink */
-      --card: oklch(1 0 0);                           /* white: panels */
-      --card-foreground: oklch(0.201 0.022 301.1);
-      --popover: oklch(1 0 0);
-      --popover-foreground: oklch(0.201 0.022 301.1);
-      --primary: oklch(0.565 0.194 300.3);            /* the one violet */
-      --primary-foreground: oklch(1 0 0);
-      --secondary: oklch(0.973 0.005 95.1);           /* sunken paper */
-      --secondary-foreground: oklch(0.392 0.021 304.3);
-      --muted: oklch(0.973 0.005 95.1);
-      --muted-foreground: oklch(0.485 0.022 306.3);   /* muted ink: captions, axis labels */
-      --accent: oklch(0.946 0.027 304.8);             /* violet wash: hover, selected */
-      --accent-foreground: oklch(0.201 0.022 301.1);
-      --border: oklch(0.201 0.022 301.1 / 0.12);
-      --input: oklch(0.201 0.022 301.1 / 0.22);
-      --ring: oklch(0.565 0.194 300.3);
-      --radius: 0.625rem;
-      --weak: oklch(0.392 0.021 304.3);               /* weak ink: secondary text */
-      --success-text: oklch(0.479 0.1 151.8);
-      --success-container: oklch(0.972 0.021 152.2);
-      --error-text: oklch(0.501 0.17 27.2);
-      --error-container: oklch(0.971 0.014 22.8);
-      --sunken: oklch(0.935 0.008 88.6);              /* segmented control track */
-      /* Depth instead of borders: e1 rests (cards, controls), e2 floats (menus, popovers). */
-      --shadow-e1: 0 0 0 1px oklch(0.201 0.022 301.1 / 0.08), 0 1px 3px oklch(0.201 0.022 301.1 / 0.05),
-                   0 4px 10px -4px oklch(0.201 0.022 301.1 / 0.05);
-      --shadow-e2: 0 0 0 1px oklch(0.201 0.022 301.1 / 0.1), 0 2px 4px oklch(0.201 0.022 301.1 / 0.06),
-                   0 12px 24px -6px oklch(0.201 0.022 301.1 / 0.14);
-      --hairline: 1px;                                /* dividers and table rules */
-      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-      /* Chart colors are hex: ECharts can't parse oklch. Violet first; -strong twins for lines
-         where a slot is under 3:1; context gray for the series that isn't the message. */
-      --chart-text: #6b6570;
-      --chart-grid: #ebe8e4;
-      --chart-cat-1: #7c4dce; --chart-cat-2: #1f9aa6; --chart-cat-3: #d9972b; --chart-cat-4: #d4527a;
-      --chart-cat-5: #3d7bd9; --chart-cat-6: #3f9d6b; --chart-cat-7: #dd7a3c; --chart-cat-8: #7d7785;
-      --chart-cat-3-strong: #b97e2f; --chart-cat-7-strong: #c4682f;
-      --chart-context: #8f8994;                      /* 3.4:1 on white: a mark still meets 3:1 */
-      --chart-tooltip-bg: #ffffff; --chart-tooltip-text: #18141f; --chart-tooltip-border: #e3e3e4;
-    }
-    .dark {
-      --background: oklch(0.17 0.015 301);
-      --foreground: oklch(0.961 0.007 304.2);
-      --card: oklch(0.215 0.017 301);
-      --card-foreground: oklch(0.961 0.007 304.2);
-      --popover: oklch(0.245 0.018 301);
-      --popover-foreground: oklch(0.961 0.007 304.2);
-      --primary: oklch(0.7 0.16 300);
-      --primary-foreground: oklch(0.17 0.015 301);
-      --secondary: oklch(0.26 0.018 301);
-      --secondary-foreground: oklch(0.86 0.01 304);
-      --muted: oklch(0.26 0.018 301);
-      --muted-foreground: oklch(0.72 0.02 304);
-      --accent: oklch(0.32 0.05 301);
-      --accent-foreground: oklch(0.961 0.007 304.2);
-      --border: oklch(1 0 0 / 0.1);
-      --input: oklch(1 0 0 / 0.16);
-      --ring: oklch(0.7 0.16 300);
-      --weak: oklch(0.86 0.01 304);
-      --success-text: oklch(0.78 0.12 152);
-      --success-container: oklch(0.3 0.05 152);
-      --error-text: oklch(0.75 0.14 27);
-      --error-container: oklch(0.3 0.06 27);
-      --sunken: oklch(0.13 0.012 301);
-      /* Shadows don't show on dark: each depth is one white ring. */
-      --shadow-e1: 0 0 0 1px oklch(1 0 0 / 0.09);
-      --shadow-e2: 0 0 0 1px oklch(1 0 0 / 0.14);
-      --chart-text: #a8a2ae;
-      --chart-grid: #2f2b34;
-      --chart-cat-1: #a98af0; --chart-cat-2: #4cc3cf; --chart-cat-3: #f0b252; --chart-cat-4: #f07ea0;
-      --chart-cat-5: #7aa8f2; --chart-cat-6: #6cc496; --chart-cat-7: #f59a63; --chart-cat-8: #a39dab;
-      --chart-cat-3-strong: #f0b252; --chart-cat-7-strong: #f59a63;
-      --chart-context: #7a7480;
-      --chart-tooltip-bg: #221f28; --chart-tooltip-text: #f3f1f6; --chart-tooltip-border: #413e46;
-    }
-
-    html, body { background: var(--background); }
-    html { font-synthesis: none; } /* Inter is loaded upright only: never fake an italic */
-    body {
-      font: 14px/20px "Inter Variable", Inter, system-ui, sans-serif;
-      color: var(--foreground);
-      margin: 0;
-      -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
-    }
-    b, strong { font-weight: 600; }
-    .page { max-width: 1280px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
-    h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
-    .caption { font-size: 12px; line-height: 16px; color: var(--muted-foreground); margin: 0; }
-    .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-    /* Every control is 32px, set on every kind together: Basecoat's default is 36px. */
-    .btn, .input, .combobox > input[role="combobox"], .select > button { height: 32px; border-radius: 10px; }
-    .input, .combobox > input[role="combobox"], .select > button, .btn[data-variant="outline"] {
-      background-color: var(--card); border-color: transparent; box-shadow: var(--shadow-e1);
-    }
-    @media (hover: hover) and (pointer: fine) {
-      :is(.select > button, .btn[data-variant="outline"]):hover { background-color: var(--muted); }
-    }
-
-    :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; --tw-ring-shadow: 0 0 #0000; }
-
-    .btn, .select > button, .segmented button, .chip-remove, .chip-more {
-      transition-property: color, background-color, border-color, box-shadow;
-      transition-duration: 160ms;
-      transition-timing-function: var(--ease-out);
-    }
-    :is(.btn, .select > button):active { translate: none; } /* Basecoat nudges .btn 1px on press */
-    [data-popover] { transition-property: opacity, scale, visibility; transition-duration: 150ms;
-                     transition-timing-function: var(--ease-out); transform-origin: top; }
-    [data-popover][aria-hidden="true"] { scale: 0.97; translate: none; }
-    .segmented, .control-label, .chips, .card > header button { user-select: none; }
-    /* A multi-select stays one 32px line: the chips that fit, then "+N". The chips sit over the
-       field, not in its button (a button can't hold buttons). */
-    .multi-select { position: relative; width: 240px; }
-    .multi-select > .select { width: 100%; } /* Basecoat sizes the select to its text */
-    .select > button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-    .multi-select[data-picked] .select-value { color: transparent; } /* still read by screen readers */
-    .chips { position: absolute; inset: 0 32px 0 5px; display: flex; align-items: center; gap: 4px; overflow: hidden; pointer-events: none; }
-    .chip, .chip-more { flex: none; height: 22px; border-radius: 6px; background: var(--muted);
-                        font: 500 12px/22px "Inter Variable", Inter, system-ui, sans-serif; color: var(--foreground); }
-    .chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 0 2px 0 6px; box-sizing: border-box; }
-    .chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .chip-remove, .chip-more { pointer-events: auto; border: 0; cursor: pointer; }
-    .chip-remove { position: relative; flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0;
-                   border-radius: 4px; background: transparent; color: var(--muted-foreground); }
-    .chip-remove::before { content: ""; position: absolute; inset: -4px; } /* a 26px hit area around the 18px mark */
-    .chip-more { padding: 0 6px; color: var(--weak); }
-    @media (hover: hover) and (pointer: fine) {
-      .chip-remove:hover { background: var(--accent); color: var(--foreground); }
-      .chip-more:hover { color: var(--foreground); }
-    }
-    .chip-remove:focus-visible, .chip-more:focus-visible { outline-offset: 1px; } /* inside the clipped chip row */
-    .picks-panel { position: absolute; top: calc(100% + 4px); right: 0; z-index: 50; width: 240px; box-sizing: border-box;
-                   display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; border-radius: 10px; background: var(--popover);
-                   box-shadow: var(--shadow-e2); }
-    .picks-panel[hidden] { display: none; }
-
-    .page-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
-                   gap: 16px 24px; }
-    .title-block { display: grid; gap: 4px; }
-    .page-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
-    .control { position: relative; display: grid; gap: 8px; }
-    .control-label { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground); }
-
-    .segmented { display: inline-flex; gap: 2px; padding: 2px; height: 32px; box-sizing: border-box;
-                 border-radius: 10px; background: var(--sunken); }
-    .segmented button { height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent;
-                        font: inherit; font-weight: 500; color: var(--weak); cursor: pointer; }
-    .segmented button[aria-pressed="true"] { background: var(--card); color: var(--foreground);
-                                             box-shadow: var(--shadow-e1); }
-    @media (hover: hover) and (pointer: fine) { .segmented button[aria-pressed="false"]:hover { color: var(--foreground); } }
-
-    @media (min-resolution: 2dppx) { :root { --hairline: 0.5px; } }
-
-    .card { border-radius: 14px; box-shadow: var(--shadow-e1); position: relative; }
-    [data-popover] { border-radius: 10px; box-shadow: var(--shadow-e2); }
-    /* The title's line box is trimmed to its capitals, so the space above them matches the
-       16px side padding. */
-    .card > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .card > header h2 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 0;
-                        text-box: trim-both cap alphabetic; }
-    /* When one header in a row holds a control, every header takes its 32px: titles share a line. */
-    .row:has(> .card > header :is(.segmented, .select, .btn:not([hidden]))) > .card > header { min-height: 32px; }
-
-    .row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-    /* Spans work only inside a .row: a `span 12` straight in the one-column page adds 11 columns
-       and lines every section up side by side. */
-    .row > .span-3 { grid-column: span 3; }
-    .row > .span-4 { grid-column: span 4; }
-    .row > .span-6 { grid-column: span 6; }
-    .row > .span-8 { grid-column: span 8; }
-    .row > .span-9 { grid-column: span 9; }
-    .row > .span-12 { grid-column: span 12; }
-
-    .kpi { display: grid; gap: 4px; padding: 16px; min-height: 96px; box-sizing: border-box; align-content: start; }
-    .kpi-label { font-weight: 500; color: var(--weak); text-box: trim-start cap alphabetic; } /* optical top inset */
-    .kpi-value { font-size: 20px; line-height: 28px; font-weight: 600; }
-    .kpi-delta { display: flex; min-height: 20px; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
-    .delta-pill { display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 6px; border-radius: 9999px;
-                  font-weight: 500; background: var(--muted); color: var(--weak); }
-    .delta-pill[data-tone="good"] { background: var(--success-container); color: var(--success-text); }
-    .delta-pill[data-tone="bad"] { background: var(--error-container); color: var(--error-text); }
-    /* Basecoat paints .skeleton near-white on a white card: use the sunken tone so loading shows. */
-    .card .skeleton { background-color: var(--sunken); }
-    .kpi .skeleton { height: 28px; width: 60%; border-radius: 6px; }
-    .kpis { position: relative; }
-    .kpis > .status { border-radius: 14px; box-shadow: var(--shadow-e1); }
-
-    .chart-body { position: relative; }
-    .chart, .kpi { transition: opacity 160ms var(--ease-out); }
-    .chart { height: 320px; }
-    /* Dim only a wait the reader would notice: after 150ms, undim at once. */
-    .chart-body.is-updating .chart, .kpi.is-updating { opacity: 0.6; transition-delay: 150ms; }
-    .status { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-              background: var(--card); padding: 0 16px; }
-    .status.visible { display: flex; }
-    .status .skeleton { width: 100%; height: 100%; border-radius: 10px; }
-    .status .message { max-width: 40ch; text-align: center; display: grid; gap: 4px; }
-    .status .message .caption { overflow-wrap: anywhere; }
-
-    .tt { display: grid; gap: 4px; min-width: 160px; }
-    .tt-title { font-weight: 500; }
-    .tt-row { display: grid; grid-template-columns: 8px 1fr auto; align-items: center; gap: 8px; }
-    .tt-swatch { width: 8px; height: 8px; border-radius: 2px; }
-    .tt-value { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
-    .tt-hint { color: var(--muted-foreground); }    @media (max-width: 900px) { .row.charts > * { grid-column: span 12; } }
-    @media (max-width: 720px) { .row.kpis > * { grid-column: span 6; } }
-    @media (prefers-reduced-motion: reduce) {
-      .skeleton { animation: none; } /* a still skeleton still holds the shape */
-      [data-popover][aria-hidden="true"] { scale: none; }
-    }
+    /* The page title and its description, a step up from the default (20px and 12px): the title leads the
+       KPI figures, the description reads at the controls' 14px. Smaller on a phone. */
+    .page-header h1 { font-size: 28px; line-height: 36px; letter-spacing: -0.02em; }
+    .page-header #scope { font-size: 14px; line-height: 20px; }
+    .page-header .title-block { gap: 6px; }
+    @media (max-width: 600px) { .page-header h1 { font-size: 24px; line-height: 32px; } }
   </style>
 </head>
 <body>
-  <main class="page" data-anfra-container="page" data-anfra-label="Sales">
+  <main class="page" data-anfra-container="page" data-anfra-label="Sample Sales Dashboard">
     <header class="page-header" data-anfra-container="header" data-anfra-label="Header">
       <div class="title-block">
-        <h1>Sales</h1>
-        <p class="caption" id="scope" aria-live="polite">Last 12 months, all regions, compared with the same dates a year earlier</p>
+        <h1>Sample Sales Dashboard</h1>
+        <p class="caption" id="scope" aria-live="polite">Finding the last day with data…</p>
       </div>
-      <div class="page-controls">
-        <div class="control" data-anfra-block="period-picker" data-anfra-label="Period" data-anfra-control="period">
-          <span class="control-label" id="period-label">Period</span>
-          <div class="segmented" role="group" aria-labelledby="period-label">
-            <button type="button" data-period="last 3 months" data-label="Last 3 months" aria-pressed="false">3M</button>
-            <button type="button" data-period="last 12 months" data-label="Last 12 months" aria-pressed="true">12M</button>
-            <!-- "year to date" stops today; "this year" would run to Dec 31 and compare with all of last year -->
-            <button type="button" data-period="year to date" data-label="Year to date" aria-pressed="false">YTD</button>
-          </div>
+    </header>
+
+    <!-- The filter panel: every page-wide filter, each list searchable, and Reset filters -->
+    <div class="filter-sentinel" aria-hidden="true" data-anfra-render="skip"></div>
+    <section class="filter-bar" id="filters" data-anfra-container="filters" data-anfra-label="Filters">
+      <div class="control" data-anfra-block="period-picker" data-anfra-label="Period" data-anfra-control="period">
+        <span class="control-label" id="period-label">Period</span>
+        <div class="segmented" role="group" aria-labelledby="period-label">
+          <button type="button" data-period="3m" data-label="Last 3 months" aria-pressed="false">3M</button>
+          <button type="button" data-period="12m" data-label="Last 12 months" aria-pressed="true">12M</button>
+          <button type="button" data-period="ytd" data-label="Year to date" aria-pressed="false">YTD</button>
+          <!-- Opens a panel of From and To dates (date-range.js); pressed once a range is applied -->
+          <button type="button" id="period-custom" data-period="custom" data-label="Custom period" aria-pressed="false">Custom</button>
         </div>
-        <div class="control" data-anfra-block="region-picker" data-anfra-label="Region" data-anfra-control="region">
-          <span class="control-label" id="region-label">Region</span>
-          <!-- Basecoat select, multiple, with a row of removable chips over its field, so the field
-               stays 32px however many regions are picked. Options are added once loadOptions()
-               resolves. -->
+      </div>
+      <!-- Statuses, read from the data, in the same searchable list as Region and Country -->
+      <div class="control" data-anfra-block="status-picker" data-anfra-label="Status" data-anfra-control="status">
+        <span class="control-label" id="status-label">Status</span>
+        <!-- Basecoat select, multiple, with a row of removable chips over its field, so the field stays
+             32px however many are picked. Options are added by createMultiSelect() once they load. -->
+        <div class="multi-select">
+          <div id="status-select" class="select" data-placeholder="All statuses">
+            <button type="button" id="status-trigger" aria-haspopup="listbox" aria-expanded="false"
+                    aria-controls="status-listbox" aria-labelledby="status-label status-trigger">
+              <span class="select-value">All statuses</span>
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="status-popover" data-popover aria-hidden="true">
+              <!-- Typing narrows the list; Basecoat hides an option marked aria-hidden and shows data-empty
+                   when none is left. -->
+              <header class="ms-search">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input type="search" id="status-search" placeholder="Search statuses" aria-label="Search statuses"
+                       aria-controls="status-listbox" autocomplete="off" spellcheck="false">
+              </header>
+              <div role="listbox" id="status-listbox" aria-orientation="vertical" aria-multiselectable="true"
+                   aria-labelledby="status-label" data-empty="No statuses match"></div>
+            </div>
+            <input type="hidden" name="status" value="[]">
+          </div>
+          <div id="status-chips" class="chips"></div>
+        </div>
+        <!-- Every pick, opened from the "+N" button; the rest of the field opens the menu -->
+        <div id="status-picks" class="picks-panel" role="group" aria-label="Picked statuses" hidden></div>
+      </div>
+      <div class="control" data-anfra-block="region-picker" data-anfra-label="Region" data-anfra-control="region">
+        <span class="control-label" id="region-label">Region</span>
+        <!-- Basecoat select, multiple, with a row of removable chips over its field, so the field stays
+             32px however many are picked. Options are added by createMultiSelect() once they load. -->
+        <div class="multi-select">
+          <div id="region-select" class="select" data-placeholder="All regions">
+            <button type="button" id="region-trigger" aria-haspopup="listbox" aria-expanded="false"
+                    aria-controls="region-listbox" aria-labelledby="region-label region-trigger">
+              <span class="select-value">All regions</span>
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="region-popover" data-popover aria-hidden="true">
+              <!-- Typing narrows the list; Basecoat hides an option marked aria-hidden and shows data-empty
+                   when none is left. -->
+              <header class="ms-search">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input type="search" id="region-search" placeholder="Search regions" aria-label="Search regions"
+                       aria-controls="region-listbox" autocomplete="off" spellcheck="false">
+              </header>
+              <div role="listbox" id="region-listbox" aria-orientation="vertical" aria-multiselectable="true"
+                   aria-labelledby="region-label" data-empty="No regions match"></div>
+            </div>
+            <input type="hidden" name="region" value="[]">
+          </div>
+          <div id="region-chips" class="chips"></div>
+        </div>
+        <!-- Every pick, opened from the "+N" button; the rest of the field opens the menu -->
+        <div id="region-picks" class="picks-panel" role="group" aria-label="Picked regions" hidden></div>
+      </div>
+      <!-- The last control and Reset filters wrap together: Reset never takes a row of its own -->
+      <div class="filter-end">
+        <div class="control" data-anfra-block="country-picker" data-anfra-label="Country" data-anfra-control="country">
+          <span class="control-label" id="country-label">Country</span>
+          <!-- Basecoat select, multiple, with a row of removable chips over its field, so the field stays
+               32px however many are picked. Options are added by createMultiSelect() once they load. -->
           <div class="multi-select">
-            <div id="region-select" class="select" data-placeholder="All regions">
-              <button type="button" id="region-trigger" aria-haspopup="listbox" aria-expanded="false"
-                      aria-controls="region-listbox" aria-labelledby="region-label region-trigger">
-                <span class="select-value">All regions</span>
+            <div id="country-select" class="select" data-placeholder="All countries">
+              <button type="button" id="country-trigger" aria-haspopup="listbox" aria-expanded="false"
+                      aria-controls="country-listbox" aria-labelledby="country-label country-trigger">
+                <span class="select-value">All countries</span>
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
               </button>
-              <div id="region-popover" data-popover aria-hidden="true">
-                <div role="listbox" id="region-listbox" aria-orientation="vertical" aria-multiselectable="true"
-                     aria-labelledby="region-label"></div>
+              <div id="country-popover" data-popover aria-hidden="true">
+                <!-- Typing narrows the list; Basecoat hides an option marked aria-hidden and shows data-empty
+                     when none is left. -->
+                <header class="ms-search">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <input type="search" id="country-search" placeholder="Search countries" aria-label="Search countries"
+                         aria-controls="country-listbox" autocomplete="off" spellcheck="false">
+                </header>
+                <div role="listbox" id="country-listbox" aria-orientation="vertical" aria-multiselectable="true"
+                     aria-labelledby="country-label" data-empty="No countries match"></div>
               </div>
-              <input type="hidden" name="region" value="[]">
+              <input type="hidden" name="country" value="[]">
             </div>
-            <div id="region-chips" class="chips"></div>
+            <div id="country-chips" class="chips"></div>
           </div>
           <!-- Every pick, opened from the "+N" button; the rest of the field opens the menu -->
-          <div id="region-picks" class="picks-panel" role="group" aria-label="Picked regions" hidden></div>
+          <div id="country-picks" class="picks-panel" role="group" aria-label="Picked countries" hidden></div>
+        </div>
+        <div class="filter-actions" data-anfra-block="reset-filters" data-anfra-label="Reset filters">
+          <button id="reset-filters" class="btn" data-variant="ghost" type="button" aria-disabled="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            Reset filters
+          </button>
         </div>
       </div>
-    </header>
+    </section>
 
     <section class="row kpis" data-anfra-container="kpis" data-anfra-label="Headline figures" aria-live="polite">
       <div id="kpis-status" class="status"></div>
       <div class="card kpi span-4" data-anfra-block="kpi-revenue" data-anfra-label="Revenue" data-anfra-query="kpis">
-        <span class="kpi-label">Revenue</span>
+        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, View underlying data and Inspect, each
+             only where the host has the plugin -->
+        <div class="card-tools kpi-tools" data-anfra-render="skip">
+          <div class="wm" data-query="kpis" data-block="kpi-revenue" data-title="Revenue" data-measure="revenue"
+               data-csv-title="Headline figures" data-also-container="kpis" hidden></div>
+        </div>
+        <span class="kpi-label"><span class="info-term">Revenue</span></span>
         <span class="kpi-value num" id="kpi-revenue"></span>
         <span class="kpi-delta num" id="kpi-revenue-delta"></span>
       </div>
       <div class="card kpi span-4" data-anfra-block="kpi-orders" data-anfra-label="Orders" data-anfra-query="kpis">
-        <span class="kpi-label">Orders</span>
+        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, View underlying data and Inspect, each
+             only where the host has the plugin -->
+        <div class="card-tools kpi-tools" data-anfra-render="skip">
+          <div class="wm" data-query="kpis" data-block="kpi-orders" data-title="Orders" data-measure="order_count"
+               data-csv-title="Headline figures" data-also-container="kpis" hidden></div>
+        </div>
+        <span class="kpi-label"><span class="info-term">Orders</span></span>
         <span class="kpi-value num" id="kpi-orders"></span>
         <span class="kpi-delta num" id="kpi-orders-delta"></span>
       </div>
       <div class="card kpi span-4" data-anfra-block="kpi-aov" data-anfra-label="Average order value" data-anfra-query="kpis">
-        <span class="kpi-label">Average order value</span>
+        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, View underlying data and Inspect, each
+             only where the host has the plugin -->
+        <div class="card-tools kpi-tools" data-anfra-render="skip">
+          <div class="wm" data-query="kpis" data-block="kpi-aov" data-title="Average order value" data-measure="aov"
+               data-csv-title="Headline figures" data-also-container="kpis" hidden></div>
+        </div>
+        <span class="kpi-label"><span class="info-term">Average order value</span></span>
         <span class="kpi-value num" id="kpi-aov"></span>
         <span class="kpi-delta num" id="kpi-aov-delta"></span>
       </div>
@@ -303,11 +223,17 @@
     <section class="row charts" data-anfra-container="charts" data-anfra-label="Charts">
       <section class="card span-8" data-size="sm" data-anfra-block="trend" data-anfra-label="Revenue over time">
         <header>
-          <h2 id="trend-heading">Revenue by month, vs last year</h2>
-          <div class="segmented" role="group" aria-label="Grain" data-anfra-control="grain">
-            <button type="button" data-grain="week" aria-pressed="false">Week</button>
-            <button type="button" data-grain="month" aria-pressed="true">Month</button>
-            <button type="button" data-grain="quarter" aria-pressed="false">Quarter</button>
+          <div>
+            <h2><span class="info-term" id="trend-heading">Revenue by month, vs last year</span></h2>
+            <p class="caption" id="trend-note" hidden></p>
+          </div>
+          <div class="card-tools">
+            <div class="segmented" role="group" aria-label="Grain" data-anfra-control="grain">
+              <button type="button" data-grain="week" aria-pressed="false">Week</button>
+              <button type="button" data-grain="month" aria-pressed="true">Month</button>
+              <button type="button" data-grain="quarter" aria-pressed="false">Quarter</button>
+            </div>
+            <button class="btn clear-selection" data-variant="ghost" type="button" data-query="trend" hidden>Clear selection</button>
           </div>
         </header>
         <section class="chart-body" id="trend-body">
@@ -317,9 +243,11 @@
       </section>
       <section class="card span-4" data-size="sm" data-anfra-block="by-region" data-anfra-label="Revenue by region">
         <header>
-          <h2>Revenue by region</h2>
-          <!-- Shown only while a region is selected (a click on a bar filters the rest of the page) -->
-          <button id="clear-selection" class="btn" data-variant="ghost" type="button" hidden>Clear selection</button>
+          <h2><span class="info-term">Revenue by region</span></h2>
+          <div class="card-tools">
+            <!-- Each source's Clear selection shows only while its picks filter the rest of the page -->
+            <button class="btn clear-selection" data-variant="ghost" type="button" data-query="byRegion" hidden>Clear selection</button>
+          </div>
         </header>
         <section class="chart-body" id="by-region-body">
           <div id="by-region" class="chart" data-anfra-query="byRegion"></div>
@@ -327,256 +255,442 @@
         </section>
       </section>
     </section>
+
+    <!-- Two breakdowns of the same scope: where the revenue comes from, and what sells -->
+    <section class="row tables" data-anfra-container="tables" data-anfra-label="Breakdowns">
+      <section class="card span-6" data-size="sm" data-anfra-block="by-country" data-anfra-label="Revenue by country">
+        <header>
+          <div>
+            <h2><span class="info-term">Revenue by country</span></h2>
+            <p class="caption table-note" hidden></p>
+          </div>
+          <div class="card-tools">
+            <button class="btn clear-selection" data-variant="ghost" type="button" data-query="byCountry" hidden>Clear selection</button>
+          </div>
+        </header>
+        <section class="chart-body table-body" id="by-country-body">
+          <div class="table-wrap"><table id="by-country" data-anfra-query="byCountry"></table></div>
+          <div id="by-country-status" class="status"></div>
+        </section>
+      </section>
+      <section class="card span-6" data-size="sm" data-anfra-block="by-product" data-anfra-label="Revenue by product">
+        <header>
+          <div>
+            <h2><span class="info-term">Revenue by product</span></h2>
+            <p class="caption table-note" hidden></p>
+          </div>
+          <div class="card-tools">
+            <button class="btn clear-selection" data-variant="ghost" type="button" data-query="byProduct" hidden>Clear selection</button>
+          </div>
+        </header>
+        <section class="chart-body table-body" id="by-product-body">
+          <div class="table-wrap"><table id="by-product" data-anfra-query="byProduct"></table></div>
+          <div id="by-product-status" class="status"></div>
+        </section>
+      </section>
+    </section>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.1/anfra-ui.js"
+    integrity="sha384-CERRjYWetVe7MOot92KWvKToNKk5AuT/JXKsfvU/Xsvp5hcYxF8ta2jR4fl3bjGu" crossorigin="anonymous"></script>
   <script>
-    // ---- Design layer: follow the OS light/dark setting (no storage: the frame is sandboxed). ----
-    const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const applyTheme = () => document.documentElement.classList.toggle('dark', darkQuery.matches);
-
-    function chartTheme () {
-      const css = getComputedStyle(document.documentElement);
-      const get = (name) => css.getPropertyValue(name).trim();
-      return {
-        text: get('--chart-text'),
-        grid: get('--chart-grid'),
-        context: get('--chart-context'),
-        cat: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => get(`--chart-cat-${n}`)),
-        tooltip: { bg: get('--chart-tooltip-bg'), text: get('--chart-tooltip-text'), border: get('--chart-tooltip-border') },
-      };
-    }
-
-    // ECharts' tooltip is a white box: theme it, and confine it, since a card clips overflow.
-    const tooltipStyle = (theme) => ({
-      confine: true, transitionDuration: 0,
-      backgroundColor: theme.tooltip.bg, borderColor: theme.tooltip.border, borderWidth: 1, padding: [6, 8],
-      textStyle: { color: theme.tooltip.text, fontSize: 12, fontFamily: 'Inter Variable, Inter, system-ui, sans-serif' },
-      extraCssText: 'border-radius: 6px; box-shadow: var(--shadow-e2);',
-    });
-
-    function tooltipHtml (title, rows, hint) {
-      const esc = echarts.format.encodeHTML;
-      return `<div class="tt"><div class="tt-title">${esc(title)}</div>`
-        + rows.map((row) => `<div class="tt-row"><span class="tt-swatch" style="background:${row.color}"></span>`
-          + `<span>${esc(row.name)}</span><span class="tt-value">${esc(row.value)}</span></div>`).join('')
-        + (hint ? `<div class="tt-hint">${esc(hint)}</div>` : '') + '</div>';
-    }
-
-    // One formatter per kind of number. Values arrive as strings.
-    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-    const moneyShort = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
-    const count = new Intl.NumberFormat('en-US');
-    const change = new Intl.NumberFormat('en-US', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' });
-    const minus = (text) => text.replace('-', '−'); // true minus sign
-    const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
-    const dayLabel = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-
-    function periodLabel (iso, grain) {
-      const date = new Date(iso);
-      if (grain === 'week') return `Week of ${dayLabel.format(date)}`;
-      if (grain === 'quarter') return `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()}`;
-      return monthLabel.format(date);
-    }
-
-    // A period the data hasn't finished gets "to date" on its label.
-    function isPartial (iso, grain, latest) {
-      if (!latest) return false;
-      const start = new Date(iso);
-      const months = { month: 1, quarter: 3 }[grain];
-      const end = months
-        ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, 1))
-        : new Date(start.getTime() + 7 * 86400000);
-      return new Date(latest).getTime() < end.getTime() - 86400000;
-    }
-
-    // The change vs last year, rounded before the sign is chosen.
-    function delta (current, previous) {
-      if (current == null) return { note: 'Nothing to compare' };
-      if (previous == null || Number(previous) === 0) return { note: 'No figure for last year' };
-      const ratio = Math.round((Number(current) / Number(previous) - 1) * 1000) / 1000;
-      if (ratio === 0) return { note: 'No change vs last year' };
-      return { value: minus(change.format(ratio)), direction: ratio > 0 ? 'up' : 'down' };
-    }
-    const arrows = { up: '↑', down: '↓' };
-
     // ---- SDK wiring ----
     // Queries answer from results cached up to 5 minutes ago; the host's Refresh reads them again.
-    const app = Anfra.createApp({ title: 'Sales', query: { default: { cache: { duration: '5m' } } } });
+    const APP_TITLE = 'Sample Sales Dashboard';
+    const DATASET = 'ecommerce';
+    const app = Anfra.createApp({ title: APP_TITLE, query: { default: { cache: { duration: '5m' } } } });
+    const states = createStates(app);
+    const LAST_YEAR = 'relative_period(orders.ordered_at, interval(-1 year))';
 
-    // Each figure and the same figure one year earlier. relative_period shifts the period filter.
-    // No alias is named after a model (orders), because it would hide the model from the others.
-    const kpis = app.createQuery('kpis', {
-      dataset: 'ecommerce',
+    // ---- Periods, anchored on the last day with data ----
+    // The data's first and last order dates. The periods end on the last one, so this year and
+    // last year cover the same dates, and last year is flagged where the data starts later.
+    const extent = app.createQuery('extent', {
+      dataset: DATASET,
       aql: `
         explore {
           measures {
-            revenue: orders | sum(orders.amount),
-            revenue_ly: orders | sum(orders.amount) | relative_period(orders.created_at, interval(-1 year)),
-            order_count: orders | count(orders.id),
-            order_count_ly: orders | count(orders.id) | relative_period(orders.created_at, interval(-1 year)),
-            aov: safe_divide(orders | sum(orders.amount), orders | count(orders.id)),
-            aov_ly: safe_divide(orders | sum(orders.amount), orders | count(orders.id)) | relative_period(orders.created_at, interval(-1 year)),
-            latest: orders | max(orders.created_at)
+            first_day: orders | min(orders.ordered_at),
+            last_day: orders | max(orders.ordered_at)
           }
         }
       `,
     });
 
-    const trend = app.createQuery('trend', {
-      dataset: 'ecommerce',
-      aql: `
-        explore {
-          dimensions { period: orders.created_at | month() }
-          measures {
-            revenue: orders | sum(orders.amount),
-            revenue_ly: orders | sum(orders.amount) | relative_period(orders.created_at, interval(-1 year))
-          }
-          sorts { period asc }
-        }
-      `,
-    });
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const utc = (s) => new Date(`${String(s).slice(0, 10)}T00:00:00Z`);
+    const shiftYears = (d, years) => new Date(Date.UTC(d.getUTCFullYear() + years, d.getUTCMonth(), d.getUTCDate()));
+    const longDay = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    let firstDay = null; // Date: the first day with data
+    let lastDay = null;  // Date: the last day with data
 
-    const byRegion = app.createQuery('byRegion', {
-      dataset: 'ecommerce',
-      aql: `
-        explore {
-          dimensions { region: users.region }
-          measures { revenue: orders | sum(orders.amount) }
-          sorts { revenue desc }
-        }
-      `,
-    });
-
-    // The page opens on the last 12 months: a comparison needs a period, and "all time" has none.
-    const period = app.createFilter('period', {
-      dataset: 'ecommerce', field: 'orders.created_at',
-      default: { operator: 'matches', values: ['last 12 months'] },
-    });
-    const region = app.createFilter('region', { dataset: 'ecommerce', field: 'users.region' });
-    const grain = app.createDateDrill('grain', { default: 'month' });
-
-    for (const query of [kpis, trend, byRegion]) {
-      app.mapControl(period, query, { field: 'orders.created_at' });
-      app.mapControl(region, query, { field: 'users.region' });
+    // A period: whole months up to the last day with data. 3M: the last 3 calendar months, the
+    // last one to date. 12M: the last 12. YTD: 1 Jan to the last day. Custom: the dates applied.
+    let customRange = null;
+    function periodRange (key) {
+      if (key === 'custom') return customRange;
+      const end = lastDay;
+      const start = key === 'ytd'
+        ? new Date(Date.UTC(end.getUTCFullYear(), 0, 1))
+        : new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - (key === '3m' ? 2 : 11), 1));
+      return { start, end };
     }
-    app.mapControl(grain, trend, { field: 'orders.created_at' });
-    app.mapCrossFilter(byRegion, kpis);
-    app.mapCrossFilter(byRegion, trend);
-
-    const trendChart = echarts.init(document.getElementById('trend'));
-    const byRegionChart = echarts.init(document.getElementById('by-region'));
-    const logged = new Set();
-    let currentGrain = 'month';
+    const DEFAULT_PERIOD = '12m'; // and Reset filters puts it back
+    let currentKey = DEFAULT_PERIOD;
     let currentPeriod = 'Last 12 months';
-    let pickedRegions = [];
+    let range = null;
 
-    // Loading: a skeleton. Updating: dim the result. Error and empty: a message, in the block.
-    function renderStatus (query, bodyId, statusId, emptyText, errorTitle) {
-      const body = document.getElementById(bodyId);
-      const el = document.getElementById(statusId);
-      el.replaceChildren();
-      body.classList.toggle('is-updating', query.state === 'executing' && Boolean(query.result));
-      if (query.state === 'executing' && !query.result) {
-        el.append(Object.assign(document.createElement('div'), { className: 'skeleton' }));
-      } else if (query.state === 'error') {
-        el.append(failure(query, errorTitle));
-      } else if (query.state === 'success' && query.result.rows.length === 0) {
-        el.append(message(emptyText));
-      }
-      el.classList.toggle('visible', el.childElementCount > 0);
+    // The last day of a week, month or quarter that starts on iso.
+    function periodEnd (iso, grain) {
+      const d = utc(iso);
+      if (grain === 'week') return new Date(d.getTime() + 6 * 86400000);
+      return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + (grain === 'quarter' ? 3 : 1), 0));
+    }
+    // The trend's picked span by its first and last period: [] none, [Jul 2026], [Jul 2026, Sep 2026].
+    function pickedSpan () {
+      const labels = (trend ? trend.selectedRows : []).map((row) => row.period).sort().map((p) => periodLabel(p, currentGrain));
+      return labels.length > 1 ? [labels[0], labels[labels.length - 1]] : labels;
+    }
+    // The dates the KPIs and tables cover: the period, narrowed to the trend's selected periods.
+    function scopeRange () {
+      const picked = trend ? trend.selectedRows : [];
+      if (!picked.length) return range;
+      const start = new Date(Math.min(...picked.map((row) => utc(row.period).getTime())));
+      const end = new Date(Math.max(...picked.map((row) => periodEnd(row.period, currentGrain).getTime())));
+      return { start: start < range.start ? range.start : start, end: end > range.end ? range.end : end };
+    }
+    // When last year's window starts before the data, its figures are partial, or missing when it
+    // ends before the data too (a custom period early on): say so, don't compare.
+    function lastYearGap (r = scopeRange()) {
+      const lyStart = shiftYears(r.start, -1);
+      if (firstDay <= lyStart) return null;
+      return { from: monthLabel.format(firstDay), none: shiftYears(r.end, -1) < firstDay };
+    }
+    // The KPIs' and the tables' line in place of a change.
+    const gapNote = (gap) => (gap.none ? `No data last year (starts ${gap.from})` : `Last year only from ${gap.from}`);
+    // How to get a comparison: a period that starts a year after the data does, as 3M may.
+    // What a measure means, in the trust card's words (the Dataset's description, else its meanings), as HTML
+    function meaning (query, key) {
+      return (trustBadges ? trustBadges.meaning(query, key) : '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     }
 
-    function message (title, detail) {
-      const box = Object.assign(document.createElement('div'), { className: 'message' });
-      box.append(Object.assign(document.createElement('span'), { textContent: title }));
-      if (detail) box.append(Object.assign(document.createElement('span'), { className: 'caption', textContent: detail }));
-      return box;
+    function compareHint () {
+      const from = shiftYears(firstDay, 1);
+      if (from > lastDay) return 'Under a year of data: nothing to compare.';
+      return periodRange('3m').start >= from
+        ? `To compare, pick 3M or a custom period from ${longDay.format(from)}.`
+        : `To compare, pick a custom period from ${longDay.format(from)}.`;
     }
 
-    // An error reads by who must act (api.md, Errors): the reader's access, their input, or the
-    // server, which gets a Retry. execute() reruns only the queries that failed.
-    function failure (query, title) {
-      const { code, scope } = query.error;
-      if (code === 'forbidden') return message('You don’t have access to this data');
-      if (code === 'unauthenticated') return message('Sign in again to see this data');
-      if (scope === 'server') {
-        const box = message(title);
-        const retry = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Retry' });
-        retry.dataset.variant = 'outline';
-        // Ignore clicks while the retry runs: a second click would send the same queries again.
-        retry.addEventListener('click', () => {
-          if (retry.getAttribute('aria-busy') === 'true') return;
-          retry.setAttribute('aria-busy', 'true');
-          app.execute();
-        });
-        box.append(retry);
-        return box;
-      }
-      return message(title, query.error.message);
-    }
+    // ---- Everything else is declared once the dates are known ----
+    let kpis, trend, byRegion, byCountry, byProduct, countryOptions, period, grain, trendChart, byRegionChart, countryTable, productTable, trustBadges;
+    // The filter panel's lists: each a filter on the queries and a searchable multi-select.
+    const LISTS = [
+      { id: 'region', field: 'markets.region', label: 'Region', plural: 'regions' },
+      // Its options come from the countryOptions query, narrowed by the Region filter.
+      { id: 'country', field: 'customers.country', label: 'Country', plural: 'countries', fromQuery: true },
+      // Named as orders in the scope line: "cancelled orders", "cancelled or shipped orders".
+      { id: 'status', field: 'orders.status', label: 'Status', plural: 'statuses',
+        scope: (values) => (values.length <= 2 ? `${values.join(' or ')} orders` : `orders of ${values.length} statuses`) },
+    ];
+    let currentGrain = 'month';
+    let trendLabels = []; // the trend's x-axis labels, for a click on one
+    let declared = false;
 
-    function logFirstResult (query) {
-      if (query.state !== 'success' || logged.has(query.name)) return;
-      logged.add(query.name);
-      console.log(query.name, 'columns', query.result.columns, 'first row', query.result.rows[0],
-        'executed AQL', query.result.debug?.executedAql);
+    // Until the dates are known every block shows a skeleton; if they can't be found, none does and
+    // the KPI row says why.
+    function bootSkeletons (on) {
+      const skeleton = () => (on ? [Object.assign(document.createElement('div'), { className: 'skeleton' })] : []);
+      ['kpi-revenue', 'kpi-orders', 'kpi-aov'].forEach((id) => document.getElementById(id).replaceChildren(...skeleton()));
+      ['trend-status', 'by-region-status', 'by-country-status', 'by-product-status'].forEach((id) => {
+        const el = document.getElementById(id);
+        el.replaceChildren(...skeleton());
+        el.classList.toggle('visible', on);
+      });
     }
-
-    // goodWhen: 'up' or 'down' when the direction is good or bad for this measure; null when neither.
-    function setKpi (id, value, format, previous, goodWhen) {
-      const valueEl = document.getElementById(id);
-      const deltaEl = document.getElementById(`${id}-delta`);
-      const d = delta(value, previous);
-      valueEl.textContent = value == null ? 'No data' : format(value);
-      if (d.note) {
-        deltaEl.textContent = d.note;
-        return;
-      }
-      const pill = Object.assign(document.createElement('span'), { className: 'delta-pill', textContent: `${arrows[d.direction]} ${d.value}` });
-      pill.dataset.tone = goodWhen == null ? '' : (d.direction === goodWhen ? 'good' : 'bad');
-      deltaEl.replaceChildren(pill, 'vs last year');
-    }
-
-    function renderKpis () {
-      const ids = ['kpi-revenue', 'kpi-orders', 'kpi-aov'];
-      const tiles = document.querySelectorAll('.kpi');
+    function renderBoot () {
+      if (declared) return; // the page's own render owns the blocks from here
       const status = document.getElementById('kpis-status');
-      status.replaceChildren();
-      status.classList.toggle('visible', kpis.state === 'error');
-      if (kpis.state === 'error') {
-        tiles.forEach((tile) => tile.classList.remove('is-updating'));
-        status.append(failure(kpis, 'Couldn’t load the headline figures'));
+      const row = extent.state === 'success' ? extent.result.rows[0] ?? {} : null;
+      const failed = extent.state === 'error'
+        ? states.failure(extent, 'Couldn’t find the dates the data covers')
+        : row && !row.last_day ? states.message('No orders yet', 'The ecommerce data has no orders to show.') : null;
+      status.replaceChildren(...(failed ? [failed] : []));
+      status.classList.toggle('visible', Boolean(failed));
+      bootSkeletons(!failed);
+      document.getElementById('scope').textContent = failed ? '' : 'Finding the last day with data…';
+      if (failed || !row) return;
+      states.logFirstResult(extent);
+      firstDay = utc(row.first_day);
+      lastDay = utc(row.last_day);
+      declared = true;
+      declarePage();
+    }
+    app.subscribe(renderBoot);
+    renderBoot();
+
+    function declarePage () {
+      range = periodRange(currentKey);
+
+      // Each figure and the same figure one year earlier: relative_period shifts the period filter.
+      kpis = app.createQuery('kpis', {
+        dataset: DATASET,
+        aql: `
+          explore {
+            measures {
+              revenue: revenue,
+              revenue_ly: revenue | ${LAST_YEAR},
+              order_count: order_count,
+              order_count_ly: order_count | ${LAST_YEAR},
+              aov: aov,
+              aov_ly: aov | ${LAST_YEAR}
+            }
+          }
+        `,
+      });
+
+      trend = app.createQuery('trend', {
+        dataset: DATASET,
+        aql: `
+          explore {
+            dimensions { period: orders.ordered_at | month() }
+            measures {
+              revenue: revenue,
+              revenue_ly: revenue | ${LAST_YEAR}
+            }
+            sorts { period asc }
+          }
+        `,
+      });
+
+      byRegion = app.createQuery('byRegion', {
+        dataset: DATASET,
+        aql: `
+          explore {
+            dimensions { region: markets.region }
+            measures { revenue: revenue }
+            sorts { revenue desc }
+          }
+        `,
+      });
+
+      // The breakdowns: every country and product in scope (6 and 8 here), each with last year's revenue.
+      byCountry = app.createQuery('byCountry', {
+        dataset: DATASET,
+        aql: `
+          explore {
+            dimensions { country: customers.country, region: markets.region }
+            measures {
+              revenue: revenue,
+              revenue_ly: revenue | ${LAST_YEAR},
+              order_count: order_count,
+              aov: aov
+            }
+            sorts { revenue desc }
+          }
+        `,
+      });
+
+      byProduct = app.createQuery('byProduct', {
+        dataset: DATASET,
+        aql: `
+          explore {
+            dimensions { product: products.name, category: products.category }
+            measures {
+              revenue: revenue,
+              revenue_ly: revenue | ${LAST_YEAR},
+              units: units_sold,
+              order_count: order_count
+            }
+            sorts { revenue desc }
+          }
+        `,
+      });
+
+      // The Country list's options: every customer country in the picked regions. Only the Region
+      // filter is mapped onto it, so the list doesn't shrink with the period, the status or the
+      // countries picked.
+      countryOptions = app.createQuery('countryOptions', {
+        dataset: DATASET,
+        aql: `
+          explore {
+            dimensions { country: customers.country }
+            sorts { country asc }
+          }
+        `,
+      });
+
+      period = app.createFilter('period', {
+        dataset: DATASET, field: 'orders.ordered_at',
+        default: { operator: 'between', values: [iso(range.start), iso(range.end)] },
+      });
+      LISTS.forEach((list) => { list.filter = app.createFilter(list.id, { dataset: DATASET, field: list.field, label: list.label }); });
+      grain = app.createDateDrill('grain', { default: 'month' });
+
+      for (const query of [kpis, trend, byRegion, byCountry, byProduct]) {
+        app.mapControl(period, query, { field: 'orders.ordered_at' });
+        LISTS.forEach((list) => app.mapControl(list.filter, query, { field: list.field }));
+      }
+      app.mapControl(listFilter('region'), countryOptions, { field: 'markets.region' });
+      app.mapControl(grain, trend, { field: 'orders.ordered_at' });
+      // Each source filters every other widget, never itself.
+      const sources = [trend, byRegion, byCountry, byProduct];
+      for (const from of sources) {
+        for (const to of [kpis, ...sources]) if (to !== from) app.mapCrossFilter(from, to);
+      }
+
+      trendChart = echarts.init(document.getElementById('trend'));
+      byRegionChart = echarts.init(document.getElementById('by-region'));
+      wireControls();
+      declareTables();
+
+      const m = (key, label, extra) => ({ key, label, ...extra });
+      trustBadges = createTrustBadges({
+        app,
+        dataset: DATASET,
+        widgets: {
+          'kpi-revenue': { query: kpis, measures: [m('revenue', 'Revenue'), m('revenue_ly', 'Revenue, last year')],
+            desc: 'Revenue vs the same dates last year.' },
+          'kpi-orders': { query: kpis, measures: [m('order_count', 'Orders'), m('order_count_ly', 'Orders, last year')],
+            desc: 'Orders placed vs the same dates last year.' },
+          'kpi-aov': { query: kpis, measures: [m('aov', 'Average order value', { additive: false }), m('aov_ly', 'Average order value, last year', { additive: false })],
+            desc: 'Revenue per order vs the same dates last year.' },
+          trend: { query: trend, dim: 'period', noun: () => `${currentGrain}s`,
+            rowLabel: (row) => periodLabel(row.period, currentGrain),
+            measures: [m('revenue', 'Revenue'), m('revenue_ly', 'Revenue, last year')],
+            desc: 'Revenue per week, month or quarter vs a year earlier.' },
+          'by-region': { query: byRegion, dim: 'region', noun: 'regions', measures: [m('revenue', 'Revenue')],
+            desc: 'Revenue by the customer’s market region.' },
+          'by-country': { query: byCountry, dim: 'country', noun: 'countries',
+            measures: [m('revenue', 'Revenue'), m('revenue_ly', 'Revenue, last year'), m('order_count', 'Orders'), m('aov', 'Average order value', { additive: false })],
+            desc: 'Revenue, orders and AOV by customer country, with revenue’s change vs last year.' },
+          // An order holds several products: its count adds up to more than the orders placed.
+          'by-product': { query: byProduct, dim: 'product', noun: 'products',
+            measures: [m('revenue', 'Revenue'), m('revenue_ly', 'Revenue, last year'), m('units', 'Units sold'), m('order_count', 'Orders', { additive: false })],
+            desc: 'Revenue, units and orders by product, with revenue’s change vs last year.' },
+        },
+        filters: [
+          { filter: period, label: 'Order date', describe: () => `${longDay.format(range.start)} – ${longDay.format(range.end)}` },
+          ...LISTS.map((list) => ({ filter: list.filter, label: list.label, describe: () => list.picker.values.join(', ') })),
+        ],
+        crossFilters: [
+          { query: trend, label: 'Selected period', describe: () => pickedSpan().join(' – ') },
+          { query: byRegion, label: 'Selected region', describe: () => byRegion.selectedRows.map((r) => r.region ?? 'No region').join(', ') },
+          { query: byCountry, label: 'Selected country', describe: () => byCountry.selectedRows.map((r) => r.country ?? 'No country').join(', ') },
+          { query: byProduct, label: 'Selected product', describe: () => byProduct.selectedRows.map((r) => r.product ?? 'No product').join(', ') },
+        ],
+        meanings: {
+          revenue: 'Quantity × list price of the items ordered, before discounts and refunds.',
+          order_count: 'Orders placed, of any status.',
+          units_sold: 'Items ordered: the sum of order line quantities.',
+          aov: 'Revenue ÷ orders.',
+        },
+        // Counts (orders, units) as counts; money short in the card's headers, AOV always to the dollar.
+        formatValue: (key, v, { short }) => (key.startsWith('order_count') || key === 'units' ? count
+          : short && !key.startsWith('aov') ? moneyShort : money).format(v),
+      });
+
+      // Each KPI's change compares the same dates a year earlier, or a note says last year's data is partial.
+      const kpiInfo = (title, key) => ({ title, body: () => `
+          <p>${meaning(kpis, key)}</p>
+          <ul>
+            <li>${lastYearGap()
+              ? `No change shown: last year’s data starts ${lastYearGap().from}. ${compareHint()}`
+              : 'Change vs the same dates last year: green better, red worse.'}</li>
+            <li>Follows the filters and the selection in any chart or table.</li>
+          </ul>` });
+      // A table's change column compares the same dates a year earlier, or says why it can't.
+      const tableChange = () => (lastYearGap()
+        ? `<b>vs last year</b> shows a dash: last year’s data starts ${lastYearGap().from}. ${compareHint()}`
+        : '<b>vs last year</b>: revenue’s change vs the same dates last year. Green up, red down.');
+      createInfoPopovers({
+        'by-country': { title: 'Revenue by country', body: () => `
+          <p>Revenue, orders and AOV by customer country, largest first.</p>
+          <ul>
+            <li>${tableChange()}</li>
+            <li>Click a row to filter the page; click more to add countries.</li>
+            <li>Click Revenue, Orders or AOV to sort; again to reverse.</li>
+            <li>Follows the filters and the selection elsewhere.</li>
+          </ul>` },
+        'by-product': { title: 'Revenue by product', body: () => `
+          <p>Revenue, units and orders by product, largest first.</p>
+          <ul>
+            <li>${tableChange()}</li>
+            <li>An order counts once per product in it, so orders add up to more than were placed.</li>
+            <li>Click a row to filter the page; click more to add products.</li>
+            <li>Click Revenue, Units or Orders to sort; again to reverse.</li>
+            <li>Follows the filters and the selection elsewhere.</li>
+          </ul>` },
+        'kpi-revenue': kpiInfo('Revenue', 'revenue'),
+        'kpi-orders': kpiInfo('Orders', 'order_count'),
+        'kpi-aov': kpiInfo('Average order value', 'aov'),
+        trend: { title: 'Revenue over time', body: () => `
+          <p>Revenue per ${currentGrain} vs the same ${currentGrain} last year.</p>
+          <ul>
+            <li><b>This year</b> violet, <b>last year</b> gray.</li>
+            <li>A ${currentGrain} marked “to date”, “to” or “from” is partial, so it reads low.</li>
+            <li>Last year’s line skips ${currentGrain}s the data only partly covers.</li>
+            <li>Click a ${currentGrain} to filter the page; click another to span to it. A new grain clears it.</li>
+            <li>Week, Month or Quarter changes the grain.</li>
+          </ul>` },
+        'by-region': { title: 'Revenue by region', body: `
+          <p>Revenue by the customer’s market region, largest first.</p>
+          <ul>
+            <li>Click a bar or name to filter the page; click more to add regions.</li>
+            <li>Click it again, or <b>Clear selection</b>, to undo.</li>
+            <li>Follows the filters and the selection elsewhere.</li>
+          </ul>` },
+      });
+
+      app.subscribe(render);
+      app.subscribe(renderCountryOptions);
+      onThemeChange(render);
+      // ECharts paints labels on a canvas in whatever font has loaded by then: draw again once Inter has.
+      document.fonts.ready.then(render);
+      resizeWithWindow(trendChart, byRegionChart);
+      app.execute();
+    }
+
+    const listFilter = (id) => LISTS.find((list) => list.id === id).filter;
+
+    // A new list of countries for the picked regions: the picker drops a picked country that isn't
+    // in it, which sets the Country filter and runs the page again (its onChange).
+    let shownCountries = null;
+    let countriesFailed = null;
+    function renderCountryOptions () {
+      const picker = LISTS.find((list) => list.id === 'country').picker;
+      if (countryOptions.state === 'error') {
+        if (countryOptions.error !== countriesFailed) picker.fail(countriesFailed = countryOptions.error);
         return;
       }
-      if (!kpis.result) {
-        ids.forEach((id) => {
-          document.getElementById(id).replaceChildren(Object.assign(document.createElement('div'), { className: 'skeleton' }));
-        });
-        return;
-      }
-      tiles.forEach((tile) => tile.classList.toggle('is-updating', kpis.state === 'executing'));
-      const row = kpis.result.rows[0] ?? {};
-      setKpi('kpi-revenue', row.revenue, (v) => moneyShort.format(v), row.revenue_ly, 'up');
-      setKpi('kpi-orders', row.order_count, (v) => count.format(v), row.order_count_ly, 'up');
-      setKpi('kpi-aov', row.aov, (v) => money.format(v), row.aov_ly, 'up');    }
+      if (countryOptions.state !== 'success' || countryOptions.result === shownCountries) return;
+      shownCountries = countryOptions.result;
+      states.logFirstResult(countryOptions);
+      picker.setOptions(shownCountries.rows.map((row) => row.country).filter((v) => v != null));
+    }
 
     function renderScope () {
-      const selected = byRegion.selectedRows.map((row) => row.region);
-      const regions = selected.length ? selected : pickedRegions;
-      const regionText = regions.length === 0 ? 'all regions'
-        : regions.length <= 2 ? regions.join(' and ') : `${regions.length} regions`;
-      document.getElementById('scope').textContent =
-        `${currentPeriod}, ${regionText}, compared with the same dates a year earlier`;
-      document.getElementById('clear-selection').hidden = !app.selection;
-    }
-
-    function axisStyle (theme) {
-      return {
-        axisLabel: { color: theme.text, fontSize: 12 },
-        axisLine: { lineStyle: { color: theme.grid } },
-        axisTick: { show: false },
-        splitLine: { show: false },
+      // Each list's picks, named when there are one or two; regions also from a bar clicked.
+      const picked = (values, plural) => (values.length <= 2 ? values.join(' and ') : `${values.length} ${plural}`);
+      // A selection names its picks in place of its list's (a region or country clicked), or adds them.
+      const clicked = {
+        region: byRegion.selectedRows.map((row) => row.region ?? 'No region'),
+        country: byCountry.selectedRows.map((row) => row.country ?? 'No country'),
       };
+      const products = byProduct.selectedRows.map((row) => row.product ?? 'No product');
+      const periods = pickedSpan();
+      const parts = LISTS.map((list) => {
+        const values = clicked[list.id]?.length ? clicked[list.id] : list.picker.values;
+        if (values.length) return list.scope ? list.scope(values) : picked(values, list.plural);
+        return list.id === 'region' ? 'all regions' : null;
+      }).filter(Boolean);
+      if (products.length) parts.push(picked(products, 'products'));
+      document.getElementById('scope').textContent =
+        `${periods.length ? `${periods.join(' – ')} of ` : ''}${currentPeriod} (${longDay.format(range.start)} – ${longDay.format(range.end)}${
+          range.end.getTime() === lastDay.getTime() ? ', the last day with data' : ''}), ${parts.join(', ')}, compared with the same dates a year earlier`;
+      document.querySelectorAll('.clear-selection').forEach((button) => {
+        button.hidden = !({ trend, byRegion, byCountry, byProduct })[button.dataset.query].selectedRows.length;
+      });
     }
 
     function renderTrend (theme) {
@@ -587,34 +701,100 @@
         trendChart.clear();
         return;
       }
-      const latest = kpis.result?.rows[0]?.latest;
-      const labels = rows.map((row, i) => {
-        const label = periodLabel(row.period, currentGrain);
-        return i === rows.length - 1 && isPartial(row.period, currentGrain, latest) ? `${label} to date` : label;
+      // A first week can start before the period does (1 Oct is a Wednesday), and with a custom
+      // period any first and last week, month or quarter can: both lines hold only the days in the
+      // period, so say so rather than let it read as a slow one. A last one that ends on the last
+      // day with data is "to date"; one cut short by a custom end is "to" that day.
+      const startsEarly = (row) => utc(row.period) < range.start;
+      const endsEarly = (row) => isPartial(row.period, currentGrain, iso(range.end));
+      const toDate = range.end.getTime() === lastDay.getTime();
+      const from = dayLabel.format(range.start);
+      const to = dayLabel.format(range.end);
+      const cut = rows.map((row, i) => ({ first: i === 0 && startsEarly(row), last: i === rows.length - 1 && endsEarly(row) }));
+      // Week labels carry no year: over a custom period of 5 years or more two weeks can share one,
+      // and a click on it must find its own week, so then each week names its year.
+      const base = rows.map((row) => periodLabel(row.period, currentGrain));
+      const withYear = new Set(base).size < base.length;
+      const titles = rows.map((row, i) => {
+        const label = withYear ? `${base[i]}, ${String(row.period).slice(0, 4)}` : base[i];
+        const { first, last } = cut[i];
+        if (first && last) return `${label}, ${from} – ${to}`;
+        if (first) return `${label}, from ${from}`;
+        if (last) return toDate ? `${label} to date` : `${label}, to ${to}`;
+        return label;
       });
-      const valueAxis = { type: 'value', splitNumber: 4, axisLabel: { color: theme.text, fontSize: 12, formatter: (v) => moneyShort.format(v) },
-        axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: theme.grid } } };
+      const labels = titles.map((title, i) => {
+        const { first, last } = cut[i];
+        if (first && last) return `${from} – ${to}`;
+        if (first) return `From ${from}`;
+        return last && !toDate ? `To ${to}` : title;
+      });
+      trendLabels = labels;
+      // Picked periods: a line through each and a dot on both lines; the others stay as they are.
+      const pickedPeriods = new Set(trend.selectedRows.map((row) => row.period));
+      const isPicked = rows.map((row) => pickedPeriods.has(row.period));
+      // Last year's figure for a period that starts, a year earlier, before the data does covers only
+      // part of it (Q2 2025 holds June alone): leave it off the line instead of plotting it low.
+      const lyPartial = (row) => row.revenue_ly != null
+        && shiftYears(startsEarly(row) ? range.start : utc(row.period), -1) < firstDay;
+      const thisYear = rows.map((row) => (row.revenue == null ? null : Number(row.revenue)));
+      const lastYear = rows.map((row) => (row.revenue_ly == null || lyPartial(row) ? null : Number(row.revenue_ly)));
+      // The lines draw no markers, so a point with no neighbor (one quarter in 3M) gets a dot, or it is invisible.
+      const points = (values) => values.map((value, i) => ({ value,
+        symbol: value != null && (isPicked[i] || (values[i - 1] == null && values[i + 1] == null)) ? 'circle' : 'none',
+        symbolSize: isPicked[i] ? 8 : 6 }));
+
+      const single = rows.length === 1;
+      const note = document.getElementById('trend-note');
+      const gap = lastYearGap(range); // the trend isn't filtered by its own picks
+      const firstLy = lastYear.findIndex((v) => v != null);
+      note.hidden = !gap;
+      note.textContent = !gap ? ''
+        : firstLy < 0 ? `No line for last year: the data starts on ${longDay.format(firstDay)}.`
+        : firstLy === 0 ? `Last year’s data starts on ${longDay.format(firstDay)}.`
+        : `Last year’s line starts at ${periodLabel(rows[firstLy].period, currentGrain)}: the data starts on ${longDay.format(firstDay)}.`;
+
+      const lyText = (row) => (row.revenue_ly == null ? (gap ? `No data (starts ${longDay.format(firstDay)})` : 'No data')
+        : lyPartial(row) ? `${money.format(row.revenue_ly)}, partial (from ${longDay.format(firstDay)})`
+        : money.format(row.revenue_ly));
+      trendChart.dispatchAction({ type: 'hideTip' }); // drawn for the last rows
       trendChart.setOption({
         animation: false,
-        textStyle: { fontFamily: 'Inter Variable, Inter, system-ui, sans-serif' },
-        grid: { left: 8, right: 72, top: 16, bottom: 8, containLabel: true },
+        textStyle: { fontFamily: CHART_FONT },
+        grid: { left: 8, right: single ? 8 : 72, top: single ? 40 : 16, bottom: 8, containLabel: true },
         aria: { enabled: true }, // a generated description, read by screen readers
-        tooltip: { ...tooltipStyle(theme), trigger: 'axis', formatter: (params) => tooltipHtml(params[0].axisValueLabel,
-          params.slice().reverse().map((p) => ({ name: p.seriesName, color: p.color, value: p.value == null ? 'No data' : money.format(p.value) }))) },
-        xAxis: { type: 'category', boundaryGap: false, data: labels, ...axisStyle(theme),
-          axisLabel: { color: theme.text, fontSize: 12, showMinLabel: true, showMaxLabel: true } },
-        yAxis: valueAxis,
-        series: [
-          // labelLayout moves an end label off its neighbor where the two lines meet.
-          { name: 'Last year', type: 'line', showSymbol: false, labelLayout: { moveOverlap: 'shiftY' }, lineStyle: { color: theme.context, width: 2 }, itemStyle: { color: theme.context },
+        tooltip: { ...tooltipStyle(theme), trigger: 'axis', formatter: (params) => {
+          // A tooltip left open while the rows shrink is drawn again with its old index: show nothing.
+          const row = rows[params[0].dataIndex];
+          if (!row) return '';
+          return tooltipHtml(titles[params[0].dataIndex], [
+            { name: 'This year', color: theme.cat[0], value: row.revenue == null ? 'No data' : money.format(row.revenue) },
+            { name: 'Last year', color: theme.context, value: lyText(row) },
+          ], !isPicked.includes(true) ? 'Click to filter' : isPicked[params[0].dataIndex] ? 'Click to unselect' : 'Click to extend');
+        } },
+        xAxis: { type: 'category', boundaryGap: single, data: labels, triggerEvent: true, ...axisStyle(theme),
+          axisLabel: { color: theme.text, fontSize: 12, showMinLabel: true, showMaxLabel: true, cursor: 'pointer' } },
+        yAxis: { type: 'value', splitNumber: 4, axisLabel: { color: theme.text, fontSize: 12, formatter: (v) => moneyShort.format(v) },
+          axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: theme.grid } } },
+        series: single ? [
+          // One period (a quarter in 3M) makes no line: two bars, each named with its figure.
+          ...[['Last year', lastYear[0], theme.context], ['This year', thisYear[0], theme.cat[0]]].map(([name, value, color]) => ({
+            name, type: 'bar', barMaxWidth: 56, barGap: '30%', cursor: 'pointer', itemStyle: { color, borderRadius: [4, 4, 0, 0] },
+            label: { show: true, position: 'top', color: theme.text, fontSize: 12, lineHeight: 16, formatter: () => `${name}\n${moneyShort.format(value)}` },
+            data: [value] })),
+        ] : [
+          { name: 'Last year', type: 'line', symbol: 'none', lineStyle: { color: theme.context, width: 2 }, itemStyle: { color: theme.context },
             endLabel: { show: true, formatter: 'Last year', color: theme.text, fontSize: 12 },
-            data: rows.map((row) => (row.revenue_ly == null ? null : Number(row.revenue_ly))) },
-          { name: 'This year', type: 'line', showSymbol: false, labelLayout: { moveOverlap: 'shiftY' }, lineStyle: { color: theme.cat[0], width: 2 }, itemStyle: { color: theme.cat[0] },
+            data: points(lastYear) },
+          { name: 'This year', type: 'line', symbol: 'none', lineStyle: { color: theme.cat[0], width: 2 }, itemStyle: { color: theme.cat[0] },
             areaStyle: { color: theme.cat[0], opacity: 0.1 },
             endLabel: { show: true, formatter: 'This year', color: theme.cat[0], fontSize: 12, fontWeight: 500 },
-            data: rows.map((row) => (row.revenue == null ? null : Number(row.revenue))) },
+            markLine: { silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: theme.cat[0], type: 'solid', width: 1, opacity: 0.6 },
+              data: labels.filter((_, i) => isPicked[i]).map((xAxis) => ({ xAxis })) },
+            data: points(thisYear) },
         ],
-      });
+      }, { replaceMerge: ['series'] });
+      if (!single) separateEndLabels(trendChart); // where the two lines end close together
     }
 
     function renderByRegion (theme) {
@@ -627,14 +807,14 @@
       }
       const selected = new Set(byRegion.selectedRows.map((row) => row.region));
       const max = Math.max(0, ...rows.filter((row) => row.revenue != null).map((row) => Number(row.revenue)));
-        // A plain setOption merges into the series the chart has: a click only restyles the bars.
+      // A plain setOption merges into the series the chart has: a click only restyles the bars.
       byRegionChart.setOption({
         animation: false,
         aria: { enabled: true },
-        textStyle: { fontFamily: 'Inter Variable, Inter, system-ui, sans-serif' },
+        textStyle: { fontFamily: CHART_FONT },
         grid: { left: 8, right: 56, top: 0, bottom: 0, containLabel: true },
         tooltip: { ...tooltipStyle(theme), formatter: (p) => tooltipHtml(p.name,
-          [{ name: 'Revenue', color: theme.cat[0], value: rows[p.dataIndex].revenue == null ? 'No data' : money.format(rows[p.dataIndex].revenue) }], 'Click to filter the page') },
+          [{ name: 'Revenue', color: theme.cat[0], value: rows[p.dataIndex].revenue == null ? 'No data' : money.format(rows[p.dataIndex].revenue) }], 'Click to filter') },
         xAxis: { type: 'value', show: false, max },
         // triggerEvent: a click on a region's name selects it too. Long names truncate, never squeeze the bars.
         yAxis: { type: 'category', inverse: true, triggerEvent: true, data: rows.map((row) => row.region ?? 'No region'), ...axisStyle(theme),
@@ -656,154 +836,197 @@
     }
 
     function render () {
-      renderStatus(trend, 'trend-body', 'trend-status', 'No orders in this period. Choose a longer period or another region.', 'Couldn’t load revenue over time');
-      renderStatus(byRegion, 'by-region-body', 'by-region-status', 'No orders in this period. Choose a longer period.', 'Couldn’t load revenue by region');
-      [kpis, trend, byRegion].forEach(logFirstResult);
+      states.renderStatus(trend, 'trend-body', 'trend-status', 'No orders in this period. Choose a longer period or another region.', 'Couldn’t load revenue over time');
+      states.renderStatus(byRegion, 'by-region-body', 'by-region-status', 'No orders in this period. Choose a longer period.', 'Couldn’t load revenue by region');
+      states.renderStatus(byCountry, 'by-country-body', 'by-country-status', 'No orders in this period. Choose a longer period or clear a filter.', 'Couldn’t load revenue by country');
+      states.renderStatus(byProduct, 'by-product-body', 'by-product-status', 'No orders in this period. Choose a longer period or clear a filter.', 'Couldn’t load revenue by product');
+      [kpis, trend, byRegion, byCountry, byProduct].forEach(states.logFirstResult);
       const theme = chartTheme();
-      renderKpis();
+      const gap = lastYearGap();
+      const note = gap ? () => gapNote(gap) : undefined;
+      renderKpis(kpis, states, 'kpis-status', 'Couldn’t load the headline figures', [
+        { id: 'kpi-revenue', value: (r) => r.revenue, previous: (r) => r.revenue_ly, format: (v) => moneyShort.format(v), goodWhen: 'up', note },
+        { id: 'kpi-orders', value: (r) => r.order_count, previous: (r) => r.order_count_ly, format: (v) => count.format(v), goodWhen: 'up', note },
+        { id: 'kpi-aov', value: (r) => r.aov, previous: (r) => r.aov_ly, format: (v) => money.format(v), goodWhen: 'up', note },
+      ]);
       renderTrend(theme);
       renderByRegion(theme);
+      renderTables(gap);
       renderScope();
     }
 
-    app.subscribe(render);
-    darkQuery.addEventListener('change', () => { applyTheme(); render(); });
-    // ECharts paints labels on a canvas in whatever font has loaded by then: draw again once Inter has.
-    document.fonts.ready.then(render);
-
-    byRegionChart.on('click', (params) => {
-      const rows = byRegion.result.rows;
-      const row = params.componentType === 'yAxis'
-        ? rows.find((r) => (r.region ?? 'No region') === params.value)
-        : rows[params.dataIndex];
-      if (!row) return;
-      const selected = byRegion.selectedRows;
-      byRegion.select(selected.includes(row) ? selected.filter((picked) => picked !== row) : [...selected, row]);
-      app.execute();
-    });
-    document.getElementById('clear-selection').addEventListener('click', () => {
-      app.clearSelection();
-      app.execute();
-    });
-
-    function pressOnly (buttons, pressed) {
-      buttons.forEach((button) => button.setAttribute('aria-pressed', String(button === pressed)));
+    // ---- Tables ----
+    function declareTables () {
+      // Last year's revenue is compared only where its whole window has data, as on the KPIs.
+      const change = (row) => changeCell(row.revenue, row.revenue_ly, { note: lastYearGap() ? gapNote(lastYearGap()) : null });
+      const fig = (format) => (v) => (v == null ? 'No data' : format.format(v));
+      // Each figure's header defines it on hover or focus, in the trust card's words
+      const define = (query, key, title) => () => ({ title, body: `<p>${meaning(query, key)}</p>` });
+      const changeInfo = () => ({ title: 'vs last year', body: `<p>${lastYearGap()
+        ? `Revenue’s change vs the same dates last year. None shown: last year’s data starts ${lastYearGap().from}.`
+        : 'Revenue’s change vs the same dates last year: green up, red down.'}</p>` });
+      countryTable = createDataTable({
+        app, query: byCountry, table: 'by-country', label: 'Revenue by country',
+        sort: { field: 'revenue', direction: 'desc' }, select: { fields: ['country'] },
+        columns: [
+          { key: 'country', label: 'Country', className: 'name', value: (r) => r.country ?? 'No country',
+            sub: (r) => r.region ?? 'No region', title: (r) => `${r.country ?? 'No country'}, ${r.region ?? 'no region'}` },
+          { key: 'revenue', label: 'Revenue', num: true, sortable: true, bar: true, value: (r) => fig(money)(r.revenue),
+            info: define(byCountry, 'revenue', 'Revenue') },
+          { key: 'order_count', label: 'Orders', num: true, sortable: true, value: (r) => fig(count)(r.order_count),
+            info: define(byCountry, 'order_count', 'Orders') },
+          // On a phone AOV gives way, so the change stays in view
+          { key: 'aov', label: 'AOV', num: true, sortable: true, narrow: false, value: (r) => fig(money)(r.aov),
+            info: define(byCountry, 'aov', 'Average order value') },
+          { key: 'change', label: 'vs last year', num: true, value: change, info: changeInfo },
+        ],
+      });
+      productTable = createDataTable({
+        app, query: byProduct, table: 'by-product', label: 'Revenue by product',
+        sort: { field: 'revenue', direction: 'desc' }, select: { fields: ['product'] },
+        columns: [
+          { key: 'product', label: 'Product', className: 'name', value: (r) => r.product ?? 'No product',
+            sub: (r) => r.category ?? 'No category', title: (r) => `${r.product ?? 'No product'}, ${r.category ?? 'no category'}` },
+          { key: 'revenue', label: 'Revenue', num: true, sortable: true, bar: true, value: (r) => fig(money)(r.revenue),
+            info: define(byProduct, 'revenue', 'Revenue') },
+          { key: 'units', label: 'Units', num: true, sortable: true, value: (r) => fig(count)(r.units),
+            info: define(byProduct, 'units', 'Units sold') },
+          // An order holds several products: its count adds up to more than the orders placed.
+          // On a phone Orders gives way, so the change stays in view
+          { key: 'order_count', label: 'Orders', num: true, sortable: true, narrow: false, value: (r) => fig(count)(r.order_count),
+            info: () => ({ title: 'Orders', body: `<p>${meaning(byProduct, 'order_count')} One order counts once per product in it.</p>` }) },
+          { key: 'change', label: 'vs last year', num: true, value: change, info: changeInfo },
+        ],
+      });
     }
-    const periodButtons = document.querySelectorAll('[data-period]');
-    periodButtons.forEach((button) => {
-      button.addEventListener('click', () => {
-        pressOnly(periodButtons, button);
+
+    function renderTables (gap) {
+      // Under each title: why the change column shows dashes, while last year's data is partial.
+      document.querySelectorAll('.table-note').forEach((note) => {
+        note.hidden = !gap;
+        note.textContent = gap ? `Last year’s data starts on ${longDay.format(firstDay)}: no change shown. ${compareHint()}` : '';
+      });
+      countryTable.render();
+      productTable.render();
+    }
+
+    // ---- Controls ----
+    function wireControls () {
+      stickyFilterBar('filters');
+      // The Country list draws its options from countryOptions: mark it so the Inspect panel finds the query.
+      document.getElementById('country-listbox').dataset.anfraQuery = 'countryOptions';
+      LISTS.forEach((list) => {
+        list.picker = createMultiSelect({
+          id: list.id,
+          plural: list.plural,
+          format: (value) => String(value).charAt(0).toUpperCase() + String(value).slice(1),
+          loadOptions: list.fromQuery ? undefined : () => list.filter.loadOptions().then((values) => values.filter((v) => v != null)),
+          onChange: (values) => {
+            list.filter.setCondition({ operator: 'is', values });
+            // A bar picked in the old scope would keep filtering the KPIs and trend, unseen.
+            app.clearSelection();
+            app.execute();
+          },
+        });
+      });
+
+      // The period: a preset at a click; Custom opens its dates and moves the press only once applied.
+      const periodButtons = [...document.querySelectorAll('[data-period]')];
+      function setPeriod (key) {
+        const button = periodButtons.find((b) => b.dataset.period === key);
+        periodButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+        currentKey = key;
         currentPeriod = button.dataset.label;
-        period.setCondition({ operator: 'matches', values: [button.dataset.period] });
+        // A pick made in the old period would keep filtering the page, unseen
+        app.clearSelection();
+        range = periodRange(currentKey);
+        period.setCondition({ operator: 'between', values: [iso(range.start), iso(range.end)] });
+      }
+      const customDates = createDateRange({
+        trigger: document.getElementById('period-custom'),
+        min: iso(firstDay),
+        max: iso(lastDay),
+        value: () => ({ start: iso(range.start), end: iso(range.end) }),
+        onApply: ({ start, end }) => {
+          customRange = { start: utc(start), end: utc(end) };
+          setPeriod('custom');
+          app.execute();
+        },
+      });
+      periodButtons.forEach((button) => button.addEventListener('click', () => {
+        if (button.dataset.period === 'custom') {
+          customDates.toggle();
+          return;
+        }
+        customDates.close();
+        if (button.dataset.period === currentKey) return;
+        setPeriod(button.dataset.period);
+        app.execute();
+      }));
+
+      // Reset filters: the period back to 12M, every list emptied and any clicked region cleared,
+      // then one run. The trend's grain is the chart's own view, not a filter: it stays.
+      // Dimmed while the period is the default, every list is empty and nothing is clicked.
+      const filtersChanged = () => currentKey !== DEFAULT_PERIOD || !!app.selection
+        || LISTS.some((list) => list.filter.condition?.values?.length);
+      resetFiltersButton(app, 'reset-filters', filtersChanged, () => {
+        customDates.close();
+        setPeriod(DEFAULT_PERIOD);
+        LISTS.forEach((list) => {
+          list.picker.clear();
+          list.filter.setCondition({ operator: 'is', values: [] });
+        });
+        app.clearSelection();
         app.execute();
       });
-    });
-    const grainButtons = document.querySelectorAll('[data-grain]');
-    grainButtons.forEach((button) => {
-      button.addEventListener('click', () => {
-        pressOnly(grainButtons, button);
+      wireSegmented('[data-grain]', (button) => {
         currentGrain = button.dataset.grain;
+        // The trend's picked periods are of the old grain: drop them
+        if (trend.selectedRows.length) app.clearSelection();
         document.getElementById('trend-heading').textContent = `Revenue by ${currentGrain}, vs last year`;
         grain.setGrain(currentGrain);
         app.execute();
       });
-    });
 
-    // Region multi-select. Basecoat's deferred script sets the select up after this script's own
-    // DOMContentLoaded listeners, and only then adds refresh(), so wait for its signal.
-    const regionSelect = document.getElementById('region-select');
-    const regionList = document.getElementById('region-listbox');
-    const selectReady = regionSelect.dataset.selectInitialized
-      ? Promise.resolve()
-      : new Promise((resolve) => regionSelect.addEventListener('basecoat:initialized', resolve, { once: true }));
-    Promise.all([region.loadOptions(), selectReady]).then(([options]) => {
-      regionList.replaceChildren(...options.map((value) => {
-        const option = document.createElement('div');
-        option.setAttribute('role', 'option');
-        option.dataset.value = String(value);
-        option.textContent = String(value);
-        return option;
+      byRegionChart.on('click', (params) => {
+        const rows = byRegion.result.rows;
+        const row = params.componentType === 'yAxis'
+          ? rows.find((r) => (r.region ?? 'No region') === params.value)
+          : rows[params.dataIndex];
+        if (!row) return;
+        const selected = byRegion.selectedRows;
+        byRegion.select(selected.includes(row) ? selected.filter((picked) => picked !== row) : [...selected, row]);
+        app.execute();
+      });
+      document.querySelectorAll('.clear-selection').forEach((button) => button.addEventListener('click', () => {
+        app.clearSelection();
+        app.execute();
       }));
-      regionSelect.refresh();
-    }).catch((err) => {
-      // Say it in the field, not only in the console: an empty menu reads as "no regions".
-      regionSelect.querySelector('.select-value').textContent = 'Couldn’t load regions';
-      document.getElementById('region-trigger').disabled = true;
-      console.error('Could not load region options', err);
-    });
-    // Chips that fit, then "+N" listing all picks; the list and the menu never show at once.
-    const regionField = regionSelect.closest('.multi-select');
-    const regionChips = document.getElementById('region-chips');
-    const regionPicks = document.getElementById('region-picks');
-    const removeIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
-    function chipFor (value) {
-      const chip = Object.assign(document.createElement('span'), { className: 'chip' });
-      const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'chip-remove', innerHTML: removeIcon });
-      remove.setAttribute('aria-label', `Remove ${value}`);
-      remove.addEventListener('click', (event) => {
-        event.stopPropagation();
-        const list = remove.closest('.chips, .picks-panel');
-        const index = [...list.querySelectorAll('.chip-remove')].indexOf(remove);
-        regionSelect.deselect(value); // updates Basecoat's state and fires its change event
-        // The focused button went with its chip: focus the chip now in its place, else the field.
-        const left = list.hidden ? [] : list.querySelectorAll('.chip-remove');
-        (left[Math.min(index, left.length - 1)] ?? document.getElementById('region-trigger')).focus();
-      });
-      chip.title = value; // a chip cut to an ellipsis can still be read
-      chip.append(Object.assign(document.createElement('span'), { textContent: value }), remove);
-      return chip;
+      // A click on a period, in the plot or on its label: the first picks it, one outside the span
+      // stretches the span to it, one on an end drops that end (the only one: undoes it), and one
+      // inside narrows the span to it.
+      const togglePeriod = (index) => {
+        const rows = trend.result?.rows;
+        if (!rows?.[index]) return;
+        const pickedAt = rows.map((_, i) => i).filter((i) => trend.selectedRows.some((r) => r.period === rows[i].period));
+        const lo = pickedAt[0], hi = pickedAt[pickedAt.length - 1];
+        let span = [index, index]; // nothing picked yet, or a click inside the span
+        if (pickedAt.length && index < lo) span = [index, hi];
+        else if (pickedAt.length && index > hi) span = [lo, index];
+        else if (pickedAt.length && lo === hi) span = null;
+        else if (index === lo) span = [lo + 1, hi];
+        else if (index === hi) span = [lo, hi - 1];
+        trend.select(span ? rows.slice(span[0], span[1] + 1) : [], { fields: ['period'] });
+        app.execute();
+      };
+      const zr = trendChart.getZr();
+      const periodAt = (e) => (trendChart.containPixel('grid', [e.offsetX, e.offsetY])
+        ? Math.round(trendChart.convertFromPixel({ gridIndex: 0 }, [e.offsetX, e.offsetY])[0]) : -1);
+      zr.on('click', (e) => { if (periodAt(e) >= 0) togglePeriod(periodAt(e)); });
+      zr.on('mousemove', (e) => { if (periodAt(e) >= 0) zr.setCursorStyle('pointer'); });
+      trendChart.on('click', (p) => { if (p.componentType === 'xAxis') togglePeriod(trendLabels.indexOf(p.value)); });
     }
-
-    function renderChips () {
-      regionField.toggleAttribute('data-picked', pickedRegions.length > 0);
-      const chips = pickedRegions.map(chipFor);
-      const more = Object.assign(document.createElement('button'), { type: 'button', className: 'chip-more', hidden: true });
-      more.addEventListener('click', (event) => {
-        event.stopPropagation();
-        regionSelect.close();
-        regionPicks.hidden = !regionPicks.hidden;
-      });
-      regionChips.replaceChildren(...chips, more);
-      let shown = chips.length;
-      while (regionChips.scrollWidth > regionChips.clientWidth && shown > 1) {
-        chips[--shown].remove();
-        more.hidden = false;
-        more.textContent = `+${pickedRegions.length - shown}`;
-        more.setAttribute('aria-label', `Show all ${pickedRegions.length} picked regions`);
-      }
-      // One chip still too wide: let it shrink and end in an ellipsis.
-      if (shown === 1 && regionChips.scrollWidth > regionChips.clientWidth) Object.assign(chips[0].style, { flex: '0 1 auto', minWidth: '0' });
-      // The full list follows the picks while it is open, and closes once every pick fits the field.
-      regionPicks.replaceChildren(...pickedRegions.map(chipFor));
-      if (more.hidden) regionPicks.hidden = true;
-    }
-
-    document.getElementById('region-trigger').addEventListener('click', () => { regionPicks.hidden = true; });
-    document.addEventListener('click', (event) => {
-      if (!regionPicks.hidden && !regionPicks.contains(event.target)) regionPicks.hidden = true;
-    });
-    // Escape closes the list and gives focus back to the "+N" that opened it.
-    document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || regionPicks.hidden) return;
-      const wasInside = regionPicks.contains(document.activeElement);
-      regionPicks.hidden = true;
-      if (wasInside) regionChips.querySelector('.chip-more')?.focus();
-    });
-    regionSelect.addEventListener('change', (event) => {
-      if (event.target !== regionSelect) return; // a search input's own change bubbles here too
-      pickedRegions = Array.isArray(event.detail.value) ? event.detail.value : [];
-      renderChips();
-      region.setCondition({ operator: 'is', values: pickedRegions });
-      // A bar picked in the old scope would keep filtering the KPIs and trend, unseen.
-      app.clearSelection();
-      app.execute();
-    });
-
-    window.addEventListener('resize', () => {
-      trendChart.resize();
-      byRegionChart.resize();
-    });
 
     app.execute();
   </script>
