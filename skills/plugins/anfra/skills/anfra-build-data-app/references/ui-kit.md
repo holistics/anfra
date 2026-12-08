@@ -34,8 +34,9 @@ one in your `<style>`. `onThemeChange(fn)`: call `fn` (re-render charts) when th
 - Chart: `section.chart-body#X-body` > `.chart#X` + `.status#X-status` (loading, updating, empty, error);
   table: `.chart-body.table-body` > `.table-wrap > table#X`.
 - Filters: `.filter-sentinel` + `section.filter-bar#id` > controls, `.filter-end` > last control + `.filter-actions` (Reset button).
-- Widget tools: `.wm[data-query data-block data-title data-measure hidden]` in `.card-tools` (the "…" menu);
-  `.clear-selection` button; `.hover-tool` (shown only on hover: for the "…" menu, not a control a reader needs); `span.info-term` around a title (info popover, trust badge).
+- Widget tools, on every KPI, chart and table block in the default look (see SKILL.md's "Widget tools"):
+  `.wm[data-query data-block data-title data-measure hidden]` in `.card-tools` (the "…" menu);
+  `span.info-term` around a title (info popover, trust badge). Also: `.clear-selection` button; `.hover-tool`.
 
 ## JS
 Query names are your `app.createQuery` names; `app` is `Anfra.createApp(...)`.
@@ -57,7 +58,8 @@ Query names are your `app.createQuery` names; `app` is `Anfra.createApp(...)`.
 - `stickyFilterBar(id)`; `resetFiltersButton(app, id, isChanged: () => bool, reset: () => void)`
 - `createDataTable({ app, query, table, label, sort?, select?: { fields }, columns: [{ key, label, num?, sortable?, bar?, className?, value: row=>text|Node, sub?, title?, info?, narrow? }] })`
   → `{ render() }` (call in your render); `changeCell(current, previous, { goodWhen?, against?, note? })` for a change pill.
-- Only when the design asks for downloads: `createWidgetMenus({ appTitle, queries: { name: query } })` mounts every `.wm` (Download CSV/PNG, View underlying data, Inspect);
+- Widget tools: `createWidgetMenus`, `createInfoPopovers` and `createTrustBadges`. In the default look, call all three, covering every KPI, chart and table block.
+- `createWidgetMenus({ appTitle, queries: { name: query } })` mounts every `.wm` (Download CSV/PNG, View underlying data, Inspect);
   `menuOnChart(chart, query, measure)`, `menuOnTable(tableId, query, measure)` for a right-click on one figure; `appToast(text, isError?)`.
 - `createLeaderboard({ app, query, mount: 'X', label, key, none?, value, format, fullFormat?, change?: row=>Node, select? = true })` → `{ render() }`:
   one bar row per `row[key]`, sized by `row[value]`; with `select`, a click cross-filters the page.
