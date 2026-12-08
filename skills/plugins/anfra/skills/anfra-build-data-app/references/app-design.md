@@ -169,7 +169,9 @@ together they read as a generated page:
 
 - gradients, glass, glows, colored shadows, a different tint per card
 - uppercase eyebrows, Title Case headings, a fourth font size, weights above 600
-- an emoji or icon before every label, a pill or badge on every number
+- an emoji or icon before every label, a pill or badge on every number. The kit's trust badge and
+  "…" menu on each block are exempt, because they are the [widget tools](../SKILL.md#widget-tools)
+  every block has.
 - an "Insights" or "Key takeaways" card no query produced, "Welcome back", a caption that repeats
   its heading
 - puffery (powerful, seamless, robust) and judgments no query measured

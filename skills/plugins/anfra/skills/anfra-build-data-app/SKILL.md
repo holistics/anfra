@@ -27,9 +27,10 @@ References, read when a step needs them:
   design asks for annotations or the host installs a plugin that sets them. The kinds listed in a
   chart's `data-anfra-annotations` must be exactly the kinds its helper draws.
 - [references/example.html](references/example.html): a complete app in the default look: a sticky
-  filter bar, KPI row with delta pills, a trend beside its breakdown, and tables, with a widget menu
-  on each block. Its shared CSS and JS load from the anfra UI kit (two tags on jsDelivr). Start a
-  new file from it, or from the closest app already in `apps/`.
+  filter bar, KPI row with delta pills, a trend beside its breakdown, and tables. Each block has
+  the [widget tools](#widget-tools): an info popover on its title, a trust badge and a "…" menu.
+  Its shared CSS and JS load from the anfra UI kit (two tags on jsDelivr). Start a new file from
+  it, or from the closest app already in `apps/`.
 - [references/ui-kit.md](references/ui-kit.md): what the kit gives the example: the theme tokens,
   the CSS classes and markup, and the JS functions with their arguments. **Read it at step 4 in the
   default look**, before you adapt the example.
@@ -88,6 +89,9 @@ blocks, if any, the reader can download from, one line each with its formats (`t
 a download only when the user asked for one, or propose one where it plainly helps (a detail
 table's data) and let them decide; none is the default. Leave pictures (PNG, PDF) to the host,
 which offers them for every block and the whole page, unless the user asks for them in the app.
+These rules are about a download control the app adds. They don't cover the "…" menu of the
+[widget tools](#widget-tools), which every block gets in the default look, whatever the plan says
+about downloads.
 Show the plan and the list to the user together and get a yes before writing the file. When the
 data cannot answer the request, say so and offer the nearest thing it can.
 
@@ -123,6 +127,28 @@ text are not acceptable.
 
 Creative and own-design builds skip app-design.md. They follow the user's design or the plan's
 direction, and the floors below.
+
+### Widget tools
+
+In the default look, every block that shows a query's figures (a KPI, a chart or a table) gets
+three tools from the kit, as each block in the example has. They are part of the look, so add them
+even when the plan doesn't mention them:
+
+- **An info popover on its title.** Wrap the title in `span.info-term`, and give the block an entry
+  in `createInfoPopovers`. Write what the block shows, what its colors and marks mean, and what a
+  click on it does, as the example's entries do.
+- **A trust badge** beside that title, from `createTrustBadges`. Give each block its query, a
+  one-line `desc` and its measures. Give the app's metrics their `meanings`, taken from their
+  descriptions in the dataset's AML. List the page's filters and cross-filters, so the badge says
+  what the figures follow.
+- **A "…" menu** in the card's `.card-tools`: a `.wm` element mounted by `createWidgetMenus`. It
+  offers Download CSV and PNG, View underlying data and Inspect. Also call `menuOnChart` or
+  `menuOnTable` on each chart and table, so a right-click on one figure lists the records behind
+  it.
+
+[references/ui-kit.md](references/ui-kit.md) has each call's arguments. Copy the markup and the
+calls from the example, and change only the block names, queries and text. Leave the tools out
+only when the user asks, or in a creative or own-design build.
 
 **Floors, in every look.** Breaking one makes the page wrong or unusable rather than different:
 
@@ -206,8 +232,9 @@ clicks to set state and `execute()` again. Keep its two layers apart: the look (
 chart theme) and the SDK wiring. Lay the page out in the plan's order.
 
 Delete what the plan doesn't use from the example, markup and script together: a block's markup,
-its query, its render code and the kit calls that wire it (a table, a leaderboard, a widget menu).
-Keep the kit's two tags, which are the look. Script left without
+its query, its render code and the kit calls that wire it (a table, a leaderboard, a filter panel).
+Keep the kit's two tags, which are the look, and keep the [widget tools](#widget-tools) on every
+block that stays. Script left without
 its markup throws on `null` before `execute()`, so the page shows skeletons forever. Markup left
 without its script is a control that does nothing. Replace the example's header comment with one
 line on the page's purpose and the plan's decisions (the lead, the defaults, what was left out), so
@@ -278,7 +305,8 @@ already draws (dim the unselected ones) rather than recreating the series, which
 mark and drops the hover state on each click. With ECharts, merge with a plain
 `setOption(option)` for a selection change and keep `replaceMerge` for a new result.
 
-Add a download only where the agreed design lists one, never on your own initiative, and read
+Add a download control only where the agreed design lists one, never on your own initiative.
+The widget tools' "…" menu isn't one of these, and stays on every block. Before adding one, read
 [references/downloads.md](references/downloads.md) first: a block gets at most one download
 control, in its header, with every agreed format an item of it, never a button per format; a
 picture of the whole app is one control in the page's header. Don't build a CSV from
