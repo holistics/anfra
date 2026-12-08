@@ -1,4 +1,4 @@
-The anfra UI kit: the default look and widgets that [example.html](example.html) loads from jsDelivr. Read it at step 4 in the default look, instead of reading the kit's files.
+The anfra UI kit: the default look and widgets that [example.html](example.html) loads from jsDelivr. Read it at step 4 in a kit look (anfra style or custom style on the kit), instead of reading the kit's files.
 
 # anfra-ui-kit
 
@@ -23,7 +23,11 @@ Light is the default (`<html data-theme="light">`). Dark only when `data-theme="
 Basecoat's (`--background --foreground --card --primary --muted(-foreground) --border --ring --radius`…)
 plus `--weak --sunken --success-text/-container --error-text/-container --warn-text --shadow-e1/e2`
 and chart hexes `--chart-text --chart-grid --chart-context --chart-cat-1…8 --chart-tooltip-*`. Override
-one in your `<style>`. `onThemeChange(fn)`: call `fn` (re-render charts) when the theme changes.
+one in your `<style>`. A custom style on the kit overrides these: `--primary`, `--background`, `--card`,
+`--foreground`, `--border`, `--ring` and `--radius`, and `--chart-cat-1…8` for the chart palette (hex, for
+ECharts), on `:root` for light and on `:root[data-theme="dark"]` for dark. To change the font, load it
+in place of Inter, set `font-family` on `body`, and pass it to ECharts' `textStyle.fontFamily` instead of
+`CHART_FONT`, which is a constant. `onThemeChange(fn)`: call `fn` (re-render charts) when the theme changes.
 
 ## CSS classes
 - Layout: `.page` > `.page-header` (`.title-block` h1 + `p.caption`, `.page-controls`); `.row` > `.span-3|4|6|8|9|12`
@@ -34,7 +38,7 @@ one in your `<style>`. `onThemeChange(fn)`: call `fn` (re-render charts) when th
 - Chart: `section.chart-body#X-body` > `.chart#X` + `.status#X-status` (loading, updating, empty, error);
   table: `.chart-body.table-body` > `.table-wrap > table#X`.
 - Filters: `.filter-sentinel` + `section.filter-bar#id` > controls, `.filter-end` > last control + `.filter-actions` (Reset button).
-- Widget tools, on every KPI, chart and table block in the default look (see SKILL.md's "Widget tools"):
+- Widget tools, on every KPI, chart and table block in a kit look (see SKILL.md's "Widget tools"):
   `.wm[data-query data-block data-title data-measure hidden]` in `.card-tools` (the "…" menu);
   `span.info-term` around a title (info popover, trust badge). Also: `.clear-selection` button; `.hover-tool` (shown only on hover, so never on a control a reader needs).
 
@@ -58,7 +62,7 @@ Query names are your `app.createQuery` names; `app` is `Anfra.createApp(...)`.
 - `stickyFilterBar(id)`; `resetFiltersButton(app, id, isChanged: () => bool, reset: () => void)`
 - `createDataTable({ app, query, table, label, sort?, select?: { fields }, columns: [{ key, label, num?, sortable?, bar?, className?, value: row=>text|Node, sub?, title?, info?, narrow? }] })`
   → `{ render() }` (call in your render); `changeCell(current, previous, { goodWhen?, against?, note? })` for a change pill.
-- Widget tools: `createWidgetMenus`, `createInfoPopovers` and `createTrustBadges`. In the default look, call all three, covering every KPI, chart and table block.
+- Widget tools: `createWidgetMenus`, `createInfoPopovers` and `createTrustBadges`. In a kit look, call all three, covering every KPI, chart and table block.
 - `createWidgetMenus({ appTitle, queries: { name: query } })` mounts every `.wm` (Download CSV/PNG, View underlying data, Inspect);
   `menuOnChart(chart, query, measure)`, `menuOnTable(tableId, query, measure)` for a right-click on one figure; `appToast(text, isError?)`.
 - `createLeaderboard({ app, query, mount: 'X', label, key, none?, value, format, fullFormat?, change?: row=>Node, select? = true })` → `{ render() }`:
