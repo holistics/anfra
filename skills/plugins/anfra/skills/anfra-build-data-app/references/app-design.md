@@ -1,7 +1,8 @@
 # Designing a Data App
 
-Read this at step 2 in the default anfra look. Creative and own-design builds skip it. They follow
-the user's design or the direction in the plan, and the floors in SKILL.md.
+Read this at step 2 in a kit look: the anfra style, or a custom style on the kit.
+Custom-everything builds skip it. They follow the user's design or the direction in the plan, and
+the floors in SKILL.md.
 
 It holds the calls the example can't make for you: the layout for the kind of page, the form each
 block takes, which control fits, how numbers read. The look itself (tokens, type, controls, cards,
