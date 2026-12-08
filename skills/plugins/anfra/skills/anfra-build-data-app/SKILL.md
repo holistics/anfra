@@ -122,9 +122,10 @@ The anfra UI kit is a default, close to anfra's own style, for when the user giv
 is not required. There are three looks; step 2 says how to pick one.
 
 - **anfra style:** start from [references/example.html](references/example.html) and follow
-  app-design.md and [references/ui-kit.md](references/ui-kit.md). The look comes from the anfra UI
-  kit, which applies anfra's tokens to [Basecoat UI](https://basecoatui.com), a plain HTML/CSS
-  component library: the type scale, 32px controls, cards, chart theme, tooltips and states. Keep
+  [references/app-design.md](references/app-design.md) and [references/ui-kit.md](references/ui-kit.md).
+  The look comes from the anfra UI kit, which applies anfra's tokens to
+  [Basecoat UI](https://basecoatui.com), a plain HTML/CSS component library: the type scale, 32px
+  controls, cards, chart theme, tooltips and states. Keep
   the example's two kit tags, with their hashes, and its Basecoat, Inter and ECharts tags. Use the
   kit's components rather than writing them again, and don't fetch or read the kit's files:
   ui-kit.md says what they hold. Spend your effort on the plan.
@@ -293,9 +294,9 @@ for it:
   returns early and the next notification draws.
 - `localStorage`, `sessionStorage` and cookies throw: keep state in variables. This includes
   Basecoat's theme switcher, which stores the mode. In a kit look the page follows the host's
-  mode, `Anfra.theme` ([references/api.md](references/api.md#environment)), and is light until the
-  host says: `data-theme="light"` on `<html>`, as in the example, which the kit sets from
-  `Anfra.theme` and keeps in step. Never use `prefers-color-scheme` there, because the host's mode
+  mode, `Anfra.theme` ([references/api.md](references/api.md#environment)). It is light until the
+  host says otherwise: the example puts `data-theme="light"` on `<html>`, and the kit updates it
+  from `Anfra.theme`. Never use `prefers-color-scheme` there, because the host's mode
   and the reader's system setting differ. In a custom-everything build, follow `Anfra.theme` or
   `prefers-color-scheme`, and set the mode in `<head>` so a dark-mode reader sees no white flash on
   every reload. If the repo's instructions set dark mode another way, follow them, and keep the
