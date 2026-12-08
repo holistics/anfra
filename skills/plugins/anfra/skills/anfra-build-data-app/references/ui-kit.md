@@ -13,7 +13,7 @@ Pin the version: a change is a new tag. Needs Basecoat (CSS + `all.min.js`, defe
   integrity="sha384-…" crossorigin="anonymous"></script>   <!-- end of <body>, before your own <script>; no defer -->
 ```
 
-Copy both tags, with their hashes, from the example page. The kit holds more than one app uses: load it whole. The JS declares plain globals (no namespace).
+Copy both tags, with their hashes, from the example page. The kit holds more than one app uses: load it whole. The JS declares plain top-level globals (no namespace), every function and formatter named below. Never declare one of those names again in your own script, even with `const`: the browser throws "Identifier has already been declared" and none of your script runs. Give your own variables other names.
 Components act on markup with the ids, classes and `data-anfra-*` attributes below: copy that markup
 from the example page.
 
@@ -23,11 +23,13 @@ Light is the default (`<html data-theme="light">`). Dark only when `data-theme="
 Basecoat's (`--background --foreground --card --primary --muted(-foreground) --border --ring --radius`…)
 plus `--weak --sunken --success-text/-container --error-text/-container --warn-text --shadow-e1/e2`
 and chart hexes `--chart-text --chart-grid --chart-context --chart-cat-1…8 --chart-tooltip-*`. Override
-one in your `<style>`. A custom style on the kit overrides these: `--primary`, `--background`, `--card`,
-`--foreground`, `--border`, `--ring` and `--radius`, and `--chart-cat-1…8` for the chart palette (hex, for
-ECharts), on `:root` for light and on `:root[data-theme="dark"]` for dark. To change the font, load it
-in place of Inter, set `font-family` on `body`, and pass it to ECharts' `textStyle.fontFamily` instead of
-`CHART_FONT`, which is a constant. `onThemeChange(fn)`: call `fn` (re-render charts) when the theme changes.
+one in your `<style>`. A custom style on the kit overrides these: `--primary` with `--primary-foreground` (the text on it;
+check the pair's contrast), `--accent` (the tint on bars and chip hover), `--background`, `--card`,
+`--foreground`, `--border` and `--ring`, and `--chart-cat-1…8` for the chart palette (hex, for ECharts),
+on `:root` for light and on `:root[data-theme="dark"]` for dark. The kit's radii are fixed (14px cards,
+10px controls), so `--radius` changes nothing. To change the font, load it in place of Inter, set
+`font-family` on `body`, and pass it to ECharts' `textStyle.fontFamily` instead of `CHART_FONT`, which is
+a constant. The chips, the trust popover and the chart tooltip stay in Inter. `onThemeChange(fn)`: call `fn` (re-render charts) when the theme changes.
 
 ## CSS classes
 - Layout: `.page` > `.page-header` (`.title-block` h1 + `p.caption`, `.page-controls`); `.row` > `.span-3|4|6|8|9|12`
@@ -49,15 +51,17 @@ Query names are your `app.createQuery` names; `app` is `Anfra.createApp(...)`.
 - `renderKpis(query, states, statusId, errorTitle, [{ id, value: row=>v, previous: row=>v, format: v=>text, goodWhen: 'up'|'down'|null, against?, note?: ()=>text }])`
 - `delta(current, previous, against = 'last year')` → `{ value: '+12.3%' | '−4.0%', direction: 'up'|'down' }`, or `{ note }` when there's
   nothing to show ("No figure for last year", "No change vs last year"); `arrows` maps a direction to ↑ ↓
-- Formatters (en-US, USD; edit for another locale), each an `Intl` formatter to call `.format(v)` on: `money` ($1,234), `moneyShort` ($1.2K),
+- Formatters (en-US, USD), each an `Intl` formatter to call `.format(v)` on: `money` ($1,234), `moneyShort` ($1.2K),
   `count` (1,234), `change` (+12.3%, a ratio in), `monthLabel` (Oct 2026), `dayLabel` (Oct 6, no year); `minus(text)` puts a true minus sign.
   `periodLabel(iso, 'week'|'month'|'quarter')` → "Week of Oct 6" (no year), "Oct 2026", "Q4 2026"; `isPartial(iso, grain, latestIso)`.
   Full dates read "Oct 19, 2026": `new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })`
+  For another currency or locale, make your own formatter under a new name (`const moneyEur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' })`) and use it where the example uses `money`. Don't redeclare `money`.
 - Charts: `CHART_FONT` (the page's font, for ECharts' `textStyle.fontFamily`); `chartTheme()` → `{ text, grid, context, cat[8], tooltip }`; `tooltipStyle(theme)`; `tooltipHtml(title, [{ name, color, value }], hint?)`;
   `axisStyle(theme)`; `separateEndLabels(chart, gap?)` after `setOption`; `resizeWithWindow(...charts)`
 - `wireSegmented(selector, onPick(button))`: presses the clicked button, then `onPick`.
 - `createMultiSelect({ id, plural, loadOptions?: () => Promise<values>, format?, onChange(values) })` → `{ values, clear(), setOptions(values), fail(err) }`
-  for markup `.control` with `#ID-select`, `#ID-chips`…
+  for the example's markup, a `.multi-select` holding all of `#ID-select`, `#ID-trigger`, `#ID-chips`, `#ID-picks`, `#ID-popover`, `#ID-search` and `#ID-listbox`.
+  Keep every one, the search input too, even for a short list: the kit uses each without checking it exists, so a missing one throws and the page runs no query.
 - `createDateRange({ trigger, min, max, value: () => ({ start, end }), onApply({ start, end }) })` ('YYYY-MM-DD') → `{ open, close, toggle }`
 - `stickyFilterBar(id)`; `resetFiltersButton(app, id, isChanged: () => bool, reset: () => void)`
 - `createDataTable({ app, query, table, label, sort?, select?: { fields }, columns: [{ key, label, num?, sortable?, bar?, className?, value: row=>text|Node, sub?, title?, info?, narrow? }] })`

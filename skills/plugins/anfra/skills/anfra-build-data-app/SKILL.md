@@ -131,7 +131,7 @@ is not required. There are three looks; step 2 says how to pick one.
   ui-kit.md says what they hold. Spend your effort on the plan.
 - **Custom style on the kit:** everything in the anfra style, then restyle it in your own `<style>`
   by overriding the kit's CSS variables ([references/ui-kit.md](references/ui-kit.md#theme) lists
-  them): the colors, `--radius`, the chart palette, and the font. Take the values from the user's
+  them): the colors, the chart palette, and the font. Take the values from the user's
   brand, or choose them when they only asked for a different feel, and write them into the plan.
   Keep the kit's markup, components and widget tools.
 - **Custom everything:** no kit. Take the colors, type and layout from the user's design or design
@@ -187,8 +187,11 @@ In every look:
 - **Controls are Basecoat's, as in the example (or the user's design system's):** never a native
   `<select>`. Several picks stay one
   32px line of removable chips (the example's multi-select) rather than the combobox's chips, which
-  wrap and grow the field. For a long list, add a search input to its menu that hides the options
-  that don't match, because Basecoat's select has no search of its own.
+  wrap and grow the field. Its menu has a search input that hides the options that don't match,
+  because Basecoat's select has no search of its own. In a kit look, keep the search input and
+  every other part of the example's multi-select, even for a short list: the kit's
+  `createMultiSelect` throws without them ([references/ui-kit.md](references/ui-kit.md) lists
+  them).
 - **Never put a dropdown in a Basecoat `.card`.** It is a flex column that clips its overflow, so
   a dropdown is cut off at the card's edge, in its header too. Page controls sit in the page's
   header row. A control that changes one chart goes in that card's header: a segmented control,
@@ -255,7 +258,7 @@ clicks to set state and `execute()` again. Keep its two layers apart: the look (
 chart theme) and the SDK wiring. Lay the page out in the plan's order.
 
 Delete what the plan doesn't use from the example, markup and script together: a block's markup,
-its query, its render code and the kit calls that wire it (a table, a leaderboard, a filter panel).
+its query, its render code and the kit calls that wire it (a table, a filter, a KPI).
 Keep the kit's two tags, which are the look, and keep the [widget tools](#widget-tools) on every
 block that stays. Script left without
 its markup throws on `null` before `execute()`, so the page shows skeletons forever. Markup left
