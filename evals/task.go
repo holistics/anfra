@@ -43,6 +43,9 @@ type check struct {
 	CrossFilter *crossFilterCheck `yaml:"cross_filter"`
 	// DateDrill: a date drill is mapped to the query, and opens on a grain.
 	DateDrill *dateDrillCheck `yaml:"date_drill"`
+	// Click: a click on the app in a browser makes queries run again with
+	// a condition or a filter.
+	Click *clickCheck `yaml:"click"`
 }
 
 type rowsCheck struct {
@@ -116,13 +119,16 @@ func loadTask(name string) (task, error) {
 	}
 	for i, c := range t.Checks {
 		set := 0
-		for _, ok := range []bool{c.Rows != nil, c.CrossFilter != nil, c.DateDrill != nil} {
+		for _, ok := range []bool{c.Rows != nil, c.CrossFilter != nil, c.DateDrill != nil, c.Click != nil} {
 			if ok {
 				set++
 			}
 		}
 		if set != 1 {
-			return task{}, fmt.Errorf("task %s: check %d must be one of rows, cross_filter and date_drill", name, i+1)
+			return task{}, fmt.Errorf("task %s: check %d must be one of rows, cross_filter, date_drill and click", name, i+1)
+		}
+		if c.Click != nil && (c.Click.Target == "" || c.Click.Filtered < 1 || (len(c.Click.At) != 0 && len(c.Click.At) != 2)) {
+			return task{}, fmt.Errorf("task %s: check %d: a click needs a target, filtered of at least 1, and at as [x, y] if set", name, i+1)
 		}
 	}
 	return t, nil

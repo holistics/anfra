@@ -32,6 +32,10 @@ type armEnv struct {
 	docsAsset   string // the docs, for an anfra that serves them
 }
 
+// webApp is the web app that anfra serve embeds, relative to the anfra
+// checkout.
+const webApp = "internal/appserve/dist"
+
 // writeAgentsMD writes the anfra block into the folder named by its
 // argument, with the commit's own code.
 const writeAgentsMD = `package main
@@ -64,6 +68,16 @@ func prepareArm(ctx context.Context, dir, name, ref string, env armEnv) (arm, er
 	}
 	if _, err := output(ctx, "", "sh", "-c", `git archive "$1" | tar -x -C "$2"`, "sh", a.Commit, src); err != nil {
 		return a, fmt.Errorf("arm %s: extract %s: %w", name, a.Commit, err)
+	}
+	// The web app isn't in git: `pnpm build:web` writes it. Without it,
+	// anfra serve can't open a Data App, which the click check needs. It
+	// comes from this checkout, so every arm serves the same web app and
+	// SDK; the arms differ in the docs, not in the SDK.
+	if _, err := os.Stat(filepath.Join(webApp, "index.html")); err != nil {
+		return a, fmt.Errorf("arm %s: %w. Build the web app with `pnpm build:web`", name, err)
+	}
+	if err := copyTree(webApp, filepath.Join(src, webApp)); err != nil {
+		return a, fmt.Errorf("arm %s: copy the web app: %w", name, err)
 	}
 	binary := filepath.Join(dir, "anfra-bin")
 	if _, err := output(ctx, src, "go", "build", "-o", binary, "./cmd/anfra"); err != nil {

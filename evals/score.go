@@ -93,6 +93,8 @@ func (c check) name() string {
 		return "rows " + c.Rows.Query
 	case c.CrossFilter != nil:
 		return "cross_filter from " + c.CrossFilter.From
+	case c.Click != nil:
+		return "click " + c.Click.Target
 	default:
 		return "date_drill on " + c.DateDrill.Query
 	}
@@ -131,6 +133,8 @@ func (a anfraCLI) checkOne(ctx context.Context, t task, app declaredApp, c check
 		}
 	case c.DateDrill != nil:
 		r.Pass, r.Detail = app.checkDateDrill(*c.DateDrill)
+	case c.Click != nil:
+		r.Pass, r.Detail = a.checkClick(ctx, t.App, *c.Click)
 	}
 	return r
 }
