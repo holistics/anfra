@@ -12,7 +12,7 @@ From the root of the anfra checkout:
 
 ```sh
 make sidecars                      # anfra-node and anfra-canal, into .sidecars/
-pnpm build:sdk                     # web/sdk/dist/declaration.js, which the scorer reads apps with
+pnpm build:web                     # the SDK and the web app: the scorer reads apps with the SDK, and opens them with the web app
 go run ./scripts/docs-corpus       # .docs/docs.gob.gz, with the bundles' folders set (see scripts/docs-corpus)
 
 go run ./evals run -model claude-opus-5-5 \
@@ -54,5 +54,8 @@ Every task gets three checks: `anfra validate` passes with no warning about a Da
 | `rows` | The named query returns the expected rows, at the grains its date drills open on. Columns are matched by their values, so the agent may name them as it likes, and add more. With `percent`, a share may be a fraction or a percentage |
 | `cross_filter` | The app maps a cross-filter from one query to each of the others |
 | `date_drill` | A date drill that opens on the grain is mapped to the query, and with `only`, to it alone |
+| `click` | In a browser, a click on `target` (a CSS selector in the app's page, at the fractions `at` of its box) makes at least `filtered` queries run again with a condition or a filter |
 
-The checks can't see whether the app looks right or reacts to clicks. Look at those by hand, in `anfra serve` on the trial's repo.
+A `click` check runs `anfra serve` on the trial's repo and opens the app with [agent-browser](https://github.com/vercel-labs/agent-browser), which must be on the `PATH`. It reads the queries the app sends to anfra, so it catches a cross-filter that the app declares but that a click doesn't set. Each arm's anfra serves the web app of this checkout, because `pnpm build:web` writes it outside git.
+
+The checks can't see whether the app looks right. Look at that by hand, in `anfra serve` on the trial's repo.
