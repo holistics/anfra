@@ -43,7 +43,7 @@ no_job_reads() {
   case "$1" in
   *.md | docs/* | LICENSE | NOTICE | .gitignore | .husky/* | .github/CODEOWNERS) return 0 ;;
   Procfile.dev | .air.toml | .env.local.example | docker-compose.dev.yml | dev/*) return 0 ;;
-  Dockerfile | install.sh | commitlint.config.mjs) return 0 ;; # the release build; commitlint always runs
+  Dockerfile | install.sh | install.ps1 | packaging/windows/* | commitlint.config.mjs) return 0 ;; # the release build; commitlint always runs
   .github/workflows/* | .github/dependency-review-config.yml) return 0 ;; # other workflows; dependencies reads these
   scripts/release-pr.sh | scripts/release-notes.sh | scripts/dev-serve.sh | scripts/cloudapi.sh | scripts/sidecars.sh) return 0 ;;
   esac

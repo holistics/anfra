@@ -183,13 +183,33 @@ A release's GitHub release shows its section of `CHANGELOG.md`, under "Changelog
 
 1. **The frontend,** once: `pnpm build:web`, into `internal/appserve/dist`, which every target embeds. It fails without `dist/index.html`: a binary without its pages is a broken release.
 2. **Checks,** before anything is built. An rc's tag matches its commit's `manifest.yml`, and so does its SDK's version. A release's tag is on the commit of the newest rc of that release, and the build merges that rc's changelog sections into the release's. Either way, `CHANGELOG.md` has a section for the version.
-3. **The sidecars:** the pinned releases' binaries, downloaded from their repositories (a cross-repository read token, `ANFRA_DIST_TOKEN`).
-4. **Every target,** cross-built on one runner (anfra is pure Go): each target's sidecars copied into the embed assets, `go build -tags embed_sidecar` with the tag's version injected, then gzipped. Only the `.gz` is published, as a transport compression: the sidecars embedded in the binary stay uncompressed, so the binary itself stays delta-friendly.
+3. **The sidecars:** the pinned releases' binaries, downloaded from their repositories (a cross-repository read token, `ANFRA_DIST_TOKEN`). Each sidecar repo builds every platform natively, one runner per platform, and publishes `<name>-<os>-<arch>`, with `.exe` on Windows. canal's Windows build also publishes `anfra-canal-windows-x64-duckdb.dll`: it links DuckDB's own `duckdb.dll`, the only DuckDB that loads MotherDuck's extension on Windows, and needs it beside it ([MotherDuck and the DLL build](../implementations/windows.md#motherduck-and-the-dll-build)). The release fails, naming the missing files, when a pinned release lacks any platform's: a pin must move to releases that have them all.
+4. **Every target,** cross-built on one runner (anfra is pure Go): each target's sidecars copied into the embed assets, `go build -tags embed_sidecar` with the tag's version injected, then gzipped. Only the `.gz` is published, as a transport compression: the sidecars embedded in the binary stay uncompressed, so the binary itself stays delta-friendly. Windows' asset is a `.zip` instead, which Windows opens with a double-click: `anfra-windows-x64.zip`, holding `anfra.exe` and `THIRD_PARTY_NOTICES.txt` at its top, where `anfra update` and `install.ps1` look. `anfra.exe` embeds `duckdb.dll` beside anfra-canal, and the notice (`packaging/windows/THIRD_PARTY_NOTICES.txt`) carries DuckDB's MIT license. Notices for every platform are still to come ([backlog](../todos/backlog.md#third-party-license-notices-in-releases)).
 5. **The image,** below.
 6. **The GitHub Release,** created (or, on a re-run, edited) with the binaries and `CHANGELOG.md`, which `anfra update` reads its notes from ([Updates](#updates)). An rc's is marked as a prerelease.
 7. **The SDK,** once the release is out: below.
 8. **The skills,** for a release: below.
 9. **The release PR,** after an rc ([The release PR](#the-release-pr)).
+
+## Installing
+
+Users install a release with a script fetched from `main`, not from the release: `https://anfra.ai/install.sh` and `https://anfra.ai/install.ps1` redirect to the repo's raw files. So a change to an installer is live the moment it reaches `main`.
+
+- **`install.sh`** (Linux, macOS): `curl -fsSL https://anfra.ai/install.sh | bash`. In Git Bash, MSYS2 or Cygwin it points to `install.ps1`.
+- **`install.ps1`** (Windows): `irm https://anfra.ai/install.ps1 | iex`, the only way the docs give, since PowerShell's default execution policy refuses to run a downloaded `.ps1` file. It mirrors `install.sh` section by section: the same overrides (`ANFRA_HOME`, `ANFRA_INSTALL_DIR`, `ANFRA_VERSION`, `ANFRA_NO_MODIFY_PATH`) plus `ANFRA_DOWNLOAD_URL`, a folder to download from instead of the release, for testing. It adds the install folder to the user PATH as the registry stores it, keeping the PATH's other entries and its type. Run through `iex`, it runs in the user's own session, so it never calls `exit`, which would close their window, and keeps to ASCII, which Windows PowerShell 5.1 and PowerShell 7 read alike. On ARM it installs the x64 build, which Windows runs emulated.
+
+## Windows in the pull request checks
+
+Nobody develops anfra on Windows, so CI guards it ([ci.md](ci.md)): `GOOS=windows go vet ./...` in the `go` job (`make ci-go`, so `make ci` runs it locally too), and a `windows` job that runs `go test` on a Windows runner for the packages whose code differs there (the sidecars' processes, logins, publish and pull's files, exports, anfra's folder, update). `ci_passed` requires it, and the `go` area's pass is recorded only once both passed. Tests that need what Windows withholds from a normal user, such as symlinks, skip there and say why.
+
+## The first release with Windows
+
+Windows needs releases from all three repos, merged in this order:
+
+1. holistics-core: anfra-node's Windows row, and its shutdown on Ctrl-Break, then an anfra-node release.
+2. canal: its Windows row, then an anfra-canal release.
+3. anfra: `manifest.yml` pinned to those two releases, then a release, the first with `anfra-windows-x64.zip`.
+4. `install.ps1` on `main` only after that release is out, because users fetch it from `main` and it would download a file that doesn't exist yet. `https://anfra.ai/install.ps1` needs its Cloudflare redirect too, like `install.sh`'s.
 
 ## The Docker image
 
@@ -239,5 +259,7 @@ The latest release is the one GitHub's `/releases/latest` names, which skips a r
 A running `anfra serve` keeps the version it started with, and so do the commands forwarded to it, until it is restarted. The CLI warns of one with a `server_version_mismatch` warning: a command forwarded to it before its answer, `anfra version`, which is never forwarded and reports the CLI's own version, and `anfra update` at its end, for each server still running another version ([cli-vs-warm-server.md](cli-vs-warm-server.md#version-mismatch)). An MCP client, which talks to the server alone, gets no such warning.
 
 After an update, or before one with `anfra update check`, `anfra update` prints what the new version brings: the changelog of each release since the running one, the skipped ones included, read from the `CHANGELOG.md` the new version's release uploaded, of which each release's notes are a section, rather than from GitHub's rate-limited API (`internal/update/notes.go`). It isn't read at the release's tag, because a release tags its rc's commit, whose `CHANGELOG.md` has only the rc's sections. It shows the newest three and links to the rest. The notes are best-effort: when they can't be fetched, it prints a link to the releases instead, and the update still succeeds.
+
+`anfra update` downloads the asset to a temporary file, never held in memory, and unpacks it from there. A download that fails or can't be unpacked changes nothing. The temporary file is removed whatever happens. Like `install.sh` and `install.ps1`, it trusts the download over HTTPS from GitHub: nothing checks a signature or a checksum, since a checksum published in the same release proves nothing about where a file came from. Signing is the planned check ([code signing, later](../implementations/windows.md#code-signing-later)). On Windows, `minio/selfupdate` renames the running `anfra.exe` to `.anfra.exe.old`, which Windows allows; the next update removes it, and while an older anfra still runs from it (an `anfra serve`, say), moves the running file aside under a name of its own instead.
 
 None of this applies to a build from source: it was built on purpose, and a release would replace it with something else. It is never told of updates, and `anfra update` refuses to replace it.

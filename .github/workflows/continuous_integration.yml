@@ -182,6 +182,41 @@ jobs:
         run: go version
       - run: go mod download
       - run: make ci-go
+
+  # go test on Windows, for the packages whose code differs there: the sidecars'
+  # processes, logins, publish and pull's files, exports, anfra's folder, update.
+  # Not the whole module: nobody develops anfra on Windows, so this guards what
+  # Windows users run, without making every test Windows-proof. Beside go, on the
+  # same area: go's pass is recorded only once both passed (go-passed).
+  windows:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: blacksmith-4vcpu-windows-2025
+    env:
+      # Tests run anfra's commands, whose background update check would start the
+      # test program again.
+      ANFRA_NO_UPDATE_NOTIFIER: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: go test, the packages with Windows logic
+        shell: bash
+        run: |
+          go test -count=1 \
+            ./internal/sidecar/... ./internal/cliauth ./cmd/anfra ./internal/publish/... \
+            ./internal/exports ./internal/home ./internal/update ./internal/fileperm ./internal/robustio \
+            ./internal/appserve ./internal/cliui ./internal/pretty ./internal/filelock \
+            ./internal/agents ./internal/repoconfig ./internal/motherduck
+
+  # The go area passed when it passed on Linux and on Windows: a later run with the
+  # same files skips both.
+  go-passed:
+    needs: [changes, go, windows]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/record-pass
         with:
           area: go
@@ -402,7 +437,7 @@ jobs:
   # Single required status check: green only when every needed job succeeded.
   # Handles skipped-but-required jobs (re-actors/alls-green).
   ci_passed:
-    needs: [changes, commitlint, lint, go, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review]
+    needs: [changes, commitlint, lint, go, windows, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -412,7 +447,7 @@ jobs:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: commitlint, lint, go, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review
+          allowed-skips: commitlint, lint, go, windows, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review
 
   # On a push to main, once every check passed on the pushed commit: tag the rc or release when
   # the push changed manifest.yml's version (tag_and_release.yml). So an rc is tagged only on a

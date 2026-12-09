@@ -40,7 +40,8 @@ origin, or HTTP on literal `127.0.0.1` or `[::1]` for local testing; see
 ## Stored credentials and logout
 
 Credentials are in `<ANFRA_HOME>/credentials.json`, defaulting to
-`~/.anfra/credentials.json`, with mode `0600`. Keep this file private and out of git.
+`~/.anfra/credentials.json`, with mode `0600`; on Windows, which has no file modes, an access
+list that lets only you read it. Keep this file private and out of git.
 Multiple server/org logins coexist. Status lists cached names and canonical URLs without
 network access or tokens, so a login revoked on its server still shows as valid. It marks
 the current repo's org (its publish destination), not a global active org, and lists that
@@ -93,6 +94,13 @@ the org can publish a change to a setting, and an Admin can override one on the 
 this machine, put it in `.anfra/config.local.yml`, which is never published ([configuring
 anfra](configs.md#configlocalyml)). An org's server from before settings were published doesn't take the
 file: publish then leaves it out, and says so.
+
+**Line endings, on Windows.** Publish from Windows sends text files with LF line endings, as git
+stores them: a file saved with CRLF that differs only in its line endings isn't a change, and isn't
+sent. Pull on Windows keeps each file's line ending: a CRLF file stays CRLF, and a new file arrives
+with LF. Binary files, such as images in `apps/`, are sent and written as they are. A repo already
+published from Windows sends its CRLF files once more, as LF, at its next publish. On Linux and
+macOS, publish and pull use files' bytes as they are.
 
 `anfra publish check` lists the files a publish would send, and where to, without authentication
 or config writes: the preflight, which checks more as it grows. It was `--list`, and before it

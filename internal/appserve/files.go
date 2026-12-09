@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/holistics/anfra/shared/repoformat"
@@ -70,6 +71,12 @@ func appFile(repoDir, rel string) string {
 	if apps, err = filepath.Abs(apps); err != nil {
 		return ""
 	}
+	// On Windows, neither belongs in a Data App file's path: it reads \ as a
+	// separator, which would get past the dot-file rule below, and : as a file's
+	// hidden stream.
+	if runtime.GOOS == "windows" && strings.ContainsAny(rel, `\:`) {
+		return ""
+	}
 	for _, part := range strings.Split(rel, "/") {
 		if part == "" || strings.HasPrefix(part, ".") {
 			return ""
@@ -78,6 +85,15 @@ func appFile(repoDir, rel string) string {
 	file, err := filepath.EvalSymlinks(filepath.Join(apps, filepath.FromSlash(rel)))
 	if err != nil || !strings.HasPrefix(file, apps+string(os.PathSeparator)) {
 		return ""
+	}
+	// On Windows, again on the file's real name: Windows opens a file by its
+	// short name too, which has no dot (SECRET~1 for .secret).
+	if runtime.GOOS == "windows" {
+		for _, part := range strings.Split(strings.TrimPrefix(file, apps+string(os.PathSeparator)), string(os.PathSeparator)) {
+			if strings.HasPrefix(part, ".") {
+				return ""
+			}
+		}
 	}
 	// Confined above: under apps/, through symlinks too, no dot-entries.
 	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() { //nolint:gosec // G703: confined to apps/
