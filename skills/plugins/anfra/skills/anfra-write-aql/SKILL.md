@@ -26,7 +26,7 @@ Prefer writing the AQL yourself. You can instead hand it to a sub-agent — an `
 1. **Understand the request** against the available fields. If you genuinely can't (no matching fields, ambiguous business logic, or it's not an analytic), ask the user to clarify instead of guessing.
 2. **Read the AQL references first — required, before writing anything.** Don't write AQL from memory, SQL intuition, or by copying queries found in the project. Load the [](../anfra-aql/) skill (the files below live in its directory), then:
    * Read `references/aqlearn.md` (the core lessons/rules) if you haven't yet this session.
-   * Look up the exact functions/operators you'll use in `references/aql/`.
+   * Look up the exact functions/operators you'll use with `anfra docs read <function>` (several names at once), or `anfra docs search <words>` for an operator or a concept.
    * For nested aggregation, top-N-per-group, period comparison, level-of-detail, cohort retention, or ranking — study the worked examples and gotchas in `references/examples/`. Always check the `[silent]` gotchas: they produce wrong-but-valid AQL with **no** validation error, so validation won't catch them for you.
 3. **Verify filter values before using them.** If the request filters on values you're not certain match the stored data (case, abbreviations, typos), use [](../anfra-lookup-values/) first. Never assume filter literals are exact.
 4. **Inspect opaque fields.** For structs / JSON / "settings"-type fields, never guess the structure — run a preview query to see a sample, then write the real query using the observed shape.

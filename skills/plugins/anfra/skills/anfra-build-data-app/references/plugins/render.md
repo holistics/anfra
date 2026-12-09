@@ -2,11 +2,11 @@
 
 `Anfra.render()`, from the `render` plugin. It is there only where the host installed the plugin:
 check `Anfra.plugins.has('render')`, and `Anfra.user.permissions.canExportData`, before offering it
-(see [api.md](../api.md#plugins)). Its button follows [downloads.md](../downloads.md).
+(see `anfra docs read anfra:/sdk/plugins`). Its button follows [downloads.md](../downloads.md).
 
 
 `Anfra.render()` draws the whole app, or one block or container of the
-[structure](../api.md#structure), as the reader sees it now, and has the host save it as a PNG or a
+structure (`anfra docs read anfra:/sdk/structure`), as the reader sees it now, and has the host save it as a PNG or a
 PDF. The Inspect panel in `anfra serve` offers the same for any block or container, and for the
 whole page, with nothing written in the app.
 
