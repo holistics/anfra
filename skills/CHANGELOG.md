@@ -1,3 +1,4 @@
+## [0.25.1-rc.1](https://github.com/holistics/anfra/compare/v0.25.0-rc.3...v0.25.1-rc.1) (2026-12-09)
 ## [0.25.0](https://github.com/holistics/anfra/compare/v0.24.0...v0.25.0) (2026-12-02)
 
 ### ⚠ BREAKING CHANGES
