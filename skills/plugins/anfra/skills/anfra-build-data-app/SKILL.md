@@ -108,7 +108,8 @@ Pick the app's **mode** from the plan. Don't ask the user about it, and say in t
 
 Then write the declaration list: the mode, the datasets the app uses, every query (dataset,
 dimensions, measures), filter and date drill, the queries each control applies to and every
-cross-filter, with real field names, how each query renders (chart or table; default ECharts 6 from jsDelivr, as in the example), and which
+cross-filter (see [Cross-filtering](#22-cross-filtering)), with real field names, how each query
+renders (chart or table; default ECharts 6 from jsDelivr, as in the example), and which
 blocks, if any, the reader can download from, one line each with its formats (`trend: CSV`). List
 a download only when the user asked for one, or propose one where it plainly helps (a detail
 table's data) and let them decide; none is the default. Leave pictures (PNG, PDF) to the host,
@@ -130,6 +131,22 @@ field catalog, a definitions panel beside a chart. An app that only shows number
 When it is in, add to the declaration list which fields the app traces, when (on load, or when the
 reader picks a field or clicks a chart), and how the diagram is drawn (see
 [references/plugins/lineage.md](references/plugins/lineage.md)).
+
+### 2.2 Cross-filtering
+
+By default, every breakdown (a chart or table that splits a measure by a dimension) filters every
+other block and the KPIs, never itself, without waiting for the user to ask.
+[references/api.md](references/api.md#cross-filtering) has the loop that wires it.
+
+- KPIs only receive, and a query that isn't a block (a filter's options) gets no cross-filter.
+- A table is a source only with `select: { fields: [<its dimension>] }`, so a context column
+  doesn't become a condition. `createLeaderboard` selects by default.
+- On a time axis, the reader picks one unbroken span of periods, because a span with gaps
+  empties last year's comparison.
+- Leave a breakdown out only for a reason written in the plan, such as a table of single orders.
+
+A selection never filters the page unseen. Give each source a "Clear selection" button, clear the
+selection when a filter changes, and on a date drill change clear only the drilled query's picks.
 
 ## Look and feel
 

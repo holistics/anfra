@@ -84,7 +84,9 @@ What does the block answer?
   series take the palette in order from violet, because violet is what makes the page read as anfra.
   A main chart in another color reads as another product. In a custom style, the palette's first color
   takes violet's place, and the same rule holds.
-- A selection dims the other marks rather than recoloring them. Red and green never mean good and
+- A selection dims the other marks rather than recoloring them. A line has no separate marks to
+  dim, so mark the picked points instead (a dot on each, and a vertical line through it), as the
+  example's trend does. Red and green never mean good and
   bad in a chart, and status colors never color a series.
 - A period still filling is labeled "to date" (the kit's `isPartial()`), or the trend ends at
   the last full period, because a partial month's lower total reads as a drop.
