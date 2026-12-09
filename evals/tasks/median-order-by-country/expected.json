@@ -1,0 +1,33 @@
+{
+  "aql": "explore { dimensions { country: customers.country } measures { median_order: percentile_cont(orders.order_value, 0.5) } sorts { country asc } }",
+  "fields": [
+    "country",
+    "median_order"
+  ],
+  "records": [
+    [
+      "Australia",
+      "596.00"
+    ],
+    [
+      "Germany",
+      "545.50"
+    ],
+    [
+      "Japan",
+      "507.29"
+    ],
+    [
+      "Singapore",
+      "495.00"
+    ],
+    [
+      "United States",
+      "470.77"
+    ],
+    [
+      "Vietnam",
+      "596.00"
+    ]
+  ]
+}

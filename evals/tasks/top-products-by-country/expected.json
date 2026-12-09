@@ -1,0 +1,100 @@
+{
+  "aql": "explore { dimensions { country: customers.country, product: products.name } measures { units: units_sold, r: rank(order: units_sold | desc(), partition: customers.country) } filters { r <= 3 } sorts { country asc, units desc } }",
+  "fields": [
+    "country",
+    "product",
+    "units"
+  ],
+  "records": [
+    [
+      "Australia",
+      "Dashboard Kit",
+      "304"
+    ],
+    [
+      "Australia",
+      "Sprocket",
+      "287"
+    ],
+    [
+      "Australia",
+      "Support Plan",
+      "287"
+    ],
+    [
+      "Germany",
+      "Sprocket",
+      "218"
+    ],
+    [
+      "Germany",
+      "Widget",
+      "212"
+    ],
+    [
+      "Germany",
+      "Gizmo",
+      "210"
+    ],
+    [
+      "Japan",
+      "Flange",
+      "131"
+    ],
+    [
+      "Japan",
+      "Gadget",
+      "126"
+    ],
+    [
+      "Japan",
+      "Dashboard Kit",
+      "120"
+    ],
+    [
+      "Singapore",
+      "Widget",
+      "310"
+    ],
+    [
+      "Singapore",
+      "Sprocket",
+      "274"
+    ],
+    [
+      "Singapore",
+      "Analytics Pro",
+      "258"
+    ],
+    [
+      "United States",
+      "Gizmo",
+      "228"
+    ],
+    [
+      "United States",
+      "Flange",
+      "201"
+    ],
+    [
+      "United States",
+      "Gadget",
+      "197"
+    ],
+    [
+      "Vietnam",
+      "Support Plan",
+      "183"
+    ],
+    [
+      "Vietnam",
+      "Dashboard Kit",
+      "175"
+    ],
+    [
+      "Vietnam",
+      "Sprocket",
+      "155"
+    ]
+  ]
+}

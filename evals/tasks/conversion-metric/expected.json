@@ -1,0 +1,25 @@
+{
+  "aql": "explore { dimensions { channel: sessions.channel } measures { conversion_rate } sorts { channel asc } }",
+  "fields": [
+    "channel",
+    "conversion_rate"
+  ],
+  "records": [
+    [
+      "Email",
+      "0.15267785771382894"
+    ],
+    [
+      "Organic",
+      "0.08040431886055593"
+    ],
+    [
+      "Paid search",
+      "0.08845612388549977"
+    ],
+    [
+      "Social",
+      "0.16407889215274862"
+    ]
+  ]
+}

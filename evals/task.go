@@ -49,6 +49,8 @@ type check struct {
 }
 
 type rowsCheck struct {
+	// Query is the app's query to run. Without it, the check runs the
+	// expected file's reference query in the repo instead.
 	Query  string `yaml:"query"`
 	Expect string `yaml:"expect"`
 	// Percent: a share may be a fraction or a percentage, rounded to one
@@ -70,6 +72,8 @@ type dateDrillCheck struct {
 
 // expectedRows is a task's expected.json: a reference query and its rows.
 type expectedRows struct {
+	// Dataset is the reference query's dataset: ecommerce if empty.
+	Dataset string   `json:"dataset,omitempty"`
 	AQL     string   `json:"aql"`
 	Input   any      `json:"input,omitempty"`
 	Fields  []string `json:"fields"`
@@ -146,6 +150,9 @@ func (t task) expected(c *rowsCheck) (expectedRows, error) {
 	var e expectedRows
 	if err := jsonkit.Unmarshal(data, &e); err != nil {
 		return expectedRows{}, fmt.Errorf("%s: %w", c.Expect, err)
+	}
+	if e.Dataset == "" {
+		e.Dataset = "ecommerce"
 	}
 	return e, nil
 }

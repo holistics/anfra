@@ -1,0 +1,7 @@
+needs: "amql: percentile_cont over orders (amql:/reference/aql/functions/inline/aggregator-functions)"
+prompt: |
+  Add a chart of the median order value in each customer country to
+  apps/ecommerce/overview.html. An order's value is the revenue of all its items. Name its query
+  medianOrderByCountry.
+checks:
+  - rows: { query: medianOrderByCountry, expect: expected.json }
