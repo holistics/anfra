@@ -329,9 +329,13 @@ grain, so:
 
 ## Cross-filtering
 
+An edge runs one way. The default wires every breakdown to every other block and the KPIs
+([which queries](../SKILL.md#22-cross-filtering)):
+
 ```js
-app.mapCrossFilter(byRegion, trend);                    // one direction
-app.mapCrossFilter(trend, byRegion);                    // add the other if both should drive
+const sources = [trend, byRegion];                      // every breakdown on the page
+for (const from of sources)
+  for (const to of [kpis, ...sources]) if (to !== from) app.mapCrossFilter(from, to);
 
 chart.on('click', (p) => {
   const row = byRegion.result.rows[p.dataIndex];
@@ -350,6 +354,8 @@ chart.on('click', (p) => {
   every combination of the two regions and months. Selecting Aug 2025 and Oct 2025 on a monthly
   chart includes those two months, leaving September out. The SDK builds the conditions from the
   selected rows and the applied date grain.
+- An unbroken span of periods (`{ fields: ['period'] }`) is sent as a date range, which
+  `relative_period` can shift a year back. Periods with a gap are not, so last year comes back empty.
 - Pass **row objects from `query.result.rows`**, never rebuilt objects: the SDK reads the dimension
   values off them.
 - Only dimension columns become conditions; measures and query-local expressions are skipped. A

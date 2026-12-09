@@ -13,7 +13,7 @@ References, read when a step needs them:
 
 - [references/app-design.md](references/app-design.md): layout for each kind of page, the chart
   chooser, controls, words and numbers, states, and the design self-check. **Read it at step 2 in
-  the default look.** Creative and own-design builds skip it.
+  a kit look** (anfra style or custom style on the kit). Custom-everything builds skip it.
 - [references/api.md](references/api.md): every SDK call, the result shape, the plugins, errors.
   **Read it before writing any code; do not invent APIs.**
 - [references/plugins/](references/plugins/): one file per built-in plugin beyond `core`
@@ -26,9 +26,14 @@ References, read when a step needs them:
   rows (a flagged point, a target line, a forecast) as the chart's own marks. Read it only when the
   design asks for annotations or the host installs a plugin that sets them. The kinds listed in a
   chart's `data-anfra-annotations` must be exactly the kinds its helper draws.
-- [references/example.html](references/example.html): a complete app in the default look: header
-  with page controls, KPI row with delta pills, and a trend beside its breakdown. Start a new file
-  from it, or from the closest app already in `apps/`.
+- [references/example.html](references/example.html): a complete app in the anfra style: a sticky
+  filter bar, KPI row with delta pills, a trend beside its breakdown, and tables. Each block has
+  the [widget tools](#widget-tools): an info popover on its title, a trust badge and a "…" menu.
+  Its shared CSS and JS load from the anfra UI kit (two tags on jsDelivr). Start a new file from
+  it, or from the closest app already in `apps/`.
+- [references/ui-kit.md](references/ui-kit.md): what the kit gives the example: the theme tokens,
+  the CSS classes and markup, and the JS functions with their arguments. **Read it at step 4 in a
+  kit look**, before you adapt the example.
 - The SDK docs, for what these references don't cover: look it up with [](../anfra-docs/).
 
 ## 1. Learn the datasets
@@ -52,11 +57,17 @@ Restate the request as one result the user can check ("revenue for the last full
 the week before, with a country picker"). Ask only what changes the numbers: what a business word
 means, which date counts, what to exclude, each with your recommended answer.
 
-Also ask which look the user wants, unless they already said: the **default anfra style**
-(recommended), **something creative** (you choose the palette and type), or **their own design**
-(a brand, colors or a reference to follow). See [Look and feel](#look-and-feel).
+Then settle the look. Pick it from what the user said, rather than asking:
 
-In the default look, read [references/app-design.md](references/app-design.md) first. Then write
+- They said nothing about the look: **anfra style**, the UI kit as it is. Write "Look: anfra style
+  (assumed)" in the plan, so they can change it in their reply.
+- They gave colors, fonts or a brand, or asked for a different feel: **custom style on the kit**.
+  The kit's layout, components and widget tools stay, restyled with their colors and type.
+- They gave a full design or design system, a reference page to match, or asked for something
+  entirely different: **custom everything**, with no kit.
+
+See [Look and feel](#look-and-feel). In a kit look (anfra style or custom style on the kit), read
+[references/app-design.md](references/app-design.md) first. Then write
 the **page plan**, one line each. Where you must guess, write the guess and mark it "(assumed)",
 because the user corrects a written guess in one reply.
 
@@ -78,12 +89,16 @@ The plan comes before the queries because it decides them. A comparison in the l
 own measure, and a breakdown its own query.
 
 Then write the declaration list: every `createQuery` (dataset, dimensions, measures),
-`createFilter`, `createDateDrill`, `mapControl` and `mapCrossFilter`, with real field names, how
+`createFilter`, `createDateDrill`, `mapControl` and `mapCrossFilter` (see
+[Cross-filtering](#22-cross-filtering)), with real field names, how
 each query renders (chart or table; default ECharts 6 from jsDelivr, as in the example), and which
 blocks, if any, the reader can download from, one line each with its formats (`trend: CSV`). List
 a download only when the user asked for one, or propose one where it plainly helps (a detail
 table's data) and let them decide; none is the default. Leave pictures (PNG, PDF) to the host,
 which offers them for every block and the whole page, unless the user asks for them in the app.
+These rules are about a download control the app adds. They don't cover the "…" menu of the
+[widget tools](#widget-tools), which every block gets in a kit look, whatever the plan says
+about downloads.
 Show the plan and the list to the user together and get a yes before writing the file. When the
 data cannot answer the request, say so and offer the nearest thing it can.
 
@@ -99,22 +114,72 @@ When it is in, add to the declaration list which fields the app traces, when (on
 reader picks a field or clicks a chart), and how the diagram is drawn (see
 [references/plugins/lineage.md](references/plugins/lineage.md)).
 
+### 2.2 Cross-filtering
+
+By default, every breakdown (a chart or table that splits a measure by a dimension) filters every
+other block and the KPIs, never itself, without waiting for the user to ask.
+[references/api.md](references/api.md#cross-filtering) has the loop that wires it.
+
+- KPIs only receive, and a query that isn't a block (a filter's options) gets no cross-filter.
+- A table is a source only with `select: { fields: [<its dimension>] }`, so a context column
+  doesn't become a condition. `createLeaderboard` selects by default.
+- On a time axis, the reader picks one unbroken span of periods, because a span with gaps
+  empties last year's comparison.
+- Leave a breakdown out only for a reason written in the plan, such as a table of single orders.
+
+A selection never filters the page unseen. Give each source a "Clear selection" button, clear the
+selection when a filter changes, and on a date drill change clear only the drilled query's picks.
+
 ## Look and feel
 
 An app must look finished without the user asking: native controls, default buttons and unstyled
 text are not acceptable.
 
-- **Default anfra style:** start from [references/example.html](references/example.html) and follow
-  app-design.md. The example applies anfra's tokens to [Basecoat UI](https://basecoatui.com), a
-  plain HTML/CSS component library, and already has the type scale, 32px controls, cards, chart
-  theme and tooltips. Keep them, and spend your effort on the plan.
-- **Their own design:** take its colors, type and layout from what they gave.
-- **Creative:** you choose the palette, type, density and chart style. Write the direction into
-  the plan first (a tradition to borrow from, a palette drawn from the data's domain, one move
-  repeated on every block).
+The anfra UI kit is a default, close to anfra's own style, for when the user gives no design. It
+is not required. There are three looks; step 2 says how to pick one.
 
-Creative and own-design builds skip app-design.md. They follow the user's design or the plan's
+- **anfra style:** start from [references/example.html](references/example.html) and follow
+  [references/app-design.md](references/app-design.md) and [references/ui-kit.md](references/ui-kit.md).
+  The look comes from the anfra UI kit, which applies anfra's tokens to
+  [Basecoat UI](https://basecoatui.com), a plain HTML/CSS component library: the type scale, 32px
+  controls, cards, chart theme, tooltips and states. Keep
+  the example's two kit tags, with their hashes, and its Basecoat, Inter and ECharts tags. Use the
+  kit's components rather than writing them again, and don't fetch or read the kit's files:
+  ui-kit.md says what they hold. Spend your effort on the plan.
+- **Custom style on the kit:** everything in the anfra style, then restyle it in your own `<style>`
+  by overriding the kit's CSS variables ([references/ui-kit.md](references/ui-kit.md#theme) lists
+  them): the colors, the chart palette, and the font. Take the values from the user's
+  brand, or choose them when they only asked for a different feel, and write them into the plan.
+  Keep the kit's markup, components and widget tools.
+- **Custom everything:** no kit. Take the colors, type and layout from the user's design or design
+  system. When they gave none and asked for something different, choose the palette, type, density
+  and chart style yourself, and write the direction into the plan first (a tradition to borrow
+  from, a palette drawn from the data's domain, one move repeated on every block).
+
+Custom-everything builds skip app-design.md. They follow the user's design or the plan's
 direction, and the floors below.
+
+### Widget tools
+
+In a kit look, every block that shows a query's figures (a KPI, a chart or a table) gets
+three tools from the kit, as each block in the example has. They are part of the look, so add them
+even when the plan doesn't mention them:
+
+- **An info popover on its title.** Wrap the title in `span.info-term`, and give the block an entry
+  in `createInfoPopovers`. Write what the block shows, what its colors and marks mean, and what a
+  click on it does, as the example's entries do.
+- **A trust badge** beside that title, from `createTrustBadges`. Give each block its query, a
+  one-line `desc` and its measures. Give the app's metrics their `meanings`, taken from their
+  descriptions in the dataset's AML. List the page's filters and cross-filters, so the badge says
+  what the figures follow.
+- **A "…" menu** in the card's `.card-tools`: a `.wm` element mounted by `createWidgetMenus`. It
+  offers Download CSV and PNG, View underlying data and Inspect. Also call `menuOnChart` or
+  `menuOnTable` on each chart and table, so a right-click on one figure lists the records behind
+  it.
+
+[references/ui-kit.md](references/ui-kit.md) has each call's arguments. Copy the markup and the
+calls from the example, and change only the block names, queries and text. Leave the tools out
+only when the user asks, or in a custom-everything build.
 
 **Floors, in every look.** Breaking one makes the page wrong or unusable rather than different:
 
@@ -131,12 +196,19 @@ direction, and the floors below.
 In every look:
 
 - **Write plain HTML, CSS and JS, with Basecoat for the components** (pinned CDN CSS and JS, as in
-  the example). Don't bring in a framework or its component kit (React, Vue, shadcn), because the
-  app is one HTML file with no build step, and the example and these references assume none.
-- **Controls are Basecoat's, as in the example:** never a native `<select>`. Several picks stay one
+  the example, with the anfra UI kit's CSS and JS on top in a kit look). When the user's
+  own design system has its own plain HTML/CSS components, use those instead of Basecoat, and
+  skip the Basecoat rules below. Don't bring in a framework or its component kit (React, Vue,
+  shadcn), because the app is one HTML file with no build step, and the example and these
+  references assume none.
+- **Controls are Basecoat's, as in the example (or the user's design system's):** never a native
+  `<select>`. Several picks stay one
   32px line of removable chips (the example's multi-select) rather than the combobox's chips, which
-  wrap and grow the field. For a long list, add a search input to its menu that hides the options
-  that don't match, because Basecoat's select has no search of its own.
+  wrap and grow the field. Its menu has a search input that hides the options that don't match,
+  because Basecoat's select has no search of its own. In a kit look, keep the search input and
+  every other part of the example's multi-select, even for a short list: the kit's
+  `createMultiSelect` throws without them ([references/ui-kit.md](references/ui-kit.md) lists
+  them).
 - **Never put a dropdown in a Basecoat `.card`.** It is a flex column that clips its overflow, so
   a dropdown is cut off at the card's edge, in its header too. Page controls sit in the page's
   header row. A control that changes one chart goes in that card's header: a segmented control,
@@ -148,7 +220,7 @@ In every look:
   throw "Failed to initialize drawer", so name it `app-drawer`. The script loads with `defer`, so
   `basecoat` is undefined while the page's inline scripts run. Never call it, because a call at
   the top level throws before `execute()`, and the page runs no query.
-- Charts: in the default look, follow app-design.md's chooser. If a
+- Charts: in a kit look, follow app-design.md's chooser. If a
   `dataviz` skill is available, use it for what app-design.md does not cover. Give ECharts hex
   colors: it cannot parse `oklch`.
 
@@ -179,6 +251,11 @@ Run each query before it goes in the app, so a mistake surfaces here rather than
 anfra query --dataset <fqn> '<aql>'
 ```
 
+To test a query over some dates, put them where the app's control will: in the explore's
+`filters { }` or in `--input '{"filters":[{"field":"orders.ordered_at","operator":"between","values":["2026-07-01","2026-09-23"]}]}'`.
+A `relative_period` measure shifts those back a year, but not a `where(...)` inside the measure:
+written that way, last year's figure equals this year's, and a correct query looks broken.
+
 Check its headline number against a direct SQL query on the source, or a simple invariant (parts
 summing to the total). Trace each lineage target the same way, and check its `refers` path is the
 one you expect:
@@ -197,7 +274,10 @@ skeleton: declare everything, `subscribe` a render function, `execute()`, then w
 clicks to set state and `execute()` again. Keep its two layers apart: the look (styles, markup,
 chart theme) and the SDK wiring. Lay the page out in the plan's order.
 
-Delete what the plan doesn't use from the example, markup and script together. Script left without
+Delete what the plan doesn't use from the example, markup and script together: a block's markup,
+its query, its render code and the kit calls that wire it (a table, a filter, a KPI).
+Keep the kit's two tags, which are the look, and keep the [widget tools](#widget-tools) on every
+block that stays. Script left without
 its markup throws on `null` before `execute()`, so the page shows skeletons forever. Markup left
 without its script is a control that does nothing. Replace the example's header comment with one
 line on the page's purpose and the plan's decisions (the lead, the defaults, what was left out), so
@@ -233,13 +313,15 @@ for it:
   call: when the library is missing (`typeof echarts === 'undefined'`), the render function
   returns early and the next notification draws.
 - `localStorage`, `sessionStorage` and cookies throw: keep state in variables. This includes
-  Basecoat's theme switcher, which stores the mode. Follow `prefers-color-scheme`, or the host's
-  own mode with `Anfra.theme` ([references/api.md](references/api.md#environment)), instead. Set
-  the `dark` class in `<head>`, as the example does, or a dark-mode reader sees a white flash on
-  every reload. If the repo's instructions set dark mode another way (a `data-theme` attribute),
-  follow them, and keep the `dark` class in step with it, because Basecoat and the tokens key off
-  `.dark`. When you follow `Anfra.theme`, toggle the class in its listener too
-  (`classList.toggle('dark', theme.scheme === 'dark')`).
+  Basecoat's theme switcher, which stores the mode. In a kit look the page follows the host's
+  mode, `Anfra.theme` ([references/api.md](references/api.md#environment)). It is light until the
+  host says otherwise: the example puts `data-theme="light"` on `<html>`, and the kit updates it
+  from `Anfra.theme`. Never use `prefers-color-scheme` there, because the host's mode
+  and the reader's system setting differ. In a custom-everything build, follow `Anfra.theme` or
+  `prefers-color-scheme`, and set the mode in `<head>` so a dark-mode reader sees no white flash on
+  every reload. If the repo's instructions set dark mode another way, follow them, and keep the
+  `dark` class in step with it (`classList.toggle('dark', theme.scheme === 'dark')`), because
+  Basecoat keys off `.dark`.
 - Forms, popups, navigation, `<iframe>` and `<base>` are blocked: use buttons and `change`
   listeners, never `<form>`.
 - **The app is its one HTML file: nothing it loads may be a file of the repo.** No relative `src`
@@ -266,7 +348,8 @@ already draws (dim the unselected ones) rather than recreating the series, which
 mark and drops the hover state on each click. With ECharts, merge with a plain
 `setOption(option)` for a selection change and keep `replaceMerge` for a new result.
 
-Add a download only where the agreed design lists one, never on your own initiative, and read
+Add a download control only where the agreed design lists one, never on your own initiative.
+The widget tools' "…" menu isn't one of these, and stays on every block. Before adding one, read
 [references/downloads.md](references/downloads.md) first: a block gets at most one download
 control, in its header, with every agreed format an item of it, never a button per format; a
 picture of the whole app is one control in the page's header. Don't build a CSV from
@@ -275,7 +358,7 @@ host's toolbar, so keep every app render-safe: chart entry animations off (EChar
 `animation: false`), images and web fonts from servers that send CORS headers (jsDelivr, Google
 Fonts), and `preserveDrawingBuffer: true` on a WebGL chart.
 
-Render each query's states, each in the block's loaded size, as the example's `renderStatus()` does:
+Render each query's states, each in the block's loaded size, as the kit's `renderStatus()` does (the example calls it):
 loading (a skeleton), updating (the old result, dimmed), empty (the empty scope in words, never a
 bare zero), and error. Render an error by who must act, as
 [references/api.md](references/api.md#errors) shows: no access or sign in again for `forbidden` and
@@ -332,7 +415,7 @@ find the server's line by the app line's `request_id`. A bare "The call failed."
 error: its app line (`"kind":"host.internal"`) has the original message and the call. If you could
 not check the interface, say so rather than claiming it works.
 
-Then read the file against the floors (Look and feel) and, in the default look, app-design.md's
+Then read the file against the floors (Look and feel) and, in a kit look, app-design.md's
 self-check (section 7). Fix every "no" before you hand over. With a
 browser, look at the page in light and dark, and in a narrow frame.
 
