@@ -1,3 +1,8 @@
+## [0.25.1-rc.1](https://github.com/holistics/anfra/compare/v0.25.0-rc.3...v0.25.1-rc.1) (2026-12-09)
+
+### Security
+
+* safer default for duckdb - disallow community extensions, including shellfs ([c3f7607](https://github.com/holistics/anfra/commit/c3f7607ea83167affd49755881015a79aef64052))
 ## [0.25.0](https://github.com/holistics/anfra/compare/v0.24.0...v0.25.0) (2026-12-04)
 
 ### ⚠ BREAKING CHANGES
