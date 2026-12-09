@@ -1,0 +1,6 @@
+needs: "amql: rank with a partition (amql:/aql/cookbook/rank)"
+prompt: |
+  Add a table to apps/ecommerce/overview.html of the three products that sold the most units in
+  each customer country, with the units each sold. Name its query topProductsByCountry.
+checks:
+  - rows: { query: topProductsByCountry, expect: expected.json }

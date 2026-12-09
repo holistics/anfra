@@ -1,0 +1,7 @@
+needs: "amql: relative_period (amql:/aql/cookbook/period-comparison)"
+prompt: |
+  Add a year-over-year chart to apps/ecommerce/overview.html: for each month that has orders, its
+  revenue beside the revenue of the same month a year earlier. A month with no orders a year
+  earlier shows no prior value. Name its query revenueYoY.
+checks:
+  - rows: { query: revenueYoY, expect: expected.json }

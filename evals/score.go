@@ -89,6 +89,8 @@ func score(ctx context.Context, a anfraCLI, t task) []checkResult {
 
 func (c check) name() string {
 	switch {
+	case c.Rows != nil && c.Rows.Query == "":
+		return "rows of " + c.Rows.Expect + "'s query"
 	case c.Rows != nil:
 		return "rows " + c.Rows.Query
 	case c.CrossFilter != nil:
@@ -107,6 +109,17 @@ func (a anfraCLI) checkOne(ctx context.Context, t task, app declaredApp, c check
 		want, err := t.expected(c.Rows)
 		if err != nil {
 			r.Detail = err.Error()
+			return r
+		}
+		if c.Rows.Query == "" {
+			// The reference query, in the agent's repo: it checks the
+			// model the agent changed, whatever the app does.
+			got, err := a.queryInput(ctx, declaredQuery{Dataset: want.Dataset, AQL: want.AQL}, want.Input)
+			if err != nil {
+				r.Detail = err.Error()
+				return r
+			}
+			r.Pass, r.Detail = sameRows(table{Fields: want.Fields, Records: want.Records}, got, c.Rows.Percent)
 			return r
 		}
 		q, ok := app.Queries[c.Rows.Query]
@@ -294,13 +307,22 @@ type table struct {
 // query runs a declared query at its date drills' grains, with no other
 // control set: the state the app opens in.
 func (a anfraCLI) query(ctx context.Context, q declaredQuery, drills []dateDrill) (table, error) {
-	args := []string{"query", "-d", q.Dataset, q.AQL, "--json"}
+	var input any
 	if len(drills) > 0 {
-		input, err := jsonkit.Marshal(map[string]any{"dateDrills": drills})
+		input = map[string]any{"dateDrills": drills}
+	}
+	return a.queryInput(ctx, q, input)
+}
+
+// queryInput runs a query with anfra query's input, if any.
+func (a anfraCLI) queryInput(ctx context.Context, q declaredQuery, input any) (table, error) {
+	args := []string{"query", "-d", q.Dataset, q.AQL, "--json"}
+	if input != nil {
+		b, err := jsonkit.Marshal(input)
 		if err != nil {
 			return table{}, err
 		}
-		args = append(args, "--input", string(input))
+		args = append(args, "--input", string(b))
 	}
 	out, stderr, err := a.run(ctx, args...)
 	if err != nil {

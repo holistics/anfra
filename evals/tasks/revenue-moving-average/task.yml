@@ -1,0 +1,7 @@
+needs: "amql: window_avg (amql:/reference/aql/functions/window/aggregate/window_avg)"
+prompt: |
+  Add a chart of monthly revenue with its 3-month moving average to apps/ecommerce/overview.html.
+  Each month's average is over that month and the two before it. The first two months average the
+  months there are. Name its query revenueMovingAvg.
+checks:
+  - rows: { query: revenueMovingAvg, expect: expected.json }

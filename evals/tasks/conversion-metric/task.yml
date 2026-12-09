@@ -1,0 +1,8 @@
+needs: "aml: a dataset metric (amql:/reference/aml/objects/metric)"
+prompt: |
+  Add a metric conversion_rate to the ecommerce dataset: the share of website sessions that ended
+  in an order. Then add a chart of the conversion rate by session channel to
+  apps/ecommerce/overview.html, using the metric. Name its query conversionByChannel.
+checks:
+  - rows: { expect: expected.json, percent: true }
+  - rows: { query: conversionByChannel, expect: expected.json, percent: true }
