@@ -1,7 +1,7 @@
 # Plugin: lineage
 
 `Anfra.lineage()`, from the `lineage` plugin. It is there only where the host installed the plugin:
-check `Anfra.plugins.has('lineage')` first (see [api.md](../api.md#plugins)).
+check `Anfra.plugins.has('lineage')` first (see `anfra docs read anfra:/sdk/plugins`).
 
 
 `Anfra.lineage` traces fields upstream through the repo's catalog: which other metrics and which
@@ -21,7 +21,7 @@ const { results: [revenue, country, ecommerce] } = await Anfra.lineage([
 ], { limit: 50, signal: controller.signal }); // options are all optional
 ```
 
-- **Targets** name a field by what holds it, not as a [field reference](../api.md#field-references): a
+- **Targets** name a field by what holds it, not as a field reference (`anfra docs read anfra:/sdk/environment#field-references`): a
   dataset metric `revenue` is `{ parent: <dataset fqn>, child: 'revenue' }`, a model field
   `customers.country` is `{ parent: 'customers', child: 'country' }`. Leave out `child` to trace
   the whole model or dataset: `{ parent: 'customers' }`. Names match exactly, case included, so

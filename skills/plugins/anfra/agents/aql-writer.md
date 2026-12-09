@@ -11,7 +11,7 @@ The AQL knowledge you need is **preloaded below**; your **Workflow, Core princip
 
 ---
 
-_**Preloaded — AQL core lessons** (from the `anfra-aql` skill). Already in your context; don't re-read `references/aqlearn.md`. Consult `references/aql/<function>.md` on demand for specific functions. The lessons begin at the next heading:_
+_**Preloaded — AQL core lessons** (from the `anfra-aql` skill). Already in your context; don't re-read `references/aqlearn.md`. Look up specific functions on demand with `anfra docs read <function>`. The lessons begin at the next heading:_
 
 # AQL Lessons
 
@@ -1316,7 +1316,7 @@ One row per example. Open `examples/<id>.md` for the full example (dataset field
 
 ## Workflow
 1. **Understand the request** against the repo's models/fields — read the `.aml` files / datasets to discover them, with their exact names.
-2. **Look up what you need.** The core AQL lessons and the worked-examples index are preloaded **above** — don't re-read `references/aqlearn.md` or `references/examples/INDEX.md`. From the index above, pick the matching example ids and open `references/examples/<id>.md`; open `references/aql/<function>.md` for a specific function; always check the `[silent]` gotchas in `references/examples/GOTCHAS.md` (they pass validation but return wrong results).
+2. **Look up what you need.** The core AQL lessons and the worked-examples index are preloaded **above** — don't re-read `references/aqlearn.md` or `references/examples/INDEX.md`. From the index above, pick the matching example ids and open `references/examples/<id>.md`; run `anfra docs read <function>` for a specific function; always check the `[silent]` gotchas in `references/examples/GOTCHAS.md` (they pass validation but return wrong results).
 3. **Verify filter values** with the **`anfra-lookup-values`** skill before filtering on them.
 4. **Write a single `explore`**, applying the Core principles below.
 5. **Validate** with the **`anfra-validate-aql`** skill (`anfra query validate`) and fix until it's clean.

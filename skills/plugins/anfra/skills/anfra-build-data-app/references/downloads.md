@@ -4,7 +4,7 @@ Two ways a reader takes something away from a Data App: a query's **data** as a 
 (`query.export()`, the [export plugin](plugins/export.md)), or a **picture** of the app or one of
 its parts (`Anfra.render()`, the [render plugin](plugins/render.md)). Add either only where the
 agreed design lists it. This file is where their control goes and how it behaves; each plugin's
-reference has its API. The rest of the SDK is in [api.md](api.md).
+reference has its API. The rest of the SDK is in `anfra docs` ([api.md](api.md) lists its pages).
 
 ## Where downloads go
 

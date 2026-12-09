@@ -2,7 +2,7 @@
 
 `query.export()`, from the `export` plugin. It is there only where the host installed the plugin:
 check `Anfra.plugins.has('export')`, and `Anfra.user.permissions.canExportData`, before offering it
-(see [api.md](../api.md#plugins)). Its button follows [downloads.md](../downloads.md).
+(see `anfra docs read anfra:/sdk/plugins`). Its button follows [downloads.md](../downloads.md).
 
 
 `query.export()` has the host make a file of the query's **whole result** and save it: every row,

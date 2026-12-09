@@ -14,8 +14,9 @@ References, read when a step needs them:
 - [references/app-design.md](references/app-design.md): layout for each kind of page, the chart
   chooser, controls, words and numbers, states, and the design self-check. **Read it at step 2 in
   the default look.** Creative and own-design builds skip it.
-- [references/api.md](references/api.md): every SDK call, the result shape, the plugins, errors.
-  **Read it before writing any code; do not invent APIs.**
+- [references/api.md](references/api.md): which `anfra docs` page covers each SDK call, the result
+  shape, the plugins and errors, then the theme, the menu and the error codes.
+  **Read it, and the pages it names, before writing any code; do not invent APIs.**
 - [references/plugins/](references/plugins/): one file per built-in plugin beyond `core`
   ([export](references/plugins/export.md), [render](references/plugins/render.md),
   [lineage](references/plugins/lineage.md)). Read one only when the agreed design uses that plugin,
@@ -209,7 +210,7 @@ the next change starts there.
 
 An app whose reader builds what it shows (a chart builder, a dashboard builder) edits and removes
 its queries, controls and edges as the reader works: name each with a stable id, never a title,
-and see [Changing the app while it runs](references/api.md#changing-the-app-while-it-runs).
+and see `anfra docs read anfra:/sdk/queries#changing-queries-while-the-app-runs`.
 
 The frame is a **sandbox** (`allow-scripts` only, opaque origin) under a **content policy**. Write
 for it:
@@ -238,7 +239,7 @@ for it:
   returns early and the next notification draws.
 - `localStorage`, `sessionStorage` and cookies throw: keep state in variables. This includes
   Basecoat's theme switcher, which stores the mode. Follow `prefers-color-scheme`, or the host's
-  own mode with `Anfra.theme` ([references/api.md](references/api.md#environment)), instead. Set
+  own mode with `Anfra.theme` ([references/api.md](references/api.md#theme)), instead. Set
   the `dark` class in `<head>`, as the example does, or a dark-mode reader sees a white flash on
   every reload. If the repo's instructions set dark mode another way (a `data-theme` attribute),
   follow them, and keep the `dark` class in step with it, because Basecoat and the tokens key off
@@ -253,7 +254,7 @@ for it:
   never add anything but `.html` apps under `apps/`.
 - Every query is an `explore { }`: controls, cross-filters, sorting and date drills only apply to
   one.
-- Mark the page's structure in the HTML, as [references/api.md](references/api.md#structure)
+- Mark the page's structure in the HTML, as `anfra docs read anfra:/sdk/structure`
   shows: `data-anfra-container` and `data-anfra-block` on the parts of the page, with a
   `data-anfra-label`, and `data-anfra-query` / `data-anfra-control` on the elements each query
   and control draws into. Every query and control sits in a block: a standalone control gets a
@@ -262,7 +263,7 @@ for it:
 - To let a reader open the host's Inspect panel at a chart's query, wire a button or menu of your
   own to `query.inspect()` (`control.inspect()` for a control), called from its click. The menu
   on a chart's point (`query.menu`) already offers "Inspect"; a block's menu doesn't. See
-  [references/api.md](references/api.md#opening-the-panel-at-a-query).
+  `anfra docs read anfra:/sdk/structure#opening-the-inspect-panel-at-a-query`.
 
 Render a selection without rebuilding the chart. A query that drives a cross-filter is not re-run
 by its own selection, so its result is unchanged when the reader clicks: restyle the marks it
