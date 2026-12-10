@@ -361,7 +361,7 @@ type Seeds struct {
 // compiles. The core API passes it through in these names, amql's and the Anfra
 // SDK's: anfra-node checks the values (an operator, a grain).
 type QueryTransforms struct {
-	Filters    []QueryFilter    `json:"filters,omitempty" doc:"conditions on fields, ANDed with the query's own filters"`
+	Filters    []QueryFilter    `json:"filters,omitempty" doc:"conditions on fields, and groups of them in an or, ANDed with the query's own filters"`
 	Conditions []QueryCondition `json:"conditions,omitempty" doc:"AQL conditions ANDed with the query's own filters"`
 	Sorts      []QuerySort      `json:"sorts,omitempty" doc:"sorts by result column, replacing the query's own"`
 	DateDrills []QueryDateDrill `json:"dateDrills,omitempty" doc:"grain changes on date fields. The fields keep their column names."`
@@ -370,14 +370,6 @@ type QueryTransforms struct {
 // IsZero reports transforms that change nothing: none of each.
 func (t QueryTransforms) IsZero() bool {
 	return len(t.Filters) == 0 && len(t.Conditions) == 0 && len(t.Sorts) == 0 && len(t.DateDrills) == 0
-}
-
-type QueryFilter struct {
-	Field       string `json:"field" doc:"model.field for a dataset field, or the name of a dataset metric"`
-	Operator    string `json:"operator" doc:"the operator, such as is, contains, between, last"`
-	Values      []any  `json:"values" doc:"the operator's values, empty for an operator that takes none. Write a number as a string, such as \"9007199254740993\", because a JSON number may have lost digits and is refused. Write a date or text as a string too, and a truefalse value as true or false."`
-	Modifier    string `json:"modifier,omitempty" doc:"the date unit of a relative operator, such as day"`
-	Aggregation string `json:"aggregation,omitempty" doc:"the aggregation to apply to the field before filtering, such as sum"`
 }
 
 type QueryCondition struct {
@@ -480,7 +472,16 @@ type ExploreColumn struct {
 	// Type is the AMQL type the type checker gives the column's expression
 	// (number, text, date, ...), not the type its field declares: a count of a
 	// text field is a number. Absent from an anfra-node before 0.4.0.
-	Type string `json:"type,omitempty"`
+	Type      string           `json:"type,omitempty"`
+	Transform *ColumnTransform `json:"transform,omitempty" doc:"the function of its field a dimension shows. Absent when it shows the field itself."`
+}
+
+// ColumnTransform is the function of its field a column shows, when it doesn't
+// show the field itself. Kind says which function, so a reader can refuse a
+// kind it doesn't know rather than take the column for its field.
+type ColumnTransform struct {
+	Kind  string `json:"kind" enum:"date_trunc" doc:"which function. \"date_trunc\": the field truncated to a date grain, as date_trunc(field, 'month') or field | month() writes it. Refuse a kind you don't know."`
+	Grain string `json:"grain,omitempty" doc:"for date_trunc, the grain, such as month, from the grains a date drill takes"`
 }
 
 // CompileToSQL compiles an AQL query against a dataset into dialect SQL.

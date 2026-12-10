@@ -107,7 +107,7 @@ A query's AQL is the author's: it is set when the query is declared, or by `quer
 | The reader's state | Becomes |
 |---|---|
 | A control mapped to a query (`mapControl`) | an entry in `input.filters`, on the mapped field |
-| A cross-filter selection | entries in `input.filters`, or one generated condition in `input.conditions` when the selection can't be expressed as ANDed filters |
+| A cross-filter selection | entries in `input.filters`: a filter per field, or one `or` filter of the rows picked when filters per field would admit combinations the reader didn't pick |
 | `query.setSort` | `input.sorts` |
 | A date drill | `input.dateDrills`, on the field the drilled dimensions are built on |
 | Paging, the app's time zone | `input.pagination`, `input.timezone` |

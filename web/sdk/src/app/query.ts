@@ -304,10 +304,6 @@ export class Query extends Observable {
       declaration: this.declaration,
       conditions,
       selection: this.app.selectionConditionsFor(this.name, phase),
-      // Separate from `selection`, and not optional: a selection sent as one expression leaves
-      // `conditions` empty, so without this every such selection has the same signature as the
-      // next one and the query is never re-run.
-      selectionExpression: this.app.selectionExpressionFor(this.name, phase),
       sort: this._sort,
       inputDefaults: this.app.queryInputDefaults,
       page: this._page,

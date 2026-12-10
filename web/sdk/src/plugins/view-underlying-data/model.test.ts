@@ -234,15 +234,17 @@ describe('plan', () => {
     expect(planned.request.aql).toBe(['explore {', '  measures {', '    n: events.n', '  }', '}'].join('\n'));
   });
 
-  it('carries a point\'s expression as a condition, and warns of a dimension it can\'t filter by', () => {
+  it('carries a point\'s `or` as a filter, and warns of a dimension it can\'t filter by', () => {
     const bucket: ColumnMeta = {
       name: 'bucket', fieldName: 'bucket', label: 'bucket', adhoc: true, isMeasure: false, ...textTypes,
     };
-    const point = target({ measure: 'revenue', conditions: [], expression: '(users.region == "APAC")' });
+    const or = { or: [{ filters: [{ field: 'users.region', operator: 'is' as const, values: ['APAC'] }] }] };
+    const point = target({ measure: 'revenue', conditions: [or] });
     const [candidate] = candidates(point, [region, bucket, revenue], dataset);
     const planned = plan(point, candidate, base, [region, bucket, revenue], dataset);
     expect(planned.chips).toEqual([{ text: 'Matches the selected point' }, { text: 'Not filtered by bucket', warning: true }]);
-    expect(planned.request.input.conditions).toEqual([{ expr: 'orders.amount > 0' }, { expr: '(users.region == "APAC")' }]);
+    expect(planned.request.input.filters).toContainEqual(or);
+    expect(planned.request.input.conditions).toEqual([{ expr: 'orders.amount > 0' }]);
   });
 
   it('keeps what the query declares before its explore, which the point\'s conditions may name', () => {

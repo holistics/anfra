@@ -3,7 +3,7 @@ import type { Mapping } from './mapping';
 import type { Query, QueryUpdate } from './query';
 import type { DatasetIndex } from './validation';
 import type {
-  ExecuteOptions, ExecuteSummary, LocateKind, QueryInputDefaults, Row, SdkFeatures, Selection, SelectionCondition,
+  ExecuteOptions, ExecuteSummary, LocateKind, QueryInputDefaults, Row, SdkFeatures, Selection, SelectionCondition, SelectionOrCondition,
 } from '../common/types';
 
 /**
@@ -36,9 +36,7 @@ export interface AppContext {
    * `Control.condition` / `Control.appliedCondition`: signatures read pending, payloads read
    * applied, and `execute()` commits between the two.
    */
-  selectionConditionsFor (queryName: string, phase: 'pending' | 'applied'): readonly SelectionCondition[];
-  /** The expression form, set instead of the conditions when the collapse would have been lossy. */
-  selectionExpressionFor (queryName: string, phase: 'pending' | 'applied'): string | undefined;
+  selectionConditionsFor (queryName: string, phase: 'pending' | 'applied'): readonly (SelectionCondition | SelectionOrCondition)[];
   /** Replaces the app's selection with these rows of this query. */
   select (query: Query, rows: readonly Row[], fields?: readonly string[]): void;
   /** Runs this query alone, with what is applied, unless that would produce nothing new or `force`. */

@@ -2,13 +2,21 @@
  * Formatting, and finding things in the snapshot: what every tab names and draws the same way.
  */
 import type {
-  Condition, EntityUsage, InspectedStructure, LocateKind, StructureNode,
+  Condition, EntityUsage, InspectedStructure, LocateKind, SelectionCondition, SelectionOrCondition, StructureNode,
 } from '../../../common/types';
 
 export function formatCondition (condition: Condition | undefined): string {
   if (!condition) return 'not applied yet';
   const parts = [condition.operator, condition.modifier, ...(condition.values ?? []).map(String)];
   return parts.filter((part) => part !== undefined && part !== '').join(' ');
+}
+
+/** A selection's condition with its field: `users.region is APAC`, or its groups ORed in brackets. */
+export function formatSelectionCondition (condition: SelectionCondition | SelectionOrCondition): string {
+  if (!('or' in condition)) return `${condition.field} ${formatCondition(condition)}`;
+  return condition.or
+    .map((group) => `(${group.filters.map(formatSelectionCondition).join(' and ')})`)
+    .join(' or ');
 }
 
 export function formatTime (value: Date | string | undefined): string {

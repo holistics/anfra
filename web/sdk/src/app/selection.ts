@@ -1,5 +1,5 @@
 /**
- * Turning the rows a reader picked into query conditions.
+ * Turning the rows a reader picked into query conditions: one per field, or one `or` of the rows.
  *
  * Real dataset dimensions only. A measure's value describes the bucket rather than identifying it,
  * so filtering by it would narrow the target to rows that happen to share an aggregate — Dashboard
@@ -12,16 +12,9 @@
  */
 import { ValidationError } from '../common/errors';
 import { withSuggestion } from './suggest';
-import {
-  and as aqlAnd,
-  dateRange as aqlDateRange,
-  equals as aqlEquals,
-  or as aqlOr,
-  type AqlValue,
-} from './aql';
 import type { Query } from './query';
 import type {
-  ColumnMeta, ConditionValue, DateGrain, Row, Selection, SelectionCondition,
+  ColumnMeta, ConditionValue, DateGrain, Row, Selection, SelectionCondition, SelectionOrCondition,
 } from '../common/types';
 
 const TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/;
@@ -200,45 +193,45 @@ function fieldReferenceOf (column: ColumnMeta): string {
  *   no declared "starting grain" to fall back to. Anything not named here is not date-bucketed.
  */
 /**
- * The rows, exactly, as one AQL condition: an OR of per-row ANDs.
+ * The rows, exactly, as one `or` condition: a group per distinct row, of a condition per field.
  *
- * Reached only when the structured form would be lossy. `undefined` when any value has no AQL
- * spelling, which leaves the lossy structured condition in place rather than sending something
- * that means something else.
+ * Reached only when conditions field by field would be lossy. Undefined when a value can't be a
+ * condition's value (an object, say), which leaves the lossy conditions in place rather than
+ * sending something that means something else.
  */
-function selectionExpression (
+function selectionOr (
   columnsByAlias: ReadonlyMap<string, ColumnMeta>,
   aliases: readonly string[],
   rows: readonly Row[],
   transformations: Readonly<Record<string, string>>,
-): string | undefined {
-  try {
-    const perRow = rows.map((row) => aqlAnd(aliases.map((alias) => {
-      const column = columnsByAlias.get(alias)!;
-      const field = fieldReferenceOf(column);
+): SelectionOrCondition | undefined {
+  const groups = new Map<string, { filters: SelectionCondition[] }>();
+  for (const row of rows) {
+    const filters: SelectionCondition[] = [];
+    for (const alias of aliases) {
+      const field = fieldReferenceOf(columnsByAlias.get(alias)!);
       const raw = row[alias] ?? null;
 
-      // A drilled bucket is a range, not an instant — the same end-exclusive span the structured
-      // form sends, just one per row instead of one widened to cover them all.
+      if (raw === null) {
+        filters.push({ field, operator: 'is_null', values: [] });
+        continue;
+      }
+      if (typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') return undefined;
+
+      // A drilled bucket is a range, not an instant: the same end-exclusive span the conditions
+      // field by field send, one per row instead of one widened to cover them all.
       const grain = grainOf(transformations[field]);
-      if (grain && typeof raw === 'string') {
-        const start = normalise(raw);
-        const end = addGrain(raw, grain);
-        if (start && end) return aqlDateRange(field, start, end);
-      }
-
-      if (raw !== null && typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') {
-        throw new TypeError('no AQL spelling');
-      }
-      return aqlEquals(field, raw as AqlValue, column.semantic_type);
-    })));
-
-    return aqlOr(perRow);
-  } catch {
-    // Includes `literal` refusing NaN or Infinity, or a number column's value that is not a number. Falling back is the safe direction: a lossy
-    // condition shows too much, a wrong one shows the wrong thing.
-    return undefined;
+      const start = grain && typeof raw === 'string' ? normalise(raw) : undefined;
+      const end = grain && start ? addGrain(raw, grain) : undefined;
+      filters.push(start && end
+        ? { field, operator: 'matches', values: [`${start} until ${end}`] }
+        : { field, operator: 'is', values: [raw] });
+    }
+    // Ordered by field, so a query's signature does not change with the columns' order.
+    filters.sort((a, b) => a.field.localeCompare(b.field));
+    groups.set(JSON.stringify(filters), { filters });
   }
+  return { or: [...groups.values()] };
 }
 
 export function deriveSelection (
@@ -322,16 +315,12 @@ export function deriveSelection (
   const base = { source: query.name, rows: [...rows], fields: aliases };
 
   if (collapseLossy) {
-    // The structured array is ANDed field by field and cannot say `(A and B) or (C and D)`. An AQL
-    // condition can, so a selection that would have over-selected goes over as one expression
-    // instead. `droppedColumns` survives it: an expression fixes the collapse, never the fact that
-    // a query-local or measure column cannot be named in the target.
-    const expression = selectionExpression(columnsByAlias, aliases, rows, transformations);
-    if (expression) {
-      return {
-        ...base, conditions: [], expression, lossy: droppedColumns,
-      };
-    }
+    // Conditions ANDed field by field can't say `(A and B) or (C and D)`. An `or` can, so a
+    // selection that would have over-selected goes over as one instead. `droppedColumns` survives
+    // it: an `or` fixes the collapse, never the fact that a query-local column can't be named in
+    // the target.
+    const or = selectionOr(columnsByAlias, aliases, rows, transformations);
+    if (or) return { ...base, conditions: [or], lossy: droppedColumns };
   }
 
   return { ...base, conditions: sorted, lossy: droppedColumns || collapseLossy };

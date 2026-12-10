@@ -88,6 +88,8 @@ type Column struct {
 	Models      []string `json:"models,omitempty" doc:"the models a measure aggregates. Absent for a dimension."`
 	Expression  string   `json:"expression,omitempty" doc:"a measure's AQL, as the query wrote it. Absent for a dimension."`
 
+	Transform *anfranode.ColumnTransform `json:"transform,omitempty" doc:"the function of its field a dimension shows. Absent when it shows the field itself."`
+
 	SemanticType SemanticType         `json:"semantic_type,omitempty" doc:"the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. \"bit\" is a true or false stored as a bit, written as true and false or as \"1\" and \"0\", depending on how the database produced it. \"unknown\" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead."`
 	ArrowType    canalquery.ArrowType `json:"arrow_type,omitzero" doc:"the column's Arrow type, which says how its values are written. Absent before the query runs."`
 	DBType       string               `json:"db_type,omitempty" doc:"the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs."`
@@ -181,7 +183,7 @@ func columnOf(e anfranode.ExploreColumn) Column {
 	return Column{
 		Name: e.Name, FieldName: e.FieldName, ModelID: e.ModelID, Label: e.Label,
 		Adhoc: e.Adhoc, IsMeasure: e.IsMeasure, Aggregation: e.Aggregation,
-		Models: e.Models, Expression: e.Expression,
+		Models: e.Models, Expression: e.Expression, Transform: e.Transform,
 		SemanticType: semanticOf(e.Type),
 	}
 }

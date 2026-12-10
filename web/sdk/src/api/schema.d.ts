@@ -367,6 +367,8 @@ export interface components {
              * @enum {string}
              */
             semantic_type?: "bit" | "date" | "datetime" | "json" | "number" | "text" | "truefalse" | "unknown";
+            /** @description the function of its field a dimension shows. Absent when it shows the field itself. */
+            transform?: components["schemas"]["ColumnTransform"];
         };
         ColumnPage: {
             /**
@@ -379,6 +381,15 @@ export interface components {
              * @description how many of the grid's columns a page has
              */
             pageSize: number;
+        };
+        ColumnTransform: {
+            /** @description for date_trunc, the grain, such as month, from the grains a date drill takes */
+            grain?: string;
+            /**
+             * @description which function. "date_trunc": the field truncated to a date grain, as date_trunc(field, 'month') or field | month() writes it. Refuse a kind you don't know.
+             * @enum {string}
+             */
+            kind: "date_trunc";
         };
         CompileError: {
             /** Format: int64 */
@@ -952,7 +963,7 @@ export interface components {
             /** @description where to download the file: a plain GET, with no credentials, until expires_at */
             url: string;
         };
-        QueryFilter: {
+        QueryFieldFilter: {
             /** @description the aggregation to apply to the field before filtering, such as sum */
             aggregation?: string;
             /** @description model.field for a dataset field, or the name of a dataset metric */
@@ -963,6 +974,10 @@ export interface components {
             operator: string;
             /** @description the operator's values, empty for an operator that takes none. Write a number as a string, such as "9007199254740993", because a JSON number may have lost digits and is refused. Write a date or text as a string too, and a truefalse value as true or false. */
             values: unknown[];
+        };
+        QueryFilterGroup: {
+            /** @description filters on fields, ANDed. A filter on an aggregate or a metric is refused, because it applies after aggregating. */
+            filters: components["schemas"]["QueryFieldFilter"][];
         };
         QueryFreed: {
             /**
@@ -991,8 +1006,8 @@ export interface components {
             conditions?: components["schemas"]["QueryCondition"][];
             /** @description grain changes on date fields. The fields keep their column names. */
             dateDrills?: components["schemas"]["QueryDateDrill"][];
-            /** @description conditions on fields, ANDed with the query's own filters */
-            filters?: components["schemas"]["QueryFilter"][];
+            /** @description conditions on fields, and groups of them in an or, ANDed with the query's own filters */
+            filters?: (components["schemas"]["QueryFieldFilter"] | components["schemas"]["QueryOrFilter"])[];
             /** @description which rows to return: pageSize rows, from the 1-based page; for a pivot, pageSize rows of its grid. Without it, every row. */
             pagination?: components["schemas"]["Pagination"];
             /** @description values the server generates for each request when they're unset. Generated seeds typically change with every request, and the response returns them. Set seeds to generate the same SQL again, for example to replay a query as of a given time. */
@@ -1006,6 +1021,10 @@ export interface components {
              * @enum {string}
              */
             weekStartDay?: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+        };
+        QueryOrFilter: {
+            /** @description the groups: a row matches when it matches any group, and a group when it matches each of its filters */
+            or: components["schemas"]["QueryFilterGroup"][];
         };
         QueryRecords: {
             /** @description one array per row, its values in fields' order, written as a page's records are */

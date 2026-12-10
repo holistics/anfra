@@ -3,7 +3,7 @@ import {
   ORDERS_AQL, REVENUE_AQL, column, salesApp, salesSnapshot,
 } from '../tabs/testSupport';
 import { changesOf } from './changes';
-import { dedent, formatAgo, formatIn } from './format';
+import { dedent, formatAgo, formatIn, formatSelectionCondition } from './format';
 import { declaredFilters, isActive, queryInputs } from './inputs';
 import { problemsOf, queryCounts, runtimeProblem } from './problems';
 import { attributeRequests, createRequestLog, type RequestEntry } from './requests';
@@ -144,5 +144,18 @@ describe('times', () => {
     expect(formatIn('2026-11-16T10:00:30Z', now)).toBe('in < 1m');
     expect(formatIn('2026-11-18T10:00:00Z', now)).toBe('in 2d');
     expect(formatIn('2026-11-16T09:59:59Z', now)).toBe('expired');
+  });
+});
+
+describe('formatSelectionCondition', () => {
+  it('writes a condition with its field, and an `or` as its groups in brackets', () => {
+    expect(formatSelectionCondition({ field: 'users.region', operator: 'is', values: ['APAC', 'EMEA'] }))
+      .toBe('users.region is APAC EMEA');
+    expect(formatSelectionCondition({
+      or: [
+        { filters: [{ field: 'users.region', operator: 'is', values: ['APAC'] }, { field: 'orders.status', operator: 'is_null', values: [] }] },
+        { filters: [{ field: 'users.region', operator: 'is', values: ['EMEA'] }] },
+      ],
+    })).toBe('(users.region is APAC and orders.status is_null) or (users.region is EMEA)');
   });
 });

@@ -17,6 +17,11 @@ describe('checkTarget', () => {
     }
   });
 
+  it('keeps a rows target\'s `or` condition', () => {
+    const or = { or: [{ filters: [{ field: 'users.region', operator: 'is', values: ['APAC'] }] }] };
+    expect(checkTarget({ ...rows, conditions: [or] })).toEqual({ ...rows, conditions: [or] });
+  });
+
   it('drops what a point carries besides its coordinates', () => {
     expect(checkTarget({ ...rows, at: { x: 1, y: 2, note: 'extra' } })).toEqual({ ...rows, at: { x: 1, y: 2 } });
   });

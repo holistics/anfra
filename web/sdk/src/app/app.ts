@@ -51,10 +51,11 @@ import type {
   SdkFeatures,
   Selection,
   SelectionCondition,
+  SelectionOrCondition,
   WeekStartDay,
 } from '../common/types';
 
-const NO_CONDITIONS: readonly SelectionCondition[] = Object.freeze([]);
+const NO_CONDITIONS: readonly (SelectionCondition | SelectionOrCondition)[] = Object.freeze([]);
 
 function isAbort (err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
@@ -134,8 +135,7 @@ function inspectSelection (selection: Selection): InspectedSelection {
     source: selection.source,
     fields: [...selection.fields],
     rowCount: selection.rows.length,
-    conditions: selection.conditions.map((condition) => ({ ...condition })),
-    ...(selection.expression ? { expression: selection.expression } : {}),
+    conditions: structuredClone(selection.conditions),
     lossy: selection.lossy,
   };
 }
@@ -147,13 +147,7 @@ function inspectSelection (selection: Selection): InspectedSelection {
  */
 function selectionKey (selection: Selection | undefined): string {
   if (!selection) return 'none';
-  // `expression` belongs here as much as `conditions` do: on the expression path `conditions` is
-  // empty, so two different selections would key identically and the second would look applied.
-  return JSON.stringify({
-    source: selection.source,
-    conditions: selection.conditions,
-    expression: selection.expression,
-  });
+  return JSON.stringify({ source: selection.source, conditions: selection.conditions });
 }
 
 /**
@@ -567,11 +561,6 @@ export class App extends Observable implements AppContext {
     return this._mappings.filter((mapping) => mapping.to.name === queryName);
   }
 
-  /** The expression form, set only when the structured conditions would have been lossy. */
-  selectionExpressionFor (queryName: string, phase: 'pending' | 'applied'): string | undefined {
-    return this.selectionFor(queryName, phase)?.expression;
-  }
-
   private selectionFor (queryName: string, phase: 'pending' | 'applied'): Selection | undefined {
     const selection = phase === 'pending' ? this._selection : this._appliedSelection;
     if (!selection) return undefined;
@@ -586,7 +575,7 @@ export class App extends Observable implements AppContext {
   selectionConditionsFor (
     queryName: string,
     phase: 'pending' | 'applied',
-  ): readonly SelectionCondition[] {
+  ): readonly (SelectionCondition | SelectionOrCondition)[] {
     const selection = phase === 'pending' ? this._selection : this._appliedSelection;
     if (!selection) return NO_CONDITIONS;
     // The source is never its own target: it keeps every row so the author can dim the ones the
@@ -661,7 +650,6 @@ export class App extends Observable implements AppContext {
       fields: derived?.fields ? [...derived.fields] : [],
       ...(measure !== undefined ? { measure } : {}),
       conditions: derived?.conditions ? [...derived.conditions] : [],
-      ...(derived?.expression ? { expression: derived.expression } : {}),
       ...(annotations.length ? { annotations } : {}),
     };
   }
@@ -677,10 +665,7 @@ export class App extends Observable implements AppContext {
     return buildQuery(
       query,
       this.mappingsTo(query.name),
-      {
-        conditions: this.selectionConditionsFor(query.name, 'applied'),
-        expression: this.selectionExpressionFor(query.name, 'applied'),
-      },
+      { conditions: this.selectionConditionsFor(query.name, 'applied') },
       this.queryInputDefaults,
     );
   }
@@ -693,14 +678,13 @@ export class App extends Observable implements AppContext {
     const selection = deriveSelection(query, rows, fields, this.drillTransformations(query));
 
     if (selection?.lossy) {
-      // Silence here would show the reader rows they did not pick and look like a data bug. See
-      // docs/adr/0005 for why the wire cannot express what this selection means.
+      // Silence here would show the reader rows they did not pick and look like a data bug.
       // eslint-disable-next-line no-console -- the author needs to see this the first time it happens
       console.warn(
-        `[anfra-sdk] The selection in '${query.name}' filters more broadly than it was made. `
-        + 'Its conditions are combined field by field and ANDed, which cannot express '
-        + '"(A and B) or (C and D)", so the targets will also show combinations that were not '
-        + 'selected. Select within one dimension, or narrow with `fields`, to avoid this.',
+        `[anfra-sdk] The selection in '${query.name}' filters more broadly than it was made, so `
+        + 'its targets also show rows that were not selected. Either its rows have a column the '
+        + 'query computes itself, which the targets have no field for, or a value that a filter '
+        + 'can\'t hold. Pass `fields` to select by the dataset\'s fields only.',
       );
     }
 
@@ -829,10 +813,7 @@ export class App extends Observable implements AppContext {
       const request = buildRequest(
         query,
         this.mappingsTo(query.name),
-        {
-          conditions: this.selectionConditionsFor(query.name, 'applied'),
-          expression: this.selectionExpressionFor(query.name, 'applied'),
-        },
+        { conditions: this.selectionConditionsFor(query.name, 'applied') },
         context,
       );
       const { result, run } = await runQuery(query, request, context.backend, controller.signal, this.stampOf(query));
@@ -881,10 +862,7 @@ export class App extends Observable implements AppContext {
       // back, the query as the app has it applied.
       const request = query.run
         ? pageRequest(query, query.run)
-        : buildRequest(query, this.mappingsTo(query.name), {
-          conditions: this.selectionConditionsFor(query.name, 'applied'),
-          expression: this.selectionExpressionFor(query.name, 'applied'),
-        }, { backend: this.backend, ...this.queryInputDefaults });
+        : buildRequest(query, this.mappingsTo(query.name), { conditions: this.selectionConditionsFor(query.name, 'applied') }, { backend: this.backend, ...this.queryInputDefaults });
       const { result } = await runQuery(query, request, this.backend, controller.signal, this.stampOf(query));
       // A newer run, `remove()` or `update()` took the query over: this page is not its any more.
       if (superseded(query, controller)) return;
@@ -918,10 +896,7 @@ export class App extends Observable implements AppContext {
     const request = buildExportRequest(
       query,
       this.mappingsTo(query.name),
-      {
-        conditions: this.selectionConditionsFor(query.name, 'applied'),
-        expression: this.selectionExpressionFor(query.name, 'applied'),
-      },
+      { conditions: this.selectionConditionsFor(query.name, 'applied') },
       { ...this.queryInputDefaults, title: this.title },
       options,
       // As the result on screen ran, so the file holds what the reader sees.

@@ -13,7 +13,7 @@ import { hasEntity } from '../model/entities';
 import { columnKind } from '../model/columns';
 import { isChanged } from '../model/changes';
 import {
-  blockNodeKey, dedent, entityAttribute, entityKey, entityNodeKey, formatAgo, formatCondition, formatIn, formatTime, plural, usageOf,
+  blockNodeKey, dedent, entityAttribute, entityKey, entityNodeKey, formatAgo, formatCondition, formatIn, formatSelectionCondition, formatTime, plural, usageOf,
 } from '../model/format';
 import {
   controlTargets, crossFilterTargets, declaredFilters, isActive, queryInputs, type QueryFilterSource,
@@ -464,8 +464,9 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
       fields(doc, [
         ['From', selection.source],
         ['Rows', String(selection.rowCount)],
-        !!selection.expression && ['Expression', h(doc, 'code', { class: 'wrap' }, selection.expression)],
-        ...selection.conditions.map((condition) => [condition.field, formatCondition(condition)] as const),
+        ...selection.conditions.map((condition) => ('or' in condition
+          ? ['Any of', h(doc, 'code', { class: 'wrap' }, formatSelectionCondition(condition))] as const
+          : [condition.field, formatCondition(condition)] as const)),
       ]));
   }
 

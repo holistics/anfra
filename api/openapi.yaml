@@ -171,6 +171,9 @@ components:
             - truefalse
             - unknown
           type: string
+        transform:
+          $ref: "#/components/schemas/ColumnTransform"
+          description: the function of its field a dimension shows. Absent when it shows the field itself.
       required:
         - name
         - fieldName
@@ -194,6 +197,20 @@ components:
           type: integer
       required:
         - pageSize
+      type: object
+    ColumnTransform:
+      additionalProperties: false
+      properties:
+        grain:
+          description: for date_trunc, the grain, such as month, from the grains a date drill takes
+          type: string
+        kind:
+          description: "which function. \"date_trunc\": the field truncated to a date grain, as date_trunc(field, 'month') or field | month() writes it. Refuse a kind you don't know."
+          enum:
+            - date_trunc
+          type: string
+      required:
+        - kind
       type: object
     CompileError:
       additionalProperties: false
@@ -1256,7 +1273,7 @@ components:
         - row_count
         - expires_at
       type: object
-    QueryFilter:
+    QueryFieldFilter:
       additionalProperties: false
       properties:
         aggregation:
@@ -1279,6 +1296,18 @@ components:
         - field
         - operator
         - values
+      type: object
+    QueryFilterGroup:
+      additionalProperties: false
+      properties:
+        filters:
+          description: filters on fields, ANDed. A filter on an aggregate or a metric is refused, because it applies after aggregating.
+          items:
+            $ref: "#/components/schemas/QueryFieldFilter"
+          minItems: 1
+          type: array
+      required:
+        - filters
       type: object
     QueryFreed:
       additionalProperties: false
@@ -1330,9 +1359,12 @@ components:
             $ref: "#/components/schemas/QueryDateDrill"
           type: array
         filters:
-          description: conditions on fields, ANDed with the query's own filters
+          description: conditions on fields, and groups of them in an or, ANDed with the query's own filters
           items:
-            $ref: "#/components/schemas/QueryFilter"
+            description: a condition on a field, or an or of groups of them
+            oneOf:
+              - $ref: "#/components/schemas/QueryFieldFilter"
+              - $ref: "#/components/schemas/QueryOrFilter"
           type: array
         pagination:
           $ref: "#/components/schemas/Pagination"
@@ -1359,6 +1391,18 @@ components:
             - saturday
             - sunday
           type: string
+      type: object
+    QueryOrFilter:
+      additionalProperties: false
+      properties:
+        or:
+          description: "the groups: a row matches when it matches any group, and a group when it matches each of its filters"
+          items:
+            $ref: "#/components/schemas/QueryFilterGroup"
+          minItems: 1
+          type: array
+      required:
+        - or
       type: object
     QueryRecords:
       additionalProperties: false

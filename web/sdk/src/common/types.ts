@@ -350,6 +350,11 @@ export interface ColumnMeta {
   /** A measure's AQL, as the query wrote it. Absent for a dimension. */
   expression?: string;
   /**
+   * The function of its field a dimension shows, such as `{ kind: 'date_trunc', grain: 'month' }`.
+   * Absent when it shows the field itself. Treat a `kind` you don't know as not the field itself.
+   */
+  transform?: Schemas['ColumnTransform'];
+  /**
    * What the column's values mean: decide by it, never by `typeof`. A `number` column's values are
    * strings with every digit (`"9007199254740993"`, `"12345.67"`, `"NaN"`). `unknown` when the
    * query's type has no meaning in AML yet. See docs/designs/result-values.md.
@@ -590,6 +595,16 @@ export interface SelectionCondition {
 }
 
 /**
+ * The rows a reader picked, said exactly: a row matches when it matches any one group, and a group
+ * when it matches each of its conditions, one group per row picked. Derived when conditions field
+ * by field would admit combinations the reader didn't pick: `(APAC, Jan)` and `(EMEA, Feb)` as
+ * `region IN (APAC, EMEA) AND month IN (Jan, Feb)` also admit `(APAC, Feb)`.
+ */
+export interface SelectionOrCondition {
+  or: readonly { filters: readonly SelectionCondition[] }[];
+}
+
+/**
  * What the reader has picked out of one query's results, and the conditions it puts on that
  * query's cross-filter targets.
  *
@@ -607,25 +622,19 @@ export interface Selection {
    * `select` narrowed to. What makes a re-run of the source comparable against `rows`.
    */
   fields: readonly string[];
-  conditions: readonly SelectionCondition[];
   /**
-   * Set instead of `conditions` when the field-by-field collapse would have been lossy: one AQL
-   * condition saying exactly what the reader picked, as an OR over the rows.
-   *
-   * Only reached this way. The structured form is the proven path and stays in charge whenever it
-   * can say what the selection means, which is every single-dimension and every contiguous case.
+   * What the selection puts on each cross-filter target, ANDed: a condition per field, or, when
+   * those would admit combinations the reader didn't pick, one `or` of the rows picked.
    */
-  expression?: string;
+  conditions: readonly (SelectionCondition | SelectionOrCondition)[];
   /**
-   * True when the conditions sent admit rows the reader did not pick, or condition on less than
-   * they picked.
+   * True when the conditions admit rows the reader did not pick.
    *
-   * Two causes, and only one is fixable. A field-by-field collapse over-selects — picking
-   * `(APAC, Jan)` and `(EMEA, Feb)` ANDs to `region IN (APAC, EMEA) AND month IN (Jan, Feb)`,
-   * which also admits `(APAC, Feb)` — and that case is sent as an `expression` instead, so it is
-   * not lossy. What survives is a dropped query-local column: an adhoc field exists only in this
-   * query's result, so no condition of any shape can name it in the target. Reported rather than
-   * hidden, because otherwise it reads as a data bug.
+   * Mostly because a column was dropped: a column the query computes itself (an adhoc column)
+   * exists only in its result, so no condition can name it in a target, which then shows every
+   * value of it. Reported rather than hidden, because otherwise it reads as a data bug. Rarely,
+   * because a picked value can't be sent as a condition's value, so the conditions fall back to one
+   * per field, which admit combinations the reader didn't pick.
    */
   lossy: boolean;
 }
@@ -784,8 +793,7 @@ export interface InspectedSelection {
   source: string;
   fields: readonly string[];
   rowCount: number;
-  conditions: readonly SelectionCondition[];
-  expression?: string;
+  conditions: readonly (SelectionCondition | SelectionOrCondition)[];
   /** Surfaced here because it otherwise only ever reaches a `console.warn`. */
   lossy: boolean;
 }
@@ -820,10 +828,12 @@ export interface BackendFilter {
   aggregation?: FilterAggregation;
 }
 
-/**
- * An AQL condition applied on top of the query: the escape hatch for a cross-filter selection the
- * ANDed `filters` cannot express, such as `(A and B) or (C and D)`. Generated, never author-written.
- */
+/** A filter a row matches when it matches any group, and a group when it matches each of its filters. */
+export interface BackendOrFilter {
+  or: { filters: BackendFilter[] }[];
+}
+
+/** An AQL condition applied on top of the query. The SDK sends none: a plugin may. */
 export type BackendCondition = Schemas['QueryCondition'];
 
 /** A reader's sort, naming a result column. Replaces the query's own `sorts` when present. */
@@ -842,7 +852,7 @@ export interface BackendDateDrill {
  */
 export interface QueryInput {
   /** What reaches the query: mapped controls and the selection, ANDed on top of its AQL. */
-  filters: BackendFilter[];
+  filters: (BackendFilter | BackendOrFilter)[];
   conditions: BackendCondition[];
   /** The reader's sort, replacing the AQL's own. */
   sorts: BackendSort[];

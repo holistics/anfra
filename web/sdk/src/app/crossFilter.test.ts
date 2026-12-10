@@ -8,7 +8,7 @@ import {
 } from './testSupport';
 import type { App } from './app';
 import type { Query } from './query';
-import type { BackendQueryRequest, ColumnMeta } from '../common/types';
+import type { BackendQueryRequest, ColumnMeta, SelectionCondition } from '../common/types';
 
 /**
  * A result column, for the stub responses below. None of these fixtures exercise a query-declared
@@ -261,11 +261,13 @@ describe('deriving conditions from selected rows', () => {
       { id: '9007199254740994', status: 'pending' },
     ]);
 
-    // Quoted, AQL would refuse the comparison; through a JS number, both would be ...992.
-    expect(app.selection?.expression).toBe(
-      'or(and(orders.id is 9007199254740993, orders.status is "completed"), '
-      + 'and(orders.id is 9007199254740994, orders.status is "pending"))',
-    );
+    // As they came back: through a JS number, both would be ...992.
+    expect(app.selection?.conditions).toEqual([{
+      or: [
+        { filters: [{ field: 'orders.id', operator: 'is', values: ['9007199254740993'] }, { field: 'orders.status', operator: 'is', values: ['completed'] }] },
+        { filters: [{ field: 'orders.id', operator: 'is', values: ['9007199254740994'] }, { field: 'orders.status', operator: 'is', values: ['pending'] }] },
+      ],
+    }]);
   });
 
   it('says exactly what was picked, as one condition, when the collapse would have widened it', async () => {
@@ -273,18 +275,20 @@ describe('deriving conditions from selected rows', () => {
     const { app, source } = await selecting(AQL.regionStatus);
 
     // Field by field these become region IN (APAC, EMEA) AND status IN (completed, pending), which
-    // also admits (APAC, pending). An AQL condition is the only form that can say otherwise.
+    // also admits (APAC, pending). Only an `or` of the rows can say otherwise.
     source.select([
       { region: 'APAC', status: 'completed' },
       { region: 'EMEA', status: 'pending' },
+      { region: 'APAC', status: 'completed' },
     ]);
 
-    expect(app.selection?.expression).toBe(
-      'or(and(users.region is "APAC", orders.status is "completed"), '
-      + 'and(users.region is "EMEA", orders.status is "pending"))',
-    );
-    // The structured array is left empty: the two must never both reach the payload.
-    expect(app.selection?.conditions).toEqual([]);
+    // One group per distinct row, each group's conditions ordered by field.
+    expect(app.selection?.conditions).toEqual([{
+      or: [
+        { filters: [{ field: 'orders.status', operator: 'is', values: ['completed'] }, { field: 'users.region', operator: 'is', values: ['APAC'] }] },
+        { filters: [{ field: 'orders.status', operator: 'is', values: ['pending'] }, { field: 'users.region', operator: 'is', values: ['EMEA'] }] },
+      ],
+    }]);
     expect(app.selection?.lossy).toBe(false);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
@@ -332,6 +336,20 @@ describe('deriving conditions from selected rows', () => {
     ]);
   });
 
+  it('says a mix of null and values exactly, with an `or`', async () => {
+    const { app, source } = await selecting(AQL.byRegion);
+
+    source.select([{ region: 'APAC' }, { region: null }]);
+
+    expect(app.selection?.conditions).toEqual([{
+      or: [
+        { filters: [{ field: 'users.region', operator: 'is', values: ['APAC'] }] },
+        { filters: [{ field: 'users.region', operator: 'is_null', values: [] }] },
+      ],
+    }]);
+    expect(app.selection?.lossy).toBe(false);
+  });
+
   it('clears the selection when nothing is selected', async () => {
     const { app, source } = await selecting(AQL.byRegion);
     source.select({ region: 'APAC' });
@@ -373,7 +391,7 @@ describe('date-drilled dimensions', () => {
 
     source.select([{ month: '2026-01-01' }, { month: '2026-02-01' }]);
 
-    expect(app.selection?.conditions[0].values).toEqual(['2026-01-01 until 2026-03-01']);
+    expect((app.selection?.conditions[0] as SelectionCondition).values).toEqual(['2026-01-01 until 2026-03-01']);
     expect(app.selection?.lossy).toBe(false);
   });
 
@@ -387,7 +405,7 @@ describe('date-drilled dimensions', () => {
 
     source.select({ month: '2027-01-01' });
 
-    expect(app.selection?.conditions[0].values).toEqual(['2027-01-01 until 2027-04-01']);
+    expect((app.selection?.conditions[0] as SelectionCondition).values).toEqual(['2027-01-01 until 2027-04-01']);
     expect(app.selection?.lossy).toBe(false);
   });
 
@@ -400,7 +418,7 @@ describe('date-drilled dimensions', () => {
     // Against a month grain these look non-adjacent, and were wrongly flagged lossy.
     source.select([{ month: '2026-10-01' }, { month: '2027-01-01' }]);
 
-    expect(app.selection?.conditions[0].values).toEqual(['2026-10-01 until 2027-04-01']);
+    expect((app.selection?.conditions[0] as SelectionCondition).values).toEqual(['2026-10-01 until 2027-04-01']);
     expect(app.selection?.lossy).toBe(false);
   });
 
@@ -413,7 +431,7 @@ describe('date-drilled dimensions', () => {
 
     source.select({ month: '2027-01-01' });
 
-    expect(app.selection?.conditions[0].values).toEqual(['2027-01-01 until 2027-02-01']);
+    expect((app.selection?.conditions[0] as SelectionCondition).values).toEqual(['2027-01-01 until 2027-02-01']);
   });
 
   it('sends one range per bucket rather than widening across the gap', async () => {
@@ -424,10 +442,12 @@ describe('date-drilled dimensions', () => {
     // February. Two ranges under an `or` include exactly the two months picked.
     source.select([{ month: '2026-01-01' }, { month: '2026-03-01' }]);
 
-    expect(app.selection?.expression).toBe(
-      'or(orders.created_at matches @(2026-01-01 until 2026-02-01), '
-      + 'orders.created_at matches @(2026-03-01 until 2026-04-01))',
-    );
+    expect(app.selection?.conditions).toEqual([{
+      or: [
+        { filters: [{ field: 'orders.created_at', operator: 'matches', values: ['2026-01-01 until 2026-02-01'] }] },
+        { filters: [{ field: 'orders.created_at', operator: 'matches', values: ['2026-03-01 until 2026-04-01'] }] },
+      ],
+    }]);
     expect(app.selection?.lossy).toBe(false);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
@@ -438,7 +458,7 @@ describe('date-drilled dimensions', () => {
 
     source.select({ month: '2026-01-01T00:00:00.000Z' });
 
-    expect(app.selection?.conditions[0].values)
+    expect((app.selection?.conditions[0] as SelectionCondition).values)
       .toEqual(['2026-01-01 00:00:00 until 2026-02-01 00:00:00']);
   });
 });
@@ -638,8 +658,8 @@ describe('ValidationError is what every refusal throws', () => {
   });
 });
 
-describe('a selection that only an AQL condition can express', () => {
-  it('reaches the target as an aql_condition, and leaves filters alone', async () => {
+describe('a selection that only an `or` can express', () => {
+  it('reaches the target as one `or` filter, and sends no AQL condition', async () => {
     const { stub, sdk } = build();
     const app = sdk.createApp();
     const source = app.createQuery('source', { dataset: 'sales', aql: AQL.regionStatus });
@@ -654,18 +674,18 @@ describe('a selection that only an AQL condition can express', () => {
     await app.execute();
 
     const input = inputFor(stub, 'detail');
-    expect(input.conditions).toEqual([{
-      expr: 'or(and(users.region is "APAC", orders.status is "completed"), '
-        + 'and(users.region is "EMEA", orders.status is "pending"))',
+    expect(input.filters).toEqual([{
+      or: [
+        { filters: [{ field: 'orders.status', operator: 'is', values: ['completed'] }, { field: 'users.region', operator: 'is', values: ['APAC'] }] },
+        { filters: [{ field: 'orders.status', operator: 'is', values: ['pending'] }, { field: 'users.region', operator: 'is', values: ['EMEA'] }] },
+      ],
     }]);
-    // The structured array carries nothing from the selection — one or the other, never both.
-    expect(input.filters).toEqual([]);
+    expect(input.conditions).toEqual([]);
   });
 
-  it('re-runs when one expression selection replaces another', async () => {
-    // Two expression selections in a row both leave `conditions` empty. Keyed on the conditions
-    // alone they are indistinguishable, the query looks clean, and `execute()` sends nothing at
-    // all — the reader clicks a third bucket and the dashboard simply stops responding.
+  it('re-runs when one `or` selection replaces another', async () => {
+    // If two `or` selections in a row keyed alike, the query would look clean and `execute()`
+    // would send nothing: the reader clicks a third bucket and the page stops responding.
     const { stub, sdk } = build();
     const app = sdk.createApp();
     const source = app.createQuery('source', { dataset: 'sales', aql: AQL.monthly });
@@ -675,7 +695,7 @@ describe('a selection that only an AQL condition can express', () => {
     await app.execute();
 
     // Non-contiguous under a month grain (February and April are skipped), which is what makes
-    // the field-by-field collapse lossy and routes the selection through an expression.
+    // the field-by-field collapse lossy and routes the selection through an `or`.
     source.select([{ month: '2026-01-01' }, { month: '2026-03-01' }]);
     await app.execute();
     const afterTwo = stub.calls.length;
@@ -685,11 +705,10 @@ describe('a selection that only an AQL condition can express', () => {
     await app.execute();
 
     expect(stub.calls.length).toBeGreaterThan(afterTwo);
-    expect(inputFor(stub, 'detail').conditions[0].expr).toBe(
-      'or(orders.created_at matches @(2026-01-01 until 2026-02-01), '
-      + 'orders.created_at matches @(2026-03-01 until 2026-04-01), '
-      + 'orders.created_at matches @(2026-05-01 until 2026-06-01))',
-    );
+    expect(inputFor(stub, 'detail').filters).toEqual([{
+      or: ['2026-01-01 until 2026-02-01', '2026-03-01 until 2026-04-01', '2026-05-01 until 2026-06-01']
+        .map((range) => ({ filters: [{ field: 'orders.created_at', operator: 'matches', values: [range] }] })),
+    }]);
     // The drill reaches its own query as a date drill, while the ranges above are sized by it.
     expect(inputFor(stub, 'monthly')).toMatchObject({
       filters: [],
