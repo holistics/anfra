@@ -9,6 +9,7 @@ import type { Plugin } from '../host/plugin';
 import { corePlugin } from './core';
 import { exportPlugin } from './export';
 import { lineagePlugin } from './lineage';
+import { mailPlugin, mailtoLink } from './mail';
 import { pictureFilename, renderPlugin } from './render';
 
 // jsdom's Blob has no arrayBuffer(), which every browser the SDK runs in has.
@@ -325,5 +326,163 @@ describe('render', () => {
     expect(pictureFilename('   ...  ', 'png')).toBe('Rendering.png');
     expect(pictureFilename(42, 'pdf')).toBe('Rendering.pdf');
     expect(pictureFilename('x'.repeat(300), 'png')).toHaveLength(204);
+  });
+});
+
+describe('mail', () => {
+  let opened: string[];
+  let targets: string[];
+
+  beforeEach(() => {
+    opened = [];
+    targets = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.href);
+      targets.push(`${this.target} ${this.rel}`);
+    });
+  });
+
+  const compose = (id: number, draft: unknown) => fromFrame({ type: 'anfra:call', id, name: 'mail.compose', request: draft });
+  const refused = (id: number, message: string) => ({
+    type: 'anfra:result', id, ok: false, error: { name: 'DataAppError', code: 'invalid_request', scope: 'client', message },
+  });
+
+  it('opens the draft the frame wrote as a mailto link, from the host page', async () => {
+    mount(mailPlugin());
+    compose(1, { to: ['ana@acme.com', 'bo@acme.com'], cc: 'cy@acme.com', subject: 'Revenue: March', body: 'Fell 12%.\nSee the app.' });
+    await answered(1);
+    expect(replies).toEqual([{ type: 'anfra:result', id: 1, ok: true, result: null }]);
+    expect(opened).toEqual(['mailto:ana@acme.com,bo@acme.com?cc=cy@acme.com&subject=Revenue%3A%20March&body=Fell%2012%25.%0D%0ASee%20the%20app.']);
+    // A webmail site that takes mailto: links opens in its own tab, and the Data App stays.
+    expect(targets).toEqual(['_blank noopener']);
+  });
+
+  it('refuses a draft it would have to change, and opens nothing', async () => {
+    mount(mailPlugin());
+    compose(1, { to: 'ana@acme.com?bcc=eve@evil.com' });
+    await answered(1);
+    compose(2, { to: 'ana@acme.com', subject: 'Hi\nBcc: eve@evil.com' });
+    await answered(2);
+    expect(replies).toEqual([
+      refused(1, "'ana@acme.com?bcc=eve@evil.com' in the draft's 'to' isn't an email address. Write it as name@domain, without a display name."),
+      refused(2, "The draft's 'subject' must be one line, without line breaks or tabs."),
+    ]);
+    expect(opened).toEqual([]);
+  });
+
+  it('opens a few drafts in a window, per frame', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      mount(mailPlugin());
+      for (let id = 1; id <= 4; id++) {
+        compose(id, { to: 'ana@acme.com' });
+        await answered(id);
+      }
+      vi.setSystemTime(Date.now() + 10_000);
+      compose(5, { to: 'ana@acme.com' });
+      await answered(5);
+      expect(replies.map((r) => (r.type === 'anfra:result' && r.ok ? r.id : r))).toEqual([
+        1, 2, 3, refused(4, 'A Data App can open at most 3 drafts in 10 seconds. Try again in a few seconds.'), 5,
+      ]);
+      expect(opened).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts each frame's drafts apart: one frame at its limit leaves another free", async () => {
+    const host = createHost({ plugins: [corePlugin(backend()), mailPlugin()], frameScript: 'x' });
+    const mountOne = () => host.mount({ container: document.body, definition: '', datasets: { sales: salesDataset }, user: testUser });
+    const first = mountOne();
+    const second = mountOne();
+    const answers = new Map<Window, BridgeMessage[]>();
+    for (const frame of [first.frame, second.frame]) {
+      const win = frame.contentWindow!;
+      answers.set(win, []);
+      vi.spyOn(win, 'postMessage').mockImplementation((message: unknown) => { answers.get(win)!.push(message as BridgeMessage); });
+    }
+    const send = (from: MountedDataApp, id: number) => window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'anfra:call', id, name: 'mail.compose', request: { to: 'ana@acme.com' } }, source: from.frame.contentWindow,
+    }));
+    try {
+      for (let id = 1; id <= 4; id++) send(first, id);
+      send(second, 1);
+      await vi.waitFor(() => {
+        expect(answers.get(first.frame.contentWindow!)).toHaveLength(4);
+        expect(answers.get(second.frame.contentWindow!)).toHaveLength(1);
+      });
+      expect(answers.get(first.frame.contentWindow!)![3]).toMatchObject({ ok: false });
+      expect(answers.get(second.frame.contentWindow!)).toEqual([{ type: 'anfra:result', id: 1, ok: true, result: null }]);
+      expect(opened).toHaveLength(4);
+    } finally {
+      first.unmount();
+      second.unmount();
+    }
+  });
+
+  it('takes a positive whole number as its longest link, and nothing else', () => {
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => mailPlugin({ maxLinkLength: bad })).toThrow(`mailPlugin's maxLinkLength must be a positive whole number of characters, not ${String(bad)}.`);
+    }
+    expect(() => mailPlugin({ maxLinkLength: 8000 })).not.toThrow();
+  });
+
+  it('is off where it is not installed: nothing opens a draft', async () => {
+    mount();
+    compose(1, { to: 'ana@acme.com' });
+    await answered(1);
+    expect(replies).toEqual([refused(1, "Nothing on this host answers 'mail.compose'.")]);
+    expect(opened).toEqual([]);
+  });
+});
+
+describe('mailtoLink', () => {
+  it('leaves out what the draft leaves out', () => {
+    expect(mailtoLink({})).toBe('mailto:');
+    expect(mailtoLink({ to: 'ana@acme.com' })).toBe('mailto:ana@acme.com');
+    expect(mailtoLink({ subject: 'Hi', bcc: ['bo@acme.com'] })).toBe('mailto:?bcc=bo@acme.com&subject=Hi');
+  });
+
+  it('encodes what is not ASCII, and every line break as CRLF', () => {
+    expect(mailtoLink({ to: 'an@acmé.vn', subject: 'Doanh thu', body: 'a\r\nb\rc\nd\u0085e\u2028f\u2029g' }))
+      .toBe('mailto:an@acm%C3%A9.vn?subject=Doanh%20thu&body=a%0D%0Ab%0D%0Ac%0D%0Ad%0D%0Ae%0D%0Af%0D%0Ag');
+  });
+
+  it('refuses what is not a draft, or a field of the wrong kind', () => {
+    expect(() => mailtoLink('ana@acme.com')).toThrow('A draft must be an object with any of to, cc, bcc, subject, and body.');
+    expect(() => mailtoLink({ cc: [42] })).toThrow("The draft's 'cc' must be an email address, or a list of them.");
+    expect(() => mailtoLink({ to: 'Ana <ana@acme.com>' })).toThrow("isn't an email address");
+    expect(() => mailtoLink({ to: 'a@b.com,c@d.com' })).toThrow("isn't an email address");
+    expect(() => mailtoLink({ body: { html: '<b>x</b>' } })).toThrow("The draft's 'body' must be text.");
+    expect(() => mailtoLink({ body: 'bad \ud800' })).toThrow("The draft's 'body' has half of a character, often from cutting text in the middle of an emoji. Cut it between characters, or remove the half.");
+  });
+
+  it('refuses an address with a character a reader cannot see, naming it, since the mail app would show another address', () => {
+    const invisible = {
+      'a\u0000b@acme.com': 'U+0000', 'ana@acme\u202Emoc.com': 'U+202E', 'an\u200Ba@acme.com': 'U+200B', 'ana\u2028@acme.com': 'U+2028',
+      'an\u3164a@acme.com': 'U+3164', 'an\u2800a@acme.com': 'U+2800', 'an\u034Fa@acme.com': 'U+034F', 'ana\uFE0F@acme.com': 'U+FE0F',
+    };
+    for (const [address, codePoint] of Object.entries(invisible)) {
+      expect(() => mailtoLink({ to: address })).toThrow(`in the draft's 'to' has a character a reader can't see (${codePoint}). Remove it from the address.`);
+    }
+  });
+
+  it('takes an address with combining marks, as addresses in many scripts have', () => {
+    expect(mailtoLink({ to: 'नमस्ते@उदाहरण.भारत' })).toBe(`mailto:${encodeURIComponent('नमस्ते')}@${encodeURIComponent('उदाहरण.भारत')}`);
+  });
+
+  it('refuses a subject over one line, whatever breaks it', () => {
+    for (const subject of ['a\nb', 'a\rb', 'a\tb', 'a\u0085b', 'a\u2028Bcc: eve@evil.com', 'a\u2029b']) {
+      expect(() => mailtoLink({ subject })).toThrow("The draft's 'subject' must be one line, without line breaks or tabs.");
+    }
+    expect(() => mailtoLink({ subject: 'مرحبا \u200Fsales' })).not.toThrow();
+  });
+
+  it('refuses a draft whose link would be longer than the most a mail app may take', () => {
+    expect(mailtoLink({ body: 'x'.repeat(1987) })).toHaveLength(2000);
+    expect(() => mailtoLink({ body: 'x'.repeat(1988) })).toThrow(
+      'The draft is too long to open in a mail app. Its link is 2,001 characters, and this host opens links of at most 2,000. Shorten the body or the subject, or send it to fewer recipients.',
+    );
+    expect(mailtoLink({ body: 'x'.repeat(1988) }, 5000)).toHaveLength(2001);
   });
 });

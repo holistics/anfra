@@ -5,7 +5,7 @@
  * runs.
  */
 import type {
-  ExportOptions, ExportResult, LineageOptions, LineageResult, LineageTarget, Rendering, RenderRequest,
+  ExportOptions, ExportResult, LineageOptions, LineageResult, LineageTarget, MailDraft, Rendering, RenderRequest,
 } from '../common/types';
 
 /**
@@ -51,6 +51,15 @@ export interface AnfraPlugins {
    * cannot be traced answers its `error`, and the others still answer.
    */
   lineage: { anfra: (targets: LineageTarget | readonly LineageTarget[], options?: LineageOptions) => Promise<LineageResult> };
+  /**
+   * `Anfra.mail.compose()`: open a draft email in the reader's own mail app, its recipients,
+   * subject and plain-text body filled in, for the reader to edit and send. Nothing is sent for
+   * them. Call it from a click handler, because without a reader's click it rejects. Resolves once
+   * the host has opened the draft's `mailto:` link. The page can't tell whether a mail app opened.
+   * Rejects with an `invalid_request` error naming what to fix: an address that isn't one, a
+   * subject over one line, a draft too long for a mail app, or more than 3 drafts in 10 seconds.
+   */
+  mail: { anfra: { compose: (draft: MailDraft) => Promise<void> } };
   /** Adds nothing to the app: the host's inspect panel reads the app through it. */
   inspect: Record<never, never>;
 }

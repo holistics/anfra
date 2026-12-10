@@ -156,6 +156,21 @@ export interface Rendering {
   omitted: string[];
 }
 
+/**
+ * An email for the reader to finish and send from their own mail app (`Anfra.mail.compose()`).
+ * Every field is optional. An address is plain, `ana@acme.com`, without a display name.
+ */
+export interface MailDraft {
+  /** One address, or several. */
+  to?: string | readonly string[];
+  cc?: string | readonly string[];
+  bcc?: string | readonly string[];
+  /** One line. */
+  subject?: string;
+  /** Plain text, with its line breaks kept. A mail app shows HTML as its tags. */
+  body?: string;
+}
+
 /* ----------------------------------------------------------------
 Conditions
 ---------------------------------------------------------------- */

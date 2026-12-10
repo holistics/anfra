@@ -71,7 +71,7 @@ anfra's own features are plugins too, built with the same API a host uses. That 
 
 The kernel is the plumbing (the bridge, ids and cancelling, the sandbox, provisioning, the plugin runtime) and the app model (`App`, `Query`, controls, cross-filters, structure, `locate()`). No Data App exists without the app model, so it stays out of the plugins.
 
-Every call that crosses the bridge is a plugin's, including running a query. anfra ships six plugins:
+Every call that crosses the bridge is a plugin's, including running a query. anfra ships seven plugins:
 
 | Plugin | Calls | Events from the frame | Adds for the author |
 |---|---|---|---|
@@ -80,6 +80,7 @@ Every call that crosses the bridge is a plugin's, including running a query. anf
 | `lineage` | `lineage.trace` (frame may call); the panel's Lineage tab, a canvas of where the page's numbers come from, which pins the card a selection holds | | `Anfra.lineage()` |
 | `render` | `render.save` (frame may call): checks the bytes, rate-limited; `render.draw` (answered in the frame, for the host); `render.download` (host only): `render.draw`, one at a time, its commands disabled meanwhile | | `Anfra.render()`. The renderer is its body. Commands: Download as PNG, as PDF (`overflow`). |
 | `inspect` | none: the panel's Overview, Data, Queries, Structure and Declaration tabs, and the Inspect command (`Alt+Shift+I`); a middleware logs each mount's frame calls for them | | nothing |
+| `mail` | `mail.compose` (frame may call): checks the draft, builds its `mailto:` link, and opens it from the host page, at most 3 in 10 s per frame | | `Anfra.mail.compose()`, only on a reader's click. See [Mail drafts](#mail-drafts). |
 | `view-underlying-data` | none of its own (frame-only, requires `core`): "View underlying data" on a point's menu, a modal of the rows behind it, run as `core.submitQuery` and downloaded as `export.query` when `export` is installed. The modal is its body. | | nothing |
 
 `core` is required, and the host always names it: `corePlugin(coreApiBackend(api, { datasets }))`. The app model runs its queries by calling `core.submitQuery` through the pipeline like any other caller, so a host swaps or wraps queries the way it would any plugin's calls, with another `core` or with middleware. The SDK has no default `core` because it can't know where a host's core API is.
@@ -275,6 +276,24 @@ Rows are named by their dimension values, with the key `query.selectedRows` matc
 
 **The host** sees no annotations: they aren't in the snapshot, send no event, and are taken off a rows target before the host is asked for its entries. A plugin's host half reaches its frame half's annotations through its own calls.
 
+## Mail drafts
+
+The `mail` plugin opens a draft email in the reader's own mail app, filled in by the Data App, for the reader to edit and send: a report's summary to a colleague, a flagged number to its owner. Nothing is sent for the reader, so anfra needs no mail server and holds no one's mail credentials. The reader sees the draft, and its recipients, before anything leaves.
+
+A web page reaches the reader's mail app only through a `mailto:` link, and the frame's sandbox can't open one (no popups or navigation). So the frame half asks, and the host half opens the link from the host page, as `render.save` saves a file the frame can't. It opens the link in a new tab, so a reader whose browser hands `mailto:` links to a webmail site gets webmail there and keeps the Data App. Where a mail app on the computer takes the link, the browser may show that tab for a moment.
+
+`mailto:` (RFC 6068) sets that shape:
+
+- **Plain text only.** The link has no field for a body's type, so a mail app shows HTML as its tags.
+- **No attachments.** The RFC has none, and a mail app that once took a file path dropped it, since a page could attach any file on the reader's disk. A picture the frame drew is a `Blob` in the page anyway, which no link can carry.
+- **A length the page can't check.** Some mail apps and systems cut off or drop a long link, and the page never learns whether a mail app opened at all. So the host refuses a link over 2,000 characters (`mailPlugin({ maxLinkLength })` changes it), with an error that says to shorten the draft. Text that isn't ASCII takes 6 to 12 characters a letter once encoded.
+
+The draft is the frame's, so the host trusts none of it. Each address must be one plain `name@domain`, with no `,`, `?`, `&`, or `%`, and the subject one line, so a draft can't add a field of its own (a hidden `bcc`) through either. An address also has no character a reader can't see (a control, a zero-width space, a bidi override, a blank filler), which could make the mail app show the reader another address than the one the draft goes to. Its error names the character's code point. Combining marks stay allowed, since addresses in many scripts need them, and so do letters that look like others (Cyrillic `а` for Latin `a`), because the reader still sees the address before sending. The host encodes each part itself. A frame opens at most 3 drafts in 10 s. The frame half opens one only on a reader's click (`navigator.userActivation`), as `query.inspect()` does, which keeps an app from opening the mail app on load by mistake and enforces nothing.
+
+What a malicious definition can do with it is open a filled-in draft, which the reader still has to send. It can already send its data over the network ([security.md](security.md#what-is-not-protected)), so the plugin opens no new way out.
+
+Two needs are left out on purpose. A draft with HTML or attachments, which `mailto:` can't carry, could later be an `.eml` file the host saves, as `render.save` saves a picture, behind a `format` on the same call. An email sent for the reader, confirmed, with no mail app, needs a mail server, a sender, and limits on who may write to whom, which are a platform's to decide, not core's ([philosophy.md](philosophy.md#where-core-stops)).
+
 ## The frame side
 
 A frame half goes into an opaque-origin frame, so it is script source, in two parts:
@@ -317,6 +336,7 @@ A plugin outside the SDK is the same object, `{ name, version, requires, host, f
 | anfra's plugins | `plugins/<name>/index.ts` (host half), `frame.ts` (setup), `body.ts`; `inspect`'s tabs in `plugins/inspect/tabs/`, what they derive in `plugins/inspect/model/` |
 | Contributions, the panel, the theme | `host/contributions.ts`, `host/panel.ts`, `common/theme.ts`, `common/shortcut.ts`; the frame's side in `app/inspection.ts` and `app/bootstrap.ts` |
 | How a frame half is built: the SDK's own, and anyone's | `tsup.config.ts`, `build/index.ts` |
+| Mail drafts: the link and its checks | `plugins/mail/index.ts`; the reader's click, `app/activation.ts` |
 | Testing helpers | `testing/` |
 | Annotations: the checks and the merge, the badge, its drawing | `app/annotations.ts`, `app/annotationBadges.ts`, `app/ui/body.ts` |
 | Worked examples | `web/sdk/examples/notes/`; `web/sdk/examples/annotations/` sets every kind of annotation |
