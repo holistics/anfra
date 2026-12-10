@@ -149,6 +149,10 @@ type (
 	// QueryLimits. The zero value is the defaults (a million result rows).
 	QueryLimits = query.Limits
 
+	// DangerousPrivilege is the details of DangerousPrivileges: the data source
+	// and the dangerous privilege its login has.
+	DangerousPrivilege = query.DangerousPrivilege
+
 	// QueryDefaults are what a repo's queries get when they set none (a time
 	// zone, a week start day, a cache duration), and which of them a query
 	// can't change, set on an Invocation as QueryDefaults. The zero value is
@@ -231,6 +235,13 @@ var (
 	// than the Invocation's QueryLimits allow; it fails rather than being cut
 	// short, so that page numbers stay exact.
 	PageTooLarge = query.PageTooLarge
+	// DangerousPrivileges: a query on a data source whose login has a dangerous
+	// privilege, one that lets SQL run through it do more than read data, while
+	// the data source doesn't accept the danger. User scope: the data source is
+	// the user's to fix. Its details are DangerousPrivilege. No query fails with
+	// it yet: when anfra checks a data source is undecided
+	// (docs/designs/data-source-safety.md).
+	DangerousPrivileges = query.DangerousPrivileges
 	// ErrUnknownDataSource is what DataSources.Connection answers for a name the
 	// repo has no data source by.
 	ErrUnknownDataSource = datasource.ErrUnknown
