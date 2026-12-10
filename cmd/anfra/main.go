@@ -162,7 +162,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(serve, newOpenAPICmd())
 	root.AddCommand(update, updateCheck)
 	root.AddCommand(agent, skills, initCmd)
-	root.AddCommand(publish, newPullCmd(), newAuthCmd())
+	root.AddCommand(publish, newPullCmd(), newAuthCmd(), newCloudapiCmd())
 	root.AddCommand(newLogsCmd())
 	core := appCommands() // ping, query, … generated from the registry
 	root.AddCommand(core...)
