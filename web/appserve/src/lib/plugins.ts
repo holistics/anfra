@@ -3,7 +3,7 @@
 import type { Backend } from '@holistics/anfra-sdk/common';
 import type { Plugin } from '@holistics/anfra-sdk/host';
 import {
-  corePlugin, exportPlugin, inspectPlugin, lineagePlugin, renderPlugin, viewUnderlyingDataPlugin,
+  corePlugin, exportPlugin, inspectPlugin, lineagePlugin, mailPlugin, renderPlugin, viewUnderlyingDataPlugin,
 } from '@holistics/anfra-sdk/plugins';
 
 // Every plugin a repo's settings turn on or off, by name, in the order they install: the panel's
@@ -14,6 +14,7 @@ const optional: Record<string, (backend: Backend) => Plugin> = {
   render: () => renderPlugin(),
   inspect: () => inspectPlugin(),
   'view-underlying-data': () => viewUnderlyingDataPlugin(),
+  mail: () => mailPlugin(),
 };
 
 /** core, and each plugin `on` names, over `backend`. A name anfra serve has no plugin for is left out. */

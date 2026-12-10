@@ -54,6 +54,7 @@ type Config struct {
 			ViewUnderlyingData Plugin `yaml:"view-underlying-data"`
 			Render             Plugin `yaml:"render"`
 			Export             Plugin `yaml:"export"`
+			Mail               Plugin `yaml:"mail"`
 		} `yaml:"plugins"`
 	} `yaml:"apps"`
 	// Query is how the repo's queries run (docs/designs/query-settings.md).

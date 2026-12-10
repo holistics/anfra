@@ -138,7 +138,7 @@ func TestReadRefuses(t *testing.T) {
 		"an unknown section": {"queries: {}\n", "The settings at the top level are org, apps, query, and aql."},
 		"the old key":        {"cache:\n  query:\n    enabled: false\n", "line 1: cache isn't a setting."},
 		"an unknown plugin": {"apps:\n  plugins:\n    charts:\n      enabled: false\n",
-			"line 3: apps.plugins.charts isn't a setting. The settings under apps.plugins are inspect, lineage, view-underlying-data, render, and export."},
+			"line 3: apps.plugins.charts isn't a setting. The settings under apps.plugins are inspect, lineage, view-underlying-data, render, export, and mail."},
 		"core, always installed": {"apps:\n  plugins:\n    core:\n      enabled: false\n", "apps.plugins.core isn't a setting."},
 		"not a duration":         {"query:\n  default:\n    cache:\n      duration: 1 hour\n", `.anfra/config.yml: query.default.cache.duration is "1 hour", which isn't a duration.`},
 		"a negative default":     {"query:\n  default:\n    cache:\n      duration: -1m\n", "is -1m, which is negative"},
