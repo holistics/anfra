@@ -5,6 +5,7 @@
  * by mistake. That guards against slips and enforces nothing: the host's middleware decides.
  */
 import { ValidationError } from '../common/errors';
+import { activated } from './activation';
 import type { FrameKernel } from './kernel';
 import { reportError } from './reporting';
 
@@ -17,12 +18,6 @@ export interface RevealRequest {
 }
 
 const KIND = { query: 'Query', control: 'Control' } as const;
-
-/** Whether the reader just interacted with the frame; true where the browser can't tell. */
-function activated (win: Window): boolean {
-  const activation = (win.navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
-  return activation ? activation.isActive : true;
-}
 
 /** Give each app the frame's reveal; `kernel` is the kernel's own, named `anfra`. */
 export function installReveal (kernel: FrameKernel): void {
