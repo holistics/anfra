@@ -133,6 +133,7 @@ Kept in the repo, in `.anfra/publish/`, which never reaches git:
 ```
 .anfra/
   config.yml                  committed
+  templates.yml               committed: the app templates installed
   data_sources.yml            git-ignored: credentials
   publish/                    never committed: its own .gitignore holds `*`
     .gitignore

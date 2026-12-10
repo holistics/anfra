@@ -37,9 +37,11 @@ func newPublishCmd() *cobra.Command {
 			"in git or not. They replace what is published there, all of it: a file not here is deleted there.\n" +
 			"They are validated here first, then on the server, which publishes nothing that fails.\n\n" +
 			"Which files: the repo's own, its .aml files and its Data Apps (everything under apps/), wherever they\n" +
-			"are in the folder, except under a dot-folder or node_modules. Nothing else is published: not .anfra/\n" +
-			"(data_sources.yml holds credentials), nor a .env, notes or build output beside the repo. .gitignore does\n" +
-			"not apply: it says what belongs in git, not what is published. `anfra publish check` lists them.\n\n" +
+			"are in the folder, except under a dot-folder or node_modules. Of .anfra/, only config.yml (the repo's\n" +
+			"settings) and templates.yml (the app templates installed) are published, never data_sources.yml,\n" +
+			"which holds credentials. Nothing else is published, such as a .env, notes or build output beside the\n" +
+			"repo. .gitignore does not apply: it says what belongs in git, not what is published.\n" +
+			"`anfra publish check` lists them.\n\n" +
 			"Where to: the org's address on its server, https://<server>/o/<org>, kept in .anfra/config.yml\n" +
 			"(org.url) and committed, so everyone publishes to the same org. --set-org sets it, and publishes there.\n" +
 			"Without a destination, an interactive terminal offers stored logins or new authentication.\n" +

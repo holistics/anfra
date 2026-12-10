@@ -303,6 +303,9 @@ components:
         db_type:
           description: the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs.
           type: string
+        expression:
+          description: a measure's AQL, as the query wrote it. Absent for a dimension.
+          type: string
         fieldName:
           description: the field it draws, or for an adhoc column, its name
           type: string
@@ -313,6 +316,11 @@ components:
         modelId:
           description: the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column.
           type: string
+        models:
+          description: the models a measure aggregates. Absent for a dimension.
+          items:
+            type: string
+          type: array
         name:
           description: the column's key, as in fields
           type: string
@@ -1859,16 +1867,16 @@ components:
       properties:
         diagram:
           $ref: "#/components/schemas/Diagram"
-          description: the field's lineage. Absent when error is set.
+          description: the target's lineage. Absent when error is set.
         error:
-          description: why the field's lineage could not be traced
+          description: why the target's lineage could not be traced, such as a parent that does not exist, or a parent without that child
           type: string
         query:
-          description: the search query that finds the field's lineage, which the search command also takes. Empty when the field could not be searched for.
+          description: the search query that finds the target's lineage, which the search command also takes. Empty when the target could not be searched for.
           type: string
         target:
           $ref: "#/components/schemas/LineageTarget"
-          description: the field, as asked
+          description: the field or parent, as asked
       required:
         - target
         - query
@@ -2404,7 +2412,7 @@ components:
       additionalProperties: false
       properties:
         limit:
-          description: the most upstream entities to return per field, all of them by default
+          description: the most upstream entities to return per target, all of them by default
           format: int64
           minimum: 1
           type: integer
@@ -2414,7 +2422,7 @@ components:
           minimum: 0
           type: integer
         targets:
-          description: "the fields to trace, each by its parent and its name in it: {\"parent\": \"orders\", \"child\": \"amount\"}"
+          description: "the fields or parents to trace. Name a field by its parent and its name in it: {\"parent\": \"orders\", \"child\": \"amount\"}. Name a parent alone to trace it with every field in it: {\"parent\": \"orders\"}"
           items:
             $ref: "#/components/schemas/LineageTarget"
           type: array
@@ -2433,7 +2441,7 @@ components:
       additionalProperties: false
       properties:
         child:
-          description: "the field's name in its parent: a dimension, a measure or a metric"
+          description: "the field's name in its parent: a dimension, a measure or a metric. Leave it out to trace the parent and every field in it."
           minLength: 1
           type: string
         parent:
@@ -2442,7 +2450,6 @@ components:
           type: string
       required:
         - parent
-        - child
       type: object
     ListAppsOut:
       additionalProperties: false
@@ -2477,6 +2484,9 @@ components:
           type: string
         with_config:
           description: "Whether to list the repo's settings, .anfra/config.yml, with its other files: send true. Without it, the settings file is left out."
+          type: boolean
+        with_templates:
+          description: "Whether to list the install record of app templates, .anfra/templates.yml, with its other files: send true. Without it, the install record is left out."
           type: boolean
       required:
         - revision
@@ -2575,6 +2585,9 @@ components:
           items:
             $ref: "#/components/schemas/SDKPluginView"
           type: array
+        revision:
+          description: The published revision the repo's values come from; absent when its .anfra/config.yml sets nothing.
+          type: string
       required:
         - plugins
       type: object
@@ -3106,6 +3119,200 @@ components:
         - rows
         - columns
       type: object
+    PlatformAuthor:
+      additionalProperties: false
+      properties:
+        email:
+          description: Absent once the account is deleted.
+          type: string
+        id:
+          type: string
+      required:
+        - id
+      type: object
+    PlatformGrantOrg:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        slug:
+          type: string
+      required:
+        - slug
+        - name
+      type: object
+    PlatformNetworkGrant:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        created_by:
+          $ref: "#/components/schemas/PlatformAuthor"
+          description: Who created it, from the audit log. Absent if the audit log doesn't say.
+        host:
+          description: The host the organization's data sources may reach, though it resolves to a private or loopback address.
+          type: string
+        id:
+          type: string
+        org:
+          $ref: "#/components/schemas/PlatformGrantOrg"
+          description: The organization the grant is for.
+        reason:
+          description: Why the grant exists.
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        updated_by:
+          $ref: "#/components/schemas/PlatformAuthor"
+          description: Who last created or changed it, from the audit log. Absent if the audit log doesn't say.
+      required:
+        - id
+        - org
+        - host
+        - reason
+        - created_at
+        - updated_at
+      type: object
+    PlatformNetworkGrantCreateIn:
+      additionalProperties: false
+      properties:
+        host:
+          description: A host name or an IP address, without a scheme or port (as in the data source's Host field).
+          type: string
+        org:
+          description: The organization's address (its slug).
+          type: string
+        reason:
+          description: Why the organization needs it.
+          type: string
+      required:
+        - org
+        - host
+        - reason
+      type: object
+    PlatformNetworkGrantDeleted:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+      required:
+        - id
+      type: object
+    PlatformNetworkGrantIDIn:
+      additionalProperties: false
+      properties:
+        id:
+          description: The grant's id.
+          format: uuid
+          type: string
+      required:
+        - id
+      type: object
+    PlatformNetworkGrantOut:
+      additionalProperties: false
+      properties:
+        grant:
+          $ref: "#/components/schemas/PlatformNetworkGrant"
+      required:
+        - grant
+      type: object
+    PlatformNetworkGrantUpdateIn:
+      additionalProperties: false
+      properties:
+        host:
+          description: Its new host. Absent to keep it.
+          type: string
+        id:
+          description: The grant's id.
+          format: uuid
+          type: string
+        reason:
+          description: Its new reason. Absent to keep it.
+          type: string
+      required:
+        - id
+      type: object
+    PlatformNetworkGrantsIn:
+      additionalProperties: false
+      properties:
+        org:
+          description: The organization's address (its slug). Absent for every organization's grants.
+          type: string
+      type: object
+    PlatformNetworkGrantsOut:
+      additionalProperties: false
+      properties:
+        grants:
+          description: By organization, then host.
+          items:
+            $ref: "#/components/schemas/PlatformNetworkGrant"
+          type: array
+      required:
+        - grants
+      type: object
+    PlatformOrg:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        members:
+          description: "Its active members: active memberships of active accounts, as its quota on members counts them."
+          format: int64
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+      required:
+        - id
+        - slug
+        - name
+        - created_at
+        - members
+      type: object
+    PlatformOrgIn:
+      additionalProperties: false
+      properties:
+        org:
+          description: The organization's address (its slug).
+          type: string
+      required:
+        - org
+      type: object
+    PlatformOrgOut:
+      additionalProperties: false
+      properties:
+        org:
+          $ref: "#/components/schemas/PlatformOrg"
+      required:
+        - org
+      type: object
+    PlatformOrgsIn:
+      additionalProperties: false
+      properties:
+        cursor:
+          description: The previous page's next_cursor, to go on from it. Absent for the first page.
+          type: string
+      type: object
+    PlatformOrgsOut:
+      additionalProperties: false
+      properties:
+        next_cursor:
+          description: Absent on the last page; otherwise, the cursor for the next.
+          type: string
+        orgs:
+          description: Newest first, at most 50.
+          items:
+            $ref: "#/components/schemas/PlatformOrg"
+          type: array
+      required:
+        - orgs
+      type: object
     PublishFile:
       additionalProperties: false
       properties:
@@ -3135,6 +3342,9 @@ components:
           type: string
         with_config:
           description: "Whether files hold the repo's settings, .anfra/config.yml: send true. Then a file not listed is deleted, the settings file too. Without it, .anfra/config.yml may not be listed, and the published one is kept."
+          type: boolean
+        with_templates:
+          description: "Whether files hold the install record of app templates, .anfra/templates.yml: send true. Then a file not listed is deleted, the install record too. Without it, .anfra/templates.yml may not be listed, and the published one is kept."
           type: boolean
       required:
         - files
@@ -3957,14 +4167,17 @@ components:
         label:
           type: string
         name:
-          description: "As the Data App SDK installs it: core, inspect, lineage, render, export."
+          description: "As the Data App SDK installs it: core, inspect, lineage, view-underlying-data, render, export."
           type: string
         note:
           description: "What to know beyond what it does: that its calls fail for now, say."
           type: string
         required:
-          description: "Always on: it cannot be turned off."
+          description: "Always on: it has no setting, and cannot be turned off."
           type: boolean
+        setting:
+          $ref: "#/components/schemas/SettingView"
+          description: "The repo setting that turns it on or off, apps.plugins.<name>.enabled, as repo_config.get answers it: where its value comes from, and whether the caller may change it. Absent for a required plugin."
       required:
         - name
         - label
@@ -4032,6 +4245,9 @@ components:
     SessionOut:
       additionalProperties: false
       properties:
+        platform_role:
+          description: "The account's role on this server as a whole: \"admin\" for a platform admin, who works across every organization. Absent for anyone else."
+          type: string
         user:
           $ref: "#/components/schemas/UserView"
       required:
@@ -4182,18 +4398,31 @@ components:
           type: string
         label:
           type: string
+        location:
+          $ref: "#/components/schemas/ShowLocation"
+          description: where it's defined
         metrics:
-          description: the dataset's metrics. Absent when the dataset is shown in outline.
+          description: the dataset's metrics. Absent when the dataset is shown in outline, or at the index detail.
           items:
             $ref: "#/components/schemas/ShowField"
           type: array
         models:
-          description: the models the dataset uses. Absent when the dataset is shown in outline.
+          description: the models the dataset uses. Absent when the dataset is shown in outline, or at the index detail.
           items:
             $ref: "#/components/schemas/ShowModel"
           type: array
         name:
           type: string
+        relationships:
+          description: the relationships between its models. Absent if the dataset failed to load, or at the index detail.
+          items:
+            $ref: "#/components/schemas/ShowRelationship"
+          type: array
+        tags:
+          description: its @tags, in the order the AML writes them. Absent when it has none.
+          items:
+            $ref: "#/components/schemas/ShowTag"
+          type: array
       required:
         - kind
         - fqn
@@ -4242,9 +4471,36 @@ components:
         - type
         - hidden
       type: object
+    ShowIndexEntry:
+      additionalProperties: false
+      properties:
+        fqn:
+          description: its fully qualified name
+          type: string
+        kind:
+          enum:
+            - model
+          type: string
+        location:
+          $ref: "#/components/schemas/ShowLocation"
+        name:
+          type: string
+      required:
+        - kind
+        - fqn
+        - name
+        - location
+      type: object
     ShowInput:
       additionalProperties: false
       properties:
+        detail:
+          default: full
+          description: "how much to show of each object. \"full\": a dataset's models, fields and metrics. \"index\": only its fqn, name and the file that defines it, and for the repo, its models too."
+          enum:
+            - full
+            - index
+          type: string
         fqn:
           description: the fqn of the dataset to show, the whole repo by default
           type: string
@@ -4254,6 +4510,15 @@ components:
           enum:
             - aml.dataset
           type: string
+      type: object
+    ShowLocation:
+      additionalProperties: false
+      properties:
+        file:
+          description: the file that defines it, relative to the repo's root, such as models/orders.model.aml
+          type: string
+      required:
+        - file
       type: object
     ShowModel:
       additionalProperties: false
@@ -4271,16 +4536,57 @@ components:
           type: string
         name:
           type: string
+        tags:
+          description: its @tags, in the order the AML writes them. Absent when it has none.
+          items:
+            $ref: "#/components/schemas/ShowTag"
+          type: array
       required:
         - fqn
         - name
         - fields
       type: object
+    ShowRelationship:
+      additionalProperties: false
+      properties:
+        active:
+          description: whether queries join through it by default
+          type: boolean
+        direction:
+          description: which way filters pass through it
+          enum:
+            - one_way
+            - two_way
+          type: string
+        from:
+          description: one side's field, as <model fqn>.<field>
+          type: string
+        name:
+          description: its name, if the AML gives one
+          type: string
+        to:
+          description: the other side's field, as <model fqn>.<field>
+          type: string
+        type:
+          description: its cardinality, from side first
+          enum:
+            - one_to_one
+            - many_to_one
+            - range
+            - many_to_many
+          type: string
+      required:
+        - from
+        - to
+        - type
+        - active
+        - direction
+      type: object
     ShowRepo:
       additionalProperties: false
       properties:
         datasets:
-          description: the repo's datasets, each in full, or in outline (without its models and metrics) when the dataset can't be shown in full. A diagnostic then says why.
+          description: the repo's datasets, each in full, or in outline (without its models and metrics) when the dataset can't be shown in full. A diagnostic then says why. At the index detail, each has only its kind, fqn, name and location.
           items:
             $ref: "#/components/schemas/ShowDataset"
           type: array
@@ -4288,6 +4594,11 @@ components:
           enum:
             - repo
           type: string
+        models:
+          description: the repo's models, each with its fqn, name and location, sorted by fqn. Only at the index detail.
+          items:
+            $ref: "#/components/schemas/ShowIndexEntry"
+          type: array
       required:
         - kind
         - datasets
@@ -4313,6 +4624,21 @@ components:
       required:
         - object
         - diagnostics
+      type: object
+    ShowTag:
+      additionalProperties: false
+      properties:
+        color:
+          description: its color, as the Tag that declares it gives it. Absent when no Tag declares it, or the Tag gives none.
+          type: string
+        description:
+          description: its description, as the Tag that declares it gives it. Absent when no Tag declares it, or the Tag gives none.
+          type: string
+        name:
+          description: the tag's name, as the AML writes it
+          type: string
+      required:
+        - name
       type: object
     SignInOptions:
       additionalProperties: false
@@ -4380,10 +4706,14 @@ components:
         revision:
           description: "The published revision. Opaque: show it, do not parse it."
           type: string
+        takes_templates:
+          description: Whether repos.publish and repos.list_files take with_templates, so a client that publishes .anfra/templates.yml sends it.
+          type: boolean
       required:
         - revision
         - published_at
         - limits
+        - takes_templates
         - publish
       type: object
     StreamEnd:
@@ -4593,26 +4923,6 @@ components:
       required:
         - latest
         - available
-      type: object
-    UpdateSDKPluginIn:
-      additionalProperties: false
-      properties:
-        enabled:
-          type: boolean
-        plugin:
-          description: The plugin's name, as sdk_plugins.list answers it.
-          type: string
-      required:
-        - plugin
-        - enabled
-      type: object
-    UpdateSDKPluginOut:
-      additionalProperties: false
-      properties:
-        plugin:
-          $ref: "#/components/schemas/SDKPluginView"
-      required:
-        - plugin
       type: object
     UserView:
       additionalProperties: false
@@ -6136,7 +6446,7 @@ paths:
         - all
   /core.lineage:
     post:
-      description: Trace each field through the local catalog to the fields, models, and sources it is built from. Return each field's lineage as a diagram to draw, with cards in layers from upstream to downstream, and the links between them.
+      description: Trace each field through the local catalog to the fields, models, and sources it is built from. Name a field by its parent (a model or a dataset) and its name in it. Leave out the name to trace the whole model or dataset, with every field in it. Return each target's lineage as a diagram to draw, with cards in layers from upstream to downstream, and the links between them.
       operationId: core.lineage
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -7128,7 +7438,9 @@ paths:
       description: |-
         Show the repo's datasets, or one dataset, with their models, fields, and metrics, as AQL can query them.
 
-        With no fqn, it shows the repo and every dataset in full, and with a dataset's fqn, that dataset in full. It shows names, labels, types, roles, and AQL definitions, never SQL or tables. Problems that affect the result come with it as diagnostics, such as a file that doesn't compile, or a data source the repo doesn't configure.
+        With no fqn, it shows the repo and every dataset in full, and with a dataset's fqn, that dataset in full. It shows names, labels, types, roles, @tags, AQL definitions, and the file that defines each dataset, never SQL or tables. At the index detail, it shows only each dataset's fqn, name, and the file that defines it, and the repo's models too, which is quicker when you only need to find where something is defined.
+
+        Problems that affect the result come with it as diagnostics, such as a file that doesn't compile, or a data source the repo doesn't configure.
 
         Showing a dataset needs access to query it; showing the repo, every dataset at once, needs access to them all.
       operationId: core.show
@@ -12594,6 +12906,760 @@ paths:
       security:
         - {}
         - sessionCookie: []
+  /platform.data_source_network_grants.create:
+    post:
+      description: For platform admins. The host is matched against the data source's Host field, after trimming and lowercasing; a link-local address stays refused whatever is granted.
+      operationId: platform.data_source_network_grants.create
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformNetworkGrantCreateIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformNetworkGrantOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Let an organization's data sources reach a host on a private network.
+      x-destructive: true
+      x-idempotent: false
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.data_source_network_grants.delete:
+    post:
+      description: For platform admins. The organization's data sources on its host fail at their next query.
+      operationId: platform.data_source_network_grants.delete
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformNetworkGrantIDIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformNetworkGrantDeleted"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Remove a data source network grant.
+      x-destructive: true
+      x-idempotent: false
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.data_source_network_grants.list:
+    post:
+      description: For platform admins. Each grant lets its organization's data sources reach its host, though the host resolves to a private or loopback address. Without an org, every organization's grants, by organization and then host.
+      operationId: platform.data_source_network_grants.list
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformNetworkGrantsIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformNetworkGrantsOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: The data source network grants of one organization, or of every one.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.data_source_network_grants.update:
+    post:
+      description: For platform admins. A data source on the old host fails at its next query.
+      operationId: platform.data_source_network_grants.update
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformNetworkGrantUpdateIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformNetworkGrantOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Change a data source network grant's host, its reason, or both.
+      x-destructive: true
+      x-idempotent: false
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.orgs.get:
+    post:
+      description: "For platform admins: its name, address, creation time and active members."
+      operationId: platform.orgs.get
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformOrgIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformOrgOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: One organization on this server, by its address.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.orgs.list:
+    post:
+      description: For platform admins. Each organization has its active members' count. To go on, call it again with the next_cursor it returned.
+      operationId: platform.orgs.list
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformOrgsIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformOrgsOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Every organization on this server, newest first, a page at a time.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
   /repo_config.get:
     post:
       description: A setting's value comes from an override on the organization, else the published .anfra/config.yml, else anfra's default. The repo's value is listed also when an override replaces it. editable says whether the caller may change a setting.
@@ -13908,7 +14974,7 @@ paths:
         - all
   /sdk_plugins.list:
     post:
-      description: A host installs core and every plugin enabled here on the organization's Data Apps; a Data App sees the others as absent. Every member may read it, as every member opens the apps.
+      description: "A host installs core and every plugin enabled here on the organization's Data Apps; a Data App sees the others as absent. A plugin is on unless the repo's setting apps.plugins.<name>.enabled turns it off: an override on the organization, else the published .anfra/config.yml, else anfra's default, on. Turn one on or off with repo_config.set_override, and back to the repo's value with repo_config.remove_override. Every member may read it, as every member opens the apps."
       operationId: sdk_plugins.list
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -14035,147 +15101,6 @@ paths:
       x-destructive: false
       x-idempotent: true
       x-read-only: true
-      security:
-        - sessionCookie: []
-  /sdk_plugins.update:
-    post:
-      description: "It applies to every member, from their next page load. A required plugin (core) cannot be turned off: validation_failed."
-      operationId: sdk_plugins.update
-      parameters:
-        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
-          in: header
-          name: Anfra-Client-Compat
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UpdateSDKPluginIn"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UpdateSDKPluginOut"
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
-                required:
-                  - error
-                type: object
-          description: invalid_request
-        "401":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
-                required:
-                  - error
-                type: object
-          description: unauthenticated
-          headers:
-            WWW-Authenticate:
-              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
-              schema:
-                type: string
-        "403":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    oneOf:
-                      - $ref: "#/components/schemas/ErrorBodyForbidden"
-                      - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
-                required:
-                  - error
-                type: object
-          description: forbidden, quota_exceeded
-        "404":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyNotFound"
-                required:
-                  - error
-                type: object
-          description: not_found
-        "412":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
-                required:
-                  - error
-                type: object
-          description: api_version_mismatch
-        "422":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
-                required:
-                  - error
-                type: object
-          description: validation_failed
-        "429":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyRateLimited"
-                required:
-                  - error
-                type: object
-          description: rate_limited
-        "500":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
-                required:
-                  - error
-                type: object
-          description: internal_server_error
-        "503":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyUnavailable"
-                required:
-                  - error
-                type: object
-          description: unavailable
-      servers:
-        - url: /api/o/{org}
-          variables:
-            org:
-              default: my-org
-              description: The organization the request acts in, by its slug.
-      summary: Turn an SDK plugin on or off for the organization's Data Apps.
-      x-destructive: true
-      x-idempotent: true
-      x-read-only: false
       security:
         - sessionCookie: []
   /sessions.create:
@@ -15001,4 +15926,4 @@ paths:
         - sessionCookie: []
 servers:
   - url: /api
-x-anfra-compat: 12
+x-anfra-compat: 13
