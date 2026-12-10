@@ -91,11 +91,12 @@ A platform calls the engine:
 // NewAppDeclarationReader compiles QuickJS and bundle, the SDK's declaration bundle, once.
 func NewAppDeclarationReader(bundle []byte) (*AppDeclarationReader, error)
 
-// Read runs a Data App definition and returns what its apps declare, against the datasets of inv's repo.
-func (r *AppDeclarationReader) Read(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error)
+// Read runs a Data App definition and returns what its apps declare, against datasets: the
+// datasets of its repo, as show answers them.
+func (r *AppDeclarationReader) Read(ctx context.Context, definition []byte, datasets []ShowDataset) (AppDeclaration, error)
 ```
 
-It takes bytes because a managed repo has no files in the engine: the platform reads the blob at a revision. It gets the datasets itself by running the `show` op on the Invocation, so the Invocation is admitted exactly as `Dispatch` admits it (undecided `DataPerms` and a local repo without `AllowLocalRepo` are refused), and needs its Node client. `show`'s answer goes to `Read` as it is. `AppDeclarationReader` itself is outside `Dispatch` on purpose, because it is not an op and nothing serves it.
+It takes bytes because a managed repo has no files in the engine: the platform reads the blob at a revision. It takes the datasets rather than an `Invocation`, so a run needs nothing but its inputs. The platform runs `show` on the revision through `Dispatch`, as for any op, and passes its answer's datasets (`ShowResult`'s `Object.Repo.Datasets`) to every definition of that revision, so it reads them once for all its apps. A run can then take place where there is no repo or sidecar, such as a node that runs nothing else. `AppDeclarationReader` itself is outside `Dispatch` on purpose, because it is not an op and nothing serves it.
 
 ## How it is built
 

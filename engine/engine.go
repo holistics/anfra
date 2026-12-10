@@ -375,6 +375,8 @@ type (
 	ShowInput = show.ShowInput
 	// ShowResult is core.show's answer: what Dispatch gives as a show's Data.
 	ShowResult = anfranode.ShowResult
+	// ShowDataset is a dataset in ShowResult: what AppDeclarationReader reads a definition against.
+	ShowDataset = anfranode.ShowDataset
 )
 
 // Refs to the ops a host authorizes on, with their input types: what a host
@@ -522,22 +524,15 @@ func NewAppDeclarationReader(bundle []byte) (*AppDeclarationReader, error) {
 	return &AppDeclarationReader{reader: reader}, nil
 }
 
-// Read runs a Data App definition and returns what its apps declare, against the datasets the
-// show op answers for inv's repo.
+// Read runs a Data App definition and returns what its apps declare, against datasets: the
+// datasets of the repo the definition is in, as the show op answers them (ShowResult's
+// Object.Repo.Datasets), which the SDK checks the definition's queries and filters against.
 //
-// It takes the definition's bytes because a managed repo has no files in the engine: the
-// platform reads the blob at a revision. It runs the definition in a sandbox that reaches no
-// network or filesystem, so inv is admitted as Dispatch admits it and needs its Node client. A
-// definition that declares less than it should is an answer with Problems, not an error; an error
-// means the run could not take place.
-func (r *AppDeclarationReader) Read(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error) {
-	out, err := app.Invoke(ctx, inv, "show", []byte("{}"))
-	if err != nil {
-		return AppDeclaration{}, err
-	}
-	shown, ok := out.(anfranode.ShowResult)
-	if !ok || shown.Object.Repo == nil {
-		return AppDeclaration{}, fmt.Errorf("show answered %T, not the repo", out)
-	}
-	return r.reader.Read(ctx, definition, shown.Object.Repo.Datasets)
+// It takes the definition's bytes and the datasets, not an Invocation, so a run needs nothing but
+// its inputs: a host reads the datasets once for all the apps of a revision, and may run
+// definitions where there is no repo or sidecar. The run is in a sandbox that reaches no network
+// or filesystem. A definition that declares less than it should is an answer with Problems, not an
+// error; an error means the run could not take place.
+func (r *AppDeclarationReader) Read(ctx context.Context, definition []byte, datasets []ShowDataset) (AppDeclaration, error) {
+	return r.reader.Read(ctx, definition, datasets)
 }
