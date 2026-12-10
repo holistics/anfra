@@ -85,6 +85,14 @@ mark what shouldn't be drawn (the download button itself) `data-anfra-render="sk
 and web fonts with CORS: an image without it is left blank (listed in the result's `omitted`), a
 font without it falls back.
 
+A reader can get a draft email in their own mail app, filled in by the app, to edit and send (the
+`mail` plugin). Call it from a click handler. The body is plain text, and a draft whose `mailto:`
+link would pass 2,000 characters is refused:
+
+```js
+button.onclick = () => Anfra.mail.compose({ to: owner, subject: 'Revenue in March', body: summary });
+```
+
 `Anfra.datasets` describes what there is to query. For TypeScript, `@holistics/anfra-sdk/ambient` declares the
 global. A plugin's members are typed as optional: check the member itself (`if (Anfra.render)`,
 `query.export?.()`), which narrows it.
@@ -119,7 +127,7 @@ inspects, and never thrown over: a wrong name or a block inside a block is repor
 import { coreApiBackend, coreClient, loadDatasets } from '@holistics/anfra-sdk/api';
 import { createHost } from '@holistics/anfra-sdk/host';
 import {
-  corePlugin, exportPlugin, inspectPlugin, lineagePlugin, renderPlugin, viewUnderlyingDataPlugin,
+  corePlugin, exportPlugin, inspectPlugin, lineagePlugin, mailPlugin, renderPlugin, viewUnderlyingDataPlugin,
 } from '@holistics/anfra-sdk/plugins';
 
 const client = coreClient('/api');                       // the core API, on whichever server serves it
@@ -134,6 +142,7 @@ const host = createHost({                                // one per page
     renderPlugin(),                                      // Anfra.render(): the host saves PNGs and PDFs the frame makes
     inspectPlugin(),                                     // what an inspect panel needs
     viewUnderlyingDataPlugin(),                          // "View underlying data" on a chart point's menu
+    mailPlugin(),                                        // Anfra.mail.compose(): a draft in the reader's mail app
   ],
   allowOrigins: ['https://cdn.acme.com'],                // optional: more origins apps may load from
 });

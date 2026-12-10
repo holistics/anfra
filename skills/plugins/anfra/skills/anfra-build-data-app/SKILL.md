@@ -18,7 +18,7 @@ References, read when a step needs them:
   **Read it before writing any code; do not invent APIs.**
 - [references/plugins/](references/plugins/): one file per built-in plugin beyond `core`
   ([export](references/plugins/export.md), [render](references/plugins/render.md),
-  [lineage](references/plugins/lineage.md)). Read one only when the agreed design uses that plugin,
+  [lineage](references/plugins/lineage.md), [mail](references/plugins/mail.md)). Read one only when the agreed design uses that plugin,
   and check `Anfra.plugins.has(name)` before using it.
 - [references/downloads.md](references/downloads.md): the download button for exports and pictures.
   Read it only when the agreed design lists a download.

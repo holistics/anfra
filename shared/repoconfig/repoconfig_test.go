@@ -23,6 +23,7 @@ func TestKeys(t *testing.T) {
 		"apps.plugins.view-underlying-data.enabled",
 		"apps.plugins.render.enabled",
 		"apps.plugins.export.enabled",
+		"apps.plugins.mail.enabled",
 		"query.default.input.timezone",
 		"query.default.input.weekStartDay",
 		"query.default.cache.duration",
@@ -293,7 +294,7 @@ func TestGetAndEqual(t *testing.T) {
 // Every SDK plugin but core is on unless a layer turns it off, and the later
 // layer wins: a member's own file turns back on what the repo turned off.
 func TestEnabledPlugins(t *testing.T) {
-	all := []string{"inspect", "lineage", "view-underlying-data", "render", "export"}
+	all := []string{"inspect", "lineage", "view-underlying-data", "render", "export", "mail"}
 	if got := (Config{}).EnabledPlugins(); strings.Join(got, " ") != strings.Join(all, " ") {
 		t.Errorf("defaults: %v, want %v", got, all)
 	}
@@ -309,7 +310,7 @@ func TestEnabledPlugins(t *testing.T) {
 	if len(broken) > 0 {
 		t.Fatal(broken)
 	}
-	if got := strings.Join(c.EnabledPlugins(), " "); got != "inspect lineage view-underlying-data export" {
+	if got := strings.Join(c.EnabledPlugins(), " "); got != "inspect lineage view-underlying-data export mail" {
 		t.Errorf("layered: %s", got)
 	}
 }

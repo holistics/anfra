@@ -95,6 +95,11 @@ var specs = map[Key]Spec{
 		Description: "Data apps can save a query's whole result as a file for the reader",
 		Default:     true,
 	},
+	PluginKey("mail"): {
+		Label:       "Mail",
+		Description: "Data apps can open a draft email in the reader's own mail app, filled in, for the reader to send",
+		Default:     true,
+	},
 	"query.default.input.timezone": {
 		Label:       "Time zone",
 		Description: "For relative dates and date truncation, in a query that sets none",
