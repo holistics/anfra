@@ -276,13 +276,15 @@ Cloud and appserve build these with shadcn-vue (appserve's are in `web/appserve/
 | --- | --- | --- |
 | `.a-button` | Button | `data-variant` default, outline, secondary, ghost, destructive, link; `data-size` xs, sm, default, lg, icon, icon-xs, icon-sm, icon-lg |
 | `.a-input` | Input | `aria-invalid="true"` for an error; a field with an icon is a `label.a-input` around the icon and a bare `input` |
-| `.a-badge` | Badge | `data-variant` default, secondary, outline, destructive, warning, success; `data-size="icon"` for a badge holding one icon or glyph, square |
+| `.a-badge` | Badge | `data-variant` default, secondary, outline, highlight, destructive, warning, success; `data-size="icon"` for a badge holding one icon or glyph, square |
 | `.a-pill` | StatusPill | `data-tone` neutral, highlight, success, warning, danger |
 | `.a-tabs`, `.a-tab` | TabsList, TabsTrigger | `data-variant="line"` on the list; `data-size="sm"` for a 24px list with a 2px track; the open tab is `aria-selected="true"`, or `aria-pressed="true"` in a group of toggles |
 | `.a-menu`, `.a-menu-item`, `.a-menu-label`, `.a-menu-separator`, `.a-menu-shortcut` | DropdownMenu | `data-variant="destructive"` on an item; `data-highlighted` for a keyboard highlight |
 | `.a-tooltip` | TooltipContent | |
 | `.a-kbd`, `.a-kbd-group` | Kbd, KbdGroup | a combination is a group, one Kbd per key |
 | `.a-nav-label`, `.a-nav-item`, `.a-tree`, `.a-tree-row` | SidebarGroupLabel, SidebarMenuButton, SidebarMenuSub, SidebarMenuSubButton | `data-size="sm"` on a nav item; the current page is `aria-current="page"` |
+
+Prose has its own file, `prose.css`, outside the class layer, because every host uses it, appserve included. `.a-prose` sets markdown text, such as release notes, in the type roles. The lists, inline code, links, code blocks, images, tables and headings inside it need no class of their own. Its links are underlined at rest, and its emphasis is weight 500.
 
 A change to a Cloud component's look is a change to its class here, in the same release.
 
@@ -311,7 +313,8 @@ A change to a Cloud component's look is a change to its class here, in the same 
 - **Current nav item**: in the sidebar and in a nav inside the panel (tabs, settings) alike, `background-active`, `text-default` and weight 500, with no ring and no violet icon. Each carries `aria-current="page"` or `aria-selected`.
 - **Alerts**: a tinted container with an icon and the body role.
 - **A control keeps its edge on any ground**: a control's fill is translucent (`background-fill-*`), never a surface color, so a tab list or a secondary button in a well (`background-secondary-default`) still stands off it.
-- **Badges and status pills**: caption at 500, a label or an icon always beside the color.
+- **Badges and status pills**: caption at 500, a label or an icon always beside the color. The `highlight` badge is `background-highlight-secondary-default` behind `text-highlight-default`, for a label that is good news but not the one that stands out.
+- **Release notes**: each change is shown under its kind's badge, in this order: Breaking `warning`, New `default`, Improved `highlight`, Fixed, Security and Other `outline`. So only New is filled violet, and only Breaking is amber.
 - **Tooltips**: inverse ink (`background-inverted-default`, `text-inverted-default`), the caption role, `--anfra-radius-md`.
 - **Shortcuts**: a combination is a KbdGroup, one Kbd per key, beside the command it runs (a field's hint, a palette entry). On a Mac the modifiers are its symbols (⌘ ⌥ ⇧ ⌃), elsewhere their names (Ctrl, Alt, Shift).
 
@@ -354,9 +357,9 @@ The product shows the logomark only: violet on light, the inverse on dark (`--an
 
 ## Implementation
 
-- **Package**: `@holistics/anfra-design`, released with anfra at its version. `index.css` imports `fonts.css`, `tokens.css`, `type.css` and `components.css`; `icons` is a module.
+- **Package**: `@holistics/anfra-design`, released with anfra at its version. `index.css` imports `fonts.css`, `tokens.css`, `type.css`, `components.css` and `prose.css`; `icons` is a module.
 - **anfra Cloud** imports it in `web/src/main.css` and maps Tier 2 onto Tailwind and shadcn's aliases there.
-- **appserve** imports `fonts.css`, `tokens.css` and `type.css` in `web/appserve/src/main.ts`, and maps Tier 2 onto Tailwind and shadcn's aliases in `web/appserve/src/theme.css`, as Cloud does; it doesn't import the class layer.
+- **appserve** imports `fonts.css`, `tokens.css`, `type.css` and `prose.css` in `web/appserve/src/main.ts`, and maps Tier 2 onto Tailwind and shadcn's aliases in `web/appserve/src/theme.css`, as Cloud does; it doesn't import the class layer.
 - **The SDK's plugin UI** reads the theme a host passes (`--anfra-color-bg` and the rest, `web/sdk/src/common/theme.ts`); a host takes those from Tier 2.
 - **To change a rule or a token**: a PR here, with `tokens.css` and this file in step; then each host takes the release. A rule for one page goes in that page's spec, not here.
-- **Checks**: `pnpm --filter @holistics/anfra-design test` (every reference resolves, dark redefines only Tier 2, only Tier 1 holds raw colors, the class layer reads only Tier 2, `icons.js` is what the script writes); `npx @google/design.md lint web/design/DESIGN.md`.
+- **Checks**: `pnpm --filter @holistics/anfra-design test` (every reference resolves, dark redefines only Tier 2, only Tier 1 holds raw colors, the class layer and prose read only Tier 2, `icons.js` is what the script writes); `npx @google/design.md lint web/design/DESIGN.md`.
