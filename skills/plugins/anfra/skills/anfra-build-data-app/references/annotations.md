@@ -30,7 +30,7 @@ your code calls `query.update`.
 | `focus` | `{ rows, measure?, index }` | The other rows dimmed. |
 | `line` | `{ column, value }` | A line across the chart at `value` on `column` (a dimension or a measure). |
 | `band` | `{ column, from, to }` | A shaded range on `column`. |
-| `series` | `{ measure, points: [{ at, value?, lower?, upper? }] }` | An extra line through `value`, and a band from `lower` to `upper`. A point's `at` names dimension values, which can be missing from the result, such as a future month. |
+| `series` | `{ measure, points: [{ at, value?, lower?, upper? }] }` | An extra line through `value`, and a band from `lower` to `upper`. A point's `at` names dimension values: the result's own rows (an expected range, from an anomaly detector), or rows it lacks, such as a future month. |
 
 - `index` lists the rows' positions in `query.result.rows`. Restyle by it, as you would for
   `query.selectedRows`. `measure` names the series the rows belong to, when the chart draws several.
@@ -60,7 +60,7 @@ draws depends on the chart:
 
 | Chart | Draws | Declare |
 | --- | --- | --- |
-| Line, or vertical bars (columns) | Every kind. A `series` is a dashed line and a band past the last row, over columns too. | `mark focus line band series` |
+| Line, or vertical bars (columns) | Every kind. A `series` is a dashed line and a band, over columns too: past the last row for a forecast, or along the rows for an expected range. | `mark focus line band series` |
 | Horizontal bars (`yAxis` is the category axis) | Every kind. A `line` or `band` on the measure runs across the value axis (x); on the dimension, across the category axis (y). | `mark focus line band series` |
 | Pie | `mark` (the slice in the severity's colour, pulled out) and `focus` (the other slices dimmed). A pie has no axis for a line, a band or a series, so the badge shows those. | `mark focus` |
 
@@ -75,7 +75,7 @@ because ECharts can't parse `oklch`:
 ```
 
 ```js
-function drawAnnotations (chart, query, { label = String } = {}) {
+function drawAnnotations (chart, query, { label = String, format = String, hint } = {}) {
   const result = query.result;
   const option = chart.getOption();
   if (!result || !option?.series?.length) return;
@@ -113,9 +113,14 @@ function drawAnnotations (chart, query, { label = String } = {}) {
     items.get(series).set(index, { ...was, ...change, itemStyle: { ...was.itemStyle, ...change.itemStyle } });
   };
   const change = (series, patch) => changed.set(series, { ...changed.get(series), ...patch });
-  const marks = { markLine: [], markArea: [], markPoint: [] };
+  const marks = { markLine: [], markArea: [] };
+  // A series' value axis: a mark or a range on a series of a second axis is drawn on that axis.
+  const axisKey = horizontal ? 'xAxisIndex' : 'yAxisIndex';
+  const axisOf = (series) => series?.[axisKey] ?? 0;
+  const markPoints = new Map(); // value axis -> the points marked on it
   const extra = [];
   const tips = new Map(); // row index -> its annotations, for the tooltip
+  const ranges = new Map(); // row index -> the expected ranges a series annotation gives it, for the tooltip
   const categories = [...(option[categoryAxis]?.[0]?.data ?? [])];
   const shown = categories.length;
 
@@ -137,7 +142,8 @@ function drawAnnotations (chart, query, { label = String } = {}) {
         } else if (series.type === 'bar') {
           anchor.index.forEach((index) => item(series, index, { itemStyle: { color: c } }));
         } else {
-          anchor.index.forEach((index) => marks.markPoint.push({
+          if (!markPoints.has(axisOf(series))) markPoints.set(axisOf(series), []);
+          anchor.index.forEach((index) => markPoints.get(axisOf(series)).push({
             coord: at(index, valueAt(series, index)), symbol: 'circle', symbolSize: 11, itemStyle: { color: c, borderColor: '#ffffff', borderWidth: 2 },
           }));
         }
@@ -174,10 +180,17 @@ function drawAnnotations (chart, query, { label = String } = {}) {
         }
         return { index, ...point };
       });
-      // From the last row, so the new line joins the chart's own.
-      const start = last >= 0 && series ? [{ index: last, value: valueAt(series, last), lower: valueAt(series, last), upper: valueAt(series, last) }] : [];
+      for (const point of points) {
+        if (point.lower === undefined || point.index > last) continue;
+        ranges.set(point.index, [...(ranges.get(point.index) ?? []), {
+          name: name || 'Expected range', lower: point.lower, upper: point.upper, color: c, measure: anchor.measure,
+        }]);
+      }
+      // A forecast starts from the last row, so the new line joins the chart's own. Points on the
+      // chart's own rows (an expected range) start where they are.
+      const start = last >= 0 && series && points[0]?.index > last ? [{ index: last, value: valueAt(series, last), lower: valueAt(series, last), upper: valueAt(series, last) }] : [];
       const line = (pick) => [...start, ...points].filter((point) => pick(point) !== undefined).map((point) => at(point.index, Number(pick(point))));
-      const common = { type: 'line', showSymbol: false, silent: true, tooltip: { show: false } };
+      const common = { type: 'line', showSymbol: false, silent: true, tooltip: { show: false }, [axisKey]: axisOf(series) };
       if (points.some((point) => point.value !== undefined)) {
         extra.push({ ...common, id: `annotation:${annotation.key}`, name, data: line((point) => point.value), lineStyle: { color: c, type: 'dashed', width: 2 }, itemStyle: { color: c } });
       }
@@ -192,16 +205,23 @@ function drawAnnotations (chart, query, { label = String } = {}) {
     }
   }
 
-  // The tooltip lists a row's annotations under the chart's own lines.
+  // The tooltip lists a row's annotations under the chart's own lines: an expected range as a line
+  // of its own, then each mark under a rule, with its dot, label and detail, then the app's hint.
   const update = {};
   const tooltip = option.tooltip?.[0];
   if (tooltip && typeof tooltip.formatter === 'function') {
     const base = tooltip.formatter.anfraOwn ?? tooltip.formatter;
+    const dot = (c) => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${c};margin-right:6px"></span>`;
     const formatter = (params, ...rest) => {
       const first = Array.isArray(params) ? params[0] : params;
-      const notes = tips.get(first?.dataIndex) ?? [];
-      return base(params, ...rest) + notes.map((note) => `<div class="tt-note" style="color:${color(note.severity)}">`
-        + `${esc(note.label ?? note.kind)}${note.detail ? `: ${esc(note.detail)}` : ''}</div>`).join('');
+      const index = first?.dataIndex;
+      const notes = tips.get(index) ?? [];
+      const rows = (ranges.get(index) ?? []).map((range) => '<div style="display:flex;gap:12px;justify-content:space-between">'
+        + `<span>${dot(range.color)}${esc(range.name)}</span><b>${esc(format(Number(range.lower), range.measure))} to ${esc(format(Number(range.upper), range.measure))}</b></div>`);
+      const marks = notes.map((note, at) => `<div style="${at ? 'margin-top:2px' : 'margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15)'}">`
+        + `${dot(color(note.severity))}<b>${esc(note.label ?? note.kind)}</b>${note.detail ? ` · ${esc(note.detail)}` : ''}</div>`);
+      const more = notes.length && hint ? hint(notes, index) : undefined;
+      return base(params, ...rest) + rows.join('') + marks.join('') + (more ? `<div style="margin-top:2px;opacity:0.75">${esc(more)}</div>` : '');
     };
     formatter.anfraOwn = base;
     update.tooltip = { formatter };
@@ -228,8 +248,10 @@ function drawAnnotations (chart, query, { label = String } = {}) {
         id: 'annotation:marks', type: 'line', data: [], silent: true,
         markLine: { symbol: 'none', data: marks.markLine },
         markArea: { data: marks.markArea },
-        markPoint: { data: marks.markPoint },
-      }] : []),
+        markPoint: { data: markPoints.get(0) ?? [] },
+      }, ...[...markPoints].filter(([axis]) => axis !== 0).map(([axis, data]) => ({
+        id: `annotation:marks:${axis}`, type: 'line', data: [], silent: true, [axisKey]: axis, markPoint: { data },
+      }))] : []),
       ...extra,
     ],
   }, { replaceMerge: ['series'] });
@@ -251,7 +273,19 @@ drawAnnotations(trendChart, trend, { label: (period) => periodLabel(period, grai
 ```
 
 - It adds a row's annotations to the chart's tooltip when the tooltip has a `formatter` function.
-  Give the tooltip one, as the example's charts have.
+  Give the tooltip one, as the example's charts have. An expected range (a `series` annotation's
+  `lower` and `upper`) gets a line of its own, and each mark goes under a rule, with its dot, its
+  `label` in bold and its `detail`. Two options shape them:
+  - `format` writes the range's values, as the chart's own tooltip writes the measure:
+    `format: (v) => money.format(v)`. It's given the range's measure too, for a chart of measures
+    in different units: `format: (v, measure) => (measure === 'orders' ? count : money).format(v)`.
+  - `hint` adds a muted line under a row's marks, such as what a click on the point does. It gets
+    the row's annotations and its index, and returns the line, or nothing:
+    `hint: (notes) => (notes.some((note) => note.plugin === 'anomalies') ? 'Click to see why ›' : undefined)`.
+- Write the chart's own tooltip in the same shape, so the lines read as one list: the period
+  muted at the top, then a line per series, with its dot and name on the left and its value in
+  bold on the right. Use a dark tip with 12/16 text, 6 by 8 padding, 6px corners and no shadow:
+  `backgroundColor`, `padding: [6, 8]`, and `extraCssText: 'border-radius: 6px; box-shadow: none;'`.
 - It keeps a line's label inside the plot, so it never runs past the chart's edge. An upright band
   (over a few months, or a value range on horizontal bars) is labelled just above the plot, where
   no bar hides it: leave the grid 24px of `top` for it. A band is narrow, so plugins keep labels
