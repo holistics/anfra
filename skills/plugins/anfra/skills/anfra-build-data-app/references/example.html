@@ -54,13 +54,14 @@
                    0 12px 24px -6px oklch(0.201 0.022 301.1 / 0.14);
       --hairline: 1px;                                /* dividers and table rules */
       --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-      /* Chart colors are hex: ECharts can't parse oklch. Violet first; -strong twins for lines
-         where a slot is under 3:1; context gray for the series that isn't the message. */
+      /* Chart colors are hex: ECharts can't parse oklch. They are anfra's chart palette
+         (@holistics/anfra-design, chart-palette.json), violet first, in order. Every slot meets
+         3:1 on the card, so lines and fills take the same color. Context gray is for the series
+         that isn't the message. */
       --chart-text: #6b6570;
       --chart-grid: #ebe8e4;
-      --chart-cat-1: #7c4dce; --chart-cat-2: #1f9aa6; --chart-cat-3: #d9972b; --chart-cat-4: #d4527a;
-      --chart-cat-5: #3d7bd9; --chart-cat-6: #3f9d6b; --chart-cat-7: #dd7a3c; --chart-cat-8: #7d7785;
-      --chart-cat-3-strong: #b97e2f; --chart-cat-7-strong: #c4682f;
+      --chart-cat-1: #8a51d4; --chart-cat-2: #3ea0a3; --chart-cat-3: #dd555b; --chart-cat-4: #bf890e; --chart-cat-5: #5294f6;
+      --chart-cat-6: #214487; --chart-cat-7: #02906d; --chart-cat-8: #de6ea3; --chart-cat-9: #7c4a72; --chart-cat-10: #807702;
       --chart-context: #8f8994;                      /* 3.4:1 on white: a mark still meets 3:1 */
       --chart-tooltip-bg: #ffffff; --chart-tooltip-text: #18141f; --chart-tooltip-border: #e3e3e4;
     }
@@ -93,9 +94,8 @@
       --shadow-e2: 0 0 0 1px oklch(1 0 0 / 0.14);
       --chart-text: #a8a2ae;
       --chart-grid: #2f2b34;
-      --chart-cat-1: #a98af0; --chart-cat-2: #4cc3cf; --chart-cat-3: #f0b252; --chart-cat-4: #f07ea0;
-      --chart-cat-5: #7aa8f2; --chart-cat-6: #6cc496; --chart-cat-7: #f59a63; --chart-cat-8: #a39dab;
-      --chart-cat-3-strong: #f0b252; --chart-cat-7-strong: #f59a63;
+      --chart-cat-1: #a274f0; --chart-cat-2: #40c1c7; --chart-cat-3: #e26b6a; --chart-cat-4: #d7a94f; --chart-cat-5: #7e9fed;
+      --chart-cat-6: #c1d2ef; --chart-cat-7: #1ea47e; --chart-cat-8: #fe8dc1; --chart-cat-9: #9672a1; --chart-cat-10: #9b980b;
       --chart-context: #7a7480;
       --chart-tooltip-bg: #221f28; --chart-tooltip-text: #f3f1f6; --chart-tooltip-border: #413e46;
     }
@@ -341,7 +341,7 @@
         text: get('--chart-text'),
         grid: get('--chart-grid'),
         context: get('--chart-context'),
-        cat: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => get(`--chart-cat-${n}`)),
+        cat: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => get(`--chart-cat-${n}`)),
         tooltip: { bg: get('--chart-tooltip-bg'), text: get('--chart-tooltip-text'), border: get('--chart-tooltip-border') },
       };
     }

@@ -149,8 +149,9 @@ In every look:
   `basecoat` is undefined while the page's inline scripts run. Never call it, because a call at
   the top level throws before `execute()`, and the page runs no query.
 - Charts: in the default look, follow app-design.md's chooser. If a
-  `dataviz` skill is available, use it for what app-design.md does not cover. Give ECharts hex
-  colors: it cannot parse `oklch`.
+  `dataviz` skill is available, use it for what app-design.md does not cover, but never for colors:
+  the default look keeps the example's chart palette. Give ECharts hex colors: it cannot parse
+  `oklch`.
 
 ## 3. Write and check the queries
 
