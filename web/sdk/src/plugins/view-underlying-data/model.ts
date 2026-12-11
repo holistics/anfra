@@ -9,7 +9,7 @@
  * the row. A measure with no models gets no entry.
  */
 import type {
-  BackendCondition, BackendFilter, BackendOrFilter, BackendSort, ColumnMeta, DatasetDescriptor, QueryRequest, Row, SelectionCondition,
+  BackendCondition, BackendFilter, BackendOrFilter, BackendSort, ColumnMeta, DatasetDescriptor, QueryRequest, ResolvedDatasetDescriptor, Row, SelectionCondition,
   SelectionOrCondition,
 } from '../../common/types';
 import {
@@ -93,7 +93,9 @@ function measureCandidates (column: ColumnMeta, dataset: DatasetDescriptor): Omi
  * The measures a point offers: the one the definition named, or else each the query has. Each
  * once per model it resolves to; empty when none resolves, and so no entry shows.
  */
-export function candidates (target: RowsTarget, columns: readonly ColumnMeta[], dataset: DatasetDescriptor): Candidate[] {
+export function candidates (target: RowsTarget, columns: readonly ColumnMeta[], dataset: ResolvedDatasetDescriptor): Candidate[] {
+  // Its rows are a query of its own on the dataset.
+  if (!dataset.permissions.can_query) return [];
   const measures = columns.filter((column) => column.isMeasure && (target.measure === undefined || column.name === target.measure));
   return measures.flatMap((column) => measureCandidates(column, dataset).map((candidate) => ({
     ...candidate, ...(isEmpty(target.rows, column.name) ? { disabled: NO_DATA } : {}),

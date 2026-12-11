@@ -1,7 +1,7 @@
 import { FILTER_AGGREGATIONS, type FilterAggregation } from '../common/aggregations';
 import { ValidationError } from '../common/errors';
 import { suggest, withSuggestion } from './suggest';
-import type { Aggregation, DatasetDescriptor, WeekStartDay } from '../common/types';
+import type { Aggregation, ResolvedDatasetDescriptor, WeekStartDay } from '../common/types';
 
 export interface ResolvedField {
   /**
@@ -22,13 +22,13 @@ export interface ResolvedField {
  * candidate list to draw typo suggestions from.
  */
 export class DatasetIndex {
-  readonly descriptor: DatasetDescriptor;
+  readonly descriptor: ResolvedDatasetDescriptor;
 
   private readonly fields = new Map<string, ResolvedField>();
 
   readonly references: string[];
 
-  constructor (descriptor: DatasetDescriptor) {
+  constructor (descriptor: ResolvedDatasetDescriptor) {
     this.descriptor = descriptor;
 
     descriptor.data_models.forEach((model) => {
@@ -62,12 +62,17 @@ export class DatasetIndex {
     const field = this.fields.get(reference);
     if (field) return field;
 
+    const message = withSuggestion(
+      `Unknown field '${reference}' on dataset '${this.descriptor.name}'.`,
+      reference,
+      this.references,
+    );
+    // A field a partial descriptor lacks may exist, and be left out for this reader.
     throw new ValidationError(
-      withSuggestion(
-        `Unknown field '${reference}' on dataset '${this.descriptor.name}'.`,
-        reference,
-        this.references,
-      ),
+      this.descriptor.permissions.read === 'partial'
+        ? `${message} This page has only the fields of '${this.descriptor.name}' that the app's filters and `
+          + 'control mappings name, so the field may exist but be left out.'
+        : message,
       entity,
     );
   }

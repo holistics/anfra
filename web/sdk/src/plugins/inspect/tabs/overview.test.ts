@@ -3,6 +3,7 @@ import {
 } from 'vitest';
 import type { StructureNode } from '../../../common/types';
 import { PLUGIN_VERSION } from '../../version';
+import { salesDataset } from '../../../app/testSupport';
 import {
   byTestId, inspect, REVENUE_AQL, REVENUE_STAMP, salesApp, salesSnapshot, type Harness,
 } from './testSupport';
@@ -207,6 +208,13 @@ describe('Overview', () => {
     ]);
     expect(details.textContent).toContain('App week start day');
     expect(details.textContent).toContain('sunday');
+  });
+
+  it('marks a partial dataset, and says what code reading it finds missing', async () => {
+    const root = await overview({ datasets: { sales: { ...salesDataset, permissions: { read: 'partial' } } } });
+    const details = await open(root, 'environment');
+    expect(details.textContent).toContain('Datasets (1)Sales (partial)');
+    expect(byTestId(details, 'partial-datasets-warning')?.textContent).toContain('Code that reads other fields of it from Anfra.datasets finds them missing.');
   });
 
   it('waits for the frame', async () => {

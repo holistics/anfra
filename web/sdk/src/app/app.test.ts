@@ -353,6 +353,14 @@ describe('environment', () => {
     expect(user.permissions.canViewGeneratedSql).toBe(true);
   });
 
+  it('fills in each dataset\'s permissions, so readers need no defaults of their own', () => {
+    const { datasets } = sdk();
+    expect(datasets.sales.permissions).toEqual({ read: 'full', can_query: true });
+    expect(() => {
+      (datasets.sales.permissions as { can_query: boolean }).can_query = false;
+    }).toThrow();
+  });
+
   it('keeps the user out of the declaration, which is what gets persisted', () => {
     const app = sdk().createApp({ title: 'Sales' });
     expect(app.toJSON()).not.toHaveProperty('user');

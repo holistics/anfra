@@ -49,6 +49,37 @@ export interface DatasetDescriptor {
   }[];
   /** The relationships between its models. */
   relationships?: DatasetRelationship[];
+  /**
+   * What the reader may do with this dataset. Absent means everything; the SDK fills in what is
+   * left out (see `DatasetPermissions`).
+   */
+  permissions?: Partial<DatasetPermissions>;
+}
+
+/**
+ * A dataset as `Anfra.datasets` and plugins see it: the descriptor its host sent, with every
+ * permission filled in.
+ */
+export interface ResolvedDatasetDescriptor extends DatasetDescriptor {
+  permissions: Readonly<DatasetPermissions>;
+}
+
+/**
+ * What a reader may do with a dataset, as hints for what to offer: the backend checks each request
+ * itself.
+ */
+export interface DatasetPermissions {
+  /**
+   * `partial`: the descriptor holds only the models, fields and metrics the app's filters and
+   * control mappings name, and no relationships, so a field it lacks may still exist. A host that
+   * leaves it out gets `full`, and one that sends any other value gets `partial`.
+   */
+  read: 'full' | 'partial';
+  /**
+   * False: offer nothing that queries the dataset on its own, beyond the app's own queries. Only a
+   * host's `false` sets it false.
+   */
+  can_query: boolean;
 }
 
 /** A relationship between two of a dataset's models: the field of one that joins to the field of the other. */

@@ -6,6 +6,7 @@
 import { DataAppError, forbidden, invalidRequest } from '../common/errors';
 import type { BridgeMessage, PluginInfo, Provision } from '../common/bridge';
 import { createEndpoint, type Endpoint } from '../common/endpoint';
+import { resolveDatasets } from '../common/datasets';
 import {
   checkConsoleEvent, checkErrorEvent, createBudget, describeError, type AppErrorEvent,
 } from '../common/runtimeErrors';
@@ -415,7 +416,7 @@ export function createHost (options: HostOptions): Host {
         frame,
         document: doc,
         user: mountOptions.user,
-        datasets: mountOptions.datasets,
+        datasets: resolveDatasets(mountOptions.datasets),
         call: (name, request, callOptions) => endpoint.call(name, request, callOptions?.signal),
         emit: (name, payload) => endpoint.emit(name, payload),
         on (name, listener) {
