@@ -6,6 +6,7 @@ Guides for running and building on anfra, beyond using it to write models, queri
 |---|---|
 | [engine](engine.md) | Embedding anfra in another Go application or platform. |
 | [docker](docker.md) | Running anfra from its Docker image, and building images on it. |
+| [Floo](floo.md) | Running anfra on Floo hosting, with managed Postgres for its data sources. |
 | [configs](configs.md) | Configuring a setup: a repo's `.anfra/`, `anfra serve`'s flags, environment variables. |
 | [publishing and login](publishing.md) | Signing in to an organization, publishing a repo, and managing stored credentials. |
 | [SDK plugins](sdk-plugins.md) | Writing a plugin for Data Apps on your host: its host half, frame half, types, tests. |
