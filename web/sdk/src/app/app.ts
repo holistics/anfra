@@ -926,10 +926,14 @@ export class App extends Observable implements AppContext {
         .map(([name, control]) => [name, control.toJSON() as T]),
     );
 
+    const input = Object.keys(this.queryInput).length > 0 ? { input: { ...this.queryInput } } : {};
+    const cache = this.queryCacheDefaultDuration ? { cache: { duration: this.queryCacheDefaultDuration } } : {};
     return {
       ...(this.title ? { title: this.title } : {}),
       ...(this._timezone ? { timezone: this._timezone } : {}),
       ...(this._weekStartDay ? { weekStartDay: this._weekStartDay } : {}),
+      // What queries use when they set none, so the declaration builds the same app again.
+      ...(input.input || cache.cache ? { query: { default: { ...input, ...cache } } } : {}),
       queries: Object.fromEntries([...this._queries.entries()].map(([name, q]) => [name, q.toJSON()])),
       filters: byKind<FilterDeclaration>('filter'),
       dateDrills: byKind<DateDrillDeclaration>('dateDrill'),

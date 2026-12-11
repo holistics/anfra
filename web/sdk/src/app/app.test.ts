@@ -225,9 +225,19 @@ describe('toJSON', () => {
     });
   });
 
+  it('declares its query defaults only when it has them', () => {
+    expect(sdk().createApp({ title: 'Sales' }).toJSON().query).toBeUndefined();
+    expect(sdk().createApp({ query: { default: { input: { weekStartDay: 'sunday' } } } }).toJSON().query)
+      .toEqual({ default: { input: { weekStartDay: 'sunday' } } });
+  });
+
   it('round-trips: rebuilding from JSON produces identical JSON', () => {
     const instance = sdk();
-    const app = instance.createApp({ title: 'Sales', timezone: 'UTC' });
+    const app = instance.createApp({
+      title: 'Sales',
+      timezone: 'UTC',
+      query: { default: { input: { timezone: 'Asia/Singapore', weekStartDay: 'sunday' }, cache: { duration: '5m' } } },
+    });
     const query = monthlyRevenue(app);
     const byRegion = app.createQuery('byRegion', {
       dataset: 'sales',
@@ -244,7 +254,7 @@ describe('toJSON', () => {
 
     const json = app.toJSON();
 
-    const rebuilt = instance.createApp({ title: json.title, timezone: json.timezone });
+    const rebuilt = instance.createApp({ title: json.title, timezone: json.timezone, query: json.query });
     Object.entries(json.queries).forEach(([name, declaration]) => rebuilt.createQuery(name, declaration));
     Object.entries(json.filters).forEach(([name, declaration]) => rebuilt.createFilter(name, declaration));
     json.mappings.forEach((edge) => {

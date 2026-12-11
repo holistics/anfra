@@ -728,6 +728,8 @@ export interface AppJson {
   title?: string;
   timezone?: string;
   weekStartDay?: WeekStartDay;
+  /** As `createApp` took it. Absent when the app declares no `query.default`. */
+  query?: AppDeclaration['query'];
   queries: Record<string, QueryDeclaration>;
   filters: Record<string, FilterDeclaration>;
   dateDrills: Record<string, DateDrillDeclaration>;
