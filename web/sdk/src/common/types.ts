@@ -305,14 +305,25 @@ export interface QuerySort {
 export type FilterValueType = 'string' | 'number' | 'date' | 'boolean';
 
 export interface FilterDeclaration {
-  /** Present for a field-backed filter: where options come from. Absent means a manual filter. */
+  /** Present for a field-backed filter: where suggested options come from. Absent means a manual filter. */
   field?: string;
   /** Required for a manual filter; inferred from `field` otherwise. */
   type?: FilterValueType;
-  /** Static option list for a manual filter. Absent or empty means free input. */
+  /**
+   * The values the app's UI offers a reader, such as a dropdown's items. They don't limit the
+   * filter: a reader's condition may hold any value, with any operator. Absent or empty, the UI
+   * offers none, and a field-backed filter can load some with `loadSuggestedOptions()`.
+   */
+  suggestedOptions?: SuggestedOption[];
+  /** @deprecated Use `suggestedOptions`, as `[{ value }]`. `createFilter` and `update` turn this into it. */
   options?: ConditionValue[];
   label?: string;
   default?: Condition;
+}
+
+/** A value the app's UI offers a reader for a filter. An object, so a label can join it later. */
+export interface SuggestedOption {
+  value: ConditionValue;
 }
 
 export interface DateDrillDeclaration {
@@ -816,8 +827,8 @@ export interface InspectedControl {
   /** What the query last ran with, absent before the first execution. */
   appliedCondition?: Condition;
   isDirty: boolean;
-  /** Field-backed filters only, and only once loaded. */
-  options?: ConditionValue[];
+  /** A filter's suggested options: its declared ones, or the last ones it loaded. */
+  suggestedOptions?: SuggestedOption[];
 }
 
 export interface InspectedSelection {

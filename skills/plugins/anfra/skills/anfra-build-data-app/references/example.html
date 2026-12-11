@@ -257,7 +257,7 @@
         <div class="control" data-anfra-block="region-picker" data-anfra-label="Region" data-anfra-control="region">
           <span class="control-label" id="region-label">Region</span>
           <!-- Basecoat select, multiple, with a row of removable chips over its field, so the field
-               stays 32px however many regions are picked. Options are added once loadOptions()
+               stays 32px however many regions are picked. Options are added once loadSuggestedOptions()
                resolves. -->
           <div class="multi-select">
             <div id="region-select" class="select" data-placeholder="All regions">
@@ -716,8 +716,8 @@
     const selectReady = regionSelect.dataset.selectInitialized
       ? Promise.resolve()
       : new Promise((resolve) => regionSelect.addEventListener('basecoat:initialized', resolve, { once: true }));
-    Promise.all([region.loadOptions(), selectReady]).then(([options]) => {
-      regionList.replaceChildren(...options.map((value) => {
+    Promise.all([region.loadSuggestedOptions(), selectReady]).then(([options]) => {
+      regionList.replaceChildren(...options.map(({ value }) => {
         const option = document.createElement('div');
         option.setAttribute('role', 'option');
         option.dataset.value = String(value);

@@ -147,7 +147,7 @@ What goes wrong while the app runs is reported to its host whether or not anyone
 | Kind | What | Reported by |
 |---|---|---|
 | `call.query` | A query's run ended in `error` (`execute()`), whether or not the app shows it. | the frame |
-| `call.<api>` | A call the app made and left unhandled, named as the app called it: `call.fetch_more`, `call.export`, `call.load_options`, `call.lineage`; a plugin's `Anfra.foo.bar()` is `call.foo_bar`. | the frame |
+| `call.<api>` | A call the app made and left unhandled, named as the app called it: `call.fetch_more`, `call.export`, `call.load_suggested_options`, `call.lineage`; a plugin's `Anfra.foo.bar()` is `call.foo_bar`. | the frame |
 | `app.uncaught` | An uncaught error or unhandled rejection in the frame, a `ValidationError` no one caught included. | the frame |
 | `app.listener` | A `subscribe()` listener threw. | the frame |
 | `plugin.uncaught` | A failure the SDK caught to keep the app running: a plugin's setup, answer or drawing, a menu item, the menu. | the frame |
@@ -155,7 +155,7 @@ What goes wrong while the app runs is reported to its host whether or not anyone
 
 The sources are fixed (`call`, `app`, `plugin`, `host`); the kinds under them may grow. An app or a host branches on the source, and treats a kind it does not know by it. The type says so: `` `${'call' | 'app' | 'plugin' | 'host'}.${string}` ``.
 
-**A call is reported only when no one handles it.** `fetchMore()`, an export, `loadOptions()`, `Anfra.lineage()` and a plugin's own calls reject to the code that made them, so the app handles their errors; reporting them too would report each twice. A rejection the app leaves unhandled is reported by the call's name, as the app called it: the failed call's error notes it, privately, so the shape gains no field. Its `requestId` finds the server's line, which names the op that failed. A query's run is the exception: its error is stored on the query, not thrown, so it is reported either way.
+**A call is reported only when no one handles it.** `fetchMore()`, an export, `loadSuggestedOptions()`, `Anfra.lineage()` and a plugin's own calls reject to the code that made them, so the app handles their errors; reporting them too would report each twice. A rejection the app leaves unhandled is reported by the call's name, as the app called it: the failed call's error notes it, privately, so the shape gains no field. Its `requestId` finds the server's line, which names the op that failed. A query's run is the exception: its error is stored on the query, not thrown, so it is reported either way.
 
 **Fail only what failed.** A `subscribe()` listener is the definition's own code drawing what changed: an exception it throws is reported and stops nothing else, and the query whose change it was told of keeps its result (`app/observable.ts`). A plugin that fails to set up, answer or draw leaves the others, and the app, running.
 

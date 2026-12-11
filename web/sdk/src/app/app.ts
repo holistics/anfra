@@ -115,13 +115,13 @@ function inspectQuery (query: Query): InspectedQuery {
 }
 
 function inspectControl (control: Control): InspectedControl {
-  const { options } = control as { options?: readonly ConditionValue[] };
+  const suggested = control.kind === 'filter' ? (control as Filter).suggestedOptions : [];
   return {
     kind: control.kind,
     condition: { ...control.condition },
     ...(control.appliedCondition ? { appliedCondition: { ...control.appliedCondition } } : {}),
     isDirty: control.isDirty,
-    ...(options ? { options: [...options] } : {}),
+    ...(suggested.length ? { suggestedOptions: suggested.map((option) => ({ ...option })) } : {}),
   };
 }
 

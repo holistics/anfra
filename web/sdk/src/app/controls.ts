@@ -17,6 +17,7 @@ import type {
   EntityKind,
   FilterDeclaration,
   FilterValueType,
+  SuggestedOption,
 } from '../common/types';
 
 const DATE_GRAINS: DateGrain[] = ['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute'];
@@ -181,6 +182,42 @@ export abstract class Control extends Observable {
 /** What `filter.update` may change. Left out, each keeps its value; `undefined` clears it. */
 export type FilterUpdate = Partial<FilterDeclaration & { dataset: string }>;
 
+/** The deprecated names each warn once per page, so a page that uses one doesn't fill the console. */
+const warned = new Set<string>();
+
+function deprecated (name: string, instead: string): void {
+  if (warned.has(name)) return;
+  warned.add(name);
+  // eslint-disable-next-line no-console -- the author needs to see this to move off the old name
+  console.warn(`anfra: ${name} is deprecated and will be removed. Use ${instead} instead.`);
+}
+
+/**
+ * A filter's declaration, or changes to one, with a deprecated `options` turned into
+ * `suggestedOptions`. Refuses both at once, and suggested options that aren't `{ value }` objects.
+ */
+function withSuggestedOptions<T extends { options?: ConditionValue[], suggestedOptions?: SuggestedOption[] }> (name: string, declaration: T): T {
+  const { options, ...rest } = declaration;
+  if (options !== undefined && declaration.suggestedOptions !== undefined) {
+    throw new ValidationError(
+      `Filter '${name}' has both \`options\` and \`suggestedOptions\`. Keep \`suggestedOptions\` only.`,
+      name,
+    );
+  }
+  const suggested = options === undefined ? declaration.suggestedOptions : options.map((value) => ({ value }));
+  if (options !== undefined) deprecated('A filter\'s `options`', '`suggestedOptions: [{ value }]`');
+  if (suggested !== undefined
+    && (!Array.isArray(suggested) || !suggested.every((option) => typeof option === 'object' && option !== null && 'value' in option))) {
+    throw new ValidationError(
+      `Filter '${name}' has \`suggestedOptions\` that aren't a list of \`{ value }\` objects, such as \`[{ value: 'EU' }]\`.`,
+      name,
+    );
+  }
+  return (options === undefined ? declaration : { ...rest, suggestedOptions: suggested }) as T;
+}
+
+const valuesOf = (options: readonly SuggestedOption[] | undefined): ConditionValue[] => (options ?? []).map((option) => option.value);
+
 /** A filter's declaration, resolved: what it filters and how its values are typed. */
 interface ResolvedFilter {
   type: FilterValueType;
@@ -197,9 +234,9 @@ export class Filter extends Control {
 
   private readonly backend?: Backend;
 
-  private loadedOptions?: ConditionValue[];
+  private loadedOptions?: SuggestedOption[];
 
-  /** The `loadOptions` calls in flight, so a removal or a new field can drop them. */
+  /** The `loadSuggestedOptions` calls in flight, so a removal or a new field can drop them. */
   private readonly loading = new Set<AbortController>();
 
   constructor (
@@ -211,10 +248,11 @@ export class Filter extends Control {
   ) {
     super(name, app, declaration.default ?? { operator: 'is', values: [] });
     this.backend = backend;
-    this.resolution = Filter.resolve(name, declaration, dataset);
-    this._declaration = declaration;
+    const declared = withSuggestedOptions(name, declaration);
+    this.resolution = Filter.resolve(name, declared, dataset);
+    this._declaration = declared;
     this.assertValues(this.condition.values ?? []);
-    this.assertValues(declaration.options ?? []);
+    this.assertValues(valuesOf(declared.suggestedOptions));
   }
 
   private static resolve (name: string, declaration: FilterDeclaration, dataset?: DatasetIndex): ResolvedFilter {
@@ -253,14 +291,14 @@ export class Filter extends Control {
   }
 
   /**
-   * Edits this filter in place. A new label, options or default keep the reader's condition, and
+   * Edits this filter in place. A new label, suggested options or default keep the reader's condition, and
    * `reset()` goes to the new default. A new field, dataset or type is checked as `createFilter`
    * checks it, and the condition goes back to the new default: the old values filtered something
    * else. Its mappings stay as they are: each mapping's own field decides what its condition applies to.
    */
   update (changes: FilterUpdate): void {
     this.assertLive();
-    const declaration = withChanges<FilterDeclaration & { dataset?: string }>(this._declaration, changes);
+    const declaration = withChanges<FilterDeclaration & { dataset?: string }>(this._declaration, withSuggestedOptions(this.name, changes));
     const previous = this._declaration as FilterDeclaration & { dataset?: string };
     const redefined = (['field', 'dataset', 'type'] as const).some((key) => declaration[key] !== previous[key]);
     const resolution = redefined
@@ -269,7 +307,7 @@ export class Filter extends Control {
     const initial = declaration.default ?? { operator: 'is', values: [] };
     const values = (condition: Condition) => condition.values ?? [];
     this.assertValuesOf(resolution.type, values(initial));
-    this.assertValuesOf(resolution.type, declaration.options ?? []);
+    this.assertValuesOf(resolution.type, valuesOf(declaration.suggestedOptions));
     if (!redefined) this.assertValuesOf(resolution.type, values(this.condition));
 
     this._declaration = declaration;
@@ -312,25 +350,46 @@ export class Filter extends Control {
     return this.resolution.resolved !== undefined;
   }
 
-  /** A manual filter's static list, or whatever the last `loadOptions()` returned. */
+  /**
+   * The values the app's UI offers a reader: the last ones `loadSuggestedOptions()` loaded, or else
+   * the declared ones. They don't limit the filter: a condition may hold any value.
+   */
+  get suggestedOptions (): SuggestedOption[] {
+    return this.loadedOptions ?? this._declaration.suggestedOptions ?? [];
+  }
+
+  /** @deprecated Use `suggestedOptions`, whose entries are `{ value }`. */
   get options (): ConditionValue[] {
-    return this.loadedOptions ?? this._declaration.options ?? [];
+    deprecated('`filter.options`', '`filter.suggestedOptions`');
+    return valuesOf(this.suggestedOptions);
   }
 
   /**
-   * Fetches option values for a field-backed filter.
+   * Loads suggested options for a field-backed filter, from its field's values, and makes them its
+   * `suggestedOptions`. A manual filter, or one on a metric, answers its declared ones.
    *
    * Lazy rather than fetched up front: building a distinct-values query for every filter is slow,
    * and readers often touch none of them. The backend decides which values this reader may see.
    * Rejects with an `AbortError` when the filter is removed, or its field changes, before the list
    * arrives: the list is dropped.
    */
+  loadSuggestedOptions (search?: string, signal: AbortSignal = new AbortController().signal): Promise<SuggestedOption[]> {
+    return this.load(search, signal, 'load_suggested_options');
+  }
+
+  /** @deprecated Use `loadSuggestedOptions()`, whose entries are `{ value }`. */
   async loadOptions (search?: string, signal: AbortSignal = new AbortController().signal): Promise<ConditionValue[]> {
+    deprecated('`filter.loadOptions()`', '`filter.loadSuggestedOptions()`');
+    return valuesOf(await this.load(search, signal, 'load_options'));
+  }
+
+  /** `call` names the method the app called, for the error it leaves unhandled (`call.<call>`). */
+  private async load (search: string | undefined, signal: AbortSignal, call: string): Promise<SuggestedOption[]> {
     this.assertLive();
     // A metric has no column of values to suggest from.
     const { resolved, datasetName } = this.resolution;
     const model = resolved?.modelName;
-    if (!resolved || !model || !this.backend || !datasetName) return this.options;
+    if (!resolved || !model || !this.backend || !datasetName) return this.suggestedOptions;
 
     const controller = new AbortController();
     const follow = () => controller.abort();
@@ -347,14 +406,14 @@ export class Filter extends Control {
         },
         controller.signal,
       ).catch((err: unknown) => {
-        // Left unhandled, it is reported as `call.load_options`.
-        tagCall(err, 'load_options');
+        // Left unhandled, it is reported as `call.<call>`.
+        tagCall(err, call);
         throw err;
       });
       // Removed, or now about another field: this list is not its own.
       if (controller.signal.aborted && !this.loading.has(controller)) throw abortError();
 
-      this.loadedOptions = [...(options ?? [])];
+      this.loadedOptions = (options ?? []).map((value) => ({ value }));
       this.notify();
       return this.loadedOptions;
     } finally {

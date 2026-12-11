@@ -424,8 +424,7 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
     const declaration = app.declaration.filters[name] ?? app.declaration.dateDrills[name];
     const filter = declaration && 'field' in declaration ? declaration : undefined;
     const targets = controlTargets(app, name);
-    const fixed = filter?.options;
-    const options = fixed ?? control.options;
+    const options = control.suggestedOptions?.map((option) => option.value);
     const fallback = declaration?.default;
     const summary = h(doc, 'span', { class: 'line' },
       h(doc, 'span', { class: 'name' }, name),
@@ -446,11 +445,11 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
       ['Applied', formatCondition(control.appliedCondition)],
       !!fallback && ['Default', typeof fallback === 'string' ? fallback : formatCondition(fallback)],
       options
-        ? ['Options', collapsible(doc, `${key}:options`, `${options.length} ${fixed ? 'fixed' : 'loaded'}`, () => {
+        ? ['Suggested options', collapsible(doc, `${key}:options`, `${options.length}`, () => {
           const selected = control.condition.values?.map(String) ?? [];
           return h(doc, 'ul', { class: 'chips' }, options.map((option) => h(doc, 'li', { class: selected.includes(String(option)) ? 'selected' : undefined }, String(option))));
         }, { class: 'inline' })]
-        : control.kind === 'filter' && ['Options', h(doc, 'span', { class: 'muted' }, 'Not loaded')],
+        : control.kind === 'filter' && ['Suggested options', h(doc, 'span', { class: 'muted' }, 'none declared or loaded')],
       ['Maps to', mapsTo(`${key}:maps`, index, targets, h(doc, 'span', { class: 'tone-warn' }, 'No query, so it has no effect'))],
       ['On the page', drawn(structure, 'control', index, name)],
     ]));

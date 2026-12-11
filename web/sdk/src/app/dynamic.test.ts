@@ -348,19 +348,19 @@ describe('editing a query', () => {
 });
 
 describe('editing a control', () => {
-  it('keeps the reader\'s condition when only the label, options or default change', async () => {
+  it('keeps the reader\'s condition when only the label, suggested options or default change', async () => {
     const { app } = build();
-    const filter = app.createFilter('status', { type: 'string', options: ['a', 'b'], label: 'Status' });
+    const filter = app.createFilter('status', { type: 'string', suggestedOptions: [{ value: 'a' }, { value: 'b' }], label: 'Status' });
     filter.setCondition({ operator: 'is', values: ['a'] });
     await app.execute();
     filter.setCondition({ operator: 'is', values: ['b'] });
 
-    filter.update({ label: 'State', options: ['a', 'b', 'c'], default: { operator: 'is', values: ['c'] } });
+    filter.update({ label: 'State', suggestedOptions: [{ value: 'a' }, { value: 'b' }, { value: 'c' }], default: { operator: 'is', values: ['c'] } });
 
     expect(filter.condition).toEqual({ operator: 'is', values: ['b'] });
     expect(filter.appliedCondition).toEqual({ operator: 'is', values: ['a'] });
     expect(filter.declaration.label).toBe('State');
-    expect(filter.options).toEqual(['a', 'b', 'c']);
+    expect(filter.suggestedOptions).toEqual([{ value: 'a' }, { value: 'b' }, { value: 'c' }]);
     filter.reset();
     expect(filter.condition).toEqual({ operator: 'is', values: ['c'] });
   });
@@ -370,7 +370,7 @@ describe('editing a control', () => {
     const query = app.createQuery('chart', { dataset: 'sales', aql: AQL.byRegion });
     const filter = app.createFilter('pick', { field: 'users.region', dataset: 'sales' });
     const mapping = app.mapControl(filter, query, { field: 'users.region' });
-    await filter.loadOptions();
+    await filter.loadSuggestedOptions();
     filter.setCondition({ operator: 'is', values: ['APAC'] });
     await app.execute();
 
@@ -379,7 +379,7 @@ describe('editing a control', () => {
     expect(filter.type).toBe('number');
     expect(filter.condition).toEqual({ operator: 'is', values: ['5'] });
     expect(filter.appliedCondition).toEqual({ operator: 'is', values: ['APAC'] });
-    expect(filter.options).toEqual([]);
+    expect(filter.suggestedOptions).toEqual([]);
     expect(query.isDirty).toBe(true);
     expect(app.mappings).toEqual([mapping]);
     expect(mapping.field).toBe('users.region');
@@ -396,20 +396,20 @@ describe('editing a control', () => {
     expect(filter.type).toBe('string');
   });
 
-  it('drops a loadOptions in flight when its field changes', async () => {
+  it('drops a loadSuggestedOptions in flight when its field changes', async () => {
     const pending = deferred<ConditionValue[]>();
     const { app } = build(shape, () => pending.promise);
     const filter = app.createFilter('pick', { field: 'users.region', dataset: 'sales' });
     const listener = vi.fn();
     filter.subscribe(listener);
-    const loading = filter.loadOptions();
+    const loading = filter.loadSuggestedOptions();
 
     filter.update({ field: 'orders.status' });
     listener.mockClear();
     pending.resolve(['APAC']);
 
     await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
-    expect(filter.options).toEqual([]);
+    expect(filter.suggestedOptions).toEqual([]);
     expect(listener).not.toHaveBeenCalled();
   });
 
@@ -535,7 +535,7 @@ describe('removing', () => {
     expect(query.result?.rows).toHaveLength(2);
   });
 
-  it('aborts a filter\'s loadOptions in flight and drops its late list', async () => {
+  it('aborts a filter\'s loadSuggestedOptions in flight and drops its late list', async () => {
     const pending = deferred<ConditionValue[]>();
     let seen: AbortSignal | undefined;
     const { app } = build(shape, (_request, signal) => {
@@ -543,14 +543,14 @@ describe('removing', () => {
       return pending.promise;
     });
     const filter = app.createFilter('pick', { field: 'users.region', dataset: 'sales' });
-    const loading = filter.loadOptions();
+    const loading = filter.loadSuggestedOptions();
 
     filter.remove();
     pending.resolve(['APAC']);
 
     await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
     expect(seen?.aborted).toBe(true);
-    expect(filter.options).toEqual([]);
+    expect(filter.suggestedOptions).toEqual([]);
   });
 
   it('leaves a removed entity dead: its methods throw', () => {
