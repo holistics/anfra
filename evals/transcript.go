@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bufio"
-	"cmp"
-	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -12,10 +10,11 @@ import (
 
 // agentRun is what an agent did in a trial, from its transcript.
 type agentRun struct {
-	Model         string `json:"model,omitempty"`
-	ClaudeVersion string `json:"claude_version,omitempty"`
-	// Outcome is how the run ended: Claude Code's result, such as "success"
-	// or "error_max_turns", or "timeout".
+	// Model is the provider and model that answered, as pi reports them,
+	// such as "deepseek/deepseek-flash".
+	Model string `json:"model,omitempty"`
+	// Outcome is how the run ended: "success", "error_max_turns",
+	// "error_max_budget", "timeout", "aborted", or "error: " and why.
 	Outcome             string  `json:"outcome"`
 	Turns               int     `json:"turns"`
 	CostUSD             float64 `json:"cost_usd"`
@@ -28,11 +27,31 @@ type agentRun struct {
 	ToolCalls map[string]int `json:"tool_calls"`
 	// DocsCalls are the anfra docs commands it ran, as it wrote them.
 	DocsCalls []string `json:"docs_calls"`
-	// WebFetches are the pages it fetched, with curl, wget or the web-fetch
-	// subagent.
+	// WebFetches are the pages on other machines it fetched, with curl,
+	// wget or web_contents.
 	WebFetches []string `json:"web_fetches"`
-	// Skills are the skills it loaded.
+	// WebSearches are the queries it searched the web for, with web_search.
+	WebSearches []string `json:"web_searches"`
+	// Skills are the skills it loaded, by reading their SKILL.md.
 	Skills []string `json:"skills"`
+	// Strays are the tool calls that reached another trial's workspace,
+	// the run's folder or the anfra checkout, such as another trial's repo,
+	// another arm's skills, or anfra's source. A trial with any may have
+	// seen another agent's work, or what its arm doesn't give it.
+	Strays []string `json:"strays"`
+
+	// started counts the turns that started, which the turn cap reads
+	// while the agent runs.
+	started int
+	// stopReason and errorMessage are the last assistant message's.
+	stopReason, errorMessage string
+	// workspace, runDir and checkout are the trial's workspace, the run's
+	// folder and the anfra checkout, which Strays are measured against.
+	workspace, runDir, checkout string
+}
+
+func newAgentRun() agentRun {
+	return agentRun{ToolCalls: map[string]int{}, DocsCalls: []string{}, WebFetches: []string{}, WebSearches: []string{}, Skills: []string{}, Strays: []string{}}
 }
 
 // tokens is every token the run's model read or wrote.
@@ -48,94 +67,166 @@ var docsCommand = regexp.MustCompile(`anfra\s+docs\s+[^|;&\n<>]*`)
 // 2>&1, which docsCommand leaves at the end of a command.
 var redirectFD = regexp.MustCompile(`\s+\d$`)
 
-// fetchCommand finds a page that a shell command fetches.
+// fetchCommand finds a page that a shell command fetches. A page on this
+// machine, such as the app that anfra serve serves, isn't a web fetch.
 var (
 	fetchCommand = regexp.MustCompile(`\b(curl|wget)\b`)
-	urlPattern   = regexp.MustCompile(`https?://[^\s'"|)<>]+`)
+	urlPattern   = regexp.MustCompile(`https?://[^\s'"|)<>;]+`)
+	localURL     = regexp.MustCompile(`^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])([:/]|$)`)
 )
 
-// transcriptEvent is the part of a stream-json line that readTranscript reads.
-type transcriptEvent struct {
+// skillFile finds a skill's SKILL.md in a path or a shell command. Its
+// group is the skill's folder, which is the skill's name.
+var skillFile = regexp.MustCompile(`([\w.-]+)/SKILL\.md\b`)
+
+// trialWorkspace finds a trial's workspace in a path or a shell command, as
+// newWorkspace names it.
+var trialWorkspace = regexp.MustCompile(`anfra-trial-[0-9]+`)
+
+// piEvent is the part of a line of pi's JSON stream (`pi --mode json`) that
+// the transcript reads: the end of each turn's assistant message.
+type piEvent struct {
 	Type    string `json:"type"`
-	Subtype string `json:"subtype"`
-	// The init event's.
-	Model         string `json:"model"`
-	ClaudeVersion string `json:"claude_code_version"`
-	// An assistant message's.
 	Message *struct {
-		Content []struct {
-			Type  string         `json:"type"`
-			Name  string         `json:"name"`
-			Input map[string]any `json:"input"`
+		Role         string `json:"role"`
+		Provider     string `json:"provider"`
+		Model        string `json:"model"`
+		StopReason   string `json:"stopReason"`
+		ErrorMessage string `json:"errorMessage"`
+		Content      []struct {
+			Type      string         `json:"type"`
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
 		} `json:"content"`
+		Usage *struct {
+			Input      int64 `json:"input"`
+			Output     int64 `json:"output"`
+			CacheRead  int64 `json:"cacheRead"`
+			CacheWrite int64 `json:"cacheWrite"`
+			Cost       struct {
+				Total float64 `json:"total"`
+			} `json:"cost"`
+		} `json:"usage"`
 	} `json:"message"`
-	// The result event's.
-	NumTurns     int     `json:"num_turns"`
-	TotalCostUSD float64 `json:"total_cost_usd"`
-	Usage        *struct {
-		InputTokens              int64 `json:"input_tokens"`
-		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
-		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
-		OutputTokens             int64 `json:"output_tokens"`
-	} `json:"usage"`
 }
 
-// readTranscript reads Claude Code's stream-json output. A line it can't
-// read is skipped, so that a cut-off transcript still says what it can.
-func readTranscript(path string) agentRun {
-	run := agentRun{ToolCalls: map[string]int{}, DocsCalls: []string{}, WebFetches: []string{}, Skills: []string{}}
-	f, err := os.Open(path)
-	if err != nil {
-		return run
+// addEvent adds a line of pi's JSON stream to what the run did.
+func (r *agentRun) addEvent(line []byte) {
+	var e piEvent
+	if jsonkit.Unmarshal(line, &e) != nil {
+		return
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
-	for sc.Scan() {
-		var e transcriptEvent
-		if jsonkit.Unmarshal(sc.Bytes(), &e) != nil {
-			continue
+	switch {
+	case e.Type == "turn_start":
+		r.started++
+	case e.Type == "message_end" && e.Message != nil && e.Message.Role == "assistant":
+		m := e.Message
+		r.Turns++
+		if m.Provider != "" && m.Model != "" {
+			r.Model = m.Provider + "/" + m.Model
 		}
-		switch {
-		case e.Type == "system" && e.Subtype == "init":
-			run.Model, run.ClaudeVersion = e.Model, e.ClaudeVersion
-		case e.Type == "assistant" && e.Message != nil:
-			for _, c := range e.Message.Content {
-				if c.Type == "tool_use" {
-					run.addToolCall(c.Name, c.Input)
-				}
-			}
-		case e.Type == "result":
-			run.Outcome, run.Turns, run.CostUSD = e.Subtype, e.NumTurns, e.TotalCostUSD
-			if e.Usage != nil {
-				run.InputTokens, run.OutputTokens = e.Usage.InputTokens, e.Usage.OutputTokens
-				run.CacheCreationTokens, run.CacheReadTokens = e.Usage.CacheCreationInputTokens, e.Usage.CacheReadInputTokens
+		r.stopReason, r.errorMessage = m.StopReason, m.ErrorMessage
+		if u := m.Usage; u != nil {
+			r.InputTokens += u.Input
+			r.OutputTokens += u.Output
+			r.CacheReadTokens += u.CacheRead
+			r.CacheCreationTokens += u.CacheWrite
+			r.CostUSD += u.Cost.Total
+		}
+		for _, c := range m.Content {
+			if c.Type == "toolCall" {
+				r.addToolCall(c.Name, c.Arguments)
 			}
 		}
 	}
-	return run
 }
 
-func (r *agentRun) addToolCall(name string, input map[string]any) {
+// outcome is how the agent's last message ended, as far as the transcript
+// says. runAgent overrides it when it stopped the agent itself.
+func (r agentRun) outcome() string {
+	switch r.stopReason {
+	case "":
+		return ""
+	case "stop":
+		return "success"
+	case "length":
+		return "error_max_output_tokens"
+	case "aborted":
+		return "aborted"
+	case "error":
+		return "error: " + oneLine(r.errorMessage)
+	}
+	// "toolUse": the agent stopped before it answered the tool's result.
+	return "no result"
+}
+
+func (r *agentRun) addToolCall(name string, args map[string]any) {
 	r.ToolCalls[name]++
+	r.addStray(name, args)
 	text := func(key string) string {
-		s, _ := input[key].(string)
+		s, _ := args[key].(string)
 		return s
 	}
 	switch name {
-	case "Bash":
+	case "bash":
 		command := text("command")
 		for _, m := range docsCommand.FindAllString(command, -1) {
 			r.DocsCalls = append(r.DocsCalls, redirectFD.ReplaceAllString(strings.TrimSpace(m), ""))
 		}
 		if fetchCommand.MatchString(command) {
-			r.WebFetches = append(r.WebFetches, urlPattern.FindAllString(command, -1)...)
+			for _, u := range urlPattern.FindAllString(command, -1) {
+				if !localURL.MatchString(u) {
+					r.WebFetches = append(r.WebFetches, u)
+				}
+			}
 		}
-	case "Task":
-		if text("subagent_type") == "web-fetch" {
-			r.WebFetches = append(r.WebFetches, cmp.Or(strings.Join(urlPattern.FindAllString(text("prompt"), -1), " "), "web-fetch: "+oneLine(text("prompt"))))
+		for _, m := range skillFile.FindAllStringSubmatch(command, -1) {
+			r.Skills = append(r.Skills, m[1])
 		}
-	case "Skill":
-		r.Skills = append(r.Skills, cmp.Or(text("skill"), text("command")))
+	case "web_contents":
+		for _, u := range stringList(args["urls"]) {
+			if !localURL.MatchString(u) {
+				r.WebFetches = append(r.WebFetches, u)
+			}
+		}
+	case "web_search":
+		r.WebSearches = append(r.WebSearches, stringList(args["queries"])...)
+	case "read":
+		if path := text("path"); filepath.Base(path) == "SKILL.md" {
+			r.Skills = append(r.Skills, filepath.Base(filepath.Dir(path)))
+		}
 	}
+}
+
+// addStray adds the call to Strays if any of its arguments names the run's
+// folder, the anfra checkout, or a workspace other than the trial's own.
+func (r *agentRun) addStray(name string, args map[string]any) {
+	own := filepath.Base(r.workspace)
+	for _, v := range args {
+		s, ok := v.(string)
+		if !ok {
+			continue
+		}
+		stray := (r.runDir != "" && strings.Contains(s, r.runDir)) || (r.checkout != "" && strings.Contains(s, r.checkout))
+		for _, ws := range trialWorkspace.FindAllString(s, -1) {
+			stray = stray || ws != own
+		}
+		if stray {
+			r.Strays = append(r.Strays, name+": "+oneLine(s))
+			return
+		}
+	}
+}
+
+// stringList is a tool's argument that is a list of strings, such as
+// web_search's queries. It leaves out what isn't a string.
+func stringList(v any) []string {
+	items, _ := v.([]any)
+	var out []string
+	for _, item := range items {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }

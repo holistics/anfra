@@ -1,11 +1,11 @@
-// Command evals runs a coding agent on fixed tasks in the anfra sample repo,
-// and scores what it made by running it.
+// Command evals runs a coding agent, pi, on fixed tasks in the anfra sample
+// repo, and scores what it made by running it.
 //
-// Each run compares arms. An arm is anfra built from a commit, with that
-// commit's skills and AGENTS.md block, so two arms show what the change
-// between their commits does to the agent:
+// Each run compares arms, with one or more models. An arm is anfra built
+// from a commit, with that commit's skills and AGENTS.md block, so two arms
+// show what the change between their commits does to the agent:
 //
-//	go run ./evals run -model claude-opus-5-5 -arm with=agent-docs/mvp -arm without=main
+//	go run ./evals run -model deepseek/deepseek-flash:max -arm with=agent-docs/mvp -arm without=main
 //	go run ./evals score -anfra <anfra> -task running-revenue <repo>
 //	go run ./evals report evals/runs/<run>
 //

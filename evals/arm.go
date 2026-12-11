@@ -16,11 +16,14 @@ type arm struct {
 	Name   string `json:"name"`
 	Ref    string `json:"ref"`
 	Commit string `json:"commit"`
-	// Bin holds the anfra the agent runs: a script that runs the built
-	// binary with the sidecars and the docs.
+	// Bin holds the anfra the scorer runs: a script that runs the built
+	// binary with the sidecars and the docs. Each trial's agent runs a
+	// script of its own, in its trial's folder.
 	Bin string `json:"-"`
-	// Plugin is the commit's anfra plugin for Claude Code, with its skills.
-	Plugin string `json:"-"`
+	// Binary is the anfra the commit builds.
+	Binary string `json:"-"`
+	// Skills is the folder of the commit's anfra skills, which pi loads.
+	Skills string `json:"-"`
 	// AgentsMD is the AGENTS.md that the commit's anfra writes in a repo
 	// that has none: its anfra block.
 	AgentsMD []byte `json:"-"`
@@ -30,6 +33,7 @@ type arm struct {
 type armEnv struct {
 	node, canal string // the sidecars' binaries
 	docsAsset   string // the docs, for an anfra that serves them
+	dir         string // the folder newAgentEnv copied them into, which the run removes
 }
 
 // webApp is the web app that anfra serve embeds, relative to the anfra
@@ -79,18 +83,15 @@ func prepareArm(ctx context.Context, dir, name, ref string, env armEnv) (arm, er
 	if err := copyTree(webApp, filepath.Join(src, webApp)); err != nil {
 		return a, fmt.Errorf("arm %s: copy the web app: %w", name, err)
 	}
-	binary := filepath.Join(dir, "anfra-bin")
-	if _, err := output(ctx, src, "go", "build", "-o", binary, "./cmd/anfra"); err != nil {
+	a.Binary = filepath.Join(dir, "anfra-bin")
+	// -trimpath, because the build's paths name the run and the arm, and
+	// the binary would show them to the agent, such as in a panic.
+	if _, err := output(ctx, src, "go", "build", "-trimpath", "-o", a.Binary, "./cmd/anfra"); err != nil {
 		return a, fmt.Errorf("arm %s: build anfra: %w", name, err)
 	}
 
 	a.Bin = filepath.Join(dir, "bin")
-	if err := os.MkdirAll(a.Bin, 0o755); err != nil {
-		return a, err
-	}
-	script := fmt.Sprintf("#!/bin/sh\nexport ANFRA_NODE_BIN=%s ANFRA_CANAL_BIN=%s ANFRA_DOCS_ASSET=%s ANFRA_NO_UPDATE_NOTIFIER=1\nexec %s \"$@\"\n",
-		shellQuote(env.node), shellQuote(env.canal), shellQuote(env.docsAsset), shellQuote(binary))
-	if err := os.WriteFile(filepath.Join(a.Bin, "anfra"), []byte(script), 0o755); err != nil { //nolint:gosec // G306: a script to run
+	if err := writeAnfraScript(a.Bin, a.Binary, filepath.Join(dir, "anfra-home"), env); err != nil {
 		return a, err
 	}
 
@@ -111,11 +112,24 @@ func prepareArm(ctx context.Context, dir, name, ref string, env armEnv) (arm, er
 	if a.AgentsMD, err = os.ReadFile(filepath.Join(empty, "AGENTS.md")); err != nil {
 		return a, err
 	}
-	a.Plugin = filepath.Join(src, "skills", "plugins", "anfra")
-	if _, err := os.Stat(filepath.Join(a.Plugin, ".claude-plugin", "plugin.json")); err != nil {
-		return a, fmt.Errorf("arm %s has no anfra plugin for Claude Code: %w", name, err)
+	a.Skills = filepath.Join(src, "skills", "plugins", "anfra", "skills")
+	if _, err := os.Stat(filepath.Join(a.Skills, "anfra-build-data-app", "SKILL.md")); err != nil {
+		return a, fmt.Errorf("arm %s has no anfra skills: %w", name, err)
 	}
 	return a, nil
+}
+
+// writeAnfraScript writes bin/anfra, a script that runs binary with the
+// sidecars and the docs, and with home as anfra's folder (ANFRA_HOME)
+// instead of ~/.anfra, which holds the user's credentials, and the logs
+// of every repo, other trials' included.
+func writeAnfraScript(bin, binary, home string, env armEnv) error {
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		return err
+	}
+	script := fmt.Sprintf("#!/bin/sh\nexport ANFRA_HOME=%s ANFRA_NODE_BIN=%s ANFRA_CANAL_BIN=%s ANFRA_DOCS_ASSET=%s ANFRA_NO_UPDATE_NOTIFIER=1\nexec %s \"$@\"\n",
+		shellQuote(home), shellQuote(env.node), shellQuote(env.canal), shellQuote(env.docsAsset), shellQuote(binary))
+	return os.WriteFile(filepath.Join(bin, "anfra"), []byte(script), 0o755) //nolint:gosec // G306: a script to run
 }
 
 // output runs a command in dir, and returns its stdout. Its error holds
