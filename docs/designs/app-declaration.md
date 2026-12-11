@@ -72,13 +72,34 @@ A problem means the declaration may be partial. A caller deciding a permission o
 
 An Invocation the engine refuses (no `DataPerms`, a local repo not allowed) and an unavailable anfra-node are errors, not problems.
 
-`AppJson` drops what `toJSON()` drops: the app's `query.default` (cache and input defaults) isn't in it.
+`AppJson` is what `toJSON()` writes, including the app's `query.default` when it sets one.
+
+## Checking a call
+
+A host that lets a reader run an app's queries without running any query they like needs to know whether a call is one the page's own controls could have made. `DeclaredApp.Check` answers that. A host reads one of `apps` into `engine.DeclaredApp`, and passes each query the page sends: its name, as its stamp says, the dataset, the AQL and the Query Input. The name only finds the declared query to compare against, and what the call runs is what's checked. A stamp's variant isn't taken, since it's the page's word and a page can leave it out. Check returns how the call departs from what the declaration makes the page send, each named for the part of the call and what the call does to it:
+
+| Departure | When |
+|---|---|
+| `query_not_declared` | The app declares no query of that name. The check stops there |
+| `dataset_differs`, `aql_differs` | The dataset or AQL isn't the declared query's, compared exactly |
+| `aql_condition_added` | The input adds an AQL condition (`conditions`). No control makes one. A condition on a field, written as a filter, is checked as a filter |
+| `filter_not_mapped` | A filter whose field, with its aggregation or without one, matches no mapping from a filter control into the query. Its operator, values and modifier are free, since a control takes any |
+| `or_filter_added` | The input adds an `or` filter. Only a cross-filter makes one, and the check doesn't yet match them against the app's cross-filter edges, so every one is reported |
+| `date_drill_not_mapped` | A date drill whose field matches no mapping from a date drill control into the query. Any grain |
+| `timezone_differs`, `week_start_day_differs` | One other than the app's (`query.default.input`'s, else its own), or one where the app sets none |
+| `seeds_given` | Any seed. A page sends seeds only to continue a result, with what the server answered |
+
+Sorts and pages are never departures: a page sorts by any result column and turns any page.
+
+**The check reports, and the host decides.** The engine knows nothing of who may call, so it doesn't refuse. A host may let some departures through, such as a time zone an app lets the reader pick, or seeds from a recent result.
+
+**It's kept in step with what the SDK sends.** The SDK's test `web/sdk/src/app/execution/conformance.test.ts` records the calls a page with one control of each kind makes, with its declaration, in `internal/appdeclaration/testdata/conformance.json`, and fails when what it sends changes until the file is written again (`UPDATE_CONFORMANCE=1`). The Go test requires every recorded call to conform. Another Go test lists each part of the Query Input, a filter, a date drill and the seeds, and fails when anfra adds one, so the check decides about it before a host lets it through.
 
 ## Where it lives
 
 ```txt
 engine/                       AppDeclarationReader, the public entry, and the aliases of its types.
-internal/appdeclaration/      The run: Reader, the page, the protocol. It embeds no bundle.
+internal/appdeclaration/      The run: Reader, the page, the protocol. It embeds no bundle. App and Check: a call checked against an app.
 internal/sdkscript/           The wasm sandbox an SDK script runs in: Compile, Start, an Instance.
 internal/sdkscript/sdkscripttest/  Loads the SDK's scripts from web/sdk/dist, for tests.
 web/sdk/src/declaration/      The bundle's source: the protocol, the descriptors (toDescriptor), createSdk, the no-op backend, the stubs, the read.

@@ -508,6 +508,42 @@ const (
 	AppDeclarationNoApp = appdeclaration.NoApp
 )
 
+// DeclaredApp is one app of an AppDeclaration, one of its Apps read back into types, for checking
+// the calls a page sends from it (DeclaredApp.Check). Keys it doesn't name are ignored.
+type DeclaredApp = appdeclaration.App
+
+// The parts of a DeclaredApp.
+type (
+	DeclaredQuery     = appdeclaration.Query
+	DeclaredFilter    = appdeclaration.Filter
+	DeclaredDateDrill = appdeclaration.DateDrill
+	DeclaredMapping   = appdeclaration.Mapping
+)
+
+// AppQueryCall is a query a page sends from one of its apps, checked against the app's declaration.
+type AppQueryCall = appdeclaration.QueryCall
+
+// AppQueryDeparture is one way an AppQueryCall departs from what its app's declaration makes the page
+// send. A host decides which it allows: the engine knows nothing of who may call.
+type AppQueryDeparture = appdeclaration.Departure
+
+// AppQueryDepartureKind is what kind of departure an AppQueryDeparture is.
+type AppQueryDepartureKind = appdeclaration.DepartureKind
+
+// The kinds of AppQueryDeparture.
+const (
+	AppQueryNotDeclared         = appdeclaration.QueryNotDeclared
+	AppQueryDatasetDiffers      = appdeclaration.DatasetDiffers
+	AppQueryAQLDiffers          = appdeclaration.AQLDiffers
+	AppQueryAQLConditionAdded   = appdeclaration.AQLConditionAdded
+	AppQueryFilterNotMapped     = appdeclaration.FilterNotMapped
+	AppQueryOrFilterAdded       = appdeclaration.OrFilterAdded
+	AppQueryDateDrillNotMapped  = appdeclaration.DateDrillNotMapped
+	AppQueryTimezoneDiffers     = appdeclaration.TimezoneDiffers
+	AppQueryWeekStartDayDiffers = appdeclaration.WeekStartDayDiffers
+	AppQuerySeedsGiven          = appdeclaration.SeedsGiven
+)
+
 // AppDeclarationReader reads Data App declarations with one SDK's declaration bundle.
 type AppDeclarationReader struct {
 	reader *appdeclaration.Reader

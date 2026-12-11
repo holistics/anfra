@@ -1,0 +1,123 @@
+package appdeclaration
+
+import (
+	querycmd "github.com/holistics/anfra/internal/command/query"
+)
+
+// QueryCall is a query a page sends from one of its apps: the query's name, as its stamp says, and
+// what it runs. The name only finds the declared query to compare against; what the call runs is
+// what's checked. A stamp's variant isn't taken: it's the page's word, which a page can leave out.
+type QueryCall struct {
+	Query   string
+	Dataset string
+	AQL     string
+	Input   querycmd.QueryInput
+}
+
+// DepartureKind is how a QueryCall departs from what its app's declaration makes the page send:
+// the part of the call, and what the call does to it.
+type DepartureKind string
+
+const (
+	// QueryNotDeclared: the app declares no query of the call's name.
+	QueryNotDeclared DepartureKind = "query_not_declared"
+	// DatasetDiffers: the call's dataset isn't the declared query's.
+	DatasetDiffers DepartureKind = "dataset_differs"
+	// AQLDiffers: the call's AQL isn't the declared query's, compared exactly.
+	AQLDiffers DepartureKind = "aql_differs"
+	// AQLConditionAdded: the input adds an AQL condition (conditions), which no control makes. A
+	// condition on a field, written as a filter, is checked as a filter.
+	AQLConditionAdded DepartureKind = "aql_condition_added"
+	// FilterNotMapped: a filter whose field, with its aggregation or without one, matches no
+	// mapping from a filter control into the query.
+	FilterNotMapped DepartureKind = "filter_not_mapped"
+	// OrFilterAdded: the input adds an or filter. Only a cross-filter makes one, and the check
+	// doesn't yet match them against the app's cross-filter edges, so every one is reported.
+	//
+	// TODO: goes away once the check matches a selection against the app's cross-filter edges,
+	// from the source query's compiled columns (A3): a filter in a selection that fits no edge then
+	// departs on its own, with its field, as FilterNotMapped does.
+	OrFilterAdded DepartureKind = "or_filter_added"
+	// DateDrillNotMapped: a date drill whose field matches no mapping from a date drill control into
+	// the query. Its grain is free.
+	DateDrillNotMapped DepartureKind = "date_drill_not_mapped"
+	// TimezoneDiffers: a time zone other than the app's, or one where the app sets none.
+	TimezoneDiffers DepartureKind = "timezone_differs"
+	// WeekStartDayDiffers: a week start other than the app's, or one where the app sets none.
+	WeekStartDayDiffers DepartureKind = "week_start_day_differs"
+	// SeedsGiven: the input gives seeds, whatever they hold. A page sends them only to continue a
+	// result the server answered with them.
+	SeedsGiven DepartureKind = "seeds_given"
+)
+
+// Departure is one way a QueryCall departs from what its app's declaration makes the page send.
+type Departure struct {
+	Kind DepartureKind
+	// Field is the field of a FilterNotMapped or DateDrillNotMapped, and Aggregation the filter's.
+	Field       string
+	Aggregation string
+}
+
+// Check lists how c departs from what a makes the page send, in the input's order. None means
+// the page's own controls could have made the call. It reports, and decides nothing: a host
+// chooses which departures it allows. A call to a query a doesn't declare departs in that alone,
+// since the rest has nothing to be checked against.
+//
+// Sorts and pages are never departures: a page sorts by any result column and turns any page. A
+// filter control or date drill takes any operator, value or grain, so only the field it's on, and
+// a filter's aggregation, are checked.
+func (a App) Check(c QueryCall) []Departure {
+	q, ok := a.Queries[c.Query]
+	if !ok {
+		return []Departure{{Kind: QueryNotDeclared}}
+	}
+	var out []Departure
+	if c.Dataset != q.Dataset {
+		out = append(out, Departure{Kind: DatasetDiffers})
+	}
+	if c.AQL != q.AQL {
+		out = append(out, Departure{Kind: AQLDiffers})
+	}
+
+	in := c.Input
+	if len(in.Conditions) > 0 {
+		out = append(out, Departure{Kind: AQLConditionAdded})
+	}
+	for _, f := range in.Filters {
+		switch {
+		case f.Or != nil:
+			out = append(out, Departure{Kind: OrFilterAdded})
+		case f.OnField != nil && !a.maps(FilterEndpoint, c.Query, f.OnField.Field, f.OnField.Aggregation):
+			out = append(out, Departure{Kind: FilterNotMapped, Field: f.OnField.Field, Aggregation: f.OnField.Aggregation})
+		}
+	}
+	for _, d := range in.DateDrills {
+		if !a.maps(DateDrillEndpoint, c.Query, d.Field, "") {
+			out = append(out, Departure{Kind: DateDrillNotMapped, Field: d.Field})
+		}
+	}
+
+	timezone, weekStartDay := a.Defaults()
+	if in.Timezone != "" && in.Timezone != timezone {
+		out = append(out, Departure{Kind: TimezoneDiffers})
+	}
+	if in.WeekStartDay != "" && in.WeekStartDay != weekStartDay {
+		out = append(out, Departure{Kind: WeekStartDayDiffers})
+	}
+	if in.Seeds != nil && *in.Seeds != (querycmd.Seeds{}) {
+		out = append(out, Departure{Kind: SeedsGiven})
+	}
+	return out
+}
+
+// maps reports a control mapping from a control of kind from into query, on field with
+// aggregation.
+func (a App) maps(from EndpointKind, query, field, aggregation string) bool {
+	for _, m := range a.Mappings {
+		if m.Kind == ControlMapping && m.From.Kind == from && m.To.Kind == QueryEndpoint &&
+			m.To.Name == query && m.Field == field && m.Aggregation == aggregation {
+			return true
+		}
+	}
+	return false
+}

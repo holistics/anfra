@@ -1,0 +1,162 @@
+{
+  "app": {
+    "title": "Revenue",
+    "timezone": "Asia/Singapore",
+    "weekStartDay": "sunday",
+    "queries": {
+      "revenue": {
+        "dataset": "sales",
+        "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+        "pageSize": 50
+      }
+    },
+    "filters": {
+      "region": {
+        "dataset": "sales",
+        "field": "users.region"
+      },
+      "dates": {
+        "type": "date"
+      },
+      "big": {
+        "type": "number"
+      }
+    },
+    "dateDrills": {
+      "grain": {
+        "default": "month"
+      }
+    },
+    "mappings": [
+      {
+        "kind": "control",
+        "id": "region.revenue.users.region",
+        "from": {
+          "kind": "filter",
+          "name": "region"
+        },
+        "to": {
+          "kind": "query",
+          "name": "revenue"
+        },
+        "field": "users.region"
+      },
+      {
+        "kind": "control",
+        "id": "dates.revenue.orders.created_at",
+        "from": {
+          "kind": "filter",
+          "name": "dates"
+        },
+        "to": {
+          "kind": "query",
+          "name": "revenue"
+        },
+        "field": "orders.created_at"
+      },
+      {
+        "kind": "control",
+        "id": "big.revenue.orders.id",
+        "from": {
+          "kind": "filter",
+          "name": "big"
+        },
+        "to": {
+          "kind": "query",
+          "name": "revenue"
+        },
+        "field": "orders.id",
+        "aggregation": "count"
+      },
+      {
+        "kind": "control",
+        "id": "grain.revenue.orders.created_at",
+        "from": {
+          "kind": "dateDrill",
+          "name": "grain"
+        },
+        "to": {
+          "kind": "query",
+          "name": "revenue"
+        },
+        "field": "orders.created_at"
+      }
+    ]
+  },
+  "calls": [
+    {
+      "query": "revenue",
+      "dataset": "sales",
+      "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+      "input": {
+        "filters": [],
+        "conditions": [],
+        "sorts": [],
+        "dateDrills": [
+          {
+            "field": "orders.created_at",
+            "grain": "month"
+          }
+        ],
+        "timezone": "Asia/Singapore",
+        "weekStartDay": "sunday",
+        "pagination": {
+          "page": 1,
+          "pageSize": 50
+        }
+      }
+    },
+    {
+      "query": "revenue",
+      "dataset": "sales",
+      "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+      "input": {
+        "filters": [
+          {
+            "field": "users.region",
+            "operator": "is",
+            "values": [
+              "APAC",
+              "EMEA"
+            ]
+          },
+          {
+            "field": "orders.created_at",
+            "operator": "last",
+            "values": [
+              7
+            ],
+            "modifier": "day"
+          },
+          {
+            "field": "orders.id",
+            "operator": "greater_than",
+            "values": [
+              "5"
+            ],
+            "aggregation": "count"
+          }
+        ],
+        "conditions": [],
+        "sorts": [
+          {
+            "field": "total",
+            "direction": "desc"
+          }
+        ],
+        "dateDrills": [
+          {
+            "field": "orders.created_at",
+            "grain": "week"
+          }
+        ],
+        "timezone": "Asia/Singapore",
+        "weekStartDay": "sunday",
+        "pagination": {
+          "page": 1,
+          "pageSize": 50
+        }
+      }
+    }
+  ]
+}
