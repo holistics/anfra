@@ -210,6 +210,7 @@ func (o *mounted[Call, Caller, BoundCall, In]) invoke(ctx context.Context, rt *R
 	if err != nil {
 		return nil, err
 	}
+	annotate(ctx, in)
 	if o.m.Authorize != nil {
 		if caller, err = o.m.Authorize(ctx, call, caller, in.(In)); err != nil {
 			return nil, err

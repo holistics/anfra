@@ -403,6 +403,7 @@ export class Filter extends Control {
           model,
           field: resolved.fieldName,
           q: search ?? '',
+          filter: { app: this.app.index, name: this.name },
         },
         controller.signal,
       ).catch((err: unknown) => {

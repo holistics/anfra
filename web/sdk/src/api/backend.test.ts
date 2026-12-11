@@ -324,6 +324,36 @@ describe('coreApiBackend', () => {
     });
   });
 
+  describe('call_origin', () => {
+    const datasets: Record<string, DatasetDescriptor> = {
+      sales: { id: 'sales', name: 'sales', data_models: [{ id: 'orders', name: 'orders', fields: [{ name: 'status', type: 'text', is_custom_measure: false }] }], metrics: [] },
+    };
+    const exportRequest = { dataset: 'sales', aql: request.aql, input: request.input };
+    const link = ok({ url: 'http://host/x.csv', filename: 'x.csv', format: 'csv', row_count: 1, expires_at: '2026-11-12T10:00:00Z' });
+
+    it("says which Data App a stamped query, export or filter's suggestions come from", async () => {
+      const { client, sent } = api(asStream(answered), link, asStream({ ...answered, result: { fields: ['value'], records: [] } }));
+      const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
+      await backend.submitQuery(request, signal, { app: 1, query: 'byStatus', id: 3, variant: 'underlying' });
+      await backend.exportQuery!(exportRequest, signal, { app: 0, query: 'byStatus' });
+      await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '', filter: { app: 0, name: 'status' } }, signal);
+      expect(sent.map((s) => (s.body as { call_origin?: unknown }).call_origin)).toEqual([
+        { data_app: { id: 'apps/sales.html', app: 1, query: 'byStatus' } },
+        { data_app: { id: 'apps/sales.html', app: 0, query: 'byStatus' } },
+        { data_app: { id: 'apps/sales.html', app: 0, filter: 'status' } },
+      ]);
+    });
+
+    it('is left out without a Data App, or for a call nothing stamps', async () => {
+      const { client, sent } = api(asStream(answered), asStream(answered), asStream({ ...answered, result: { fields: ['value'], records: [] } }));
+      await coreApiBackend(client, { datasets }).submitQuery(request, signal, { app: 0, query: 'byStatus' });
+      const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
+      await backend.submitQuery(request, signal);
+      await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '' }, signal);
+      expect(sent.map((s) => 'call_origin' in (s.body as object))).toEqual([false, false, false]);
+    });
+  });
+
   describe('exportQuery', () => {
     const exportRequest = {
       dataset: 'sales',

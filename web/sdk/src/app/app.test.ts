@@ -378,7 +378,7 @@ describe('environment', () => {
 });
 
 describe('loadSuggestedOptions', () => {
-  it('asks the backend for the field\'s values by dataset, model and field name', async () => {
+  it('asks the backend for the field\'s values by dataset, model and field name, saying which filter they are for', async () => {
     const stub = stubBackend({ fieldSuggestions: ['APAC', 'EMEA'] });
     const app = createSdk({ datasets: { sales: salesDataset }, user: testUser, backend: stub.backend }).createApp();
     const region = app.createFilter('region', { field: 'users.region' });
@@ -389,7 +389,7 @@ describe('loadSuggestedOptions', () => {
       method: 'fieldSuggestions',
       // Names, not descriptor ids: the backend resolves the field the same way AQL does.
       request: {
-        dataset: 'sales', model: 'users', field: 'region', q: 'AP',
+        dataset: 'sales', model: 'users', field: 'region', q: 'AP', filter: { app: 0, name: 'region' },
       },
     });
     expect(stub.calls[0].signal).toBeInstanceOf(AbortSignal);

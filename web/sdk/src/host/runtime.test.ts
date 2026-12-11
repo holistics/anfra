@@ -121,7 +121,7 @@ describe('the frame\'s calls', () => {
     call(1, 'core.submitQuery', query);
     call(2, 'core.fieldSuggestions', { dataset: 'sales', model: 'orders', field: 'status', q: '' });
     await settle();
-    expect(b.submitQuery).toHaveBeenCalledWith(query, expect.any(AbortSignal));
+    expect(b.submitQuery).toHaveBeenCalledWith(query, expect.any(AbortSignal), undefined);
     expect(replies).toEqual([
       { type: 'anfra:result', id: 1, ok: true, result: { columns: [], values: [[1]] } },
       { type: 'anfra:result', id: 2, ok: true, result: ['a', 'b'] },
@@ -274,7 +274,7 @@ describe('middleware', () => {
     call(2, 'core.submitQuery', query);
     call(3, 'core.fieldSuggestions', {});
     await settle();
-    expect(b.submitQuery).toHaveBeenCalledWith({ ...query, tagged: true }, expect.any(AbortSignal));
+    expect(b.submitQuery).toHaveBeenCalledWith({ ...query, tagged: true }, expect.any(AbortSignal), undefined);
     expect(b.fieldSuggestions).not.toHaveBeenCalled();
     const byId = (r: BridgeMessage) => (r.type === 'anfra:result' ? r.id : 0);
     expect([...replies].sort((a, b2) => byId(a) - byId(b2))).toEqual([

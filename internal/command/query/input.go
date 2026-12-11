@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -112,6 +113,8 @@ type QueryRequestParams struct {
 	Page     int    `json:"page,omitempty" minimum:"1" deprecated:"true" doc:"deprecated: use input.pagination.page. Ignored when input.pagination is set."`
 	PageSize int    `json:"page_size,omitempty" minimum:"1" maximum:"10000" deprecated:"true" doc:"deprecated: use input.pagination.pageSize. Ignored when input.pagination is set."`
 	Timezone string `json:"timezone,omitempty" deprecated:"true" doc:"deprecated: use input.timezone. Ignored when input.timezone is set."`
+
+	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. It changes nothing about the run or its cache: anfra logs it with the request."`
 
 	Cache CacheOptions `json:"cache,omitempty" doc:"how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."`
 
@@ -231,6 +234,9 @@ func (in QueryRequestParams) check() error {
 	if err := in.target(); err != nil {
 		return err
 	}
+	if err := in.CallOrigin.Check(); err != nil {
+		return err
+	}
 	if err := in.Cache.check(); err != nil {
 		return err
 	}
@@ -276,6 +282,10 @@ func (in QueryRequestParams) check() error {
 	}
 	return nil
 }
+
+// RequestLogAttrs are what the request's log record says of where the call
+// started (apikit.RequestLogged).
+func (in QueryRequestParams) RequestLogAttrs() []slog.Attr { return in.CallOrigin.LogAttrs() }
 
 // run is what shapes the query's run, as anfra-node takes it. A page without
 // its number is the first; the Query Input is passed through as it is.

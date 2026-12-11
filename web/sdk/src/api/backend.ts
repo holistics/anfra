@@ -1,7 +1,7 @@
 import { DataAppError, connectionFailed, invalidRequest } from '../common/errors';
 import type {
   Backend, BackendExportRequest, BackendLineageRequest, BackendQueryRequest, BackendQueryResult, ColumnMeta, ConditionValue,
-  DatasetDescriptor, ExportResult, FieldSuggestionsRequest, LineageResult, QueryCacheResult,
+  DatasetDescriptor, ExportResult, FieldSuggestionsRequest, LineageResult, QueryCacheResult, QueryStamp,
 } from '../common/types';
 import { coreClient, type CoreClient } from './client';
 import type { components } from './schema';
@@ -11,6 +11,7 @@ import { readEvents } from './stream';
 type QueryRequestParams = components['schemas']['QueryRequestParams'];
 type Column = components['schemas']['Column'];
 type QueryExportRequestParams = components['schemas']['QueryExportRequestParams'];
+type CallOrigin = components['schemas']['CallOrigin'];
 type QueryResult = components['schemas']['QueryResult'];
 type CacheOptions = components['schemas']['CacheOptions'];
 type CacheResult = components['schemas']['CacheResult'];
@@ -27,6 +28,19 @@ export interface CoreApiBackendOptions {
    * only run for a field one of these defines.
    */
   datasets?: Record<string, DatasetDescriptor>;
+  /**
+   * The Data App whose page the backend serves: its id, its path in the repo such as
+   * `apps/sales.html`. Its calls then say where they started (`call_origin.data_app`): the app, and
+   * the query or filter control each is for, as the frame stamps it. Only for showing and logging the call, and
+   * for a host's server to find what to compare it with: never what decides what it may do.
+   */
+  dataApp?: { id: string };
+}
+
+/** Where a query's or an export's call started: none without a Data App or a stamp. */
+function callOrigin (dataApp: { id: string } | undefined, stamp: QueryStamp | undefined): CallOrigin | undefined {
+  if (!dataApp || !stamp) return undefined;
+  return { data_app: { id: dataApp.id, app: stamp.app, query: stamp.query } };
 }
 
 function isAbort (err: unknown): boolean {
@@ -37,9 +51,15 @@ function isAbort (err: unknown): boolean {
  * The core.query request params a Backend request is: the AQL, its dataset and its input; and how
  * it uses the query cache, when it asks for something other than the default.
  */
-export function toQueryRequestParams (request: BackendQueryRequest): QueryRequestParams {
+export function toQueryRequestParams (request: BackendQueryRequest, origin?: CallOrigin): QueryRequestParams {
   const cache = toCacheOptions(request);
-  return { query: request.aql, dataset: request.dataset, input: request.input, ...(cache ? { cache } : {}) };
+  return {
+    query: request.aql,
+    dataset: request.dataset,
+    input: request.input,
+    ...(cache ? { cache } : {}),
+    ...(origin ? { call_origin: origin } : {}),
+  };
 }
 
 /** The cache options a request asks for, or none for the default: the repo's cache duration. */
@@ -64,13 +84,14 @@ function toCacheResult (cache: CacheResult): QueryCacheResult {
 }
 
 /** The core.query.export request params an export request is: the query as a run sends it, every row, and the file. */
-export function toExportRequestParams (request: BackendExportRequest): QueryExportRequestParams {
+export function toExportRequestParams (request: BackendExportRequest, origin?: CallOrigin): QueryExportRequestParams {
   const cache = toCacheOptions(request);
   return {
     query: request.aql,
     dataset: request.dataset,
     input: request.input,
     ...(cache ? { cache } : {}),
+    ...(origin ? { call_origin: origin } : {}),
     // The server names its formats; one it does not know it refuses, with a message the author sees.
     ...(request.format ? { format: request.format as QueryExportRequestParams['format'] } : {}),
     ...(request.formatOptions ? { format_options: request.formatOptions } : {}),
@@ -163,8 +184,8 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
   const client = typeof base === 'string' ? coreClient(base) : base;
 
   return {
-    async submitQuery (request: BackendQueryRequest, signal: AbortSignal): Promise<BackendQueryResult> {
-      const data = await runQuery(client, toQueryRequestParams(request), signal);
+    async submitQuery (request: BackendQueryRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<BackendQueryResult> {
+      const data = await runQuery(client, toQueryRequestParams(request, callOrigin(options.dataApp, stamp)), signal);
       const values = data.result.records;
       const { pagination } = request.input;
       const cache = data.cache ? toCacheResult(data.cache) : undefined;
@@ -215,6 +236,9 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
           sorts: [{ field: 'value', direction: 'asc' }],
           pagination: { page: 1, pageSize: SUGGESTION_LIMIT },
         },
+        ...(options.dataApp && request.filter
+          ? { call_origin: { data_app: { id: options.dataApp.id, app: request.filter.app, filter: request.filter.name } } }
+          : {}),
       }, signal);
       return data.result.records
         .map((row) => row[0])
@@ -222,8 +246,8 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
     },
 
     /** An export as `core.query.export`: the server runs the query to completion, then answers its link. */
-    async exportQuery (request: BackendExportRequest, signal: AbortSignal): Promise<ExportResult> {
-      const link = await callCoreAPI(() => client.POST('/core.query.export', { body: toExportRequestParams(request), signal }));
+    async exportQuery (request: BackendExportRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<ExportResult> {
+      const link = await callCoreAPI(() => client.POST('/core.query.export', { body: toExportRequestParams(request, callOrigin(options.dataApp, stamp)), signal }));
       return {
         url: link.url,
         filename: link.filename,

@@ -1035,6 +1035,12 @@ export interface FieldSuggestionsRequest {
   field: string;
   /** What the reader has typed so far; empty for the first page of options. */
   q: string;
+  /**
+   * The filter control the suggestions are for: its app's index among the frame's apps, and its
+   * name. The frame's word, as a stamp is: for showing and logging the call under its filter, never
+   * for deciding what it may do.
+   */
+  filter?: { app: number, name: string };
 }
 
 /** What `Anfra.lineage()` takes besides its targets. Every option is optional. */
@@ -1114,7 +1120,7 @@ export interface Backend {
    * Export a query's whole result as a file, and answer its link once the file is ready. Optional:
    * the `export` plugin needs it.
    */
-  exportQuery? (request: BackendExportRequest, signal: AbortSignal): Promise<ExportResult>;
+  exportQuery? (request: BackendExportRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<ExportResult>;
   /**
    * Trace fields through the catalog: what each is built from. Optional: the `lineage` plugin
    * needs it.

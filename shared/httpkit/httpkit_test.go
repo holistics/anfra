@@ -179,3 +179,23 @@ func TestUnservedCodeFailsClosed(t *testing.T) {
 		t.Error("the server's own code is not served with its status")
 	}
 }
+
+// What the op serving a request adds is on its log record; an attribute the
+// record doesn't take from an op is a mistake in the op, which fails it.
+func TestAnnotate(t *testing.T) {
+	_, line := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		httpkit.Annotate(r.Context(), slog.String("data_app", "apps/sales.html"), slog.String("data_app_call", "0/query/byDept"))
+		httpkit.WriteJSON(w, http.StatusOK, map[string]string{"ok": "yes"})
+	})
+	if line["data_app"] != "apps/sales.html" || line["data_app_call"] != "0/query/byDept" {
+		t.Errorf("log line = %v", line)
+	}
+	rec, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		httpkit.Annotate(r.Context(), slog.String("user_email", "x"))
+		httpkit.WriteJSON(w, http.StatusOK, map[string]string{"ok": "yes"})
+	})
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("an attribute the record doesn't take: got %d", rec.Code)
+	}
+	httpkit.Annotate(t.Context(), slog.String("data_app", "x")) // outside a request: nothing
+}

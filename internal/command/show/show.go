@@ -5,6 +5,7 @@ package show
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -35,6 +36,7 @@ var Show = command.Define(command.Def[ShowInput, anfranode.ShowResult]{
 		in.Fqn = strings.TrimSpace(in.Fqn)
 		return in
 	},
+	Check: func(in ShowInput) error { return in.CallOrigin.Check() },
 	Run: func(ctx context.Context, cc command.CommandContext, in ShowInput) (anfranode.ShowResult, error) {
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true}); err != nil {
 			return anfranode.ShowResult{}, err
@@ -59,10 +61,15 @@ var Show = command.Define(command.Def[ShowInput, anfranode.ShowResult]{
 // ShowInput is what to show, as the semantic catalog identifies it: an entity
 // type and its fqn. No fqn: the repo.
 type ShowInput struct {
-	Fqn    string `json:"fqn,omitempty" cli:"positional" doc:"the fqn of the dataset to show, the whole repo by default"`
-	Type   string `json:"type,omitempty" enum:"aml.dataset" default:"aml.dataset" doc:"the catalog's entity type of fqn"`
-	Detail string `json:"detail,omitempty" enum:"full,index" default:"full" doc:"how much to show of each object. \"full\": a dataset's models, fields and metrics. \"index\": only its fqn, name and the file that defines it, and for the repo, its models too."`
+	Fqn        string              `json:"fqn,omitempty" cli:"positional" doc:"the fqn of the dataset to show, the whole repo by default"`
+	Type       string              `json:"type,omitempty" enum:"aml.dataset" default:"aml.dataset" doc:"the catalog's entity type of fqn"`
+	Detail     string              `json:"detail,omitempty" enum:"full,index" default:"full" doc:"how much to show of each object. \"full\": a dataset's models, fields and metrics. \"index\": only its fqn, name and the file that defines it, and for the repo, its models too."`
+	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App whose page it's for, as the caller says it. It changes nothing about what's shown: anfra logs it with the request."`
 }
+
+// RequestLogAttrs are what the request's log record says of where the call
+// started (apikit.RequestLogged).
+func (in ShowInput) RequestLogAttrs() []slog.Attr { return in.CallOrigin.LogAttrs() }
 
 func (ShowInput) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	return command.ArgsSchema[ShowInput](s)

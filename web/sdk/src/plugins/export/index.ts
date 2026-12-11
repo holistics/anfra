@@ -36,8 +36,8 @@ export function exportPlugin (backend: Pick<Backend, 'exportQuery'>): Plugin {
         /** Make the export, start saving it, then answer its link. */
         query: {
           frame: true,
-          async handler (request: BackendExportRequest, { signal, mount }) {
-            const link = await exportQuery.call(backend, request, signal);
+          async handler (request: BackendExportRequest, { signal, mount, stamp }) {
+            const link = await exportQuery.call(backend, request, signal, stamp);
             saveLink(mount?.document ?? document, link);
             return link;
           },

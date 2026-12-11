@@ -334,6 +334,10 @@ export interface components {
             code: "cache_unavailable" | "cache_disabled";
             message: string;
         };
+        CallOrigin: {
+            /** @description the Data App the call started in, and which of its queries or filter controls it is for, as its page says it: none of them for a call for its page as a whole */
+            data_app?: components["schemas"]["DataAppCall"];
+        };
         Column: {
             /** @description a query-local expression, not a field the dataset defines */
             adhoc: boolean;
@@ -414,6 +418,19 @@ export interface components {
             };
             step: string;
             text: string;
+        };
+        DataAppCall: {
+            /**
+             * Format: int64
+             * @description which of the Data App's apps the call is for, by the order its page created them: 0 for the first
+             */
+            app?: number;
+            /** @description the name of that app's filter control the call suggests values for. Not with query. */
+            filter?: string;
+            /** @description the Data App's id: its path in the repo, such as apps/sales.html */
+            id: string;
+            /** @description the name of that app's query the call runs or exports. Not with filter. */
+            query?: string;
         };
         Diagram: {
             /** @description every card, in layer order */
@@ -913,6 +930,8 @@ export interface components {
         QueryExportRequestParams: {
             /** @description how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
+            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. It changes nothing about the export or its cache: anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
             /** @description the dataset an AQL query runs against */
@@ -1038,6 +1057,8 @@ export interface components {
         QueryRequestParams: {
             /** @description how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
+            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. It changes nothing about the run or its cache: anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
             /** @description the dataset an AQL query runs against */
@@ -1257,6 +1278,8 @@ export interface components {
             name: string;
         };
         ShowInput: {
+            /** @description where the call started, such as the Data App whose page it's for, as the caller says it. It changes nothing about what's shown: anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /**
              * @description how much to show of each object. "full": a dataset's models, fields and metrics. "index": only its fqn, name and the file that defines it, and for the repo, its models too.
              * @default full

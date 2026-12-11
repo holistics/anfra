@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/apptracing"
+	"github.com/holistics/anfra/shared/httpkit"
 
 	"github.com/holistics/anfra/shared/apikit/internal/decode"
 )
@@ -54,6 +56,7 @@ func (o *registered[Call, Caller, In, Out]) invoke(ctx context.Context, rt *Runt
 	if err != nil {
 		return nil, err
 	}
+	annotate(ctx, in)
 	return o.run(ctx, rt, r, c, in, emit)
 }
 
@@ -92,6 +95,21 @@ func (o *registered[Call, Caller, In, Out]) prepare(rt *Runtime, raw []byte) (In
 		return in, err
 	}
 	return o.decl.Prepare(in)
+}
+
+// RequestLogged is an op's input that adds to its request's log record:
+// RequestLogAttrs are attributes of http.request that an op adds
+// (httpkit.Annotate), such as the Data App the call comes from.
+type RequestLogged interface {
+	RequestLogAttrs() []slog.Attr
+}
+
+// annotate adds what in says of itself to the request's log record, once it is
+// prepared, so a call refused afterwards is logged with it too.
+func annotate(ctx context.Context, in any) {
+	if l, ok := in.(RequestLogged); ok {
+		httpkit.Annotate(ctx, l.RequestLogAttrs()...)
+	}
 }
 
 // run authorizes the admitted caller c on the prepared input, then answers it.

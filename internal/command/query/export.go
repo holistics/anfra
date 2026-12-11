@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"time"
@@ -48,6 +49,7 @@ type QueryExportRequestParams struct {
 	Format        string              `json:"format,omitempty" enum:"csv" default:"csv" doc:"the file's format"`
 	FormatOptions ExportFormatOptions `json:"format_options,omitempty" doc:"the format's options"`
 	Filename      string              `json:"filename,omitempty" doc:"the file's name, as a download saves it, with the format's extension added when it has none; when unset or blank, the dataset's or data source's name"`
+	CallOrigin    *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App and which of its queries it's for, as the caller says it. It changes nothing about the export or its cache: anfra logs it with the request."`
 	Cache         CacheOptions        `json:"cache,omitempty" doc:"how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."`
 }
 
@@ -100,10 +102,14 @@ func (in QueryExportRequestParams) filename(exported, ext string) string {
 
 // runInput is the export's query as query takes it: no page.
 func (in QueryExportRequestParams) runInput() QueryRequestParams {
-	return QueryRequestParams{QueryDefinition: in.QueryDefinition, Input: in.Input, Timezone: in.Timezone, Cache: in.Cache}.normalize()
+	return QueryRequestParams{QueryDefinition: in.QueryDefinition, Input: in.Input, Timezone: in.Timezone, CallOrigin: in.CallOrigin, Cache: in.Cache}.normalize()
 }
 
 func (in QueryExportRequestParams) options() ExportFormatOptions { return in.FormatOptions }
+
+// RequestLogAttrs are what the request's log record says of where the call
+// started (apikit.RequestLogged).
+func (in QueryExportRequestParams) RequestLogAttrs() []slog.Attr { return in.CallOrigin.LogAttrs() }
 
 // streamFunc runs the query, handing its result to h as it arrives: its header,
 // then each row.

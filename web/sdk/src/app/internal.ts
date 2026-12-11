@@ -11,6 +11,8 @@ import type {
  * never import `app.ts` at runtime.
  */
 export interface AppContext {
+  /** Its index among the frame's apps: what a stamp names it by. */
+  readonly index: number;
   readonly timezone?: string;
   /** What its queries get in their input when they set none: a timezone and a week start day. */
   readonly queryInputDefaults: QueryInputDefaults;
