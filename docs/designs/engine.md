@@ -106,6 +106,11 @@ sequenceDiagram
     Note over T,X: A refusal at any step up to executor.Submit's answer, its own included, is an ordinary error response.<br/>After start, a failure ends the stream: emit(end, failed).
 ```
 
+**What a host adds, and what it narrows.** A host may add to a mounted op and narrow what it answers, never redefine it: the op's name, schemas and codes stay the engine's, so a client meets the same op on every platform.
+
+- **Its own refusals.** The codes its `Admit`, `Authorize` and `Bind` return beyond the op's own and the implied ones are declared with `apikit.WithErrors`: the op's declaration lists them after the engine's, and strict mode holds the host's steps to them.
+- **What the caller gets.** `Mounting.Answer` is the op's answer for this caller, such as that answer with what the caller may not see left out. `AnswerWith` answers an op that answers once. `AnswerRunWith` answers a run: each of its events as it streams, and its page when it is read as one, each as a value of the same type. It applies before the run reaches the host's executor, so jobs, pages and streams are as they were. The engine's answers say what a host may leave out: a run's executed SQL (`sql`) is optional for that.
+
 **Directly**, by `anfra serve`:
 
 ```mermaid

@@ -2,6 +2,8 @@ package apikit_test
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -201,4 +203,31 @@ func TestRefs(t *testing.T) {
 	if err != nil || out.(greetOut).Text != "team of ann greets Zed" {
 		t.Errorf("untyped: got %v, %v", out, err)
 	}
+}
+
+// The codes a host's own steps return are declared with WithErrors, beside the
+// op's, and strict mode holds the host's steps to them.
+func TestMountWithErrors(t *testing.T) {
+	refusing := func(code apperr.AnyCode) apikit.Mounting[request, string, team, greetIn] {
+		var bound []string
+		m := mounting(&bound)
+		m.Authorize = func(context.Context, request, string, greetIn) (string, error) { return "", code }
+		return m
+	}
+	reg := newRegistry()
+	apikit.Mount(reg, library(), greetRef, refusing(undeclare), apikit.WithErrors(undeclare, notAllow))
+	o, _ := reg.Lookup("core.greet")
+	if got := o.Meta().Errors; !slices.Equal(got, []apperr.Code{notAllow.Code(), undeclare.Code()}) {
+		t.Errorf("declared %v: want the op's, then the host's, once each", got)
+	}
+	if _, err := o.Invoke(context.Background(), runtime(), request{user: "ann"}, []byte(`{"name":"Zed"}`)); !errors.Is(err, undeclare) {
+		t.Errorf("a declared host code: %v", err)
+	}
+
+	reg = newRegistry()
+	apikit.Mount(reg, library(), greetRef, refusing(undeclare))
+	o, _ = reg.Lookup("core.greet")
+	mustPanic(t, "does not declare", func() {
+		_, _ = o.Invoke(context.Background(), runtime(), request{user: "ann"}, []byte(`{"name":"Zed"}`))
+	})
 }

@@ -243,6 +243,12 @@ describe('coreApiBackend', () => {
     expect(err).toMatchObject({ code, scope, message });
   });
 
+  it('answers no executed SQL when the server leaves it out for the reader', async () => {
+    const { client } = api(asStream({ ...answered, sql: '' }));
+    const result = await coreApiBackend(client).submitQuery(request, signal);
+    expect(result.debug).not.toHaveProperty('executedSql');
+  });
+
   it("carries the request's id, for the server's log", async () => {
     const { client } = api(fail(500, { code: 'internal_server_error', scope: 'server', message: 'Broke.', request_id: 'req_9' }));
     const err = await coreApiBackend(client).submitQuery(request, signal).catch((e) => e);

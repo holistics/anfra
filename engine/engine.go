@@ -373,8 +373,21 @@ type (
 	// Deprecated: QueryExportInput is QueryExportRequestParams, its former name.
 	QueryExportInput = QueryExportRequestParams
 
+	// CallOrigin is where a call to core.query, core.query.export or
+	// core.show started, as its caller says it: their call_origin. A host may
+	// read it to decide how to authorize the call, never to change what runs.
+	CallOrigin = command.CallOrigin
+	// DataAppCall is a CallOrigin's Data App, and which of its queries or filter
+	// controls the call is for.
+	DataAppCall = command.DataAppCall
 	// ShowInput is core.show's input.
 	ShowInput = show.ShowInput
+	// QueryResult is core.query's page: what a host narrows when it reads the
+	// run as a page (apikit.AnswerRunWith).
+	QueryResult = querycmd.QueryResult
+	// QueryCompiled is core.query's compiled event, with the SQL that runs:
+	// what a host narrows when it streams the run (apikit.AnswerRunWith).
+	QueryCompiled = querycmd.QueryCompiled
 	// ShowResult is core.show's answer: what Dispatch gives as a show's Data.
 	ShowResult = anfranode.ShowResult
 	// ShowDataset is a dataset in ShowResult: what AppDeclarationReader reads a definition against.

@@ -18,7 +18,7 @@ import (
 // column's label, then has_more and how long each step took; the SQL, the AQL
 // and what each column is are for --yaml.
 type QueryResult struct {
-	SQL     string      `json:"sql" pretty:"-"`
+	SQL     string      `json:"sql,omitempty" pretty:"-" doc:"the SQL that ran. Absent when the server leaves it out for a caller who may not see it."`
 	AQL     string      `json:"aql,omitempty" pretty:"-" doc:"the final AQL (with the Query Input applied). Absent for a SQL query."`
 	Input   *QueryInput `json:"input,omitempty" pretty:"-" doc:"the query's input as it ran, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query."`
 	Columns []Column    `json:"columns" pretty:"-" doc:"one per field of result, in order"`

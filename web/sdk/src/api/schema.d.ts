@@ -896,7 +896,8 @@ export interface components {
             aql?: string;
             /** @description the query's input as it runs, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query. */
             input?: components["schemas"]["QueryInput"];
-            sql: string;
+            /** @description the SQL that ran. Absent when the server leaves it out for a caller who may not see it. */
+            sql?: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -1105,7 +1106,8 @@ export interface components {
             /** @description for a page of a pivot: its grid's size, and whether there are columns after this page's. Absent for any other query. */
             pivot?: components["schemas"]["PivotPage"];
             result: components["schemas"]["QueryRows"];
-            sql: string;
+            /** @description the SQL that ran. Absent when the server leaves it out for a caller who may not see it. */
+            sql?: string;
             /** @description the query's steps, and when each started. The steps are compiling_query (for AQL only), connecting_to_dw, executing_query, fetching_query_result, and retrying_query, which is a wait before the query is tried again. connecting_to_dw, executing_query, and fetching_query_result may have child steps. */
             timings: components["schemas"]["Timings"];
         };
