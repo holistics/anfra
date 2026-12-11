@@ -78,7 +78,13 @@ What does the block answer?
   and follows dark mode.
 - **Violet first.** A chart with one series draws it in violet (`chartTheme().cat[0]`), and several
   series take the palette in order from violet, because violet is what makes the page read as anfra.
-  A main chart in another color reads as another product.
+  A main chart in another color reads as another product. Take the colors from the example, which
+  copies anfra's chart palette; never pick new ones, or take them from another skill.
+- Up to 5 series can rely on color. From the 6th, name each series on the chart (an end label, a
+  data label, a marker), and past 10 group the rest as "Other" in `chartTheme().context`.
+- Touching segments (a stacked bar, a pie) get a 1px gap in the card color:
+  `itemStyle: { borderColor: <the --card color>, borderWidth: 1 }`, so two neighbor colors never
+  meet without an edge.
 - A selection dims the other marks rather than recoloring them. Red and green never mean good and
   bad in a chart, and status colors never color a series.
 - A period still filling is labeled "to date" (the example's `isPartial()`), or the trend ends at
