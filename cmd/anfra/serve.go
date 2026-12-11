@@ -22,6 +22,7 @@ import (
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/command"
 	cachecmd "github.com/holistics/anfra/internal/command/cache"
+	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/envflag"
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/exports"
@@ -35,6 +36,7 @@ import (
 	"github.com/holistics/anfra/shared/httpkit"
 	"github.com/holistics/anfra/shared/routine"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/holistics/anfra/shared/logkit"
@@ -52,7 +54,10 @@ type serveOptions struct {
 	// noApps leaves out the repo's Data Apps, at /apps/; noWatch, their live reload.
 	noApps  bool
 	noWatch bool
-	idle    time.Duration
+	// onlyGovernedQueries refuses SQL queries, and SQL passthrough functions
+	// written in a query: its callers' queries are governed.
+	onlyGovernedQueries bool
+	idle                time.Duration
 	// siteURL is ANFRA_SITE_URL: where callers reach the server, when not at
 	// the URL their requests name (behind a proxy). "" when unset.
 	siteURL string
@@ -76,6 +81,7 @@ func newServeCmd() *cobra.Command {
 			"`anfra status` says where. It has no authentication: keep it on a loopback address.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			opts.onlyGovernedQueries = onlyGovernedQueries(cmd.Flags())
 			return runServe(cmd.Context(), opts)
 		},
 	}
@@ -83,10 +89,24 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.noMCP, "no-mcp", false, "don't serve the operations as MCP tools")
 	cmd.Flags().BoolVar(&opts.noApps, "no-apps", false, "don't serve the repo's Data Apps")
 	cmd.Flags().BoolVar(&opts.noWatch, "no-watch", false, "serve the Data Apps without live reload, e.g. to host them for others")
+	cmd.Flags().BoolVar(&opts.onlyGovernedQueries, "only-governed-queries", false,
+		"run only governed queries: refuse SQL queries, and SQL passthrough functions (sql_text, agg_number, ...) "+
+			"written in a query. Those in the repo's models and datasets still run. Also "+envflag.OnlyGovernedQueries+"=1")
 	// For a server someone else started (serve_daemon.md); a foreground one never times out.
 	cmd.Flags().DurationVar(&opts.idle, "idle-timeout", 0, "stop after this long without a request; 0 never")
 	_ = cmd.Flags().MarkHidden("idle-timeout")
 	return cmd
+}
+
+// onlyGovernedQueries is --only-governed-queries when given, true or false, and
+// otherwise ANFRA_ONLY_GOVERNED_QUERIES: the flag wins, so a command line can
+// turn off what the environment turns on.
+func onlyGovernedQueries(flags *pflag.FlagSet) bool {
+	if flags.Changed("only-governed-queries") {
+		on, _ := flags.GetBool("only-governed-queries")
+		return on
+	}
+	return envflag.On(envflag.OnlyGovernedQueries)
 }
 
 func runServe(ctx context.Context, opts serveOptions) error {
@@ -134,6 +154,14 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		info := command.ServerInfo{URL: "http://" + ln.Addr().String(), InstanceID: newInstanceID(), Version: meta.Version}
 		cc := h.commandContext(command.Clients{Node: node.Client(), CanalQuery: canal.Client()})
 		cc.Server = &info
+		if opts.onlyGovernedQueries {
+			// No attributes, so a data rule that reads one grants nothing: the
+			// query is refused.
+			// TODO: let the operator give callers' attributes, such as a map of
+			// user ids to attributes with a trusted header naming the user, or a
+			// trusted header carrying the attributes.
+			cc.DataPerms = dataperm.Governed(nil)
+		}
 		defer h.exportFiles.Close() // the server's exports go with it
 
 		ctx, stop := context.WithCancel(ctx)
@@ -172,7 +200,8 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		if err := writeRuntime(h.repo, runtimeFile{
 			PID: os.Getpid(), URL: info.URL, RepoID: h.repo.ID, RepoDir: h.repo.Dir, InstanceID: info.InstanceID,
 			Version: info.Version, StartedAt: time.Now().UTC(),
-			Config: runtimeConfig{NodeURL: cfg.NodeURL, CanalQueryURL: cfg.CanalQueryURL, NoAppLogs: envflag.On(envflag.NoAppLogs)},
+			Config: runtimeConfig{NodeURL: cfg.NodeURL, CanalQueryURL: cfg.CanalQueryURL, NoAppLogs: envflag.On(envflag.NoAppLogs),
+				OnlyGovernedQueries: opts.onlyGovernedQueries},
 		}); err != nil {
 			return fmt.Errorf("record the server in %s: %w", runtimePath(h.repo), err)
 		}
@@ -187,8 +216,11 @@ func runServe(ctx context.Context, opts serveOptions) error {
 			_ = srv.Shutdown(shutdownCtx)
 		}()
 
-		h.cfg.Logger.Info("Serving", logkit.EventKey, eventServeListening, "url", info.URL)
+		h.cfg.Logger.Info("Serving", logkit.EventKey, eventServeListening, "url", info.URL, "only_governed_queries", opts.onlyGovernedQueries)
 		fmt.Printf("anfra serve listening on %s (Ctrl-C to stop)\n", info.URL)
+		if opts.onlyGovernedQueries {
+			fmt.Println("  Only governed queries: SQL queries, and SQL passthrough functions written in a query, are refused")
+		}
 		if apps != nil {
 			fmt.Printf("  Data Apps  %s/apps/\n", info.URL)
 		}

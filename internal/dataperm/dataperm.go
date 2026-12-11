@@ -31,9 +31,11 @@ type Attributes map[string]any
 //
 // A governed query reaches the data only through the semantic layer: SQL the
 // engine compiled from a dataset, with the rules in it. An ungoverned one may
-// also read it as written (raw SQL), which nothing can apply a rule to. The
-// names are the access path's, not the caller's: Governed with no attributes is
-// governed, with no rule filtering anything for this caller.
+// also read it as written (raw SQL: a SQL query, or a SQL passthrough function
+// written in an AQL query), which nothing can apply a rule to. The names are
+// the access path's, not the caller's: Governed with no attributes is
+// governed, and a rule that reads an attribute the caller lacks grants
+// nothing.
 //
 // Its fields are unexported, so a Set cannot be produced by a struct literal.
 // That is the point: "ungoverned" is an answer someone has to give
@@ -63,7 +65,8 @@ func Ungoverned() Set { return Set{decided: true} }
 
 // Governed states that the caller's queries reach the data only through the
 // semantic layer, with the repo's rules evaluated against attrs: raw SQL is
-// refused, even with no attributes.
+// refused, even with no attributes. A rule that reads an attribute attrs
+// lacks grants nothing.
 func Governed(attrs Attributes) Set {
 	return Set{decided: true, governed: true, attributes: attrs}
 }

@@ -431,6 +431,12 @@ type CompileOptions struct {
 	// Monday for relative dates, so anfra always sets it.
 	WeekStartDay  string `json:"weekStartDay,omitempty"`
 	UseV2Compiler bool   `json:"useV2Compiler"`
+	// AllowAdhocSqlPassthroughFunctions lets the query itself call a SQL
+	// passthrough function (sql_text, agg_number, ...); false refuses each call
+	// as an invalid query. Those inside the dataset's metrics and its models'
+	// fields run either way. anfra-node defaults it to true, so it is always
+	// sent, and false, the zero value, is the safe one.
+	AllowAdhocSqlPassthroughFunctions bool `json:"allowAdhocSqlPassthroughFunctions"`
 }
 
 type CompileToSQLResult struct {

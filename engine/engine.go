@@ -282,8 +282,10 @@ func ErrorCodes() []apperr.Code { return apperr.Codes(errcode.NS) }
 func Ungoverned() DataPerms { return dataperm.Ungoverned() }
 
 // Governed states that this caller's queries reach the data only through the
-// semantic layer, with the repo's rules evaluated against attrs: raw SQL is
-// refused, even with no attributes.
+// semantic layer, with the repo's rules evaluated against attrs: raw SQL (a SQL
+// query, or a SQL passthrough function written in an AQL query) is refused,
+// even with no attributes. A rule that reads an attribute attrs lacks grants
+// nothing.
 func Governed(attrs Attributes) DataPerms { return dataperm.Governed(attrs) }
 
 // OpenRepo resolves an AML repo directory to its identity and state layout. It

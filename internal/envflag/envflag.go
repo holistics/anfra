@@ -23,12 +23,15 @@ const (
 	AutoUpdate       = "ANFRA_AUTO_UPDATE"
 	HideErrorCauses  = "ANFRA_HIDE_ERROR_CAUSES"
 	NoAppLogs        = "ANFRA_NO_APP_LOGS"
+	// OnlyGovernedQueries is anfra serve's --only-governed-queries, when the
+	// flag isn't given.
+	OnlyGovernedQueries = "ANFRA_ONLY_GOVERNED_QUERIES"
 	// QueryCacheEnabled is query.cache.enabled for this process, whatever the
 	// repo sets: 0 turns the query cache off, 1 on. Unset leaves the repo's.
 	QueryCacheEnabled = "ANFRA_QUERY_CACHE_ENABLED"
 )
 
-var all = []string{LogStderr, SidecarStdout, NoUpdateNotifier, AutoUpdate, HideErrorCauses, NoAppLogs, QueryCacheEnabled}
+var all = []string{LogStderr, SidecarStdout, NoUpdateNotifier, AutoUpdate, HideErrorCauses, NoAppLogs, OnlyGovernedQueries, QueryCacheEnabled}
 
 // Validate refuses a switch set to anything but 1 or 0, naming it and the value
 // it has. Call it once, before anything reads a switch.

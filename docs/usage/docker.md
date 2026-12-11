@@ -24,7 +24,7 @@ docker run -p 7878:7878 -v "$PWD:/repo" ghcr.io/holistics/anfra serve --addr 0.0
 
 `--no-watch` turns off live reload, for hosting Data Apps whose files do not change. (While no Data App is open, live reload watches nothing anyway.)
 
-**Serving other people:** add `-e ANFRA_HIDE_ERROR_CAUSES=1`. By default anfra shows an error's cause to whoever made the request, which helps the person running it and can show others SQL, database errors and file paths ([designs/security.md](../designs/security.md)).
+**Serving other people:** add `-e ANFRA_HIDE_ERROR_CAUSES=1`. By default anfra shows an error's cause to whoever made the request, which helps the person running it and can show others SQL, database errors and file paths ([designs/security.md](../designs/security.md)). If they should query the repo's datasets but not its data sources directly, also add `-e ANFRA_ONLY_GOVERNED_QUERIES=1`: SQL queries are refused, and so are SQL passthrough functions written in a query.
 
 **Other commands** run the same way, in the mounted repo:
 

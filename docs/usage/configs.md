@@ -91,6 +91,7 @@ aql:
 | `--no-mcp` | Without the MCP endpoint (`/mcp`). |
 | `--no-apps` | Without the Data Apps (`/`, `/apps/…`). |
 | `--no-watch` | The Data Apps without live reload. |
+| `--only-governed-queries` | Only governed queries: queries through the repo's datasets. SQL queries are refused, and so is a SQL passthrough function (`sql_text`, `agg_number`, …) written in a query; those in the repo's models and datasets still run. `serve` knows nothing of its callers, so they have no user attributes: a query that a data rule reading one applies to is refused. For serving people who may query the datasets but not the data sources directly. The CLI in the repo then runs its commands itself rather than on the server, so its own SQL still runs. Also `ANFRA_ONLY_GOVERNED_QUERIES=1`; the flag wins over it. |
 
 ## Environment
 
@@ -171,6 +172,12 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, case-insensitive. Default: `info`, also for any other value. anfra-node inherits it. |
 | `ANFRA_LOG_STDERR` | `1`: also copy the log stream (anfra's records and the sidecars' stderr) to stderr; `0`: don't. Default: on for `anfra serve`; for any other command, only to `<ANFRA_HOME>/repos/<repo id>/logs/anfra.log`, which `anfra status` prints. On a command, it is for debugging: a program that reads a command's stderr as YAML leaves it off. |
 | `ANFRA_SIDECAR_STDOUT` | `1`: pass the sidecars' stdout through. Default: discarded. |
+
+### Serving others
+
+| Variable | Effect |
+|---|---|
+| `ANFRA_ONLY_GOVERNED_QUERIES` | `1`: `anfra serve` runs only governed queries, as `--only-governed-queries` does ([above](#anfra-serve)). The flag, given either way, wins over it. Default: off. |
 
 ### Errors
 

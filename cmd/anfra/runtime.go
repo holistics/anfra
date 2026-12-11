@@ -42,6 +42,10 @@ type runtimeConfig struct {
 	// NoAppLogs is ANFRA_NO_APP_LOGS: the server doesn't log its Data Apps'
 	// reports, which anfra logs says when it finds none.
 	NoAppLogs bool `json:"no_app_logs,omitempty"`
+	// OnlyGovernedQueries is --only-governed-queries: the server refuses SQL
+	// queries and SQL passthrough functions written in a query, so the CLI
+	// runs its commands itself rather than on it.
+	OnlyGovernedQueries bool `json:"only_governed_queries,omitempty"`
 }
 
 func runtimePath(r repo.Local) string { return filepath.Join(r.RuntimeDir(), "serve.json") }

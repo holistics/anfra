@@ -51,6 +51,12 @@ Unlike a CLI-only command, it is a core command: the same op, input and answer o
 
 The list is explicit, in `cmd/anfra` beside `invoke` (`cliLocal`), for the same reason `noNotifyCommands` is (`cmd/anfra/update.go`): where a command runs is the CLI's behaviour, not the command's.
 
+### Beside a server that runs only governed queries
+
+A server started with `--only-governed-queries` serves people who may reach the data only through its datasets, and refuses their SQL ([security.md](security.md#the-server-has-no-authentication)). The CLI's user owns the repo, and their own runs allow SQL. Forwarded, their `anfra query --lang sql` would be refused. So beside such a server, the CLI forwards nothing and runs every command itself, with its own sidecars, cold. The server records the flag in its runtime file (`only_governed_queries`), which is how the CLI knows.
+
+The console starts its own server for its user, so it starts it ungoverned (`--only-governed-queries=false`), whatever `ANFRA_ONLY_GOVERNED_QUERIES` says.
+
 ## Guidelines
 
 - **Decide first whether it is an op.** A command that acts on this machine or its user (the binary, the repo's files, the agents' config, credentials) is a Cobra command, CLI-only, and never served. Anything else is a core command, served on every door.

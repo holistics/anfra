@@ -19,6 +19,7 @@ import (
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/command/status"
 	"github.com/holistics/anfra/internal/dataperm"
+	"github.com/holistics/anfra/internal/envflag"
 	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/repo"
@@ -233,6 +234,41 @@ func TestInvokeForwardsAllButCLILocal(t *testing.T) {
 	}
 }
 
+// A server that runs only governed queries would refuse the repo's owner their
+// SQL, so the CLI runs every command itself.
+func TestInvokeRunsHereBesideAGovernedServer(t *testing.T) {
+	t.Setenv("ANFRA_HOME", t.TempDir())
+	h, r := handler(t)
+	var mu sync.Mutex
+	var ops []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.URL.Path, "/api/") {
+			mu.Lock()
+			ops = append(ops, strings.TrimPrefix(req.URL.Path, "/api/"))
+			mu.Unlock()
+		}
+		h.ServeHTTP(w, req)
+	}))
+	defer srv.Close()
+	f := runtimeFile{URL: srv.URL, RepoID: r.ID, RepoDir: r.Dir, InstanceID: "i-1", Version: meta.Version,
+		Config: runtimeConfig{OnlyGovernedQueries: true}}
+	if err := writeRuntime(r, f); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(r.Dir)
+
+	c, ok := app.Find("status")
+	if !ok {
+		t.Fatal("no command status")
+	}
+	if _, err := invoke(context.Background(), c, map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ops) != 0 {
+		t.Errorf("forwarded %v, want none", ops)
+	}
+}
+
 // captureStderr is what fn writes to os.Stderr.
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
@@ -333,6 +369,7 @@ func TestServeFlags(t *testing.T) {
 	}{
 		{nil, serveOptions{}},
 		{[]string{"--no-mcp", "--no-apps", "--no-watch"}, serveOptions{noMCP: true, noApps: true, noWatch: true}},
+		{[]string{"--only-governed-queries"}, serveOptions{onlyGovernedQueries: true}},
 	}
 	for _, c := range cases {
 		cmd := newServeCmd()
@@ -343,8 +380,35 @@ func TestServeFlags(t *testing.T) {
 		got.noMCP, _ = cmd.Flags().GetBool("no-mcp")
 		got.noApps, _ = cmd.Flags().GetBool("no-apps")
 		got.noWatch, _ = cmd.Flags().GetBool("no-watch")
+		got.onlyGovernedQueries = onlyGovernedQueries(cmd.Flags())
 		if got != c.want {
 			t.Errorf("%v: %+v, want %+v", c.args, got, c.want)
+		}
+	}
+}
+
+// --only-governed-queries, given true or false, wins over
+// ANFRA_ONLY_GOVERNED_QUERIES; without it, the variable decides.
+func TestOnlyGovernedQueries(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		args []string
+		want bool
+	}{
+		{"", nil, false},
+		{"1", nil, true},
+		{"0", nil, false},
+		{"", []string{"--only-governed-queries"}, true},
+		{"0", []string{"--only-governed-queries"}, true},
+		{"1", []string{"--only-governed-queries=false"}, false},
+	} {
+		t.Setenv(envflag.OnlyGovernedQueries, c.env)
+		cmd := newServeCmd()
+		if err := cmd.ParseFlags(c.args); err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
+		if got := onlyGovernedQueries(cmd.Flags()); got != c.want {
+			t.Errorf("%s=%q %v: %v, want %v", envflag.OnlyGovernedQueries, c.env, c.args, got, c.want)
 		}
 	}
 }

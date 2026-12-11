@@ -9,6 +9,8 @@ anfra is local-first: its default user runs it on their own machine, against the
 - **Loopback by default.** It listens on `127.0.0.1` (`defaultAddr` in `cmd/anfra/serve.go`). Choosing another address with `--addr` is the operator's decision; `serve` logs it and prints a warning when the address is not loopback.
 - **Errors show their causes, unless told not to.** By default the `anfra` binary disables error encapsulation (`cmd/anfra/main.go`), so a failure's cause reaches the client, its sidecars' included: on the user's own machine, the operator is the one who can fix it. An `anfra serve` that serves other people should hide them, with `ANFRA_HIDE_ERROR_CAUSES=1`: a cause can carry SQL, database errors, file paths and connection details. A platform embedding the engine keeps apperr's default, which hides causes, and may show them when its callers are its operators (see [errors.md](errors.md)). The setting applies wherever the error shows, a command run at the terminal included. Hidden or shown, every cause is in the log, a failed command's too.
 
+- **SQL runs, unless told not to.** Every caller's queries are ungoverned by default: SQL runs on the repo's data sources, as does a SQL passthrough function (`sql_text`, `agg_number`, …) written in an AQL query. An `anfra serve` that serves people who should reach the data only through its datasets runs with `--only-governed-queries` (or `ANFRA_ONLY_GOVERNED_QUERIES=1`): its callers are governed, so both are refused ([below](#the-engine-makes-no-access-decisions)). Passthrough functions in the repo's models and datasets still run: they are the repo's reviewed code, not a caller's.
+
 Exposing `serve` beyond loopback, or to people who should not see every dataset, is the operator's job: put it behind their own SSO proxy, or embed the engine in a platform that does access control.
 
 ## Web pages in the operator's own browser
@@ -55,7 +57,7 @@ Data source credentials live in the repo's `.anfra/data_sources.yml`, or in envi
 
 ## The engine makes no access decisions
 
-The engine has no principal, role, policy or tenant. A platform decides whether a caller may run a command, and passes the outcome as `DataPerms`: whether the caller's queries are governed (only through the semantic layer, the repo's rules applied) or ungoverned (raw SQL too). The engine refuses a call whose `DataPerms` nobody decided (`data_perms_missing`), and a governed caller's raw SQL (`data_perms_unenforceable`). `anfra serve` states `Ungoverned`: its one user owns the repo. See [engine.md](engine.md).
+The engine has no principal, role, policy or tenant. A platform decides whether a caller may run a command, and passes the outcome as `DataPerms`: whether the caller's queries are governed (only through the semantic layer, the repo's rules applied) or ungoverned (raw SQL too). The engine refuses a call whose `DataPerms` nobody decided (`data_perms_missing`), a governed caller's raw SQL (`data_perms_unenforceable`), and a SQL passthrough function written in a governed caller's query (an invalid query, as amql reports it): no rule can be applied to SQL the caller wrote. `anfra serve` states `Ungoverned`, since its one user owns the repo, unless it runs with `--only-governed-queries`, when it states `Governed` with no attributes, since it knows nothing of its callers: a data rule that reads an attribute grants nothing. See [engine.md](engine.md).
 
 ## Local state and processes
 

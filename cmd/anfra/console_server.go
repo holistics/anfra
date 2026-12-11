@@ -93,7 +93,9 @@ func (cs *consoleServer) ensure(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	cmd := exec.Command(exe, "serve", "--idle-timeout", consoleServerIdle.String()) //nolint:gosec // our own binary, fixed args
+	// The console's server is its own user's, who owns the repo: it runs their
+	// SQL, whatever ANFRA_ONLY_GOVERNED_QUERIES says.
+	cmd := exec.Command(exe, "serve", "--idle-timeout", consoleServerIdle.String(), "--only-governed-queries=false") //nolint:gosec // our own binary, fixed args, no shell; nosemgrep
 	cmd.Dir = cs.repoDir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil // it logs to the repo's log
 	detachProcess(cmd)

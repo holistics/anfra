@@ -166,6 +166,30 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		}
 	})
 
+	// A governed caller's query may call no SQL passthrough function of its own
+	// (its SQL is refused too: args_test.go); an ungoverned caller's may.
+	t.Run("query, governed, no SQL of its own", func(t *testing.T) {
+		governed := command.CommandContext{Clients: clients, TenantID: "local", Repo: valid, AllowLocalRepo: true, DataPerms: dataperm.Governed(nil)}
+		ungoverned := governed
+		ungoverned.DataPerms = dataperm.Ungoverned()
+		passthrough := q("products | select(products.id, upper_name: sql_text('UPPER', products.name))")
+
+		if _, err := Dispatch(ctx, ungoverned, Request{Command: "query", Args: passthrough}); err != nil {
+			t.Errorf("ungoverned, a passthrough function: %v, want it to run", err)
+		}
+		_, err := Dispatch(ctx, governed, Request{Command: "query", Args: passthrough})
+		if d, _ := apperr.DetailsOf(err, query.QueryInvalid); d.Valid || len(d.Diagnostics) == 0 || !strings.Contains(d.Diagnostics[0].Message, "sql_text") {
+			t.Errorf("governed, a passthrough function: got %v, want its diagnostic naming sql_text", err)
+		}
+		res, err := Dispatch(ctx, governed, Request{Command: "query.validate", Args: passthrough})
+		if err != nil || res.Status != StatusInvalid {
+			t.Errorf("governed, validating a passthrough function: %v, %v; want it invalid", res.Status, err)
+		}
+		if _, err := Dispatch(ctx, governed, Request{Command: "query", Args: q("products | select(products.id)")}); err != nil {
+			t.Errorf("governed, AQL: %v, want it to run", err)
+		}
+	})
+
 	// A shaped run answers what ran and what each column is, and only its page.
 	t.Run("query, shaped, its answer", func(t *testing.T) {
 		cc := command.CommandContext{Clients: clients, TenantID: "local", Repo: valid, AllowLocalRepo: true, DataPerms: dataperm.Ungoverned()}
