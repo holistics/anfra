@@ -101,7 +101,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Search the anfra, AML and AQL docs built into this anfra, and return the sections that best match */
+        /**
+         * Search the anfra, AML and AQL docs built into this anfra, and return the sections that best match
+         * @description Search the anfra, AML and AQL docs built into this anfra, and return the sections that best match, with their ids. Read a section's text with `anfra docs read <id>`.
+         *
+         *     Pass several queries in one call, each in quotes and the closest first: the name you expect, a paraphrase, and a related term, such as `anfra docs search "running total" "cumulative sum" "window function"`. A section that one query misses is often found by another.
+         *
+         *     To look up the name of an AQL function, an error code or an AML type, such as `running_total` or `ERR-104`, skip the search and run `anfra docs read <name>`.
+         */
         post: operations["core.docs.search"];
         delete?: never;
         options?: never;

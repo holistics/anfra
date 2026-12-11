@@ -49,8 +49,15 @@ var Outline = command.Define(command.Def[DocsOutlineInput, DocsOutlineResult]{
 
 // Search finds the sections that best match the queries.
 var Search = command.Define(command.Def[DocsSearchInput, DocsSearchResult]{
-	Name:       "docs.search",
-	Short:      "Search the anfra, AML and AQL docs built into this anfra, and return the sections that best match",
+	Name:  "docs.search",
+	Short: "Search the anfra, AML and AQL docs built into this anfra, and return the sections that best match",
+	Long: "Search the anfra, AML and AQL docs built into this anfra, and return the sections that best match, with their ids. " +
+		"Read a section's text with `anfra docs read <id>`.\n\n" +
+		"Pass several queries in one call, each in quotes and the closest first: the name you expect, a paraphrase, and a related term, " +
+		"such as `anfra docs search \"running total\" \"cumulative sum\" \"window function\"`. " +
+		"A section that one query misses is often found by another.\n\n" +
+		"To look up the name of an AQL function, an error code or an AML type, such as `running_total` or `ERR-104`, " +
+		"skip the search and run `anfra docs read <name>`.",
 	ReadOnly:   true,
 	Idempotent: true,
 	Errors:     []apperr.AnyCode{errcode.DocsUnavailable},
