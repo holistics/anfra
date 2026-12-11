@@ -223,14 +223,20 @@ func (o *registered[Call, Caller, In, Out]) checkedEmit(rt *Runtime, emit func(a
 var implied = []apperr.Code{apperr.InternalServerError, apperr.InvalidRequest.Code()}
 
 func (o *registered[Call, Caller, In, Out]) checkDeclared(rt *Runtime, err error) {
+	checkCodes(rt, o.decl.Name, o.Meta().Errors, err)
+}
+
+// checkCodes panics unless err's public code is one of codes, apikit's own, or
+// the host's implied ones: strict mode's check of what an op returns.
+func checkCodes(rt *Runtime, op string, codes []apperr.Code, err error) {
 	pub := apperr.From(err).Code.Public()
 	if slices.Contains(implied, pub) || slices.Contains(rt.Implied, pub) || pub == rt.timeoutCode() {
 		return
 	}
-	for _, c := range o.decl.Errors {
-		if c.Code().Public() == pub {
+	for _, c := range codes {
+		if c.Public() == pub {
 			return
 		}
 	}
-	panic(fmt.Sprintf("op %q returned %s, which it does not declare in Errors", o.decl.Name, pub))
+	panic(fmt.Sprintf("op %q returned %s, which it does not declare in Errors", op, pub))
 }

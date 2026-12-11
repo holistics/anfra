@@ -199,7 +199,8 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
         },
         debug: {
           ...(data.aql ? { executedAql: data.aql } : {}),
-          executedSql: data.sql,
+          // Absent when the server leaves it out for this reader.
+          ...(data.sql ? { executedSql: data.sql } : {}),
           fromCache: cache?.hit ?? false,
           timings: {
             steps: data.timings.steps.map((s) => ({ step: s.step, startMs: s.start_ms })),

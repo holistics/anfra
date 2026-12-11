@@ -35,7 +35,7 @@ type QueryEvent interface{ queryEvent() }
 // QueryCompiled is the SQL the query runs, as soon as it is known.
 type QueryCompiled struct {
 	Type  string      `json:"type" enum:"compiled"`
-	SQL   string      `json:"sql"`
+	SQL   string      `json:"sql,omitempty" doc:"the SQL that ran. Absent when the server leaves it out for a caller who may not see it."`
 	AQL   string      `json:"aql,omitempty" doc:"the final AQL (with the Query Input applied). Absent for a SQL query."`
 	Input *QueryInput `json:"input,omitempty" doc:"the query's input as it runs, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query."`
 }
