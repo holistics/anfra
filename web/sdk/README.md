@@ -60,9 +60,9 @@ query's timezone. A number from a result row, a string with every digit, goes th
 `aql.number(digits)`; a plain hole would quote it as text. `aql.join(fragments, ', ')` joins
 fragments. The entry points turn fragments and handles into the strings `app.toJSON()` shows, and
 still take plain strings. `Anfra.createApp({ strict: true })` refuses them: a plain-string `aql` or
-`field`, a string `dataset`, or a fragment `aql.join` built with a plain-string separator, throws,
-so every AQL token and dataset name a query runs with is in a tagged literal or a handle. A
-template with modeling needs it. `aql.raw(text)` is the unchecked escape hatch, which such a
+`field`, a string `dataset`, or a fragment `aql.join` built with a plain-string separator other
+than `", "` (the default), `" and "` and `" or "`, throws, so every AQL token and dataset name a
+query runs with is in a tagged literal or a handle. A template with modeling needs it. `aql.raw(text)` is the unchecked escape hatch, which such a
 template can't use.
 
 The tag reads the template's raw text, so a backslash reaches AQL as written: `` \` `` and `\${` keep

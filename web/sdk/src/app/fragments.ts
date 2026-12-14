@@ -25,7 +25,7 @@ export class AqlFragment {
     return this.#text;
   }
 
-  /** @internal Whether `aql.join` was given a plain-string separator in it, which a strict app refuses. */
+  /** @internal Whether `aql.join` was given a plain-string separator outside `JOIN_SEPARATORS` in it, which a strict app refuses. */
   get stringJoined (): boolean {
     return this.#stringJoined;
   }
@@ -94,6 +94,9 @@ function stampOf (value: AqlDate, call: string): Stamp {
   return { day: `${year}-${month}-${day}`, ...(hour === undefined ? {} : { time: `${hour}:${minute}:${second}` }) };
 }
 
+/** The plain-string separators a strict app takes in `aql.join`: they hold no name a template maps. */
+const JOIN_SEPARATORS: readonly string[] = [', ', ' and ', ' or '];
+
 const stringJoined = (holes: readonly unknown[]): boolean => holes.some(
   (hole) => hole instanceof AqlFragment && hole.stringJoined,
 );
@@ -157,7 +160,7 @@ export interface AqlTag {
   dateRange (start: AqlDate, end: AqlDate): AqlFragment;
   /** A number as a result row holds it, a string with every digit, as an AQL number literal. */
   number (digits: string): AqlFragment;
-  /** The fragments, or values, joined by `separator` (`, ` when left out); a strict app takes only a fragment separator. */
+  /** The fragments, or values, joined by `separator` (`, ` when left out); a strict app takes a fragment, `, `, ` and ` or ` or `. */
   join (items: readonly AqlHole[], separator?: string | AqlFragment): AqlFragment;
   /** `text` as AQL, unchecked. An escape hatch: a template with modeling can't use it. */
   raw (text: string): AqlFragment;
@@ -201,7 +204,7 @@ export const aql: AqlTag = Object.freeze(Object.assign(tag, {
     }
     return new AqlFragment(
       items.map((item, i) => holeText(item, `aql.join item ${i + 1}`)).join(between),
-      typeof separator === 'string' || stringJoined([...items, separator]),
+      (typeof separator === 'string' && !JOIN_SEPARATORS.includes(separator)) || stringJoined([...items, separator]),
     );
   },
   raw: (text: string) => {
@@ -237,8 +240,9 @@ export function aqlText<T> (value: AqlFragment | T, strict: boolean, given: Give
   if (value instanceof AqlFragment) {
     if (strict && value.stringJoined) {
       throw new ValidationError(
-        `${given.call} was given \`${given.key}\` built with aql.join and a plain-string separator, but the app is strict. `
-        + 'Write the separator as an Anfra.aql literal: aql.join(items, Anfra.aql` and `).',
+        `${given.call} was given \`${given.key}\` built with aql.join and a plain-string separator other than `
+        + '", ", " and " or " or ", but the app is strict. Use one of those, or write the separator as an '
+        + 'Anfra.aql literal.',
         given.entity,
       );
     }
