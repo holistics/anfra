@@ -56,21 +56,21 @@ type Fetcher interface {
 	Fetch(ctx context.Context, ref Ref) (Template, error)
 }
 
-// DefaultIndexURL is where the templates index is published.
-const DefaultIndexURL = "https://anfra.ai/templates/index.json"
-
-// IndexFetcher fetches templates as the index lists them: a release is a
-// tarball whose SHA-256 the index gives, and a commit is its repo's archive
-// on GitHub. It calls no GitHub API.
+// IndexFetcher fetches templates as their repo's index.json lists them: a
+// release is a tarball whose SHA-256 the index gives, and a commit is its
+// repo's archive on GitHub. The index is read from the repo, public, on
+// GitHub: at its default branch, or at the commit fetched. It calls no GitHub
+// API.
 type IndexFetcher struct {
-	// IndexURL is the index's: DefaultIndexURL when empty.
-	IndexURL string
-	// CacheDir is where the index is kept between fetches: it is fetched at
+	// CacheDir is where each index is kept between fetches: it is fetched at
 	// most once a day, and when that fails the cached copy is used without
 	// complaint. Empty: the index is fetched each time.
 	CacheDir string
-	// Off turns fetching the index off: only the cached copy is read.
+	// Off turns fetching indexes off: only the cached copies are read.
 	Off bool
+	// RawURL is where repos' files are fetched from:
+	// https://raw.githubusercontent.com when empty.
+	RawURL string
 	// GitHubURL is where repo archives are fetched from:
 	// https://codeload.github.com when empty.
 	GitHubURL string
@@ -80,30 +80,31 @@ type IndexFetcher struct {
 	Now func() time.Time
 }
 
-// indexCacheFile is the index's copy in CacheDir.
-const indexCacheFile = "templates-index.json"
-
-// Fetch gets ref's files and the fields the index describes. A release's
-// tarball must match the index's checksum. A commit's files come from its
-// repo's archive, with the fields of the template's latest release when the
-// index lists it.
+// Fetch gets ref's files and the fields its repo's index describes. A
+// release's tarball must match the index's checksum. A commit's files come
+// from its repo's archive, with the fields of the index at that commit.
 func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
-	idx, err := f.index(ctx)
-	if err != nil && ref.Commit == "" {
+	owner, rest, _ := strings.Cut(ref.ID, "/")
+	repo, _, _ := strings.Cut(rest, "/")
+	repoID := owner + "/" + repo
+	at := repoID
+	if ref.Commit != "" {
+		at += "#" + ref.Commit
+	}
+	idx, err := f.index(ctx, repoID, cmp.Or(ref.Commit, "HEAD"), at)
+	if err != nil {
 		return Template{}, err
 	}
 	entry, listed := idx.Templates[ref.ID]
+	if !listed {
+		return Template{}, fmt.Errorf("the index.json of %s lists no template %s", at, ref.ID)
+	}
 	t := Template{ID: ref.ID, Fields: entry.Fields}
 
 	var url, sum string
 	if ref.Commit != "" {
-		owner, rest, _ := strings.Cut(ref.ID, "/")
-		repo, _, _ := strings.Cut(rest, "/")
 		url = strings.TrimSuffix(cmp.Or(f.GitHubURL, "https://codeload.github.com"), "/") + "/" + owner + "/" + repo + "/tar.gz/" + ref.Commit
 	} else {
-		if !listed {
-			return Template{}, fmt.Errorf("the templates index lists no template %s", ref.ID)
-		}
 		t.Version = cmp.Or(ref.Version, entry.Latest)
 		var rel *Release
 		for i := range entry.Releases {
@@ -112,7 +113,7 @@ func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
 			}
 		}
 		if rel == nil {
-			return Template{}, fmt.Errorf("the templates index lists no version %s of %s", t.Version, ref.ID)
+			return Template{}, fmt.Errorf("the index.json of %s lists no version %s of %s", at, t.Version, ref.ID)
 		}
 		url, sum, t.Commit = rel.Tarball, rel.SHA256, rel.Commit
 	}
@@ -124,7 +125,7 @@ func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
 	if sum != "" {
 		got := sha256.Sum256(body)
 		if hex.EncodeToString(got[:]) != sum {
-			return Template{}, fmt.Errorf("%s doesn't match the checksum the templates index gives for %s@%s, so it wasn't used", url, ref.ID, t.Version)
+			return Template{}, fmt.Errorf("the tarball %s doesn't match the checksum the index.json of %s gives for %s@%s, so it wasn't used", url, at, ref.ID, t.Version)
 		}
 	}
 	commit, files, err := untar(body, templatePath(ref.ID))
@@ -150,45 +151,56 @@ func templatePath(id string) string {
 	return parts[2]
 }
 
-// index is the templates index: the cached copy when it's under a day old,
-// else a fresh one, else, when that fails, the cached copy however old.
-func (f *IndexFetcher) index(ctx context.Context) (Index, error) {
+// index is the index.json of repo, owner/repo, at gitRef, which at names
+// as the user wrote it: the cached copy when it's under a day old, else a
+// fresh one, else, when that fails, the cached copy however old. Each repo
+// and ref has its own cached copy.
+func (f *IndexFetcher) index(ctx context.Context, repo, gitRef, at string) (Index, error) {
+	url := strings.TrimSuffix(cmp.Or(f.RawURL, "https://raw.githubusercontent.com"), "/") + "/" + repo + "/" + gitRef + "/index.json"
+	var cache string
 	var cached []byte
 	fresh := false
 	if f.CacheDir != "" {
-		p := filepath.Join(f.CacheDir, indexCacheFile)
-		if info, err := os.Stat(p); err == nil {
+		key := sha256.Sum256([]byte(repo + "/" + gitRef))
+		cache = filepath.Join(f.CacheDir, "templates-index", hex.EncodeToString(key[:8])+".json")
+		if info, err := os.Stat(cache); err == nil {
 			now := time.Now
 			if f.Now != nil {
 				now = f.Now
 			}
 			fresh = now().Sub(info.ModTime()) < 24*time.Hour
-			cached, _ = os.ReadFile(p) //nolint:gosec // G304: the cache's own file
+			cached, _ = os.ReadFile(cache) //nolint:gosec // G304: the cache's own file
 		}
 	}
 	body := cached
 	if !fresh && !f.Off {
-		got, err := f.get(ctx, cmp.Or(f.IndexURL, DefaultIndexURL))
+		got, err := f.get(ctx, url)
 		switch {
 		case err == nil:
 			body = got
-			if f.CacheDir != "" {
-				_ = os.MkdirAll(f.CacheDir, 0o755)                                      //nolint:gosec // G301: a cache folder
-				_ = os.WriteFile(filepath.Join(f.CacheDir, indexCacheFile), got, 0o644) //nolint:gosec // G306: a public index
+			if cache != "" {
+				_ = os.MkdirAll(filepath.Dir(cache), 0o755) //nolint:gosec // G301: a cache folder
+				_ = os.WriteFile(cache, got, 0o644)         //nolint:gosec // G306: a public index
 			}
+		case cached == nil && errors.Is(err, errNotFound):
+			return Index{}, fmt.Errorf("there is no index.json in %s: a templates repo must be public on GitHub, with the index.json `anfra template index` writes committed at its root", at)
 		case cached == nil:
-			return Index{}, fmt.Errorf("fetch the templates index: %w", err)
+			return Index{}, fmt.Errorf("fetch the index.json of %s: %w", at, err)
 		}
 	}
 	if body == nil {
-		return Index{}, errors.New("fetching the templates index is turned off, and there is no copy of it")
+		return Index{}, fmt.Errorf("fetching templates indexes is turned off, and there is no copy of the index.json of %s", at)
 	}
 	var idx Index
 	if err := jsonkit.Unmarshal(body, &idx); err != nil {
-		return Index{}, fmt.Errorf("read the templates index: %w", err)
+		return Index{}, fmt.Errorf("read the index.json of %s: %w", at, err)
 	}
 	return idx, nil
 }
+
+// errNotFound is a GET answered 404: on GitHub, a missing file, or a repo
+// that is missing or private.
+var errNotFound = errors.New("not found")
 
 func (f *IndexFetcher) get(ctx context.Context, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -204,6 +216,9 @@ func (f *IndexFetcher) get(ctx context.Context, url string) ([]byte, error) {
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("GET %s: %w", url, errNotFound)
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s", url, res.Status)
 	}

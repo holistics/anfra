@@ -75,13 +75,14 @@ func templateRepo(t *testing.T) string {
 }
 
 // templateRepoServing is a copy of the repo at from, the test's working
-// directory, with each template of served, its files by path, in the index.
+// directory, with each template of served, its files by path, in its repo's
+// index.
 func templateRepoServing(t *testing.T, from string, served map[string]map[string][]byte) string {
 	t.Helper()
 	anfranodetest.Start(t)
 	t.Setenv("ANFRA_HOME", t.TempDir())
 	t.Setenv("ANFRA_SIDECAR_SKIP_VERSION_CHECK", "1")
-	t.Setenv("ANFRA_TEMPLATES_INDEX_URL", serveTemplates(t, served))
+	serveTemplates(t, served)
 	dir := t.TempDir()
 	if from != "" {
 		if err := os.CopyFS(dir, os.DirFS(from)); err != nil {
@@ -110,35 +111,28 @@ func fixtureFiles(t *testing.T) map[string][]byte {
 	return files
 }
 
-// serveTemplates serves an index of the templates, each with its 1.2.0
-// release of the files given, and is the index's URL.
-func serveTemplates(t *testing.T, served map[string]map[string][]byte) string {
+// serveTemplates stands in for GitHub, for the CLI's fetcher: each repo of
+// the templates serves an index.json at HEAD, listing each of its templates
+// with its 1.2.0 release of the files given.
+func serveTemplates(t *testing.T, served map[string]map[string][]byte) {
 	t.Helper()
-	tarballs := map[string][]byte{}
-	entries := map[string]any{}
+	files := map[string][]byte{}
+	indexes := map[string]map[string]any{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/index.json" {
-			index, err := jsonkit.Marshal(map[string]any{"templates": entries})
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			_, _ = w.Write(index)
-			return
-		}
-		tarball, ok := tarballs[strings.TrimPrefix(r.URL.Path, "/")]
+		body, ok := files[r.URL.Path]
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = w.Write(tarball)
+		_, _ = w.Write(body)
 	}))
 	t.Cleanup(srv.Close)
 	for _, id := range slices.Sorted(maps.Keys(served)) {
+		parts := strings.SplitN(id, "/", 3)
+		repo, folder := parts[0]+"/"+parts[1], parts[2]
 		var b bytes.Buffer
 		gz := gzip.NewWriter(&b)
 		tw := tar.NewWriter(gz)
-		_, folder, _ := strings.Cut(strings.TrimPrefix(id, "acme/"), "/")
 		for _, p := range slices.Sorted(maps.Keys(served[id])) {
 			content := served[id][p]
 			if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "anfra-templates-1.2.0/" + folder + "/" + p, Mode: 0o644, Size: int64(len(content))}); err != nil {
@@ -154,18 +148,29 @@ func serveTemplates(t *testing.T, served map[string]map[string][]byte) string {
 		if err := gz.Close(); err != nil {
 			t.Fatal(err)
 		}
-		name := folder + "-1.2.0.tar.gz"
-		tarballs[name] = b.Bytes()
+		tarball := "/" + repo + "/HEAD/releases/" + folder + "-1.2.0.tar.gz"
+		files[tarball] = b.Bytes()
 		sum := sha256.Sum256(b.Bytes())
-		entries[id] = map[string]any{
+		if indexes[repo] == nil {
+			indexes[repo] = map[string]any{}
+		}
+		indexes[repo][id] = map[string]any{
 			"latest": "1.2.0",
 			"releases": []map[string]string{{
-				"version": "1.2.0", "commit": "3f2a9c1", "tarball": srv.URL + "/" + name, "sha256": hex.EncodeToString(sum[:]),
+				"version": "1.2.0", "commit": "3f2a9c1", "tarball": srv.URL + tarball, "sha256": hex.EncodeToString(sum[:]),
 			}},
 			"fields": templateFields,
 		}
 	}
-	return srv.URL + "/index.json"
+	for repo, entries := range indexes {
+		index, err := jsonkit.Marshal(map[string]any{"templates": entries})
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["/"+repo+"/HEAD/index.json"] = index
+	}
+	templateRawURL = srv.URL
+	t.Cleanup(func() { templateRawURL = "" })
 }
 
 // anfra runs the CLI with args, and is its stdout, its stderr and its exit
@@ -254,6 +259,32 @@ func TestTemplateAddInstallsOnlyTheAppsPicked(t *testing.T) {
 	}
 	if _, ok := in.Mapping.Fields["ecommerce_returns.amount"]; ok {
 		t.Errorf("recorded refunds.html's field ecommerce_returns.amount: %v", in.Mapping.Fields)
+	}
+}
+
+func TestTemplateAddReadsEachTemplatesOwnRepoIndex(t *testing.T) {
+	const otherID = "globex/shop-templates/ecommerce"
+	dir := templateRepoServing(t, "testdata/templates/repo", map[string]map[string][]byte{templateID: fixtureFiles(t), otherID: fixtureFiles(t)})
+	for _, id := range []string{templateID, otherID} {
+		if _, stderr, code := anfra(t, append([]string{"template", "add", id}, mappingFlags...)...); code != 0 {
+			t.Fatalf("add %s failed: %s", id, stderr)
+		}
+	}
+	installs := readRecord(t, dir).Installs
+	if installs["apps/"+templateID].Template != templateID || installs["apps/"+otherID].Template != otherID {
+		t.Errorf("installs %v", slices.Sorted(maps.Keys(installs)))
+	}
+
+	for ref, names := range map[string][]string{
+		"globex/anfra-templates/ecommerce": {"no index.json in globex/anfra-templates", "public", "anfra template index"},
+		templateID + "#wip":                {"no index.json in acme/anfra-templates#wip", "anfra template index"},
+	} {
+		_, stderr, code := anfra(t, append([]string{"template", "add", ref, "--into", "apps/elsewhere"}, mappingFlags...)...)
+		for _, name := range names {
+			if code == 0 || !strings.Contains(stderr, name) {
+				t.Errorf("add %s = %d, %s; want an error saying %q", ref, code, stderr, name)
+			}
+		}
 	}
 }
 
