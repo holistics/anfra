@@ -66,17 +66,18 @@ func tarball(t *testing.T, commit string, files map[string]string) []byte {
 	return b.Bytes()
 }
 
-// server is a templates index and the tarballs it lists, and GitHub's
-// archives, counting the requests for the index.
+// server stands in for GitHub: each repo's index.json at HEAD and at main,
+// the tarballs the indexes list, and the repos' archives. It counts the
+// requests for each index.
 type server struct {
 	*httptest.Server
-	indexHits int
+	indexHits map[string]int
 	tarball   []byte
 	sha256    string
 }
 
 func newServer(t *testing.T) *server {
-	s := &server{tarball: tarball(t, "3f2a9c1e", map[string]string{
+	s := &server{indexHits: map[string]int{}, tarball: tarball(t, "3f2a9c1e", map[string]string{
 		"featured.json":                "[]",
 		"ecommerce/manifest.json":      "{}",
 		"ecommerce/apps/overview.html": "<!doctype html>",
@@ -87,8 +88,8 @@ func newServer(t *testing.T) *server {
 	s.sha256 = hex.EncodeToString(sum[:])
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/index.json":
-			s.indexHits++
+		case "/acme/anfra-templates/HEAD/index.json", "/acme/anfra-templates/main/index.json":
+			s.indexHits[r.URL.Path]++
 			fmt.Fprintf(w, `{"templates": {"acme/anfra-templates/ecommerce": {
 				"latest": "1.2.0",
 				"releases": [
@@ -97,7 +98,14 @@ func newServer(t *testing.T) *server {
 				],
 				"fields": {"revenue": {"kind": "metric", "type": "number", "datasets": ["ecommerce"]}}
 			}}}`, s.URL+"/release.tar.gz", s.sha256)
-		case "/release.tar.gz", "/acme/anfra-templates/tar.gz/main":
+		case "/globex/cohorts/HEAD/index.json":
+			s.indexHits[r.URL.Path]++
+			fmt.Fprintf(w, `{"templates": {"globex/cohorts/cohorts": {
+				"latest": "0.3.0",
+				"releases": [{"version": "0.3.0", "commit": "c0h0rt5", "tarball": %q, "sha256": "%s"}],
+				"fields": {"retention": {"kind": "metric", "type": "number", "datasets": ["cohorts"]}}
+			}}}`, s.URL+"/release.tar.gz", s.sha256)
+		case "/release.tar.gz", "/acme/anfra-templates/tar.gz/main", "/acme/anfra-templates/tar.gz/wip":
 			_, _ = w.Write(s.tarball)
 		default:
 			http.NotFound(w, r)
@@ -108,7 +116,34 @@ func newServer(t *testing.T) *server {
 }
 
 func (s *server) fetcher(t *testing.T, cache string) *templates.IndexFetcher {
-	return &templates.IndexFetcher{IndexURL: s.URL + "/index.json", CacheDir: cache, GitHubURL: s.URL}
+	return &templates.IndexFetcher{RawURL: s.URL, CacheDir: cache, GitHubURL: s.URL}
+}
+
+func TestFetchReadsTheTemplateReposOwnIndex(t *testing.T) {
+	s := newServer(t)
+	f := s.fetcher(t, t.TempDir())
+	ecommerce, err := f.Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cohorts, err := f.Fetch(context.Background(), templates.Ref{ID: "globex/cohorts/cohorts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ecommerce.Version != "1.2.0" || cohorts.Version != "0.3.0" || cohorts.Commit != "c0h0rt5" || cohorts.Fields["retention"].Kind != templates.Metric {
+		t.Errorf("fetched ecommerce@%s and cohorts@%s (%s) %+v", ecommerce.Version, cohorts.Version, cohorts.Commit, cohorts.Fields)
+	}
+	if _, err := f.Fetch(context.Background(), templates.Ref{ID: "globex/cohorts/ecommerce"}); err == nil {
+		t.Error("fetched from globex/cohorts a template only acme/anfra-templates' index lists")
+	}
+}
+
+func TestFetchNamesTheRepoWithNoIndex(t *testing.T) {
+	s := newServer(t)
+	_, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/private/ecommerce"})
+	if err == nil || !strings.Contains(err.Error(), "acme/private") || !strings.Contains(err.Error(), "public") || !strings.Contains(err.Error(), "anfra template index") {
+		t.Errorf("Fetch() = %v, want an error naming acme/private, that it must be public and hold an index", err)
+	}
 }
 
 func TestFetchGetsTheLatestReleaseFromTheIndex(t *testing.T) {
@@ -149,6 +184,7 @@ func TestFetchRefusesATarballThatFailsItsChecksum(t *testing.T) {
 }
 
 func TestFetchReusesTheIndexWithinADay(t *testing.T) {
+	const head = "/acme/anfra-templates/HEAD/index.json"
 	s := newServer(t)
 	cache := t.TempDir()
 	ref := templates.Ref{ID: "acme/anfra-templates/ecommerce"}
@@ -157,8 +193,8 @@ func TestFetchReusesTheIndexWithinADay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s.indexHits != 1 {
-		t.Errorf("the index was fetched %d times in a day", s.indexHits)
+	if s.indexHits[head] != 1 {
+		t.Errorf("the index was fetched %d times in a day", s.indexHits[head])
 	}
 
 	tomorrow := s.fetcher(t, cache)
@@ -166,28 +202,51 @@ func TestFetchReusesTheIndexWithinADay(t *testing.T) {
 	if _, err := tomorrow.Fetch(context.Background(), ref); err != nil {
 		t.Fatal(err)
 	}
-	if s.indexHits != 2 {
-		t.Errorf("a day-old index was reused: fetched %d times", s.indexHits)
+	if s.indexHits[head] != 2 {
+		t.Errorf("a day-old index was reused: fetched %d times", s.indexHits[head])
 	}
 
 	down := httptest.NewServer(http.NotFoundHandler())
 	down.Close()
-	offline := &templates.IndexFetcher{IndexURL: down.URL + "/index.json", CacheDir: cache, GitHubURL: s.URL,
+	offline := &templates.IndexFetcher{RawURL: down.URL, CacheDir: cache, GitHubURL: s.URL,
 		Now: func() time.Time { return time.Now().Add(72 * time.Hour) }}
 	if _, err := offline.Fetch(context.Background(), ref); err != nil {
 		t.Errorf("offline with a stale index: %v", err)
 	}
-	off := &templates.IndexFetcher{IndexURL: s.URL + "/index.json", CacheDir: cache, Off: true,
+	off := &templates.IndexFetcher{RawURL: s.URL, CacheDir: cache, Off: true,
 		Now: func() time.Time { return time.Now().Add(72 * time.Hour) }}
-	if _, err := off.Fetch(context.Background(), ref); err != nil || s.indexHits != 2 {
-		t.Errorf("turned off, the index was fetched (%d) or the cache unused: %v", s.indexHits, err)
+	if _, err := off.Fetch(context.Background(), ref); err != nil || s.indexHits[head] != 2 {
+		t.Errorf("turned off, the index was fetched (%d) or the cache unused: %v", s.indexHits[head], err)
 	}
-	if _, err := (&templates.IndexFetcher{IndexURL: s.URL + "/index.json", CacheDir: t.TempDir(), Off: true}).Fetch(context.Background(), ref); err == nil {
+	if _, err := (&templates.IndexFetcher{RawURL: s.URL, CacheDir: t.TempDir(), Off: true}).Fetch(context.Background(), ref); err == nil {
 		t.Error("turned off with no cached index, Fetch found the template")
 	}
 }
 
-func TestFetchByRefGetsThatCommitFromGitHub(t *testing.T) {
+func TestFetchCachesEachReposIndexApart(t *testing.T) {
+	s := newServer(t)
+	cache := t.TempDir()
+	refs := []templates.Ref{{ID: "acme/anfra-templates/ecommerce"}, {ID: "globex/cohorts/cohorts"}, {ID: "acme/anfra-templates/ecommerce", Commit: "main"}}
+	for _, ref := range refs {
+		if _, err := s.fetcher(t, cache).Fetch(context.Background(), ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	off := s.fetcher(t, cache)
+	off.Off = true
+	for _, ref := range refs {
+		if _, err := off.Fetch(context.Background(), ref); err != nil {
+			t.Errorf("turned off, %+v isn't read from its own cached index: %v", ref, err)
+		}
+	}
+	for p, hits := range s.indexHits {
+		if hits != 1 {
+			t.Errorf("%s was fetched %d times", p, hits)
+		}
+	}
+}
+
+func TestFetchByRefReadsTheIndexAtThatRef(t *testing.T) {
 	s := newServer(t)
 	tpl, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce", Commit: "main"})
 	if err != nil {
@@ -195,5 +254,13 @@ func TestFetchByRefGetsThatCommitFromGitHub(t *testing.T) {
 	}
 	if tpl.Version != "" || tpl.Commit != "3f2a9c1e" || len(tpl.Files) != 3 || tpl.Fields["revenue"].Kind != templates.Metric {
 		t.Errorf("fetched %+v", tpl)
+	}
+	if s.indexHits["/acme/anfra-templates/main/index.json"] != 1 || s.indexHits["/acme/anfra-templates/HEAD/index.json"] != 0 {
+		t.Errorf("read the indexes %v, want main's alone", s.indexHits)
+	}
+
+	_, err = s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce", Commit: "wip"})
+	if err == nil || !strings.Contains(err.Error(), "acme/anfra-templates#wip") || !strings.Contains(err.Error(), "anfra template index") {
+		t.Errorf("Fetch(#wip) = %v, want an error naming acme/anfra-templates#wip and anfra template index", err)
 	}
 }

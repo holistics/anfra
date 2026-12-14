@@ -39,9 +39,11 @@ func newTemplateIndexCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "index <repo>",
 		Short:   "Build index.json for a templates repo, with a tarball per release",
-		Example: "  anfra template index . --out site/templates",
-		Long: "Build index.json for a templates repo: the index every gallery, the CLI and cloud read. <repo> is the\n" +
-			"repo's checkout, with its tags.\n\n" +
+		Example: "  anfra template index .",
+		Long: "Build index.json for a templates repo: the index `anfra template add` reads from the repo, as galleries\n" +
+			"and cloud do. <repo> is the repo's checkout, with its tags. Commit index.json and its releases/\n" +
+			"folder at the repo's root, and keep the repo public on GitHub: add reads index.json there, at the\n" +
+			"default branch, or at the ref a <template>#<ref> names.\n\n" +
 			"Each template is released by a tag <folder>@<version>, such as ecommerce-overview@1.2.0, and a\n" +
 			"template no tag releases is left out. For each release it writes the template's tarball under\n" +
 			"--out's releases/ folder, as GitHub's archive of the tag would hold it, and lists its URL under\n" +
@@ -59,6 +61,11 @@ func newTemplateIndexCmd() *cobra.Command {
 			}
 			if id == "" {
 				if id, err = repoID(repo); err != nil {
+					return err
+				}
+			}
+			if baseURL == "" {
+				if baseURL, err = githubBaseURL(repo, id, out); err != nil {
 					return err
 				}
 			}
@@ -82,11 +89,25 @@ func newTemplateIndexCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&out, "out", ".", "the folder to write index.json and the releases' tarballs into")
-	cmd.Flags().StringVar(&baseURL, "base-url", "https://anfra.ai/templates", "the URL --out is published at, which the tarballs' URLs start with")
+	cmd.Flags().StringVar(&baseURL, "base-url", "", "the URL --out is published at, which the tarballs' URLs start with (default: --out's folder in the repo on GitHub, under https://raw.githubusercontent.com/<id>/HEAD)")
 	cmd.Flags().StringVar(&id, "id", "", "the repo as template IDs start, owner/repo (default: its origin remote's, on GitHub)")
 	markPrettyOutput(cmd)
 	resultIs[templateIndexResult](cmd)
 	return cmd
+}
+
+// githubBaseURL is the URL GitHub serves out at once it is committed in
+// repo, whose ID is id.
+func githubBaseURL(repo, id, out string) (string, error) {
+	abs, err := filepath.Abs(out)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(repo, abs)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", clierr.Precondition("--out %s is outside the repo, so the URL it is published at isn't known. Pass --base-url.", out)
+	}
+	return strings.TrimSuffix("https://raw.githubusercontent.com/"+id+"/HEAD/"+filepath.ToSlash(rel), "/."), nil
 }
 
 // buildIndex indexes the templates of repo, a checkout whose templates have

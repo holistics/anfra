@@ -170,11 +170,15 @@ func templateRepoDir() (string, error) {
 	return dir, nil
 }
 
-// templateFetcher fetches templates through the index, which it caches in
-// anfra's folder.
+// templateRawURL is where templates repos' files are read from: GitHub's
+// when empty. Tests serve their own.
+var templateRawURL string
+
+// templateFetcher fetches templates through their repos' indexes, which it
+// caches in anfra's folder.
 func templateFetcher() templates.Fetcher {
 	return &templates.IndexFetcher{
-		IndexURL: os.Getenv("ANFRA_TEMPLATES_INDEX_URL"),
+		RawURL:   templateRawURL,
 		CacheDir: home.Dir(),
 		Off:      envflag.On(envflag.NoTemplatesIndex),
 		Client:   &http.Client{Timeout: 5 * time.Minute},
@@ -355,6 +359,9 @@ func newTemplateAddCmd() *cobra.Command {
 			"The template is <owner>/<repo>[/<path>]: its latest release, or <template>@<version> for a released\n" +
 			"version, or <template>#<commit> for a commit or branch of its repo. Its apps go into\n" +
 			"apps/<template>/, or the folder --into names. A folder that exists already is refused.\n\n" +
+			"The repo is public on GitHub, with the index.json `anfra template index` writes committed at its root:\n" +
+			"add reads its releases, their checksums and the fields its apps use from there, at the repo's default\n" +
+			"branch, or at the <commit>. Each index is cached in anfra's folder for a day.\n\n" +
 			"Parts: the apps, the modeling (models/ and datasets/) and the data (a DuckDB file under example-data/).\n" +
 			"--modeling --data installs the template's modeling and data at their paths in the template, and adds\n" +
 			"its data source to .anfra/data_sources.yml and its example, so the apps run on the template's data as\n" +
