@@ -1,0 +1,36 @@
+{
+  "datasets": [
+    {
+      "name": "sales",
+      "label": "Sales",
+      "fields": [
+        { "name": "orders.id", "label": "Order ID", "kind": "dimension", "type": "number" },
+        { "name": "orders.status", "label": "Status", "kind": "dimension", "type": "text", "values": ["delivered", "shipped", "pending", "cancelled"] },
+        { "name": "orders.placed_at", "label": "Placed at", "kind": "dimension", "type": "datetime", "description": "When the customer placed the order" },
+        { "name": "orders.amount", "label": "Amount", "kind": "dimension", "type": "number", "description": "Order amount including tax" },
+        { "name": "orders.revenue", "label": "Revenue", "kind": "dimension", "type": "number", "description": "Revenue of the order line, before refunds" },
+        { "name": "customers.id", "label": "Customer ID", "kind": "dimension", "type": "number" },
+        { "name": "customers.status", "label": "Customer status", "kind": "dimension", "type": "text", "values": ["active", "churned"] },
+        { "name": "customers.signed_up_at", "label": "Signed up at", "kind": "dimension", "type": "datetime" },
+        { "name": "returns.id", "label": "Return ID", "kind": "dimension", "type": "number" },
+        { "name": "returns.cause", "label": "Cause", "kind": "dimension", "type": "text", "description": "Why the customer sent it back", "values": ["damaged", "overdue", "wrong_size"] },
+        { "name": "returns.refund_amount", "label": "Refund amount", "kind": "dimension", "type": "number" },
+        { "name": "net_revenue", "label": "Net revenue", "kind": "metric", "type": "number", "description": "Sales net of refunds", "definition": "sum(orders.amount) - sum(returns.refund_amount)" },
+        { "name": "orders_count", "label": "Orders count", "kind": "metric", "type": "number", "definition": "count(orders.id)" },
+        { "name": "customers_count", "label": "Customers", "kind": "metric", "type": "number", "definition": "count(customers.id)" }
+      ]
+    },
+    {
+      "name": "marketing",
+      "label": "Marketing",
+      "fields": [
+        { "name": "campaigns.id", "label": "Campaign ID", "kind": "dimension", "type": "number" },
+        { "name": "campaigns.status", "label": "Status", "kind": "dimension", "type": "text", "values": ["running", "paused"] },
+        { "name": "campaigns.started_at", "label": "Started at", "kind": "dimension", "type": "datetime" },
+        { "name": "campaigns.spend", "label": "Spend", "kind": "dimension", "type": "number" },
+        { "name": "total_spend", "label": "Total spend", "kind": "metric", "type": "number", "definition": "sum(campaigns.spend)" },
+        { "name": "clicks", "label": "Clicks", "kind": "metric", "type": "number", "definition": "sum(campaigns.clicks)" }
+      ]
+    }
+  ]
+}
