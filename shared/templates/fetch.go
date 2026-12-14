@@ -1,0 +1,274 @@
+package templates
+
+import (
+	"archive/tar"
+	"bytes"
+	"cmp"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/holistics/anfra/shared/jsonkit"
+)
+
+// Ref names a template at a version: its ID, and a released Version or a
+// Commit, a commit or branch of its repo. Neither is the latest release.
+type Ref struct {
+	ID      string
+	Version string
+	Commit  string
+}
+
+// ParseRef reads a reference as a user writes it: <id> for the latest
+// release, <id>@<version> for a released version, <id>#<ref> for a commit or
+// branch. An ID is owner/repo[/path].
+func ParseRef(s string) (Ref, error) {
+	var r Ref
+	id, commit, byCommit := strings.Cut(s, "#")
+	id, version, byVersion := strings.Cut(id, "@")
+	r.ID, r.Version, r.Commit = id, version, commit
+	parts := strings.Split(id, "/")
+	switch {
+	case len(parts) < 2 || slices.Contains(parts, ""):
+		return Ref{}, fmt.Errorf("%q isn't a template: write owner/repo[/path], with @<version> or #<commit> after it if you want one", s)
+	case byVersion && version == "", byCommit && commit == "":
+		return Ref{}, fmt.Errorf("%q names no version after its @ or # sign", s)
+	case byVersion && byCommit:
+		return Ref{}, fmt.Errorf("%q names both a version and a commit. Write one", s)
+	}
+	return r, nil
+}
+
+// Fetcher gets a template's files at a version or commit.
+type Fetcher interface {
+	Fetch(ctx context.Context, ref Ref) (Template, error)
+}
+
+// DefaultIndexURL is where the templates index is published.
+const DefaultIndexURL = "https://anfra.ai/templates/index.json"
+
+// IndexFetcher fetches templates as the index lists them: a release is a
+// tarball whose SHA-256 the index gives, and a commit is its repo's archive
+// on GitHub. It calls no GitHub API.
+type IndexFetcher struct {
+	// IndexURL is the index's: DefaultIndexURL when empty.
+	IndexURL string
+	// CacheDir is where the index is kept between fetches: it is fetched at
+	// most once a day, and when that fails the cached copy is used without
+	// complaint. Empty: the index is fetched each time.
+	CacheDir string
+	// Off turns fetching the index off: only the cached copy is read.
+	Off bool
+	// GitHubURL is where repo archives are fetched from:
+	// https://codeload.github.com when empty.
+	GitHubURL string
+	// Client is the HTTP client: http.DefaultClient when nil.
+	Client *http.Client
+	// Now is the time the cache's age is counted to: time.Now when nil.
+	Now func() time.Time
+}
+
+// index is what Fetch reads of index.json: per template ID, its releases,
+// the latest's version, and the fields its apps use.
+type index struct {
+	Templates map[string]indexEntry `json:"templates"`
+}
+
+type indexEntry struct {
+	Latest   string           `json:"latest"`
+	Releases []release        `json:"releases"`
+	Fields   map[string]Field `json:"fields"`
+}
+
+type release struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	Tarball string `json:"tarball"`
+	SHA256  string `json:"sha256"`
+}
+
+// indexCacheFile is the index's copy in CacheDir.
+const indexCacheFile = "templates-index.json"
+
+// Fetch gets ref's files and the fields the index describes. A release's
+// tarball must match the index's checksum. A commit's files come from its
+// repo's archive, with the fields of the template's latest release when the
+// index lists it.
+func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
+	idx, err := f.index(ctx)
+	if err != nil && ref.Commit == "" {
+		return Template{}, err
+	}
+	entry, listed := idx.Templates[ref.ID]
+	t := Template{ID: ref.ID, Fields: entry.Fields}
+
+	var url, sum string
+	if ref.Commit != "" {
+		owner, rest, _ := strings.Cut(ref.ID, "/")
+		repo, _, _ := strings.Cut(rest, "/")
+		url = strings.TrimSuffix(cmp.Or(f.GitHubURL, "https://codeload.github.com"), "/") + "/" + owner + "/" + repo + "/tar.gz/" + ref.Commit
+	} else {
+		if !listed {
+			return Template{}, fmt.Errorf("the templates index lists no template %s", ref.ID)
+		}
+		t.Version = cmp.Or(ref.Version, entry.Latest)
+		var rel *release
+		for i := range entry.Releases {
+			if entry.Releases[i].Version == t.Version {
+				rel = &entry.Releases[i]
+			}
+		}
+		if rel == nil {
+			return Template{}, fmt.Errorf("the templates index lists no version %s of %s", t.Version, ref.ID)
+		}
+		url, sum, t.Commit = rel.Tarball, rel.SHA256, rel.Commit
+	}
+
+	body, err := f.get(ctx, url)
+	if err != nil {
+		return Template{}, err
+	}
+	if sum != "" {
+		got := sha256.Sum256(body)
+		if hex.EncodeToString(got[:]) != sum {
+			return Template{}, fmt.Errorf("%s doesn't match the checksum the templates index gives for %s@%s, so it wasn't used", url, ref.ID, t.Version)
+		}
+	}
+	commit, files, err := untar(body, templatePath(ref.ID))
+	if err != nil {
+		return Template{}, fmt.Errorf("read %s: %w", url, err)
+	}
+	if ref.Commit != "" {
+		t.Commit = commit
+	}
+	if len(files) == 0 {
+		return Template{}, fmt.Errorf("%s holds no template %s", url, ref.ID)
+	}
+	t.Files = files
+	return t, nil
+}
+
+// templatePath is the template's folder within its repo: "" at its root.
+func templatePath(id string) string {
+	parts := strings.SplitN(id, "/", 3)
+	if len(parts) < 3 {
+		return ""
+	}
+	return parts[2]
+}
+
+// index is the templates index: the cached copy when it's under a day old,
+// else a fresh one, else, when that fails, the cached copy however old.
+func (f *IndexFetcher) index(ctx context.Context) (index, error) {
+	var cached []byte
+	fresh := false
+	if f.CacheDir != "" {
+		p := filepath.Join(f.CacheDir, indexCacheFile)
+		if info, err := os.Stat(p); err == nil {
+			now := time.Now
+			if f.Now != nil {
+				now = f.Now
+			}
+			fresh = now().Sub(info.ModTime()) < 24*time.Hour
+			cached, _ = os.ReadFile(p) //nolint:gosec // G304: the cache's own file
+		}
+	}
+	body := cached
+	if !fresh && !f.Off {
+		got, err := f.get(ctx, cmp.Or(f.IndexURL, DefaultIndexURL))
+		switch {
+		case err == nil:
+			body = got
+			if f.CacheDir != "" {
+				_ = os.MkdirAll(f.CacheDir, 0o755)                                      //nolint:gosec // G301: a cache folder
+				_ = os.WriteFile(filepath.Join(f.CacheDir, indexCacheFile), got, 0o644) //nolint:gosec // G306: a public index
+			}
+		case cached == nil:
+			return index{}, fmt.Errorf("fetch the templates index: %w", err)
+		}
+	}
+	if body == nil {
+		return index{}, errors.New("fetching the templates index is turned off, and there is no copy of it")
+	}
+	var idx index
+	if err := jsonkit.Unmarshal(body, &idx); err != nil {
+		return index{}, fmt.Errorf("read the templates index: %w", err)
+	}
+	return idx, nil
+}
+
+func (f *IndexFetcher) get(ctx context.Context, url string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	client := f.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: %s", url, res.Status)
+	}
+	return io.ReadAll(res.Body)
+}
+
+// untar reads a repo's archive, as GitHub and git archive write one: every
+// file under one top folder, the commit in the global header's comment. It
+// answers that commit and the files under dir, by path within it.
+func untar(body []byte, dir string) (string, map[string][]byte, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return "", nil, err
+	}
+	tr := tar.NewReader(gz)
+	prefix := ""
+	if dir != "" {
+		prefix = dir + "/"
+	}
+	var commit string
+	files := map[string][]byte{}
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return commit, files, nil
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		if h.Typeflag == tar.TypeXGlobalHeader {
+			commit = h.PAXRecords["comment"]
+			continue
+		}
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		_, name, _ := strings.Cut(h.Name, "/")
+		rel, ok := strings.CutPrefix(name, prefix)
+		if !ok {
+			continue
+		}
+		if !fs.ValidPath(rel) || path.Clean(rel) != rel {
+			return "", nil, fmt.Errorf("the archive holds the path %q", h.Name)
+		}
+		if files[rel], err = io.ReadAll(tr); err != nil {
+			return "", nil, err
+		}
+	}
+}
