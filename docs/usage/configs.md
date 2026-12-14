@@ -217,6 +217,15 @@ stored credentials. The repo's publish destination is `org.url` in `.anfra/confi
 |---|---|
 | `ANFRA_CLOUD_URL` | Overrides the cloud servers the build offers for `anfra auth login`. An explicitly empty value disables them. One server's URL, or a `;`-separated list of `Label=URL` entries, such as `United States=https://us.example.com;Europe`, where a label alone is a server that isn't available yet. Each URL is an HTTPS origin, or HTTP on literal `127.0.0.1` or `[::1]` for local testing. See [DEVELOPMENT.md](../../DEVELOPMENT.md#cloud-login-url) for build-time configuration and URL requirements. |
 
+### Templates
+
+See [designs/templates.md](../designs/templates.md#commands).
+
+| Variable | Effect |
+|---|---|
+| `ANFRA_TEMPLATES_INDEX_URL` | The templates index `anfra template` reads. Default: `https://anfra.ai/templates/index.json`. |
+| `ANFRA_NO_TEMPLATES_INDEX` | `1`: `anfra template` fetches no index, and reads only the copy it cached in the anfra home folder. |
+
 ### Data Apps
 
 | Variable | Effect |
