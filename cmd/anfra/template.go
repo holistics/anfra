@@ -23,6 +23,7 @@ import (
 	"github.com/holistics/anfra/internal/envflag"
 	"github.com/holistics/anfra/internal/home"
 	"github.com/holistics/anfra/internal/meta"
+	"github.com/holistics/anfra/internal/publish"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/templates"
 )
@@ -215,12 +216,13 @@ func withMapperFor(ctx context.Context, maps bool, fn func(context.Context, temp
 
 // mappingAsked is what an install's mapping is settled from: the parts of t
 // installed, the mapping given by the flags, and prior, the recorded one for
-// map.
+// map. input is the command's one reader of answers, shared with pickApps.
 type mappingAsked struct {
 	t            templates.Template
 	parts        templates.Parts
 	prior, given templates.Mapping
 	f            templateFlags
+	input        publish.Input
 }
 
 // installMapping is the mapping to install a.parts of a.t with: given, over
@@ -251,8 +253,7 @@ func installMapping(ctx context.Context, cmd *cobra.Command, m templates.Mapper,
 		}
 		return mapping, nil, nil
 	}
-	_, input := stdinQuestions(ctx, terminal.in, terminal.out)
-	q := mappingQuestions{out: terminal.out, input: input}
+	q := mappingQuestions{out: terminal.out, input: a.input}
 	picked, replan, err := q.datasets(p, prior, given)
 	if err != nil {
 		return templates.Mapping{}, nil, err
@@ -375,7 +376,8 @@ func newTemplateAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			apps, err := pickApps(cmd, t, f.apps, "Add "+templateName(t), t.Shipped().Apps)
+			_, input := stdinQuestions(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
+			apps, err := pickApps(cmd, input, t, f.apps, "Add "+templateName(t), t.Shipped().Apps)
 			if err != nil {
 				return err
 			}
@@ -389,7 +391,7 @@ func newTemplateAddCmd() *cobra.Command {
 			var cs templates.Changeset
 			var plan *templates.Plan
 			err = withMapperFor(cmd.Context(), mappedAlone(t, parts), func(ctx context.Context, m templates.Mapper, catalog templates.Catalog) error {
-				mapping, p, err := installMapping(ctx, cmd, m, catalog, mappingAsked{t: t, parts: parts, given: given, f: f})
+				mapping, p, err := installMapping(ctx, cmd, m, catalog, mappingAsked{t: t, parts: parts, given: given, f: f, input: input})
 				if err != nil || p != nil {
 					plan = p
 					return err
@@ -448,7 +450,9 @@ func count(n int, noun string) string {
 
 // pickApps are the apps to install: --apps's, else, in a terminal, those
 // the user ticks of the checklist, which starts with ticked, else ticked.
-func pickApps(cmd *cobra.Command, t templates.Template, flag, title string, ticked []string) ([]string, error) {
+// input is the command's one reader of answers: a second would race it for
+// the next line typed.
+func pickApps(cmd *cobra.Command, input publish.Input, t templates.Template, flag, title string, ticked []string) ([]string, error) {
 	shipped := t.Shipped().Apps
 	terminal := newAuthTerminal(cmd.InOrStdin(), cmd.ErrOrStderr())
 	if flag != "" {
@@ -457,7 +461,6 @@ func pickApps(cmd *cobra.Command, t templates.Template, flag, title string, tick
 	if !terminal.interactive || len(shipped) < 2 {
 		return ticked, nil
 	}
-	_, input := stdinQuestions(cmd.Context(), terminal.in, terminal.out)
 	return askApps(terminal.out, input, title, shipped, ticked)
 }
 
