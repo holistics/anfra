@@ -82,17 +82,32 @@ app.createFilter('region', { dataset: sales, field: aql`users.region` });
 A tagged literal is a **fragment**. A hole (`${…}`) in it takes:
 
 - another fragment, spliced in as AQL: reuse a field, a measure or a condition this way;
-- a value, written as a quoted AQL literal: a string, a number, `true`/`false`, `null`, or a list of
-  those (`orders.status in ${statuses}` writes `["paid", "sent"]`). Pass a whole list as one hole,
-  never `[${a}, 'x']`;
+- a value, written as a quoted AQL literal: a string, a JS number, `true`/`false`, `null`, or a
+  list of those (`orders.status in ${statuses}` writes `["paid", "sent"]`). Pass a whole list as one
+  hole, never `[${a}, 'x']`. A string is always written as a string literal, so a date or a number
+  read from a result row goes through the helpers below;
 - a date, through `aql.date(d)` (`@2024-03-31`), `aql.datetime(d)` (`@2024-03-31 18:30:00`) or
-  `aql.dateRange(start, end)` (`@(start until end)`, `end` excluded). `d` is a `Date`, read in UTC,
-  or a string `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`.
+  `aql.dateRange(start, end)` (`@(start until end)`, `end` excluded). `d` is a string as a result
+  row holds it (`2024-03-31`, `2024-03-31 18:30:00`, `2024-03-31T18:30:00.000Z`), written with its
+  fields as they are: the fraction and the `Z` or offset are dropped, since a result's timestamp is
+  already the time in the query's timezone. A value from a result row is a string: pass it as it
+  is, never through `new Date(...)`, which would shift it into the browser's zone. `d` may also be a
+  `Date` the page made, read by its local fields, so `aql.date(new Date())` is today where the page
+  runs;
+- a number from a result row, through `aql.number(v)`: the row holds it as a string with every
+  digit (`"1234.50"`), which `aql.number` writes as an AQL number (`1234.50`) without losing any. A
+  plain `${v}` would write the string `"1234.50"`, which AQL refuses where it wants a number.
 
-`aql.join(fragments, ', ')` joins fragments (a list of columns, a set of conditions). A hole given
-anything else (`undefined`, `NaN`, an object, a bare `Date`) throws a `ValidationError`. A fragment
-can't be put in a plain string: build it from other fragments instead. Write a literal the query
+`aql.join(fragments, ', ')` joins fragments (a list of columns, a set of conditions); write any
+other separator as a fragment, `` aql.join(conditions, aql` and `) ``. A hole given anything else
+(`undefined`, `NaN`, an object, a bare `Date`) throws a `ValidationError`. Write a literal the query
 always uses (`'completed'`) in the AQL text, not as a hole.
+
+A fragment is source text: the tag reads the template's raw strings, so a backslash reaches AQL as
+written (`` \` `` and `\${` keep theirs, and `"a\\b"` stays `"a\\b"`, where a plain JS string would
+give AQL `"a\b"`). A fragment can't become a plain string: its `toString()` throws, so
+`${fragment}` in a plain template literal throws too. Build it from other fragments instead, and
+keep a separate display string where the page shows a label.
 
 `createQuery`, `query.update`, `createFilter`, `filter.update` and `mapControl` take a fragment
 wherever they take AQL or a field, and a handle wherever they take a dataset; `app.toJSON()` shows
