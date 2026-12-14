@@ -3,7 +3,9 @@ package templates_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -166,5 +168,27 @@ func TestApplyFailsOnARewrittenFragmentThatNoLongerReads(t *testing.T) {
 	_, err := applyOverview(t, mapper(t, r), mapping)
 	if err == nil || !strings.Contains(err.Error(), "overview.html") || !strings.Contains(err.Error(), "line 17") {
 		t.Fatalf("Apply() = %v, want it to name the app and line 17", err)
+	}
+}
+
+// The record keeps what the apps were mapped onto, not what else the mapping
+// said: an entry for an app left out, or for nothing at all.
+func TestApplyRecordsOnlyTheMappingTheAppsUse(t *testing.T) {
+	mapping := templates.Mapping{
+		Datasets: maps.Clone(overviewMapping.Datasets),
+		Fields:   maps.Clone(overviewMapping.Fields),
+		Values:   maps.Clone(overviewMapping.Values),
+	}
+	mapping.Datasets["other"] = "sales"
+	mapping.Fields["ecommerce_returns.amount"] = "returns.amount"
+	mapping.Values["ecommerce_returns.amount"] = map[string]string{"1": "2"}
+	mapping.Values["ecommerce_orders.status"] = map[string]string{"completed": "delivered", "pending": "open"}
+
+	cs, err := applyOverview(t, mapper(t, salesRepo()), mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cs.Install.Mapping; !reflect.DeepEqual(got, overviewMapping) {
+		t.Errorf("recorded %+v, want %+v", got, overviewMapping)
 	}
 }

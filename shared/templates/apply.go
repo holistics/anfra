@@ -53,7 +53,8 @@ type Changeset struct {
 // the data source they need, and apps go under folder. Apps installed alone
 // from a template that ships modeling are mapped: their dataset handles,
 // fields and literals are rewritten to the user's, and every target is
-// checked. Otherwise apps are copied as they are, and the mapping is ignored.
+// checked, and the record keeps the part of mapping they used. Otherwise apps
+// are copied as they are, and the mapping is ignored.
 // The same template, parts and mapping always give the same bytes.
 func (m Mapper) Apply(ctx context.Context, t Template, parts Parts, mapping Mapping, folder string) (Changeset, error) {
 	shipped := t.Shipped()
@@ -68,10 +69,11 @@ func (m Mapper) Apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 
 	cs := Changeset{Files: map[string][]byte{}, Folder: folder}
 	if mapped {
-		rewritten, err := m.mapApps(ctx, t, apps, mapping)
+		rewritten, applied, err := m.mapApps(ctx, t, apps, mapping)
 		if err != nil {
 			return Changeset{}, err
 		}
+		mapping = applied
 		for _, a := range apps {
 			cs.Files[path.Join(folder, a)] = rewritten[a]
 		}
