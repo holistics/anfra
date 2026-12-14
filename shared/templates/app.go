@@ -119,10 +119,7 @@ func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, u
 	}
 	for _, f := range frags {
 		for _, ref := range f.refs.Fields {
-			key := ref.Name
-			if ref.Model != "" {
-				key = ref.Model + "." + ref.Name
-			}
+			key := fieldKey(ref)
 			used[key] = true
 			target, ok := mapping.Fields[key]
 			if !ok {
@@ -147,6 +144,15 @@ func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, u
 		}
 	}
 	return edits, nil
+}
+
+// fieldKey is the key a reference names its field by: model.field, or a
+// bare dataset-level name.
+func fieldKey(ref anfranode.FieldReference) string {
+	if ref.Model == "" {
+		return ref.Name
+	}
+	return ref.Model + "." + ref.Name
 }
 
 var bareField = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)

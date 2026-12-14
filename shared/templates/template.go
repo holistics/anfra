@@ -39,6 +39,27 @@ type Field struct {
 	Type string `json:"type"`
 	// Datasets are the template datasets whose apps use it.
 	Datasets []string `json:"datasets"`
+	Label    string   `json:"label,omitempty"`
+	// Description, Synonyms and Values are the author's, from the manifest.
+	Description string   `json:"description,omitempty"`
+	Synonyms    []string `json:"synonyms,omitempty"`
+	// Values are what each literal the AQL compares it with means.
+	Values map[string]string `json:"values,omitempty"`
+	// Definition is a metric's AQL in the template's dataset:
+	// revenue / total_orders.
+	Definition string `json:"definition,omitempty"`
+	// Controls are the values the apps' filter controls set on it, which no
+	// mapping rewrites.
+	Controls []Control `json:"controls,omitempty"`
+}
+
+// Control is a value an app's filter control sets on a field: a
+// createFilter's default or one of its options, or a setCondition's value.
+type Control struct {
+	App string `json:"app"`
+	// Call is the SDK call that sets it: createFilter or setCondition.
+	Call  string `json:"call"`
+	Value string `json:"value"`
 }
 
 // accepts reports whether a target of kind and type got can stand for f: the
