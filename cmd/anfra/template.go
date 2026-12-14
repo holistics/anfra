@@ -1,0 +1,488 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
+
+	"github.com/holistics/anfra/internal/clierr"
+	"github.com/holistics/anfra/internal/envflag"
+	"github.com/holistics/anfra/internal/home"
+	"github.com/holistics/anfra/internal/meta"
+	"github.com/holistics/anfra/shared/apperr"
+	"github.com/holistics/anfra/shared/templates"
+)
+
+// newTemplateCmd groups the commands that install app templates into the
+// repo (docs/designs/templates.md). They are CLI commands only, never ops: a
+// server mustn't fetch from the internet and write repo files for its callers.
+func newTemplateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "template",
+		Short: "Add app templates to the repo, map them onto your datasets, and remove them",
+		Long: "Add app templates to the repo, map them onto your datasets, and remove them.\n\n" +
+			"A template is a set of Data Apps, shipped with the modeling and data they run on. `anfra template add`\n" +
+			"installs its apps alone, mapped onto your datasets: the datasets, fields and values the apps' AQL uses\n" +
+			"are rewritten to yours, once, at install. `.anfra/templates.yml` records each install: where it came\n" +
+			"from, how it was mapped, and the files it wrote. `anfra template map` maps an install again, keeping\n" +
+			"your edits, and `anfra template remove` removes it.",
+		Args: cobra.NoArgs,
+	}
+	cmd.AddCommand(newTemplateAddCmd(), newTemplateMapCmd(), newTemplateRemoveCmd())
+	return cmd
+}
+
+// templateFlags are add's and map's: the apps to install, and the mapping.
+type templateFlags struct {
+	apps        string
+	datasets    []string
+	fields      []string
+	values      []string
+	mappingFile string
+	plan, yes   bool
+}
+
+func (f *templateFlags) add(cmd *cobra.Command) {
+	fs := cmd.Flags()
+	fs.StringVar(&f.apps, "apps", "", "the apps to install: all, or their file names, comma-separated, such as overview.html,retention.html (default: all)")
+	fs.StringArrayVar(&f.datasets, "dataset", nil, "map a template dataset onto one of yours, as <template dataset>=<your dataset>. Once per template dataset the apps use; several may map onto the same one")
+	fs.StringArrayVar(&f.fields, "field", nil, "map a template field onto AQL of yours, as <field>=<target>: the field as model.field or a bare dataset-level name, the target a field or an expression, such as 'aov=net_revenue / orders_count'. Once per field, for the whole install")
+	fs.StringArrayVar(&f.values, "value", nil, "map a value the apps' AQL compares a field with onto one of yours, as <field>:<value>=<your value>, such as ecommerce_orders.status:completed=delivered")
+	fs.StringVar(&f.mappingFile, "mapping", "", "read the mapping from a file: JSON or YAML with datasets, fields and values, as .anfra/templates.yml records one. Flags override it")
+	fs.BoolVar(&f.plan, "plan", false, "print the recommended mapping, and the parts with their files, and change nothing. Its result is the plan; with --json, the agent's way in")
+	fs.BoolVarP(&f.yes, "yes", "y", false, fmt.Sprintf("take every recommended match that scores %d or more, without asking, and fail listing what's left", templates.ConfidentScore))
+}
+
+// given is the mapping the flags give: the --mapping file's, with each
+// --dataset, --field and --value over it.
+func (f templateFlags) given() (templates.Mapping, error) {
+	m := templates.Mapping{Datasets: map[string]string{}, Fields: map[string]string{}, Values: map[string]map[string]string{}}
+	if f.mappingFile != "" {
+		content, err := os.ReadFile(f.mappingFile)
+		if err != nil {
+			return templates.Mapping{}, refused("--mapping", "invalid", fmt.Sprintf("--mapping: %v.", err))
+		}
+		var file templates.Mapping
+		dec := yaml.NewDecoder(bytes.NewReader(content))
+		dec.KnownFields(true)
+		if err := dec.Decode(&file); err != nil {
+			return templates.Mapping{}, refused("--mapping", "invalid", fmt.Sprintf("%s isn't a mapping: an object of datasets, fields and values. %v.", f.mappingFile, err))
+		}
+		m = merged(m, file)
+	}
+	for _, d := range f.datasets {
+		t, u, ok := strings.Cut(d, "=")
+		if !ok || strings.TrimSpace(t) == "" || strings.TrimSpace(u) == "" {
+			return templates.Mapping{}, refused("--dataset", "invalid", fmt.Sprintf("--dataset %q: write <template dataset>=<your dataset>, such as ecommerce=sales.", d))
+		}
+		m.Datasets[strings.TrimSpace(t)] = strings.TrimSpace(u)
+	}
+	for _, fl := range f.fields {
+		k, target, ok := strings.Cut(fl, "=")
+		if !ok || strings.TrimSpace(k) == "" || strings.TrimSpace(target) == "" {
+			return templates.Mapping{}, refused("--field", "invalid", fmt.Sprintf("--field %q: write <field>=<target>, such as revenue=net_revenue.", fl))
+		}
+		m.Fields[strings.TrimSpace(k)] = strings.TrimSpace(target)
+	}
+	for _, v := range f.values {
+		k, rest, ok := strings.Cut(v, ":")
+		literal, value, ok2 := strings.Cut(rest, "=")
+		if !ok || !ok2 || strings.TrimSpace(k) == "" {
+			return templates.Mapping{}, refused("--value", "invalid", fmt.Sprintf("--value %q: write <field>:<value>=<your value>, such as ecommerce_orders.status:completed=delivered.", v))
+		}
+		k = strings.TrimSpace(k)
+		if m.Values[k] == nil {
+			m.Values[k] = map[string]string{}
+		}
+		m.Values[k][literal] = value
+	}
+	return m, nil
+}
+
+// merged is base with over's entries over its own.
+func merged(base, over templates.Mapping) templates.Mapping {
+	m := templates.Mapping{Datasets: map[string]string{}, Fields: map[string]string{}, Values: map[string]map[string]string{}}
+	for _, src := range []templates.Mapping{base, over} {
+		maps.Copy(m.Datasets, src.Datasets)
+		maps.Copy(m.Fields, src.Fields)
+		for k, values := range src.Values {
+			if m.Values[k] == nil {
+				m.Values[k] = map[string]string{}
+			}
+			maps.Copy(m.Values[k], values)
+		}
+	}
+	return m
+}
+
+// appsPicked are the apps --apps picks of those shipped: all of them, unless
+// asked otherwise.
+func appsPicked(flag string, shipped []string) ([]string, error) {
+	switch flag {
+	case "", "all":
+		return shipped, nil
+	case "none":
+		return nil, refused("--apps", "invalid", "--apps none leaves nothing to install: pick at least one app, or all.")
+	}
+	var apps []string
+	for _, a := range strings.Split(flag, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			apps = append(apps, a)
+		}
+	}
+	for _, a := range apps {
+		if !slices.Contains(shipped, a) {
+			return nil, refused("--apps", "invalid", fmt.Sprintf("The template has no app %s. Its apps are %s.", a, strings.Join(shipped, ", ")))
+		}
+	}
+	if len(apps) == 0 {
+		return nil, refused("--apps", "invalid", "--apps names no app. Pass all, or the apps' file names, comma-separated.")
+	}
+	return apps, nil
+}
+
+// templateRepoDir is the repo in the current directory, which a template is
+// installed into.
+func templateRepoDir() (string, error) {
+	dir, ok := anfraRepoDir()
+	if !ok {
+		return "", clierr.Precondition("This isn't an anfra repo. Run anfra template in a repo's folder, or set one up with `anfra init`.")
+	}
+	return dir, nil
+}
+
+// templateFetcher fetches templates through the index, which it caches in
+// anfra's folder.
+func templateFetcher() templates.Fetcher {
+	return &templates.IndexFetcher{
+		IndexURL: os.Getenv("ANFRA_TEMPLATES_INDEX_URL"),
+		CacheDir: home.Dir(),
+		Off:      envflag.On(envflag.NoTemplatesIndex),
+		Client:   &http.Client{Timeout: 5 * time.Minute},
+	}
+}
+
+// fetchTemplate fetches ref, refused when it needs a newer anfra.
+func fetchTemplate(ctx context.Context, ref templates.Ref) (templates.Template, error) {
+	t, err := templateFetcher().Fetch(ctx, ref)
+	if err != nil {
+		return templates.Template{}, templateFailed(err)
+	}
+	if err := t.CheckAnfraVersion(meta.Version); err != nil {
+		return templates.Template{}, templateFailed(err)
+	}
+	return t, nil
+}
+
+// templateFailed is err as the CLI tells it: one the templates package
+// formed, which says what the install can't do as things are, as such.
+func templateFailed(err error) error {
+	if _, ok := err.(*apperr.Error); ok || err == nil {
+		return err
+	}
+	return clierr.Precondition("%s", sentence(err))
+}
+
+// sentence is err's message as a sentence: capitalized, with a full stop.
+func sentence(err error) string {
+	msg := err.Error()
+	r, n := utf8.DecodeRuneInString(msg)
+	return string(unicode.ToUpper(r)) + msg[n:] + "."
+}
+
+// withMapperFor runs fn with the repo's mapper and catalog when an install
+// maps apps, and with neither when it doesn't.
+func withMapperFor(ctx context.Context, maps bool, fn func(context.Context, templates.Mapper, templates.Catalog) error) error {
+	if maps {
+		return withTemplateMapper(ctx, fn)
+	}
+	return fn(ctx, templates.Mapper{}, nil)
+}
+
+// mappingAsked is what an install's mapping is settled from: the parts of t
+// installed, the mapping given by the flags, and prior, the recorded one for
+// map.
+type mappingAsked struct {
+	t            templates.Template
+	parts        templates.Parts
+	prior, given templates.Mapping
+	f            templateFlags
+}
+
+// installMapping is the mapping to install a.parts of a.t with: given, over
+// prior where given says nothing. Asked for what's left in a terminal, or
+// with --yes the plan's confident matches. With --plan, it is the plan and
+// nothing else. With no catalog, the install maps nothing.
+func installMapping(ctx context.Context, cmd *cobra.Command, m templates.Mapper, catalog templates.Catalog, a mappingAsked) (templates.Mapping, *templates.Plan, error) {
+	t, parts, prior, given, f := a.t, a.parts, a.prior, a.given, a.f
+	start := merged(prior, given)
+	terminal := newAuthTerminal(cmd.InOrStdin(), cmd.ErrOrStderr())
+	if !f.plan && (catalog == nil || !f.yes && !terminal.interactive) {
+		return start, nil, nil
+	}
+	p, err := m.Plan(ctx, t, parts, catalog, start.Datasets)
+	if err != nil {
+		return templates.Mapping{}, nil, templateFailed(err)
+	}
+	switch {
+	case f.plan:
+		return templates.Mapping{}, &p, nil
+	case f.yes:
+		mapping, left := p.Complete(start)
+		if !left.Empty() {
+			return templates.Mapping{}, nil, unsettledFailure(left)
+		}
+		return mapping, nil, nil
+	}
+	_, input := stdinQuestions(ctx, terminal.in, terminal.out)
+	q := mappingQuestions{out: terminal.out, input: input}
+	picked, replan, err := q.datasets(p, prior, given)
+	if err != nil {
+		return templates.Mapping{}, nil, err
+	}
+	if replan {
+		if p, err = m.Plan(ctx, t, parts, catalog, picked); err != nil {
+			return templates.Mapping{}, nil, templateFailed(err)
+		}
+	}
+	mapping, err := q.fields(p, prior, given)
+	if err != nil {
+		return templates.Mapping{}, nil, err
+	}
+	mapping.Datasets = picked
+	return mapping, nil, nil
+}
+
+// unsettledFailure is --yes failing on what it couldn't settle.
+func unsettledFailure(left templates.Unsettled) error {
+	var lines []string
+	if len(left.Datasets) > 0 {
+		lines = append(lines, "  template datasets with no dataset of yours: "+strings.Join(left.Datasets, ", ")+" (--dataset)")
+	}
+	if len(left.Fields) > 0 {
+		lines = append(lines, fmt.Sprintf("  fields with no match scoring %d or more: %s (--field)", templates.ConfidentScore, strings.Join(left.Fields, ", ")))
+	}
+	if len(left.Values) > 0 {
+		lines = append(lines, "  values with no match: "+strings.Join(left.Values, ", ")+" (--value)")
+	}
+	return commandFailedWith("--yes left these for you to map. Map them with the flags named, or run without --yes to be asked:\n"+strings.Join(lines, "\n"), left)
+}
+
+// mappedAlone reports whether installing parts of t maps its apps: apps
+// alone, from a template that ships the modeling they query.
+func mappedAlone(t templates.Template, parts templates.Parts) bool {
+	return len(parts.Apps) > 0 && !parts.Modeling && t.Shipped().Modeling
+}
+
+// templateInstallResult is add's result.
+type templateInstallResult struct {
+	Message  string `json:"message"`
+	Install  string `json:"install" doc:"the install folder, by which map and remove name the install"`
+	Template string `json:"template"`
+	Version  string `json:"version,omitempty"`
+	Commit   string `json:"commit"`
+	// Files are the files written, in order of path.
+	Files             []string                 `json:"files"`
+	CheckAfterInstall []templates.ControlValue `json:"check_after_install" doc:"the values the apps' filter controls set on fields, such as a filter's default. No mapping rewrites them: check that each is one of your data's values."`
+}
+
+func newTemplateAddCmd() *cobra.Command {
+	var f templateFlags
+	var into string
+	cmd := &cobra.Command{
+		Use:   "add <template>",
+		Short: "Add a template's apps to the repo, mapped onto your datasets",
+		Example: "  anfra template add <owner>/anfra-templates/ecommerce-overview\n" +
+			"  anfra template add <owner>/anfra-templates/ecommerce-overview --plan --json\n" +
+			"  anfra template add <owner>/anfra-templates/ecommerce-overview \\\n" +
+			"    --dataset ecommerce=sales \\\n" +
+			"    --field revenue=net_revenue \\\n" +
+			"    --field ecommerce_orders.created_at=orders.placed_at \\\n" +
+			"    --field 'aov=net_revenue / orders_count' \\\n" +
+			"    --value ecommerce_orders.status:completed=delivered",
+		Long: "Add a template's apps to the repo, mapped onto your datasets.\n\n" +
+			"The template is <owner>/<repo>[/<path>]: its latest release, or <template>@<version> for a released\n" +
+			"version, or <template>#<commit> for a commit or branch of its repo. Its apps go into\n" +
+			"apps/<template>/, or the folder --into names. A folder that exists already is refused.\n\n" +
+			"Mapping: the apps query the template's datasets. Each template dataset they use maps onto a dataset of\n" +
+			"yours, several onto the same one if need be. Each field they use maps onto a field of yours or an AQL\n" +
+			"expression, once for the whole install, and each value their AQL compares a field with onto one of your\n" +
+			"data's values. The apps' AQL is rewritten with the mapping once, at install, and every target is checked\n" +
+			"in your datasets.\n\n" +
+			"In a terminal, add asks: first which apps to install, then a dataset of yours for each template dataset,\n" +
+			"ranked by how many of its fields it covers, then a target for each field (the best match first, fields\n" +
+			"with no match before the rest), then each value. Without a terminal, the flags or --mapping give the\n" +
+			"mapping, and add fails naming what they leave out. --yes takes the recommended matches that score\n" +
+			fmt.Sprintf("%d or more out of 100, and fails listing what's left. --plan prints the recommendations and changes\n", templates.ConfidentScore) +
+			"nothing: run it first, with --json, to pick the flags.\n\n" +
+			"After the install, check the values the apps' filter controls set (check_after_install): no mapping\n" +
+			"rewrites them.\n\n" +
+			"Its result is the install: its folder, the template, and the files written. With --plan, it is the plan:\n" +
+			"the parts with their files, the dataset ranking per template dataset, each field's candidates with\n" +
+			"their scores and reasons and its values' matches, the fields with no match, and the values to check\n" +
+			"after install.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ref, err := templates.ParseRef(args[0])
+			if err != nil {
+				return refused("template", "invalid", sentence(err))
+			}
+			dir, err := templateRepoDir()
+			if err != nil {
+				return err
+			}
+			given, err := f.given()
+			if err != nil {
+				return err
+			}
+			t, err := fetchTemplate(cmd.Context(), ref)
+			if err != nil {
+				return err
+			}
+			apps, err := pickApps(cmd, t, f.apps, "Add "+templateName(t), t.Shipped().Apps)
+			if err != nil {
+				return err
+			}
+			parts := templates.Parts{Apps: apps}
+			folder := ""
+			if !f.plan {
+				if folder, err = installFolder(dir, into, t.ID); err != nil {
+					return err
+				}
+			}
+			var cs templates.Changeset
+			var plan *templates.Plan
+			err = withMapperFor(cmd.Context(), mappedAlone(t, parts), func(ctx context.Context, m templates.Mapper, catalog templates.Catalog) error {
+				mapping, p, err := installMapping(ctx, cmd, m, catalog, mappingAsked{t: t, parts: parts, given: given, f: f})
+				if err != nil || p != nil {
+					plan = p
+					return err
+				}
+				cs, err = m.Apply(ctx, t, parts, mapping, folder)
+				return templateFailed(err)
+			})
+			if err != nil {
+				return err
+			}
+			if plan != nil {
+				return writeResult(cmd, plan)
+			}
+			rec, err := templates.Read(dir)
+			if err != nil {
+				return templateFailed(err)
+			}
+			if err := writeChangeset(dir, cs.Files, nil); err != nil {
+				return err
+			}
+			rec.Installs[cs.Folder] = cs.Install
+			if err := templates.Write(dir, rec); err != nil {
+				return err
+			}
+			return writeResult(cmd, templateInstallResult{
+				Message:           fmt.Sprintf("Added %s to %s, with %s.", templateName(t), cs.Folder, count(len(cs.Files), "app")),
+				Install:           cs.Folder,
+				Template:          t.ID,
+				Version:           t.Version,
+				Commit:            t.Commit,
+				Files:             slices.Sorted(maps.Keys(cs.Files)),
+				CheckAfterInstall: t.Controls(cs.Install.Parts.Apps),
+			})
+		},
+	}
+	f.add(cmd)
+	cmd.Flags().StringVar(&into, "into", "", "the folder to put the apps in, under apps/ (default: apps/<template>)")
+	markPrettyOutput(cmd)
+	resultIs[templateInstallResult](cmd)
+	markInteractable(cmd)
+	return cmd
+}
+
+// templateName is t's ID with its version, or its commit.
+func templateName(t templates.Template) string {
+	if t.Version != "" {
+		return t.ID + "@" + t.Version
+	}
+	return t.ID + "#" + t.Commit
+}
+
+// count is n of noun, a noun that takes an s for more than one.
+func count(n int, noun string) string {
+	return fmt.Sprintf("%d %s", n, plural(n, noun, noun+"s"))
+}
+
+// pickApps are the apps to install: --apps's, else, in a terminal, those
+// the user ticks of the checklist, which starts with ticked, else ticked.
+func pickApps(cmd *cobra.Command, t templates.Template, flag, title string, ticked []string) ([]string, error) {
+	shipped := t.Shipped().Apps
+	terminal := newAuthTerminal(cmd.InOrStdin(), cmd.ErrOrStderr())
+	if flag != "" {
+		return appsPicked(flag, shipped)
+	}
+	if !terminal.interactive || len(shipped) < 2 {
+		return ticked, nil
+	}
+	_, input := stdinQuestions(cmd.Context(), terminal.in, terminal.out)
+	return askApps(terminal.out, input, title, shipped, ticked)
+}
+
+// installFolder is where the apps go, relative to the repo: into, or
+// apps/<id>. It must be under apps/, and not exist yet.
+func installFolder(dir, into, id string) (string, error) {
+	folder := "apps/" + id
+	if into != "" {
+		folder = path.Clean(filepath.ToSlash(into))
+		if !strings.HasPrefix(folder, "apps/") || !filepath.IsLocal(filepath.FromSlash(folder)) {
+			return "", refused("--into", "invalid", fmt.Sprintf("--into %s: pick a folder under apps/, where anfra serves and publishes Data Apps.", into))
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(folder))); err == nil {
+		return "", clierr.Precondition("%s exists already, and add never writes over it. Pick another folder with --into, such as --into %s-2.", folder, folder)
+	}
+	return folder, nil
+}
+
+// writeChangeset writes files into the repo at dir, and deletes the paths of
+// deleted.
+func writeChangeset(dir string, files map[string][]byte, deleted []string) error {
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			return err
+		}
+		if err := os.WriteFile(full, files[p], 0o644); err != nil { //nolint:gosec // G306: repo files, committed and published
+			return err
+		}
+	}
+	for _, p := range deleted {
+		if err := os.Remove(filepath.Join(dir, filepath.FromSlash(p))); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		removeEmptyParents(dir, path.Dir(p))
+	}
+	return nil
+}
+
+// removeEmptyParents removes folder and the folders above it, up to apps/,
+// while they are empty.
+func removeEmptyParents(dir, folder string) {
+	for strings.HasPrefix(folder, "apps/") {
+		if os.Remove(filepath.Join(dir, filepath.FromSlash(folder))) != nil {
+			return
+		}
+		folder = path.Dir(folder)
+	}
+}
