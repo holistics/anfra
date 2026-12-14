@@ -8,4 +8,16 @@ Dataset ecommerce {
     type: 'number'
     definition: @aql sum(ecommerce_orders.total) ;;
   }
+
+  metric total_orders {
+    label: 'Orders'
+    type: 'number'
+    definition: @aql count(ecommerce_orders.id) ;;
+  }
+
+  metric aov {
+    label: 'AOV'
+    type: 'number'
+    definition: @aql revenue / total_orders ;;
+  }
 }

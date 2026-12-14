@@ -22,7 +22,7 @@ app.createQuery('by-month', {
   dataset: SALES,
   aql: aql`explore {
     dimensions { m: ${FIELDS.month} }
-    measures { r: ${REVENUE}, aov: (net_revenue / orders_count) }  // average order value
+    measures { r: ${REVENUE}, n: orders_count, aov: (net_revenue / orders_count) }  // average order value
     filters { ${done} and ${atLeast(10)} }
   }`,
 });
