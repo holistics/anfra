@@ -1,0 +1,32 @@
+{
+  "datasets": [
+    {
+      "name": "core",
+      "label": "Core",
+      "fields": [
+        { "name": "fct_orders.ord_id", "kind": "dimension", "type": "number" },
+        { "name": "fct_orders.ord_status", "kind": "dimension", "type": "text", "values": ["complete", "open", "void"] },
+        { "name": "fct_orders.ord_ts", "label": "Order timestamp", "kind": "dimension", "type": "datetime" },
+        { "name": "fct_orders.ord_amt", "kind": "dimension", "type": "number" },
+        { "name": "fct_orders.cust_id", "kind": "dimension", "type": "number" },
+        { "name": "fct_returns.rtn_id", "kind": "dimension", "type": "number" },
+        { "name": "fct_returns.rtn_reason_cd", "kind": "dimension", "type": "text", "values": ["DMG", "LATE", "OTHER"] },
+        { "name": "fct_returns.rtn_amt", "kind": "dimension", "type": "number" },
+        { "name": "gmv", "label": "GMV", "kind": "metric", "type": "number", "ai_context": "Gross merchandise value, net of refunds", "definition": "sum(fct_orders.ord_amt)" },
+        { "name": "n_orders", "label": "# Orders", "kind": "metric", "type": "number", "definition": "count(fct_orders.ord_id)" },
+        { "name": "n_customers", "label": "# Customers", "kind": "metric", "type": "number", "definition": "count_distinct(fct_orders.cust_id)" }
+      ]
+    },
+    {
+      "name": "finance",
+      "label": "Finance",
+      "fields": [
+        { "name": "gl.entry_id", "kind": "dimension", "type": "number" },
+        { "name": "gl.account", "kind": "dimension", "type": "text", "values": ["revenue", "cogs"] },
+        { "name": "gl.posted_at", "kind": "dimension", "type": "datetime" },
+        { "name": "gl.amount", "kind": "dimension", "type": "number" },
+        { "name": "balance", "kind": "metric", "type": "number", "definition": "sum(gl.amount)" }
+      ]
+    }
+  ]
+}
