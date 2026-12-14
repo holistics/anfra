@@ -101,9 +101,8 @@ func (q mappingQuestions) datasets(p templates.Plan, prior, given templates.Mapp
 	return picked, replan, nil
 }
 
-// fields asks for a target for each field, fields with no candidate first,
-// then for each value its AQL compares the field with.
-func (q mappingQuestions) fields(p templates.Plan, prior, given templates.Mapping) (templates.Mapping, error) {
+// targets asks for a target for each field, fields with no candidate first.
+func (q mappingQuestions) targets(p templates.Plan, prior, given templates.Mapping) (templates.Mapping, error) {
 	m := merged(templates.Mapping{}, given)
 	order := slices.Clone(p.Fields)
 	slices.SortStableFunc(order, func(a, b templates.FieldPlan) int {
@@ -141,6 +140,20 @@ func (q mappingQuestions) fields(p templates.Plan, prior, given templates.Mappin
 		}
 		m.Fields[f.Field] = target
 	}
+	return m, nil
+}
+
+// valuesStale reports whether a field of m has a target other than the one
+// p matched its values among, so a plan against m's targets matches them.
+func valuesStale(p templates.Plan, m templates.Mapping) bool {
+	return slices.ContainsFunc(p.Fields, func(f templates.FieldPlan) bool {
+		return len(f.Values) > 0 && m.Fields[f.Field] != f.ValuesOf
+	})
+}
+
+// values asks, into m, for each value the apps' AQL compares a field with,
+// offering p's match among the values of the field's target.
+func (q mappingQuestions) values(p templates.Plan, prior, given, m templates.Mapping) templates.Mapping {
 	for _, f := range p.Fields {
 		for _, v := range f.Values {
 			if _, ok := given.Values[f.Field][v.Literal]; ok {
@@ -162,7 +175,7 @@ func (q mappingQuestions) fields(p templates.Plan, prior, given templates.Mappin
 			m.Values[f.Field][v.Literal] = value
 		}
 	}
-	return m, nil
+	return m
 }
 
 func cmpBool(a, b bool) int {
