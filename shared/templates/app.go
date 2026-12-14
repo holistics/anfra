@@ -36,13 +36,12 @@ func (m Mapper) mapApps(ctx context.Context, t Template, apps []string, mapping 
 		out[a] = splice(html, edits)
 	}
 	var missing []string
-	for key := range used {
+	for _, key := range slices.Sorted(maps.Keys(used)) {
 		if _, ok := mapping.Fields[key]; !ok {
 			missing = append(missing, key)
 		}
 	}
 	if len(missing) > 0 {
-		slices.Sort(missing)
 		return nil, fmt.Errorf("the mapping gives no target for the fields %s, which the apps use", strings.Join(missing, ", "))
 	}
 	for _, key := range slices.Sorted(maps.Keys(used)) {
