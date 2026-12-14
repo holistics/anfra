@@ -57,9 +57,51 @@ in `.anfra/config.yml` (`apps.plugins.<name>.enabled`, on by default), and an or
 for its readers. So a plugin may be missing even on a host that has it: always check
 `Anfra.plugins.has(name)`. Another host may install fewer, or plugins of its own.
 
+## AQL fragments and dataset handles
+
+Write AQL in `Anfra.aql` tagged literals, and name datasets with handles, in every app:
+
+```js
+const { aql } = Anfra;
+const sales = Anfra.dataset('sales');                 // once per dataset, with its fqn
+
+const F = { month: aql`orders.created_at | month()`, revenue: aql`sum(orders.amount)` };
+// statuses and since: values the page computed, such as the latest date a query returned
+const trend = app.createQuery('trend', {
+  dataset: sales,
+  aql: aql`
+    explore {
+      dimensions { month: ${F.month} }
+      measures { revenue: ${F.revenue} }
+      filters { orders.status in ${statuses}, orders.created_at >= ${aql.date(since)} }
+    }`,
+});
+app.createFilter('region', { dataset: sales, field: aql`users.region` });
+```
+
+A tagged literal is a **fragment**. A hole (`${…}`) in it takes:
+
+- another fragment, spliced in as AQL: reuse a field, a measure or a condition this way;
+- a value, written as a quoted AQL literal: a string, a number, `true`/`false`, `null`, or a list of
+  those (`orders.status in ${statuses}` writes `["paid", "sent"]`). Pass a whole list as one hole,
+  never `[${a}, 'x']`;
+- a date, through `aql.date(d)` (`@2024-03-31`), `aql.datetime(d)` (`@2024-03-31 18:30:00`) or
+  `aql.dateRange(start, end)` (`@(start until end)`, `end` excluded). `d` is a `Date`, read in UTC,
+  or a string `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`.
+
+`aql.join(fragments, ', ')` joins fragments (a list of columns, a set of conditions). A hole given
+anything else (`undefined`, `NaN`, an object, a bare `Date`) throws a `ValidationError`. A fragment
+can't be put in a plain string: build it from other fragments instead. Write a literal the query
+always uses (`'completed'`) in the AQL text, not as a hole.
+
+`createQuery`, `query.update`, `createFilter`, `filter.update` and `mapControl` take a fragment
+wherever they take AQL or a field, and a handle wherever they take a dataset; `app.toJSON()` shows
+them as plain strings. They still take plain strings, but write fragments and handles: the SDK
+quotes every value for you, and the app can later become a template.
+
 ## Field references
 
-How you name a field **to the SDK** (in `createFilter` and `mapControl`):
+How you name a field **to the SDK** (in `createFilter` and `mapControl`, as a fragment):
 `model.field` for a model field, a bare `name` for a dataset-level metric. Names come from
 `Anfra.datasets`, never from labels. A filter's `field` is checked at once (a `ValidationError`
 with a "did you mean"); a `mapControl` field is not checked until the query runs, so a typo there
@@ -94,7 +136,7 @@ host's Refresh command reads it again from the warehouse.
 
 | Member | Does |
 | --- | --- |
-| `app.createQuery(name, { dataset, aql, pageSize?, cache? })` | Declares a query. Without `pageSize` it is not paged and returns every row. With one (a whole number of at least 1; anything else throws) it returns a page at a time: page further with `fetchMore()`. A pivot query's (`rows { }` / `columns { }`) page is that many rows of its grid, with their cells and the header rows; `fetchMore()` adds the next grid rows without repeating the header rows or a grand total, and `result.meta.pivot` (`rows`, `columns`) says how big the grid is. `cache: { duration }` is how old a cached result it accepts, overriding the app's default: `'0s'` for a query that must always be live. |
+| `app.createQuery(name, { dataset, aql, pageSize?, cache? })` | Declares a query: `dataset` a handle, `aql` a fragment. Without `pageSize` it is not paged and returns every row. With one (a whole number of at least 1; anything else throws) it returns a page at a time: page further with `fetchMore()`. A pivot query's (`rows { }` / `columns { }`) page is that many rows of its grid, with their cells and the header rows; `fetchMore()` adds the next grid rows without repeating the header rows or a grand total, and `result.meta.pivot` (`rows`, `columns`) says how big the grid is. `cache: { duration }` is how old a cached result it accepts, overriding the app's default: `'0s'` for a query that must always be live. |
 | `app.createFilter(name, decl)` | Declares a filter. See [Filter](#filter). |
 | `app.createDateDrill(name, { default?, label? })` | Declares a date grain switch. See [Date drill](#date-drill). |
 | `app.mapControl(control, query, { field, aggregation? })` | The control conditions `field` of `query`. Returns the mapping; `mapping.remove()` takes it out. |
@@ -140,11 +182,11 @@ What to handle:
 ### Mappings are explicit
 
 Nothing is wired for you. A filter on `users.region` affects no query until you
-`mapControl(region, query, { field: 'users.region' })` for each query it should reach. The mapped
+`` mapControl(region, query, { field: aql`users.region` }) `` for each query it should reach. The mapped
 field need not be selected by the query. With `aggregation` (`'sum'`, `'avg'`, `'count'`,
 `'count distinct'`, `'min'`, `'max'`, …) the condition applies to the aggregate, and anfra puts it
 in the query's `having`: a "revenue over 1000" filter is
-`mapControl(minRevenue, byRegion, { field: 'orders.amount', aggregation: 'sum' })`. A mapping onto
+`` mapControl(minRevenue, byRegion, { field: aql`orders.amount`, aggregation: 'sum' }) ``. A mapping onto
 a bare dataset metric is an aggregate condition too.
 
 ## Query
@@ -261,7 +303,7 @@ definition for it to find the element the user means, then change that element a
 
 ```js
 // Field-backed: suggested options come from the field's values, as the reader may see them.
-const region = app.createFilter('region', { dataset: 'sales', field: 'users.region', label: 'Region' });
+const region = app.createFilter('region', { dataset: sales, field: aql`users.region`, label: 'Region' });
 await region.loadSuggestedOptions();  // or loadSuggestedOptions('ap') to search: [{ value: 'APAC' }, …]
 region.suggestedOptions;              // the same list, after it loads
 
@@ -319,7 +361,7 @@ filter a starting value with `default: { operator, values }`.
 
 ```js
 const grain = app.createDateDrill('grain', { default: 'month' });
-app.mapControl(grain, trend, { field: 'orders.created_at' });
+app.mapControl(grain, trend, { field: aql`orders.created_at` });
 grain.setGrain('week'); // 'year' | 'quarter' | 'month' | 'week' | 'day' | 'hour' | 'minute'
 ```
 
