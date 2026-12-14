@@ -1,6 +1,6 @@
 # App templates
 
-> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Apply, Resolve and Remap. To build: Plan, the commands. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
+> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Plan, Apply, Resolve and Remap. To build: the commands. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
 
 A template is a set of ready-made Data Apps, shipped with the modeling and data they run on. A user installs the parts they want. With the modeling and data, the apps run on the template's own data as they are. With the apps alone, the user maps the fields the apps use to fields of their own datasets, and the installer rewrites the apps' AQL once, at install, into plain apps that query the user's data. Nothing is rewritten when a query runs.
 
@@ -51,7 +51,19 @@ type Datasets interface {
 }
 ```
 
-`Plan` will take a catalog of the user's datasets, fields and distinct values, read as the user. The writer is the caller's too: the CLI writes the changeset to disk, and a platform commits it as the member. `Apply`, `Resolve` and `Remap` write nothing.
+`Plan` takes a catalog of the user's datasets, fields and distinct values, read as the user:
+
+```go
+// Catalog is the user's datasets as the user reads them. Field reads the
+// expressions Plan composes.
+type Catalog interface {
+	Datasets
+	List(ctx context.Context) ([]CatalogDataset, error)
+	Values(ctx context.Context, dataset, field string) ([]string, error)
+}
+```
+
+A `CatalogField` has its name as AQL names it in the dataset (`model.field` or a bare name), label, kind, type, description, `ai_context` and a metric's definition. The writer is the caller's too: the CLI writes the changeset to disk, and a platform commits it as the member. `Apply`, `Resolve` and `Remap` write nothing.
 
 The commands are CLI-only, like `anfra skills`. They are not core HTTP or MCP ops: a core server shouldn't fetch from the internet and write repo files for its callers. A GUI calls the package through its own endpoint.
 
@@ -149,7 +161,7 @@ A reference is written three ways:
 
 The default fetcher, `IndexFetcher`, reads the index from a configurable URL (`https://anfra.ai/templates/index.json` by default). It caches the index in the folder its caller gives it (the CLI's is the anfra home folder) and refetches it at most once a day. When the fetch fails, it uses the cached copy, however old, without complaint. Its `Off` setting stops it fetching the index at all, for the switch next to `ANFRA_NO_UPDATE_NOTIFIER`; it then reads only the cached copy.
 
-Of the index, the fetcher reads, per template ID, `latest` (the latest release's version), `releases` (each with its `version`, `commit`, `tarball` URL and `sha256`) and `fields` (per field, keyed as `manifest.json` keys them, its `kind`, `type` and the template `datasets` whose apps use it). `anfra template index` writes these keys among the rest.
+Of the index, the fetcher reads, per template ID, `latest` (the latest release's version), `releases` (each with its `version`, `commit`, `tarball` URL and `sha256`) and `fields` (per field, keyed as `manifest.json` keys them, its `kind`, `type` and the template `datasets` whose apps use it; for Plan its `label`, the authored `description`, `synonyms` and `values`, a metric's `definition` in the template's dataset, and `controls`, each `{app, call, value}` a filter control sets on it). `anfra template index` writes these keys among the rest.
 
 A release's tarball is its repo's archive at the release tag, as GitHub serves one: every file under one top folder, the template at its path within. The fetcher checks the tarball against the index's SHA-256 and refuses a mismatch. A `#<ref>` fetch gets the repo's archive at that ref from `codeload.github.com`, with no checksum, and reads its commit from the archive's global header, where `git archive` writes it. Its fields are the latest release's, when the index lists the template. Neither path calls the GitHub API, so none hits its rate limits. A platform supplies its own fetcher: from its own cache, or from an offline bundle on premise.
 
@@ -424,15 +436,23 @@ Two gaps are known and open, decided in `template check` (#74): `<script src>` a
 
 ## Plan
 
-`Plan(template, parts, catalog)` recommends a mapping for the layer above the cut. In phase 1 that is apps installed alone: their fields onto the user's datasets. With modeling and data selected, there is nothing to map. It is deterministic and uses no LLM.
+`Mapper.Plan(ctx, template, parts, catalog)` recommends a mapping for the layer above the cut. In phase 1 that is apps installed alone: their datasets and fields onto the user's. For any other selection the plan lists only the parts. It is deterministic and uses no LLM. The fields are those the chosen apps' fragments use, read with the parser as `Apply` reads them, and each field's template datasets are the index's `datasets` for it among those the chosen apps' handles name.
 
-1. **Datasets first.** Each user dataset is ranked by how many of the chosen apps' fields it can cover, for example "`sales`: 9 of 11 fields".
-2. **Hard filter.** Kind and type must agree: a metric maps to a metric, a date dimension to a date or datetime dimension, text to text, number to number.
-3. **Score each candidate** on its name and label tokens against the field's name and `synonyms`, on a metric's aggregation and column type, on description and `ai_context` overlap, and, for a field with mapped literals, on how many of the user's top distinct values match.
-4. **Compose derived metrics.** A template metric defined in the template's dataset as `revenue / total_orders` is recommended as `(net_revenue) / (orders_count)` once both are mapped. The user's own field wins if it scores well.
-5. **Match values** by string similarity and the authored meaning. An unmatched literal is flagged, never guessed.
+1. **Datasets first.** For each template dataset, each user dataset is ranked by how many of the template dataset's fields have a candidate in it, for example "`sales`: 9 of 11 fields", then by the sum of their best scores, then by name. The top one is recommended. Several template datasets may get the same user dataset.
+2. **Then fields, once for the stack.** Each field is planned once, by its key. A candidate is a user field that reads in every user dataset the field's template datasets are recommended to map to.
+3. **Hard filter.** Kind and type must agree: a metric maps to a metric, a date dimension to a date or datetime dimension, text to text, number to number.
+4. **Score each candidate**, out of 100:
+   - name, up to 60: the best overlap of the template field's name, label or a synonym with the user field's name or label. Names are split on case and underscores, abbreviations spelled out (`amt`, `ts`, `ord`, `n`), plurals dropped, and a few words that mean the same in dataset names brought to one (`created`, `placed`, `timestamp` and `date`; `revenue`, `sales` and `gmv`; `refund` and `return`). A field's model's words are left out of its name, so `fct_orders.ord_status` reads as status.
+   - values, up to 15: for a field the AQL compares with literals, the share of them that match one of the candidate's values.
+   - description, up to 15: the share of the template field's description words, less its name's, that the user field's description or `ai_context` has.
+   - aggregation, 10: a metric whose definition starts with the same function, `sum` with `sum`.
+   - model, up to 15: the overlap of the two fields' model names.
 
-The result lists, per field, the top three candidates with their scores and the reason for each ("synonym match: net sales"), and the fields left unmatched. It also lists, for the selected modeling and data, the files the repo already has (reused) and the names that clash. It serializes as the `--plan --json` output, with the parts and their sizes. The weights are tuned on a set of realistic user datasets kept with the tests.
+   A candidate under 20 isn't listed. A field with none is unmatched.
+5. **Compose derived metrics.** A template metric whose definition is made of other metrics the apps use, such as `revenue / total_orders`, is recommended as `(net_revenue) / (orders_count)` once each part has a candidate, if the expression reads in every mapped user dataset through `Catalog.Field`. It scores 50, so a user's own field that scores as well wins.
+6. **Match values** by string (the same value, the same stemmed words, or one's words within the other's) and then by the authored meaning. A match must be the only best one. An unmatched literal is flagged, never guessed. Only literals in the AQL are mapped. The values the chosen apps' filter controls set (the index's `controls`) are listed to check after install.
+
+The result is the `--plan --json` output: every file of every part the template ships, with its size and whether the selection takes it; the dataset ranking per template dataset; per field, its kind, type, description, template datasets, top three candidates with their scores and the reason for each ("synonym match: net sales"), and each literal's match; the unmatched fields; and the control values to check after install. Reused files and clashes are `Resolve`'s, which the caller runs on the changeset. The weights are tuned on the repos in `shared/templates/testdata/catalogs`, three naming styles with datasets the template has nothing to do with.
 
 ## Apply
 
@@ -576,6 +596,6 @@ The parser calls ship in an anfra-node release before core can use them. A sidec
 ## Open questions
 
 1. **Apps-only templates and `aliased_sdk_name`.** `check` fails on it in any template today. Whether an apps-only template may alias the global (`const H = window.Anfra`), and whether `check` refuses `<script src>` and handler attributes that touch `Anfra`, is decided with `check`.
-2. **Mapper weights and the `--yes` threshold.** These need a set of realistic user datasets to tune on.
+2. **The `--yes` threshold.** The weights are tuned on three fixture repos; the threshold above which `--yes` accepts a match is set with the commands, on the same fixtures.
 3. **Template data in cloud.** Whether cloud hosts template data itself, or only receives it through `anfra publish`'s MotherDuck copy, is decided with the demo gallery. Until then, cloud's install doesn't offer data.
 4. **Literals in updates.** `app.extract` doesn't yet check `query.update(changes)` or `app.updateQuery(query, changes)` for a literal `aql` or `dataset`, which strict mode throws on at runtime. A follow-up in anfra-node.
