@@ -34,6 +34,9 @@ func TestEveryCallExtractReadsRunsAgainstTheSDK(t *testing.T) {
 	if len(res.Problems) != 0 {
 		t.Fatalf("the SDK refuses a call extract recognizes: %+v", res.Problems)
 	}
+	if len(res.Apps) != 1 {
+		t.Fatalf("got %d apps, want 1: %+v", len(res.Apps), res.Apps)
+	}
 	app := res.Apps[0]
 	for key, want := range map[string]int{"queries": 2, "filters": 2, "dateDrills": 2, "mappings": 2} {
 		got := 0
@@ -138,7 +141,14 @@ func TestTemplateCallsRunAgainstTheSDK(t *testing.T) {
 	if len(res.Problems) != 0 {
 		t.Fatalf("the SDK refuses a call a strict template writes: %+v", res.Problems)
 	}
-	if got := len(res.Apps[0]["queries"].(map[string]any)); got != 1 {
-		t.Errorf("the app declares %d queries, want 1: %+v", got, res.Apps[0])
+	if len(res.Apps) != 1 {
+		t.Fatalf("got %d apps, want 1: %+v", len(res.Apps), res.Apps)
+	}
+	queries, ok := res.Apps[0]["queries"].(map[string]any)
+	if !ok {
+		t.Fatalf("the app declares no queries map: %+v", res.Apps[0])
+	}
+	if len(queries) != 1 {
+		t.Errorf("the app declares %d queries, want 1: %+v", len(queries), res.Apps[0])
 	}
 }
