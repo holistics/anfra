@@ -41,7 +41,7 @@ func TestApplyWithModelingAndDataCopiesTheStackAndTheAppsUnchanged(t *testing.T)
 	}
 
 	if len(cs.DataSources) != 1 || cs.DataSources[0].Name != "ecommerce" ||
-		string(cs.DataSources[0].Entry) != "connection:\n  path: example-data/ecommerce.duckdb?access_mode=read_only\ntype: duckdb\n" {
+		string(cs.DataSources[0].Entry) != "connection:\n  path: example-data/ecommerce.duckdb?access_mode=read_only&enable_external_access=false\ntype: duckdb\n" {
 		t.Errorf("data sources = %+v", cs.DataSources)
 	}
 
@@ -67,5 +67,22 @@ func TestApplyRefusesAnInvalidSelection(t *testing.T) {
 	_, err := templates.Mapper{}.Apply(context.Background(), fixture(t, "ecommerce"), templates.Parts{Modeling: true}, templates.Mapping{}, folder)
 	if err == nil {
 		t.Fatal("modeling alone applied")
+	}
+}
+
+func TestApplyRefusesADataSourceThatIsntTheTemplatesReadOnlyDuckDB(t *testing.T) {
+	parts := templates.Parts{Modeling: true, Data: true}
+	for name, source := range map[string]string{
+		"not DuckDB":       "type: postgresql\n    connection:\n      host: db.example.com\n",
+		"absolute path":    "type: duckdb\n    connection:\n      path: /etc/data.duckdb?access_mode=read_only&enable_external_access=false\n",
+		"outside the repo": "type: duckdb\n    connection:\n      path: example-data/../../data.duckdb?access_mode=read_only&enable_external_access=false\n",
+		"read-write":       "type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb?enable_external_access=false\n",
+		"external access":  "type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb?access_mode=read_only\n",
+	} {
+		tpl := fixture(t, "ecommerce")
+		tpl.Files[".anfra/data_sources.yml.example"] = []byte("data_sources:\n  ecommerce:\n    " + source)
+		if _, err := (templates.Mapper{}).Apply(context.Background(), tpl, parts, templates.Mapping{}, folder); err == nil {
+			t.Errorf("%s: applied", name)
+		}
 	}
 }

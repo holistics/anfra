@@ -20,7 +20,7 @@ func TestResolveClassifiesTheStackAgainstTheRepo(t *testing.T) {
 			"datasets/ecommerce/ecommerce.dataset.aml": []byte("Dataset ecommerce {\n  models: []\n}\n"),
 			"models/customers.model.aml":               []byte("Model customers {}\n"),
 		},
-		DataSources: []byte("data_sources:\n  ecommerce:\n    type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb?access_mode=read_only\n  warehouse:\n    type: postgresql\n"),
+		DataSources: []byte("data_sources:\n  ecommerce:\n    type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb?access_mode=read_only&enable_external_access=false\n  warehouse:\n    type: postgresql\n"),
 	}
 
 	res, err := templates.Resolve(cs, repo)

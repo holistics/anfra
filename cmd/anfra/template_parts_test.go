@@ -59,7 +59,7 @@ func TestTemplateAddWritesTheStackAndItsDataSource(t *testing.T) {
 	}
 	for _, p := range []string{".anfra/data_sources.yml", ".anfra/data_sources.yml.example"} {
 		got := readFile(t, dir, p)
-		if !strings.Contains(got, "  warehouse:") || !strings.Contains(got, "  ecommerce:\n    connection:\n      path: example-data/ecommerce.duckdb?access_mode=read_only\n") {
+		if !strings.Contains(got, "  warehouse:") || !strings.Contains(got, "  ecommerce:\n    connection:\n      path: example-data/ecommerce.duckdb?access_mode=read_only&enable_external_access=false\n") {
 			t.Errorf("%s:\n%s", p, got)
 		}
 	}

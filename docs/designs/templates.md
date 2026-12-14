@@ -85,7 +85,7 @@ The commands are CLI-only, like `anfra skills`. They are not core HTTP or MCP op
   metric-catalog/             # apps only: references no fields
 ```
 
-Any folder with a `manifest.json` is a template, and its ID is the folder's path. Files sit in the same folders as in an anfra repo (`apps/`, `models/`, `datasets/`), and the parts are detected from them. Templates that share a stack hold identical copies of it, which git stores once. The template's data source is DuckDB, its file is under `example-data/`, and it is opened read-only.
+Any folder with a `manifest.json` is a template, and its ID is the folder's path. Files sit in the same folders as in an anfra repo (`apps/`, `models/`, `datasets/`), and the parts are detected from them. Templates that share a stack hold identical copies of it, which git stores once. The template's data source is DuckDB, its file is under `example-data/`, and it is opened read-only with no access outside that file.
 
 `manifest.json` holds only what authors know and the code can't say: title, description, version, `min_anfra_version`, category, tags, authors, the `apps` list, and per field of the template's datasets a `description` (required for metrics), `synonyms` and the meaning of each literal value that can be mapped (`values`). `network` lists extra origins the apps load from, and must be empty in phase 1, since in a published repo only an Admin can change `apps.allow_origins`. Names, kinds and types are derived from the apps and the template's own modeling and data by `anfra template index`, never restated by the author.
 
@@ -138,7 +138,7 @@ Before phase 2, the CLI lists the phase 2 selections disabled. Modeling is all o
 |---|---|---|
 | Apps | The install folder: the template ID under `apps/`, for example `apps/<owner>/anfra-templates/ecommerce-overview/` | Picks another folder |
 | Modeling | The template's own paths, for example `models/ecommerce/orders.model.aml` | Doesn't apply |
-| Data | The template's own path, for example `example-data/ecommerce.duckdb`. Its data source is added to `.anfra/data_sources.yml` and its `.example`, with a relative, read-only path, as `anfra init --example` does | Doesn't apply |
+| Data | The template's own path, for example `example-data/ecommerce.duckdb`. Its data source is added to `.anfra/data_sources.yml` and its `.example`, with a relative, read-only path and no external access, as `anfra init --example` does. add and map refuse a data source that breaks the rules `anfra template check` applies to it | Doesn't apply |
 
 Modeling and data keep their paths so templates that share a stack share its files:
 
@@ -576,7 +576,7 @@ Its part flags pick the parts anew: once any of `--apps`, `--modeling` or `--dat
 
 - `manifest.json` doesn't read (an unknown key, such as `demo`, included), has no title, description, release version or known category, lists an app the template doesn't have, or has a non-empty `network`; or `preview.png` is missing;
 - the template ships modeling without data, data without modeling, or nothing;
-- a data source isn't DuckDB, its file isn't a `.duckdb` directly under `example-data/` that the template has, or it isn't opened read-only (`?access_mode=read_only`);
+- a data source isn't DuckDB, its file isn't a `.duckdb` directly under `example-data/` that the template has, or it isn't opened read-only with external access off (`?access_mode=read_only&enable_external_access=false`);
 - a model, dataset or data source has the same name as one in another template of the repo, at another path or with other content;
 - an app has a `<script src>` to a file of the template, or an inline handler whose code names `Anfra` or `aql` ([accepted gaps](#accepted-gaps));
 - the parser calls' results break the rules in [what `check` does with the codes](#what-check-does-with-the-codes): in a template with modeling, any problem, no literal `strict: true`, an `aql.raw`, a hole that is a string literal or a const bound to one, a fragment problem, or a fragment whose references differ under v1 and v2; in one without, a problem other than `dynamic_dataset`, an `Anfra.dataset` literal, or a fragment that references a field;
