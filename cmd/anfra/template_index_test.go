@@ -86,9 +86,11 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	gitIn(t, repo, "commit", "-q", "-am", "unreleased change")
 
 	out := t.TempDir()
-	srv := httptest.NewServer(http.FileServer(http.Dir(out)))
+	// The repo commits index.json and the tarballs at its root, served as
+	// GitHub serves a repo's files.
+	srv := httptest.NewServer(http.StripPrefix("/acme/anfra-templates/HEAD", http.FileServer(http.Dir(out))))
 	t.Cleanup(srv.Close)
-	if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--out", out, "--base-url", srv.URL, "--json"); code != 0 {
+	if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--out", out, "--base-url", srv.URL+"/acme/anfra-templates/HEAD", "--json"); code != 0 {
 		t.Fatalf("index failed: %s", stderr)
 	}
 	body, err := os.ReadFile(filepath.Join(out, "index.json"))
@@ -159,7 +161,7 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	if sum := sha256.Sum256(tarball); hex.EncodeToString(sum[:]) != e.Releases[0].SHA256 {
 		t.Errorf("the tarball's SHA-256 isn't the index's")
 	}
-	fetched, err := (&templates.IndexFetcher{IndexURL: srv.URL + "/index.json"}).Fetch(t.Context(), templates.Ref{ID: ecommerceID})
+	fetched, err := (&templates.IndexFetcher{RawURL: srv.URL}).Fetch(t.Context(), templates.Ref{ID: ecommerceID})
 	if err != nil {
 		t.Fatal(err)
 	}

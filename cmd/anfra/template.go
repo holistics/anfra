@@ -170,11 +170,15 @@ func templateRepoDir() (string, error) {
 	return dir, nil
 }
 
-// templateFetcher fetches templates through the index, which it caches in
-// anfra's folder.
+// templateRawURL is where templates repos' files are read from: GitHub's
+// when empty. Tests serve their own.
+var templateRawURL string
+
+// templateFetcher fetches templates through their repos' indexes, which it
+// caches in anfra's folder.
 func templateFetcher() templates.Fetcher {
 	return &templates.IndexFetcher{
-		IndexURL: os.Getenv("ANFRA_TEMPLATES_INDEX_URL"),
+		RawURL:   templateRawURL,
 		CacheDir: home.Dir(),
 		Off:      envflag.On(envflag.NoTemplatesIndex),
 		Client:   &http.Client{Timeout: 5 * time.Minute},
