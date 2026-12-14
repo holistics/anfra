@@ -359,6 +359,9 @@ func newTemplateAddCmd() *cobra.Command {
 			"The template is <owner>/<repo>[/<path>]: its latest release, or <template>@<version> for a released\n" +
 			"version, or <template>#<commit> for a commit or branch of its repo. Its apps go into\n" +
 			"apps/<template>/, or the folder --into names. A folder that exists already is refused.\n\n" +
+			"The repo is public on GitHub, with the index.json `anfra template index` writes committed at its root:\n" +
+			"add reads its releases, their checksums and the fields its apps use from there, at the repo's default\n" +
+			"branch, or at the <commit>. Each index is cached in anfra's folder for a day.\n\n" +
 			"Parts: the apps, the modeling (models/ and datasets/) and the data (a DuckDB file under example-data/).\n" +
 			"--modeling --data installs the template's modeling and data at their paths in the template, and adds\n" +
 			"its data source to .anfra/data_sources.yml and its example, so the apps run on the template's data as\n" +

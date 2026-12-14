@@ -80,7 +80,8 @@ func newTemplateMapCmd() *cobra.Command {
 		Short: "Map an installed template again, keeping your edits to its apps",
 		Example: "  anfra template map apps/<owner>/anfra-templates/ecommerce-overview --field revenue=gross_revenue\n" +
 			"  anfra template map apps/<owner>/anfra-templates/ecommerce-overview --apps all",
-		Long: "Map an installed template again, from the version it was installed at, keeping your edits to its apps.\n\n" +
+		Long: "Map an installed template again, from the version it was installed at, keeping your edits to its apps.\n" +
+			"It fetches that version as add does, through the index.json of the template's repo.\n\n" +
 			"<install> is the install's folder, as .anfra/templates.yml keys it, or the template when it is\n" +
 			"installed once. It starts from the recorded parts and mapping: the flags change them as add's do, and\n" +
 			"in a terminal it asks again, the recorded answers the defaults. --apps, --modeling and --data pick the\n" +
