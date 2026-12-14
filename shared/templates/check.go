@@ -151,30 +151,43 @@ func checkParts(t Template, shipped Parts) []Finding {
 		return append(out, Finding{File: dataSources, Message: fmt.Sprintf("the data sources don't read: %v", err)})
 	}
 	for _, ds := range sources {
-		var entry struct {
-			Type       string `yaml:"type"`
-			Connection struct {
-				Path string `yaml:"path"`
-			} `yaml:"connection"`
+		for _, msg := range dataSourceProblems(t, ds) {
+			out = append(out, Finding{File: dataSources, Field: ds.Name, Message: msg})
 		}
-		if err := yaml.Unmarshal(ds.Entry, &entry); err != nil {
-			out = append(out, Finding{File: dataSources, Field: ds.Name, Message: fmt.Sprintf("the data source %s doesn't read: %v", ds.Name, err)})
-			continue
-		}
-		bad := func(msg string) { out = append(out, Finding{File: dataSources, Field: ds.Name, Message: msg}) }
-		if entry.Type != "duckdb" {
-			bad(fmt.Sprintf("the data source %s is %q: a template's data is DuckDB", ds.Name, entry.Type))
-			continue
-		}
-		file, query, _ := strings.Cut(entry.Connection.Path, "?")
-		if !strings.HasPrefix(file, dataDir) || path.Clean(file) != file || !data(file) {
-			bad(fmt.Sprintf("the data source %s opens %s: a template's data is a .duckdb file directly under example-data/", ds.Name, file))
-		} else if _, ok := t.Files[file]; !ok {
-			bad(fmt.Sprintf("the data source %s opens %s, which the template doesn't have", ds.Name, file))
-		}
-		if q, err := url.ParseQuery(query); err != nil || q.Get("access_mode") != "read_only" {
-			bad(fmt.Sprintf("the data source %s doesn't open its file read-only: end its path with ?access_mode=read_only", ds.Name))
-		}
+	}
+	return out
+}
+
+// dataSourceProblems is what keeps ds, a data source of t, from being added
+// to a user's repo: a template's data source is DuckDB, opens a .duckdb file
+// of t directly under example-data/, and opens it read-only with no access
+// outside it, as anfra init's sample source does.
+func dataSourceProblems(t Template, ds DataSource) []string {
+	var entry struct {
+		Type       string `yaml:"type"`
+		Connection struct {
+			Path string `yaml:"path"`
+		} `yaml:"connection"`
+	}
+	if err := yaml.Unmarshal(ds.Entry, &entry); err != nil {
+		return []string{fmt.Sprintf("the data source %s doesn't read: %v", ds.Name, err)}
+	}
+	if entry.Type != "duckdb" {
+		return []string{fmt.Sprintf("the data source %s is %q: a template's data is DuckDB", ds.Name, entry.Type)}
+	}
+	var out []string
+	file, query, _ := strings.Cut(entry.Connection.Path, "?")
+	if !strings.HasPrefix(file, dataDir) || path.Clean(file) != file || !data(file) {
+		out = append(out, fmt.Sprintf("the data source %s opens %s: a template's data is a .duckdb file directly under example-data/", ds.Name, file))
+	} else if _, ok := t.Files[file]; !ok {
+		out = append(out, fmt.Sprintf("the data source %s opens %s, which the template doesn't have", ds.Name, file))
+	}
+	q, err := url.ParseQuery(query)
+	if err != nil || q.Get("access_mode") != "read_only" {
+		out = append(out, fmt.Sprintf("the data source %s doesn't open its file read-only: end its path with ?access_mode=read_only", ds.Name))
+	}
+	if err != nil || q.Get("enable_external_access") != "false" {
+		out = append(out, fmt.Sprintf("the data source %s leaves DuckDB's access outside its file on: end its path with &enable_external_access=false", ds.Name))
 	}
 	return out
 }

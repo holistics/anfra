@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
@@ -50,7 +51,9 @@ type Changeset struct {
 
 // Apply installs parts of t into folder with mapping, and writes nothing.
 // Modeling and data are copied byte for byte at their template paths, with
-// the data source they need, and apps go under folder. Apps installed alone
+// the data source they need, which must be DuckDB on a file of t under
+// example-data/, opened read-only with no access outside it. Apps go under
+// folder. Apps installed alone
 // from a template that ships modeling are mapped: their dataset handles,
 // fields and literals are rewritten to the user's, and every target is
 // checked, and the record keeps the part of mapping they used. Otherwise apps
@@ -102,6 +105,13 @@ func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 		sources, err := ParseDataSources(t.Files[dataSources])
 		if err != nil {
 			return Changeset{}, fmt.Errorf("the template's %s: %w", dataSources, err)
+		}
+		var problems []string
+		for _, ds := range sources {
+			problems = append(problems, dataSourceProblems(t, ds)...)
+		}
+		if len(problems) > 0 {
+			return Changeset{}, fmt.Errorf("the template's %s can't be added to your repo: %s", dataSources, strings.Join(problems, "; "))
 		}
 		cs.DataSources = sources
 	}
