@@ -7,6 +7,10 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"golang.org/x/mod/semver"
+
+	"github.com/holistics/anfra/shared/jsonkit"
 )
 
 // Template is a template's files at one commit, as a Fetcher returns it.
@@ -127,6 +131,32 @@ func (p Parts) Check(shipped Parts) error {
 		if !slices.Contains(shipped.Apps, a) {
 			return fmt.Errorf("the template has no app %s. Its apps are %s", a, strings.Join(shipped.Apps, ", "))
 		}
+	}
+	return nil
+}
+
+// manifestFile is the template's manifest, which its author writes.
+const manifestFile = "manifest.json"
+
+// CheckAnfraVersion refuses t when its manifest's min_anfra_version is newer
+// than running, the anfra installing it. A running version that isn't a
+// release's, as a test binary's, is let through.
+func (t Template) CheckAnfraVersion(running string) error {
+	content, ok := t.Files[manifestFile]
+	if !ok {
+		return nil
+	}
+	var m struct {
+		MinAnfraVersion string `json:"min_anfra_version"`
+	}
+	if err := jsonkit.Unmarshal(content, &m); err != nil {
+		return fmt.Errorf("read the template's %s: %w", manifestFile, err)
+	}
+	if m.MinAnfraVersion == "" || !semver.IsValid("v"+running) {
+		return nil
+	}
+	if semver.Compare("v"+running, "v"+m.MinAnfraVersion) < 0 {
+		return fmt.Errorf("%s needs anfra %s or later, and this is anfra %s. Run `anfra update`, then add it again", t.ID, m.MinAnfraVersion, running)
 	}
 	return nil
 }

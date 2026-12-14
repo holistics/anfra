@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
@@ -77,6 +78,9 @@ type DatasetRanking struct {
 	// Fields counts its fields the chosen apps use.
 	Fields     int                `json:"fields"`
 	Candidates []DatasetCandidate `json:"candidates"`
+	// Chosen is the user dataset its fields are planned against: the one
+	// the user picked, else the top candidate. Empty when it has none.
+	Chosen string `json:"chosen,omitempty"`
 }
 
 // DatasetCandidate is a user dataset and how many of a template dataset's
@@ -133,9 +137,10 @@ type ControlValue struct {
 // Plan recommends a mapping of parts of t onto the user's datasets in
 // catalog. Only apps installed alone from a template that ships modeling
 // are mapped; for any other selection the plan lists the parts and nothing
-// else. Fields come from the chosen apps only. The same inputs give the same
-// plan.
-func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catalog) (Plan, error) {
+// else. Fields come from the chosen apps only, and are planned against the
+// user datasets picked, by template dataset, else against the top of each
+// ranking. The same inputs give the same plan.
+func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catalog, picked map[string]string) (Plan, error) {
 	shipped := t.Shipped()
 	if err := parts.Check(shipped); err != nil {
 		return Plan{}, err
@@ -162,6 +167,14 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 	pl := planner{catalog: catalog, datasets: map[string]CatalogDataset{}, values: map[[2]string][]string{}}
 	for _, d := range users {
 		pl.datasets[d.Name] = d
+	}
+	for _, d := range slices.Sorted(maps.Keys(picked)) {
+		if !slices.Contains(refs.datasets, d) {
+			return Plan{}, fmt.Errorf("the chosen apps use no template dataset %s. They use %s", d, strings.Join(refs.datasets, ", "))
+		}
+		if _, ok := pl.datasets[picked[d]]; !ok {
+			return Plan{}, fmt.Errorf("your repo has no dataset %s, picked for the template dataset %s", picked[d], d)
+		}
 	}
 
 	for _, key := range slices.Sorted(maps.Keys(refs.literals)) {
@@ -191,9 +204,12 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		if err != nil {
 			return Plan{}, err
 		}
-		if len(r.Candidates) > 0 {
+		if u, ok := picked[d]; ok {
+			chosen[d] = u
+		} else if len(r.Candidates) > 0 {
 			chosen[d] = r.Candidates[0].Dataset
 		}
+		r.Chosen = chosen[d]
 		p.Datasets = append(p.Datasets, r)
 	}
 
@@ -236,17 +252,26 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		}
 	}
 
+	p.CheckAfterInstall = t.Controls(apps)
+	return p, nil
+}
+
+// Controls are the values the filter controls of apps, by name, set, which
+// no mapping rewrites: the user checks them after the install. In order of
+// app, field and value.
+func (t Template) Controls(apps []string) []ControlValue {
+	values := []ControlValue{}
 	for _, key := range slices.Sorted(maps.Keys(t.Fields)) {
 		for _, c := range t.Fields[key].Controls {
 			if slices.Contains(apps, c.App) {
-				p.CheckAfterInstall = append(p.CheckAfterInstall, ControlValue{Field: key, Control: c})
+				values = append(values, ControlValue{Field: key, Control: c})
 			}
 		}
 	}
-	slices.SortStableFunc(p.CheckAfterInstall, func(a, b ControlValue) int {
+	slices.SortStableFunc(values, func(a, b ControlValue) int {
 		return cmp.Or(cmp.Compare(a.App, b.App), cmp.Compare(a.Field, b.Field), cmp.Compare(a.Value, b.Value))
 	})
-	return p, nil
+	return values
 }
 
 // partFiles are the files of each part t ships, selected or not.
