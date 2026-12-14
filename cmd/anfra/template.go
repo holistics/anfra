@@ -238,6 +238,9 @@ func installMapping(ctx context.Context, cmd *cobra.Command, m templates.Mapper,
 	if err != nil {
 		return templates.Mapping{}, nil, templateFailed(err)
 	}
+	if err := checkPicked(t, parts, p, given); err != nil {
+		return templates.Mapping{}, nil, err
+	}
 	switch {
 	case f.plan:
 		return templates.Mapping{}, &p, nil
@@ -265,6 +268,25 @@ func installMapping(ctx context.Context, cmd *cobra.Command, m templates.Mapper,
 	}
 	mapping.Datasets = picked
 	return mapping, nil, nil
+}
+
+// checkPicked refuses a --dataset for a template dataset the apps planned in
+// p don't use. Plan ignores such a pick, as map's recorded picks for the
+// apps it drops are, but one given is a mistake to name.
+func checkPicked(t templates.Template, parts templates.Parts, p templates.Plan, given templates.Mapping) error {
+	if !mappedAlone(t, parts) {
+		return nil
+	}
+	var used []string
+	for _, d := range p.Datasets {
+		used = append(used, d.Dataset)
+	}
+	for _, d := range slices.Sorted(maps.Keys(given.Datasets)) {
+		if !slices.Contains(used, d) {
+			return refused("--dataset", "invalid", fmt.Sprintf("The chosen apps use no template dataset %s. They use %s.", d, strings.Join(used, ", ")))
+		}
+	}
+	return nil
 }
 
 // unsettledFailure is --yes failing on what it couldn't settle.

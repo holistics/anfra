@@ -385,10 +385,9 @@ func TestPlanPlansFieldsAgainstThePickedDatasets(t *testing.T) {
 	}
 }
 
-func TestPlanRefusesAPickItCantUse(t *testing.T) {
+func TestPlanRefusesAPickOfNoDataset(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
 	for picked, want := range map[string]string{
-		"nosuch=shopOrders":   "nosuch",
 		"ecommerce=nosuch":    "nosuch",
 		"ecommerce_refunds=x": "x",
 	} {
@@ -397,6 +396,20 @@ func TestPlanRefusesAPickItCantUse(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want an error naming %s", picked, err, want)
 		}
+	}
+}
+
+// A pick for a template dataset the chosen apps don't use, such as one map
+// recorded for an app it drops, is ignored.
+func TestPlanIgnoresAPickTheAppsDontUse(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	refunds := templates.Parts{Apps: []string{"refunds.html"}}
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, refunds, loadCatalog(t, "camel"), map[string]string{"ecommerce": "nosuch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Datasets) != 1 || p.Datasets[0].Dataset != "ecommerce_refunds" {
+		t.Errorf("datasets %+v", p.Datasets)
 	}
 }
 
