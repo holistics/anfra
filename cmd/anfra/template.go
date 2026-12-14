@@ -409,9 +409,13 @@ func newTemplateAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			rec, err := templates.Read(dir)
+			if err != nil {
+				return templateFailed(err)
+			}
 			folder := ""
 			if !f.plan {
-				if folder, err = installFolder(dir, into, t.ID); err != nil {
+				if folder, err = installFolder(dir, rec, into, t.ID); err != nil {
 					return err
 				}
 			}
@@ -431,10 +435,6 @@ func newTemplateAddCmd() *cobra.Command {
 			}
 			if plan != nil {
 				return writeResult(cmd, plan)
-			}
-			rec, err := templates.Read(dir)
-			if err != nil {
-				return templateFailed(err)
 			}
 			written, err := resolveStack(dir, cs)
 			if err != nil {
@@ -482,14 +482,18 @@ func count(n int, noun string) string {
 }
 
 // installFolder is where the apps go, relative to the repo: into, or
-// apps/<id>. It must be under apps/, and not exist yet.
-func installFolder(dir, into, id string) (string, error) {
+// apps/<id>. It must be under apps/, and be neither on disk nor an install
+// in rec yet: an install with no apps keeps its folder in rec alone.
+func installFolder(dir string, rec templates.Record, into, id string) (string, error) {
 	folder := "apps/" + id
 	if into != "" {
 		folder = path.Clean(filepath.ToSlash(into))
 		if !strings.HasPrefix(folder, "apps/") || !filepath.IsLocal(filepath.FromSlash(folder)) {
 			return "", refused("--into", "invalid", fmt.Sprintf("--into %s: pick a folder under apps/, where anfra serves and publishes Data Apps.", into))
 		}
+	}
+	if in, ok := rec.Installs[folder]; ok {
+		return "", clierr.Precondition("%s is an install of %s already. Run anfra template map %s to change its parts, or pick another folder with --into, such as --into %s-2.", folder, in.Template, folder, folder)
 	}
 	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(folder))); err == nil {
 		return "", clierr.Precondition("%s exists already, and add never writes over it. Pick another folder with --into, such as --into %s-2.", folder, folder)

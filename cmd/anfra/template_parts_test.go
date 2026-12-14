@@ -103,6 +103,17 @@ func TestTemplateAddRefusesSelectionsOutOfPhase1(t *testing.T) {
 	if _, err := os.Stat(templateFolder); err == nil {
 		t.Errorf("the modeling and data alone made the apps' folder")
 	}
+
+	_, stderr, code := anfra(t, "template", "add", templateID, "--modeling", "--data")
+	if code == 0 || !strings.Contains(stderr, "anfra template map "+templateFolder) {
+		t.Errorf("a second add into the install's folder: exit %d, %s", code, stderr)
+	}
+	if true {
+		t.Logf("X %d %s", code, stderr)
+	}
+	if in := readRecord(t, ".").Installs[templateFolder]; len(in.Parts.Apps) != 0 || len(in.Files) != len(stackFiles) {
+		t.Errorf("the second add replaced the install: %+v", in)
+	}
 }
 
 // secondID is a second template that ships the fixture's stack.
