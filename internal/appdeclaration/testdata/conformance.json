@@ -158,5 +158,51 @@
         }
       }
     }
+  ],
+  "suggestions": [
+    {
+      "filter": "region",
+      "dataset": "sales",
+      "aql": "explore { dimensions { value: users.region } }",
+      "input": {
+        "filters": [],
+        "sorts": [
+          {
+            "field": "value",
+            "direction": "asc"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "pageSize": 100
+        }
+      }
+    },
+    {
+      "filter": "region",
+      "dataset": "sales",
+      "aql": "explore { dimensions { value: users.region } }",
+      "input": {
+        "filters": [
+          {
+            "field": "users.region",
+            "operator": "contains",
+            "values": [
+              "ap"
+            ]
+          }
+        ],
+        "sorts": [
+          {
+            "field": "value",
+            "direction": "asc"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "pageSize": 100
+        }
+      }
+    }
   ]
 }

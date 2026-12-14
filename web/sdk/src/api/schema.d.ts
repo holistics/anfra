@@ -1246,6 +1246,8 @@ export interface components {
             /** @description the models the dataset uses. Absent when the dataset is shown in outline, or at the index detail. */
             models?: components["schemas"]["ShowModel"][];
             name: string;
+            /** @description what the caller may do with the dataset, when it's less than everything. Absent means everything: core never sets it, and a host sets it when it shows the dataset cut down for a caller. */
+            permissions?: components["schemas"]["ShowPermissions"];
             /** @description the relationships between its models. Absent if the dataset failed to load, or at the index detail. */
             relationships?: components["schemas"]["ShowRelationship"][];
             /** @description its @tags, in the order the AML writes them. Absent when it has none. */
@@ -1311,6 +1313,15 @@ export interface components {
             name: string;
             /** @description its @tags, in the order the AML writes them. Absent when it has none. */
             tags?: components["schemas"]["ShowTag"][];
+        };
+        ShowPermissions: {
+            /** @description false: the caller may run only the Data App's own queries on the dataset, not queries of their own. Absent means true. */
+            can_query?: boolean;
+            /**
+             * @description partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. Absent means full.
+             * @enum {string}
+             */
+            read?: "full" | "partial";
         };
         ShowRelationship: {
             /** @description whether queries join through it by default */

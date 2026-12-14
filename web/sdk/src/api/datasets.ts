@@ -43,6 +43,8 @@ export function toDescriptor (dataset: ShowDataset): DatasetDescriptor {
       active: relationship.active,
       direction: relationship.direction,
     })),
+    // A host that shows the dataset cut down says so; the SDK fills in what's left out.
+    ...(dataset.permissions ? { permissions: dataset.permissions } : {}),
   };
 }
 

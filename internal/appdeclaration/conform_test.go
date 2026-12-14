@@ -14,7 +14,8 @@ import (
 )
 
 // conformance is what the SDK's own test records of a page using one control of each kind
-// (web/sdk/src/app/execution/conformance.test.ts): the app's declaration, and the calls it made.
+// (web/sdk/src/app/execution/conformance.test.ts): the app's declaration, the calls it made, and
+// the calls its backend sent for a filter's suggestions.
 type conformance struct {
 	App   appdeclaration.App `json:"app"`
 	Calls []struct {
@@ -23,6 +24,12 @@ type conformance struct {
 		AQL     string              `json:"aql"`
 		Input   querycmd.QueryInput `json:"input"`
 	} `json:"calls"`
+	Suggestions []struct {
+		Filter  string              `json:"filter"`
+		Dataset string              `json:"dataset"`
+		AQL     string              `json:"aql"`
+		Input   querycmd.QueryInput `json:"input"`
+	} `json:"suggestions"`
 }
 
 func recorded(t *testing.T) conformance {
@@ -176,4 +183,68 @@ func jsonNames(typ reflect.Type) []string {
 		out = append(out, name)
 	}
 	return out
+}
+
+// What the SDK sends for a filter's suggestions departs in nothing from what the page's
+// declaration makes it send, typed search included.
+func TestSuggestionsThePageAsksForConform(t *testing.T) {
+	c := recorded(t)
+	if len(c.Suggestions) < 2 {
+		t.Fatal("the fixture records no suggestion with a search and one without")
+	}
+	for i, s := range c.Suggestions {
+		got := c.App.CheckSuggestion(appdeclaration.SuggestionCall{Filter: s.Filter, Dataset: s.Dataset, AQL: s.AQL, Input: s.Input})
+		if len(got) != 0 {
+			t.Errorf("suggestion %d departs: %+v", i, got)
+		}
+	}
+}
+
+// A suggestion call departs in anything but the filter's field, searched at most once with
+// contains: another filter, field or dataset, another filter or operator, and what a query's
+// input departs in besides.
+func TestCheckSuggestionListsEachDeparture(t *testing.T) {
+	c := recorded(t)
+	base := c.Suggestions[len(c.Suggestions)-1]
+	call := func(edit func(*appdeclaration.SuggestionCall)) appdeclaration.SuggestionCall {
+		in := base.Input
+		in.Filters = slices.Clone(in.Filters)
+		out := appdeclaration.SuggestionCall{Filter: base.Filter, Dataset: base.Dataset, AQL: base.AQL, Input: in}
+		edit(&out)
+		return out
+	}
+	on := func(field, operator string, values ...any) anfranode.QueryFilter {
+		return anfranode.QueryFilter{OnField: &anfranode.QueryFieldFilter{Field: field, Operator: operator, Values: values}}
+	}
+	for name, tc := range map[string]struct {
+		call appdeclaration.SuggestionCall
+		want []appdeclaration.Departure
+	}{
+		"a filter the app doesn't declare": {call(func(c *appdeclaration.SuggestionCall) { c.Filter = "nope" }),
+			[]appdeclaration.Departure{{Kind: appdeclaration.FilterNotDeclared}}},
+		"a filter with no field": {call(func(c *appdeclaration.SuggestionCall) { c.Filter = "dates" }),
+			[]appdeclaration.Departure{{Kind: appdeclaration.FilterNotDeclared}}},
+		"another dataset": {call(func(c *appdeclaration.SuggestionCall) { c.Dataset = "hr" }),
+			[]appdeclaration.Departure{{Kind: appdeclaration.DatasetDiffers}}},
+		"another field's values": {call(func(c *appdeclaration.SuggestionCall) { c.AQL = appdeclaration.SuggestionAQL("users.salary") }),
+			[]appdeclaration.Departure{{Kind: appdeclaration.AQLDiffers}}},
+		"a search on another field": {call(func(c *appdeclaration.SuggestionCall) {
+			c.Input.Filters = []anfranode.QueryFilter{on("users.salary", "contains", "1")}
+		}),
+			[]appdeclaration.Departure{{Kind: appdeclaration.FilterNotMapped, Field: "users.salary"}}},
+		"another operator": {call(func(c *appdeclaration.SuggestionCall) {
+			c.Input.Filters = []anfranode.QueryFilter{on("users.region", "is", "APAC")}
+		}),
+			[]appdeclaration.Departure{{Kind: appdeclaration.FilterNotMapped, Field: "users.region"}}},
+		"two searches": {call(func(c *appdeclaration.SuggestionCall) {
+			c.Input.Filters = []anfranode.QueryFilter{on("users.region", "contains", "a"), on("users.region", "contains", "p")}
+		}), []appdeclaration.Departure{{Kind: appdeclaration.FilterNotMapped, Field: "users.region"}}},
+		"a date drill": {call(func(c *appdeclaration.SuggestionCall) {
+			c.Input.DateDrills = []anfranode.QueryDateDrill{{Field: "orders.created_at", Grain: "month"}}
+		}), []appdeclaration.Departure{{Kind: appdeclaration.DateDrillNotMapped, Field: "orders.created_at"}}},
+	} {
+		if got := c.App.CheckSuggestion(tc.call); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %+v, want %+v", name, got, tc.want)
+		}
+	}
 }

@@ -70,6 +70,14 @@ describe('toDescriptor', () => {
   });
 });
 
+describe('toDescriptor permissions', () => {
+  it('keeps the mark of a dataset the host cut down, and adds none otherwise', () => {
+    expect(toDescriptor({ ...sales, permissions: { read: 'partial', can_query: false } }).permissions)
+      .toEqual({ read: 'partial', can_query: false });
+    expect('permissions' in toDescriptor(sales)).toBe(false);
+  });
+});
+
 describe('loadDatasets', () => {
   function api (status: number, body: unknown) {
     const sent: unknown[] = [];

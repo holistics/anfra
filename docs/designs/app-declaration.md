@@ -95,6 +95,18 @@ Sorts and pages are never departures: a page sorts by any result column and turn
 
 **It's kept in step with what the SDK sends.** The SDK's test `web/sdk/src/app/execution/conformance.test.ts` records the calls a page with one control of each kind makes, with its declaration, in `internal/appdeclaration/testdata/conformance.json`, and fails when what it sends changes until the file is written again (`UPDATE_CONFORMANCE=1`). The Go test requires every recorded call to conform. Another Go test lists each part of the Query Input, a filter, a date drill and the seeds, and fails when anfra adds one, so the check decides about it before a host lets it through.
 
+**A filter's suggestions** are checked the same way (`CheckSuggestion`). The page sends them as a
+query on the filter's dataset, whose AQL is the field's distinct values (`SuggestionAQL`), with at
+most one `contains` filter on that field: what the reader typed. Anything else departs, as a query's
+input does. The SDK's conformance test records these calls too, so a change to what the SDK sends
+fails the Go test until the check takes it.
+
+**Cutting a dataset down** (`PartialDataset`) is the other use of a declaration a host has. For a reader
+who may run an app's queries without querying a dataset, a host shows that dataset as the apps name
+it: the fields and metrics their filters and control mappings name, with their labels and types, and
+none of how anything is defined. It's marked in the dataset's `permissions` (`read: partial`,
+`can_query: false`), so the page's plugins offer nothing the reader can't run.
+
 ## Where it lives
 
 ```txt

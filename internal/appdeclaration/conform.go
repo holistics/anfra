@@ -2,6 +2,7 @@ package appdeclaration
 
 import (
 	querycmd "github.com/holistics/anfra/internal/command/query"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
 
 // QueryCall is a query a page sends from one of its apps: the query's name, as its stamp says, and
@@ -21,9 +22,14 @@ type DepartureKind string
 const (
 	// QueryNotDeclared: the app declares no query of the call's name.
 	QueryNotDeclared DepartureKind = "query_not_declared"
-	// DatasetDiffers: the call's dataset isn't the declared query's.
+	// FilterNotDeclared: the app declares no filter of a suggestion call's name, or one that names
+	// no field to suggest values of.
+	FilterNotDeclared DepartureKind = "filter_not_declared"
+	// DatasetDiffers: the call's dataset isn't the declared query's, or a suggestion call's isn't
+	// its filter's.
 	DatasetDiffers DepartureKind = "dataset_differs"
-	// AQLDiffers: the call's AQL isn't the declared query's, compared exactly.
+	// AQLDiffers: the call's AQL isn't the declared query's, or a suggestion call's isn't its
+	// filter's (SuggestionAQL), compared exactly.
 	AQLDiffers DepartureKind = "aql_differs"
 	// AQLConditionAdded: the input adds an AQL condition (conditions), which no control makes. A
 	// condition on a field, written as a filter, is checked as a filter.
@@ -80,6 +86,60 @@ func (a App) Check(c QueryCall) []Departure {
 	}
 
 	in := c.Input
+	return a.checkInput(out, in,
+		func(f *anfranode.QueryFieldFilter) bool {
+			return a.maps(FilterEndpoint, c.Query, f.Field, f.Aggregation)
+		},
+		func(field string) bool { return a.maps(DateDrillEndpoint, c.Query, field, "") })
+}
+
+// SuggestionCall is the query a page sends for a filter control's suggestions, from one of its
+// apps: the filter's name, as the call's origin says, and what it runs.
+type SuggestionCall struct {
+	Filter  string
+	Dataset string
+	AQL     string
+	Input   querycmd.QueryInput
+}
+
+// SuggestionAQL is the query of a filter's suggestions on field, as the SDK sends it: the field's
+// distinct values, as value.
+func SuggestionAQL(field string) string {
+	return "explore { dimensions { value: " + field + " } }"
+}
+
+// CheckSuggestion lists how c departs from the query a makes the page send for a filter's
+// suggestions: on the filter's dataset, SuggestionAQL of its field, and at most a contains filter
+// on that field with one value, which is what the reader typed. None means the page's own
+// filter could have sent it. It reports, and decides nothing, as Check does.
+//
+// Sorts and pages are never departures, as for a query: they only order and page the field's
+// values, which the filter shows the reader anyway.
+func (a App) CheckSuggestion(c SuggestionCall) []Departure {
+	f, ok := a.Filters[c.Filter]
+	if !ok || f.Field == "" {
+		return []Departure{{Kind: FilterNotDeclared}}
+	}
+	var out []Departure
+	if c.Dataset != f.Dataset {
+		out = append(out, Departure{Kind: DatasetDiffers})
+	}
+	if c.AQL != SuggestionAQL(f.Field) {
+		out = append(out, Departure{Kind: AQLDiffers})
+	}
+	typed := 0
+	return a.checkInput(out, c.Input,
+		func(g *anfranode.QueryFieldFilter) bool {
+			typed++
+			return typed == 1 && g.Field == f.Field && g.Operator == "contains" && len(g.Values) == 1 && g.Aggregation == ""
+		},
+		func(string) bool { return false })
+}
+
+// checkInput appends to out how in departs from what the page's controls make: filters on fields
+// that filter allows, date drills on fields that dateDrill allows, and no conditions, or filter,
+// or seeds; a time zone and week start other than a's.
+func (a App) checkInput(out []Departure, in querycmd.QueryInput, filter func(*anfranode.QueryFieldFilter) bool, dateDrill func(field string) bool) []Departure {
 	if len(in.Conditions) > 0 {
 		out = append(out, Departure{Kind: AQLConditionAdded})
 	}
@@ -87,12 +147,12 @@ func (a App) Check(c QueryCall) []Departure {
 		switch {
 		case f.Or != nil:
 			out = append(out, Departure{Kind: OrFilterAdded})
-		case f.OnField != nil && !a.maps(FilterEndpoint, c.Query, f.OnField.Field, f.OnField.Aggregation):
+		case f.OnField != nil && !filter(f.OnField):
 			out = append(out, Departure{Kind: FilterNotMapped, Field: f.OnField.Field, Aggregation: f.OnField.Aggregation})
 		}
 	}
 	for _, d := range in.DateDrills {
-		if !a.maps(DateDrillEndpoint, c.Query, d.Field, "") {
+		if !dateDrill(d.Field) {
 			out = append(out, Departure{Kind: DateDrillNotMapped, Field: d.Field})
 		}
 	}

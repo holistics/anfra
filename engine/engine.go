@@ -395,6 +395,8 @@ type (
 	ShowResult = anfranode.ShowResult
 	// ShowDataset is a dataset in ShowResult: what AppDeclarationReader reads a definition against.
 	ShowDataset = anfranode.ShowDataset
+	// ShowPermissions is what a caller may do with a ShowDataset, when a host shows it cut down.
+	ShowPermissions = anfranode.ShowPermissions
 )
 
 // Refs to the ops a host authorizes on, with their input types: what a host
@@ -560,7 +562,25 @@ const (
 	AppQueryTimezoneDiffers     = appdeclaration.TimezoneDiffers
 	AppQueryWeekStartDayDiffers = appdeclaration.WeekStartDayDiffers
 	AppQuerySeedsGiven          = appdeclaration.SeedsGiven
+	// AppFilterNotDeclared is an AppSuggestionCall's: the app declares no filter of its name, or
+	// one with no field.
+	AppFilterNotDeclared = appdeclaration.FilterNotDeclared
 )
+
+// AppSuggestionCall is the query a page sends for a filter's suggestions, checked against the app's
+// declaration (DeclaredApp.CheckSuggestion). It departs in the kinds AppQueryCall does, and in
+// AppFilterNotDeclared.
+type AppSuggestionCall = appdeclaration.SuggestionCall
+
+// AppSuggestionAQL is the query of a filter's suggestions on field, as the SDK sends it.
+func AppSuggestionAQL(field string) string { return appdeclaration.SuggestionAQL(field) }
+
+// PartialDataset is d as apps name it, for a reader who may run the apps' queries without querying
+// d: only the fields and metrics their filters and control mappings name, marked partial and not
+// for the reader's own queries (ShowPermissions). ok is false when the apps don't use d.
+func PartialDataset(apps []DeclaredApp, d ShowDataset) (cut ShowDataset, ok bool) {
+	return appdeclaration.PartialDataset(apps, d)
+}
 
 // AppDeclarationReader reads Data App declarations with one SDK's declaration bundle.
 type AppDeclarationReader struct {

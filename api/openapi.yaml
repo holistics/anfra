@@ -1798,6 +1798,9 @@ components:
           type: array
         name:
           type: string
+        permissions:
+          $ref: "#/components/schemas/ShowPermissions"
+          description: "what the caller may do with the dataset, when it's less than everything. Absent means everything: core never sets it, and a host sets it when it shows the dataset cut down for a caller."
         relationships:
           description: the relationships between its models. Absent if the dataset failed to load, or at the index detail.
           items:
@@ -1933,6 +1936,19 @@ components:
         - fqn
         - name
         - fields
+      type: object
+    ShowPermissions:
+      additionalProperties: false
+      properties:
+        can_query:
+          description: "false: the caller may run only the Data App's own queries on the dataset, not queries of their own. Absent means true."
+          type: boolean
+        read:
+          description: "partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. Absent means full."
+          enum:
+            - full
+            - partial
+          type: string
       type: object
     ShowRelationship:
       additionalProperties: false
