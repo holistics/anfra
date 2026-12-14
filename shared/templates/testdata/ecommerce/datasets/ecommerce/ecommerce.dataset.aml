@@ -2,6 +2,7 @@ Dataset ecommerce {
   label: 'E-commerce'
   data_source_name: 'ecommerce'
   models: [ecommerce_orders]
+  relationships: []
 
   metric revenue {
     label: 'Revenue'

@@ -4,8 +4,8 @@ Model ecommerce_orders {
   data_source_name: 'ecommerce'
   table_name: 'main.orders'
 
-  dimension id { type: 'number' }
-  dimension status { type: 'text' }
-  dimension created_at { type: 'datetime' }
-  dimension total { type: 'number' }
+  dimension id { label: 'Id' type: 'number' }
+  dimension status { label: 'Status' type: 'text' }
+  dimension created_at { label: 'Created at' type: 'datetime' }
+  dimension total { label: 'Total' type: 'number' }
 }

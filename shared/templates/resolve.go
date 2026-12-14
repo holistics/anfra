@@ -114,3 +114,20 @@ func Resolve(cs Changeset, repo Repo) (Resolution, error) {
 	}
 	return res, nil
 }
+
+// Datasets are the names of the datasets the repo's AML declares, in order.
+func (r Repo) Datasets() []string {
+	var names []string
+	for p, content := range r.Files {
+		if !strings.HasSuffix(p, ".aml") {
+			continue
+		}
+		for _, name := range declared(content) {
+			if d, ok := strings.CutPrefix(name, "dataset "); ok {
+				names = append(names, d)
+			}
+		}
+	}
+	slices.Sort(names)
+	return names
+}
