@@ -56,7 +56,7 @@ describe('Anfra.aql', () => {
     refuses(undefined, /hole 1 is undefined/);
     refuses(Number.NaN, /hole 1 is NaN/);
     refuses(Infinity, /hole 1 is Infinity/);
-    refuses({ a: 1 }, /hole 1 is a object/);
+    refuses({ a: 1 }, /hole 1 is an object/);
     refuses(new Date(0), /aql\.date, aql\.datetime or aql\.dateRange/);
     refuses(Anfra.dataset('sales'), /dataset handle 'sales'/);
     refuses([['a']], /item 0 is a list/);
@@ -73,22 +73,35 @@ describe('Anfra.aql', () => {
 });
 
 describe('aql.date, aql.datetime, aql.dateRange', () => {
-  it('writes a date literal from a string or a Date, in UTC', () => {
+  it('writes a date literal from a string', () => {
     expect(written(aql.date('2024-03-31'))).toBe('@2024-03-31');
     expect(written(aql.date('2024-03-31 18:30:00'))).toBe('@2024-03-31');
-    expect(written(aql.date(new Date(Date.UTC(2024, 2, 31, 23, 59))))).toBe('@2024-03-31');
+  });
+
+  it('reads a Date by its local calendar fields, where the page runs', () => {
+    // The tests run at UTC+8, where local midnight is the day before in UTC.
+    expect(written(aql.date(new Date(2024, 2, 31)))).toBe('@2024-03-31');
+    expect(written(aql.datetime(new Date(2024, 2, 31, 1, 2, 3)))).toBe('@2024-03-31 01:02:03');
+    expect(written(aql.dateRange(new Date(2024, 0, 1), new Date(2024, 1, 1)))).toBe('@(2024-01-01 until 2024-02-01)');
   });
 
   it('writes a datetime literal', () => {
     expect(written(aql.datetime('2024-03-31T18:30'))).toBe('@2024-03-31 18:30:00');
     expect(written(aql.datetime('2024-03-31'))).toBe('@2024-03-31 00:00:00');
-    expect(written(aql.datetime(new Date(Date.UTC(2024, 2, 31, 1, 2, 3))))).toBe('@2024-03-31 01:02:03');
+  });
+
+  it('takes a timestamp as a result row holds it, keeping its written fields', () => {
+    expect(written(aql.date('2026-01-01T00:00:00.000Z'))).toBe('@2026-01-01');
+    expect(written(aql.datetime('2026-01-01T23:30:15.123456Z'))).toBe('@2026-01-01 23:30:15');
+    expect(written(aql.datetime('2026-01-01T23:30:15+07:00'))).toBe('@2026-01-01 23:30:15');
+    expect(written(aql.dateRange('2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000-05:00')))
+      .toBe('@(2026-01-01 00:00:00 until 2026-02-01 00:00:00)');
   });
 
   it('writes an end-exclusive range, with times only when either end has one', () => {
     expect(written(aql`orders.created_at matches ${aql.dateRange('2024-01-01', '2024-02-01')}`))
       .toBe('orders.created_at matches @(2024-01-01 until 2024-02-01)');
-    expect(written(aql.dateRange(new Date(Date.UTC(2024, 0, 1)), '2024-01-01 12:00:00')))
+    expect(written(aql.dateRange('2024-01-01', '2024-01-01 12:00:00')))
       .toBe('@(2024-01-01 00:00:00 until 2024-01-01 12:00:00)');
   });
 
@@ -96,8 +109,26 @@ describe('aql.date, aql.datetime, aql.dateRange', () => {
     expect(() => aql.date('2024-02-30')).toThrow(/aql\.date was given "2024-02-30"/);
     expect(() => aql.date('31/03/2024')).toThrow(ValidationError);
     expect(() => aql.datetime('2024-03-31 25:00')).toThrow(ValidationError);
+    expect(() => aql.datetime('2024-03-31 18:30.5')).toThrow(ValidationError);
+    expect(() => aql.datetime('2024-03-31T18:30:00+7')).toThrow(ValidationError);
+    expect(() => aql.date('2024-03-31Z')).toThrow(ValidationError);
     expect(() => aql.date(new Date(Number.NaN))).toThrow(/invalid Date/);
     expect(() => aql.dateRange('2024-01-01', 5 as unknown as string)).toThrow(ValidationError);
+  });
+});
+
+describe('aql.number', () => {
+  it('writes a number as a result row holds it, keeping every digit', () => {
+    expect(written(aql`orders.id == ${aql.number('9007199254740993')}`)).toBe('orders.id == 9007199254740993');
+    expect(written(aql`x > ${aql.number('-12.50')}`)).toBe('x > -12.50');
+    expect(written(aql`x > ${aql.number('1e-7')}`)).toBe('x > 0.0000001');
+  });
+
+  it('refuses what is not a number', () => {
+    expect(() => aql.number('12abc')).toThrow(/aql\.number was given "12abc", which is not a number/);
+    expect(() => aql.number('NaN')).toThrow(ValidationError);
+    expect(() => aql.number('')).toThrow(ValidationError);
+    expect(() => aql.number(12 as unknown as string)).toThrow(/aql\.number takes .*, but was given 12/);
   });
 });
 
@@ -108,6 +139,23 @@ describe('aql.join and aql.raw', () => {
     expect(written(aql.join([aql`a > ${1}`, aql`b`], ' and '))).toBe('a > 1 and b');
     expect(written(aql.join([1, 'x'], aql` or `))).toBe('1 or "x"');
     expect(written(aql`x${aql.join([])}`)).toBe('x');
+  });
+
+  it('takes a plain-string separator in an app that is not strict', () => {
+    const app = Anfra.createApp();
+    const query = app.createQuery('j', { dataset: 'sales', aql: aql`x | where(${aql.join([aql`a`, aql`b`], ' and ')})` });
+    expect(query.declaration.aql).toBe('x | where(a and b)');
+  });
+
+  it('takes only a fragment separator in a strict app', () => {
+    const app = Anfra.createApp({ strict: true });
+    const sales = Anfra.dataset('sales');
+    const joined = aql.join([aql`a`, aql`b`], ' and ');
+    expect(() => app.createQuery('s', { dataset: sales, aql: aql`x | where(${joined})` }))
+      .toThrow(/createQuery\('s'\) was given `aql` built with aql\.join and a plain-string separator, but the app is strict/);
+    expect(() => app.createQuery('t', { dataset: sales, aql: aql.join([joined], aql`, `) })).toThrow(ValidationError);
+    expect(app.createQuery('u', { dataset: sales, aql: aql.join([aql`a`, aql`b`], aql` and `) }).declaration.aql).toBe('a and b');
+    expect(app.createQuery('v', { dataset: sales, aql: aql.join([aql`a`, aql`b`]) }).declaration.aql).toBe('a, b');
   });
 
   it('writes raw text as it is', () => {

@@ -135,8 +135,9 @@ export class Sdk {
    * The AQL tag: `Anfra.aql\`orders.status == ${status}\`` is a fragment, which `createQuery`,
    * `update`, `createFilter` and `mapControl` take wherever they take AQL or a field. A hole takes
    * another fragment, spliced as AQL, or a value (a string, number, boolean, null or a list of
-   * those), written as an AQL literal. For dates: `aql.date`, `aql.datetime`, `aql.dateRange`.
-   * `aql.join(list, separator)` joins fragments. `aql.raw(text)` is the unchecked escape hatch.
+   * those), written as an AQL literal. For dates: `aql.date`, `aql.datetime`, `aql.dateRange`; for
+   * a number from a result row: `aql.number`. `aql.join(list, separator)` joins fragments.
+   * `aql.raw(text)` is the unchecked escape hatch.
    */
   readonly aql: AqlTag = aql;
 
