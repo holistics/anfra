@@ -29,14 +29,48 @@ func fixture(t *testing.T, name string) templates.Template {
 	return templates.Template{
 		ID: "acme/anfra-templates/" + name, Version: "1.2.0", Commit: "3f2a9c1", Files: files,
 		Fields: map[string]templates.Field{
-			"ecommerce_orders.status":     {Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce"}},
-			"ecommerce_orders.created_at": {Kind: templates.Dimension, Type: "datetime", Datasets: []string{"ecommerce"}},
-			"ecommerce_orders.total":      {Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce"}},
-			"revenue":                     {Kind: templates.Metric, Type: "number", Datasets: []string{"ecommerce"}},
-			"aov":                         {Kind: templates.Metric, Type: "number", Datasets: []string{"ecommerce"}},
-			"ecommerce_returns.reason":    {Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce_refunds"}},
-			"ecommerce_returns.id":        {Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce_refunds"}},
-			"ecommerce_returns.amount":    {Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce_refunds"}},
+			"ecommerce_orders.status": {
+				Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce"},
+				Label: "Status", Description: "Where the order is in its lifecycle",
+				Values:   map[string]string{"completed": "Order paid and delivered"},
+				Controls: []templates.Control{{App: "overview.html", Call: "createFilter", Value: "pending"}},
+			},
+			"ecommerce_orders.created_at": {
+				Kind: templates.Dimension, Type: "datetime", Datasets: []string{"ecommerce"},
+				Label: "Created at", Description: "When the order was placed", Synonyms: []string{"order date", "placed at"},
+			},
+			"ecommerce_orders.total": {
+				Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce"},
+				Label: "Total", Description: "Order amount, including tax", Synonyms: []string{"amount", "order value"},
+			},
+			"revenue": {
+				Kind: templates.Metric, Type: "number", Datasets: []string{"ecommerce"},
+				Label: "Revenue", Description: "Net of refunds, excluding tax", Synonyms: []string{"net sales", "net revenue"},
+				Definition: "sum(ecommerce_orders.total)",
+			},
+			"total_orders": {
+				Kind: templates.Metric, Type: "number", Datasets: []string{"ecommerce"},
+				Label: "Orders", Description: "Number of orders", Synonyms: []string{"order count"},
+				Definition: "count(ecommerce_orders.id)",
+			},
+			"aov": {
+				Kind: templates.Metric, Type: "number", Datasets: []string{"ecommerce"},
+				Label: "AOV", Description: "Revenue per order", Synonyms: []string{"average order value"},
+				Definition: "revenue / total_orders",
+			},
+			"ecommerce_returns.reason": {
+				Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce_refunds"},
+				Label: "Reason", Description: "Why the order was returned", Synonyms: []string{"return reason"},
+				Values: map[string]string{"damaged": "Arrived broken", "late": "Arrived after the promised date"},
+			},
+			"ecommerce_returns.id": {
+				Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce_refunds"},
+				Label: "ID", Description: "Return ID",
+			},
+			"ecommerce_returns.amount": {
+				Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce_refunds"},
+				Label: "Amount", Description: "Amount refunded", Synonyms: []string{"refund amount"},
+			},
 		},
 	}
 }

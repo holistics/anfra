@@ -1,0 +1,43 @@
+{
+  "datasets": [
+    {
+      "name": "shopOrders",
+      "label": "Shop orders",
+      "fields": [
+        { "name": "shopOrders.orderId", "label": "Order Id", "kind": "dimension", "type": "number" },
+        { "name": "shopOrders.orderStatus", "label": "Order Status", "kind": "dimension", "type": "text", "values": ["Pending", "Completed", "Refunded"] },
+        { "name": "shopOrders.createdAt", "label": "Created At", "kind": "dimension", "type": "datetime" },
+        { "name": "shopOrders.grandTotal", "label": "Grand Total", "kind": "dimension", "type": "number", "description": "Order total with tax and shipping" },
+        { "name": "totalRevenue", "label": "Total Revenue", "kind": "metric", "type": "number", "description": "Net sales after refunds", "definition": "sum(shopOrders.grandTotal)" },
+        { "name": "orderCount", "label": "Order Count", "kind": "metric", "type": "number", "definition": "count(shopOrders.orderId)" },
+        { "name": "avgOrderValue", "label": "AOV", "kind": "metric", "type": "number", "description": "Average order value", "definition": "totalRevenue / orderCount" }
+      ]
+    },
+    {
+      "name": "shopRefunds",
+      "label": "Shop refunds",
+      "fields": [
+        { "name": "shopOrders.orderId", "label": "Order Id", "kind": "dimension", "type": "number" },
+        { "name": "shopOrders.orderStatus", "label": "Order Status", "kind": "dimension", "type": "text", "values": ["Pending", "Completed", "Refunded"] },
+        { "name": "shopOrders.createdAt", "label": "Created At", "kind": "dimension", "type": "datetime" },
+        { "name": "shopOrders.grandTotal", "label": "Grand Total", "kind": "dimension", "type": "number" },
+        { "name": "shopRefunds.refundId", "label": "Refund Id", "kind": "dimension", "type": "number" },
+        { "name": "shopRefunds.refundStatus", "label": "Refund Status", "kind": "dimension", "type": "text", "values": ["Requested", "Approved"] },
+        { "name": "shopRefunds.refundReason", "label": "Refund Reason", "kind": "dimension", "type": "text", "values": ["Damaged", "Late delivery", "Changed mind"] },
+        { "name": "shopRefunds.refundAmount", "label": "Refund Amount", "kind": "dimension", "type": "number" },
+        { "name": "refundTotal", "label": "Refund Total", "kind": "metric", "type": "number", "definition": "sum(shopRefunds.refundAmount)" }
+      ]
+    },
+    {
+      "name": "webTraffic",
+      "label": "Web traffic",
+      "fields": [
+        { "name": "sessions.sessionId", "label": "Session Id", "kind": "dimension", "type": "number" },
+        { "name": "sessions.startedAt", "label": "Started At", "kind": "dimension", "type": "datetime" },
+        { "name": "sessions.pageViews", "label": "Page Views", "kind": "dimension", "type": "number" },
+        { "name": "sessions.channel", "label": "Channel", "kind": "dimension", "type": "text", "values": ["organic", "paid"] },
+        { "name": "sessionCount", "label": "Sessions", "kind": "metric", "type": "number", "definition": "count(sessions.sessionId)" }
+      ]
+    }
+  ]
+}

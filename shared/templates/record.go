@@ -1,10 +1,11 @@
 // Package templates installs app templates into a repo, and keeps the
 // install record, .anfra/templates.yml, which says where each install came
 // from, which parts it took, how it was mapped, and which files it wrote.
-// Apply maps a template's parts onto the repo and Resolve sets them against
-// what the repo has; neither writes anything, so the CLI and a platform each
-// do their own I/O. docs/designs/templates.md is its design. anfra core owns
-// it, as it owns the repo format; anfra-cloud imports it.
+// Plan recommends a mapping, Apply maps a template's parts onto the repo with
+// one, and Resolve sets them against what the repo has. None writes
+// anything, so the CLI and a platform each do their own I/O.
+// docs/designs/templates.md is its design. anfra core owns it, as it owns
+// the repo format; anfra-cloud imports it.
 package templates
 
 import (
