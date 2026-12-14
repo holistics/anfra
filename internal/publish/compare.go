@@ -52,8 +52,8 @@ func lastOf(s *syncstate.Org) lastSync {
 	return lastSync{s.Base, s.Copy}
 }
 
-// compare classifies every path, the settings file among them when the org's
-// server takes it (orgSettings.scope), from live, what the server gives of the
+// compare classifies every path, the settings file and the templates install
+// record among them when the org's server takes them (orgSettings.scope), from live, what the server gives of the
 // published revision. It lists the base too when the base differs, to learn
 // whether the org still has it, and what of it the server still gives.
 func compare(ctx context.Context, client *cloudapi.Client, settings orgSettings, live syncstate.Copy, last lastSync, local workdir.Tree) (comparison, error) {

@@ -17,7 +17,8 @@ import (
 )
 
 // orgSettings are the org's repo settings, as its server says they apply
-// (repo_config.get), or that its server predates them, with its status.
+// (repo_config.get), or that its server predates them, with its status, and
+// whether it takes the templates install record.
 type orgSettings struct {
 	status cloudapi.StatusOut
 	// supported is a server that publishes the repo's settings file: pull and
@@ -32,8 +33,14 @@ type orgSettings struct {
 	// it gives everyone the whole repo.
 	//
 	// TEMPORARY, as StatusOut.Views.
-	views  bool
-	config cloudapi.RepoConfigOut
+	views bool
+	// templates is a server that publishes the templates install record (its
+	// status says so): pull and publish carry it, with with_templates. False,
+	// they leave it out, as an older anfra did.
+	//
+	// TEMPORARY: every supported server takes it once old ones are gone.
+	templates bool
+	config    cloudapi.RepoConfigOut
 }
 
 // loadOrgSettings reads the org's repo settings, once per command, before
@@ -43,13 +50,13 @@ func loadOrgSettings(ctx context.Context, client *cloudapi.Client, status clouda
 	if err != nil {
 		return orgSettings{}, err
 	}
-	return orgSettings{status: status, supported: ok, views: status.Views, config: out}, nil
+	return orgSettings{status: status, supported: ok, views: status.Views, templates: status.TakesTemplates, config: out}, nil
 }
 
 // list is what the org's server gives of a revision: the files the member may
 // read now, and the part of the repo they are.
 func (s orgSettings) list(ctx context.Context, client *cloudapi.Client, revision string) (syncstate.Copy, error) {
-	out, err := client.ListFiles(ctx, cloudapi.ListFilesIn{Revision: revision, WithConfig: s.supported, WithView: s.views})
+	out, err := client.ListFiles(ctx, cloudapi.ListFilesIn{Revision: revision, WithConfig: s.supported, WithView: s.views, WithTemplates: s.templates})
 	if err != nil {
 		return syncstate.Copy{}, err
 	}
@@ -84,23 +91,28 @@ func blobsOf(status cloudapi.StatusOut, revision string, oids []string) cloudapi
 	return in
 }
 
-// scope is tree as the org's server takes it: without the settings file for
-// a server that predates it, since that server refuses the file.
+// scope is tree as the org's server takes it: without the settings file, or
+// the templates install record, for a server that predates it, since that
+// server refuses the file.
 func (s orgSettings) scope(tree workdir.Tree) workdir.Tree {
-	if s.supported {
-		return tree
+	if !s.supported {
+		tree = tree.Without(repoformat.ConfigFile)
 	}
-	return tree.Without(repoformat.ConfigFile)
+	if !s.templates {
+		tree = tree.Without(repoformat.TemplatesFile)
+	}
+	return tree
 }
 
 // warnUnsupported warns, once, that the org's server doesn't take the
-// settings file, when the folder has one.
+// settings file or the templates install record, when the folder has one.
 func (s orgSettings) warnUnsupported(t *told, tree workdir.Tree, org cloudapi.Org) {
-	if s.supported {
-		return
-	}
-	if _, ok := tree.Files()[repoformat.ConfigFile]; ok {
+	files := tree.Files()
+	if _, ok := files[repoformat.ConfigFile]; ok && !s.supported {
 		t.Warn("settings_not_published", "%s doesn't take the repo's settings yet, so %s stays on this machine. Its other files are published as usual.", org, repoformat.ConfigFile)
+	}
+	if _, ok := files[repoformat.TemplatesFile]; ok && !s.templates {
+		t.Warn("templates_not_published", "%s doesn't take the templates install record yet, so %s stays on this machine. Its other files are published as usual.", org, repoformat.TemplatesFile)
 	}
 }
 
