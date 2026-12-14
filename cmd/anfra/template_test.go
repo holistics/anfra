@@ -321,6 +321,44 @@ func TestTemplateMapChangesTheApps(t *testing.T) {
 	}
 }
 
+// map with --plan and --yes plans the apps kept: a template dataset only a
+// dropped app used is no longer the install's, unless --dataset names it.
+func TestTemplateMapPlansTheAppsKept(t *testing.T) {
+	dir := templateRepo(t)
+	templateData(t)
+	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID, "--apps", "overview.html"}, mappingFlags...)...); code != 0 {
+		t.Fatalf("add failed: %s", stderr)
+	}
+
+	stdout, stderr, code := anfra(t, "template", "map", templateFolder, "--apps", "refunds.html", "--plan", "--json")
+	if code != 0 {
+		t.Fatalf("map --plan failed: %s", stderr)
+	}
+	var plan templates.Plan
+	if err := jsonkit.Unmarshal([]byte(stdout), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Datasets) != 1 || plan.Datasets[0].Dataset != "ecommerce_refunds" || plan.Datasets[0].Chosen != "refunds" {
+		t.Errorf("map --plan datasets %+v", plan.Datasets)
+	}
+
+	_, stderr, code = anfra(t, "template", "map", templateFolder, "--apps", "refunds.html", "--dataset", "ecommerce=sales", "--plan")
+	if code == 0 || !strings.Contains(stderr, "use no template dataset ecommerce") {
+		t.Errorf("map --plan with --dataset for a dropped app's dataset: exit %d, %s", code, stderr)
+	}
+
+	_, stderr, code = anfra(t, "template", "map", templateFolder, "--apps", "refunds.html", "--yes")
+	if code != 0 {
+		t.Fatalf("map --yes failed: %s", stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, templateFolder, "overview.html")); err == nil {
+		t.Errorf("the unedited overview.html, dropped, wasn't deleted")
+	}
+	if in := readRecord(t, dir).Installs[templateFolder]; !maps.Equal(in.Mapping.Datasets, map[string]string{"ecommerce_refunds": "refunds"}) {
+		t.Errorf("datasets after map: %v", in.Mapping.Datasets)
+	}
+}
+
 // templateData fills the test repo's DuckDB file, which the mapper reads
 // values from: it needs canal-query.
 func templateData(t *testing.T) {

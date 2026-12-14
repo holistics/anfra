@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
@@ -139,7 +138,8 @@ type ControlValue struct {
 // are mapped; for any other selection the plan lists the parts and nothing
 // else. Fields come from the chosen apps only, and are planned against the
 // user datasets picked, by template dataset, else against the top of each
-// ranking. The same inputs give the same plan.
+// ranking. A pick for a template dataset the chosen apps don't use is
+// ignored. The same inputs give the same plan.
 func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catalog, picked map[string]string) (Plan, error) {
 	shipped := t.Shipped()
 	if err := parts.Check(shipped); err != nil {
@@ -168,12 +168,11 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 	for _, d := range users {
 		pl.datasets[d.Name] = d
 	}
-	for _, d := range slices.Sorted(maps.Keys(picked)) {
-		if !slices.Contains(refs.datasets, d) {
-			return Plan{}, fmt.Errorf("the chosen apps use no template dataset %s. They use %s", d, strings.Join(refs.datasets, ", "))
-		}
-		if _, ok := pl.datasets[picked[d]]; !ok {
-			return Plan{}, fmt.Errorf("your repo has no dataset %s, picked for the template dataset %s", picked[d], d)
+	for _, d := range refs.datasets {
+		if u, ok := picked[d]; ok {
+			if _, ok := pl.datasets[u]; !ok {
+				return Plan{}, fmt.Errorf("your repo has no dataset %s, picked for the template dataset %s", u, d)
+			}
 		}
 	}
 
