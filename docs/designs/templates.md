@@ -1,6 +1,6 @@
 # App templates
 
-> Status: proposed, not built. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
+> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Apply, Resolve and Remap. To build: Plan, the commands. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
 
 A template is a set of ready-made Data Apps, shipped with the modeling and data they run on. A user installs the parts they want. With the modeling and data, the apps run on the template's own data as they are. With the apps alone, the user maps the fields the apps use to fields of their own datasets, and the installer rewrites the apps' AQL once, at install, into plain apps that query the user's data. Nothing is rewritten when a query runs.
 
@@ -23,39 +23,35 @@ The mapping is deterministic. A mapper recommends a target for each field, and t
 ## Where it lives
 
 ```txt
-shared/templates/       Fetch, Plan, Apply, the record, the app handler. No I/O of its own.
+shared/templates/       Fetch, Plan, Apply, Resolve, Remap, the record, the app handler. No I/O but the default fetcher's.
 cmd/anfra/template*.go  anfra template add | map | remove | check | index
 internal/sidecar/anfranode/  AppExtract, AQLReferences and AQLFragmentReferences, the Go side of the parser calls
 ```
 
-`shared/templates` is outside `internal/` so a platform that embeds anfra can import it and run the same install from its own UI. It reaches nothing directly. Each caller supplies four things:
+`shared/templates` is outside `internal/` so a platform that embeds anfra can import it and run the same install from its own UI. It reaches nothing directly. Each caller supplies what it needs:
 
 ```go
 // Fetcher returns a template's files and metadata at a version or commit.
+// IndexFetcher is the default.
 type Fetcher interface {
 	Fetch(ctx context.Context, ref Ref) (Template, error)
 }
 
-// Catalog is the user's datasets and fields, read as the user, for Plan.
-type Catalog interface {
-	Datasets(ctx context.Context) ([]Dataset, error)
-	DistinctValues(ctx context.Context, dataset, field string, limit int) ([]string, error)
+// Parser is anfra-node's template calls. anfra-node's client is one, so the
+// CLI passes its own, and a platform the one engine.Connect gives it.
+type Parser interface {
+	AppExtract(ctx context.Context, html string) (anfranode.AppExtractResult, error)
+	AQLFragmentReferences(ctx context.Context, req anfranode.AQLFragmentRequest) (anfranode.AQLReferencesResult, error)
 }
 
-// Parser is the parser process: extraction, references and validation. Its result types are
-// the ones of the Go client below, which a package outside internal/ can't import,
-// so the CLI's wrapper converts them. `useV2` is nil for anfra-node's default (true).
-type Parser interface {
-	AppExtract(ctx context.Context, html string) (Extraction, error)
-	AQLReferences(ctx context.Context, aql string, useV2 *bool) (References, error)
-	AQLFragmentReferences(ctx context.Context, aql string, holes []Span, useV2 *bool) (References, error)
-	ValidateAQL(ctx context.Context, dataset, aql string) ([]Diagnostic, error)
+// Datasets reads AQL in the user's repo, for Apply to check field targets:
+// expr's kind and type as a field of dataset, or why it is not one.
+type Datasets interface {
+	Field(ctx context.Context, dataset, expr string) (Field, error)
 }
 ```
 
-The fourth is the writer: the CLI writes the changeset to disk, and a platform commits it as the member. `Apply` itself writes nothing.
-
-The `Parser` interface is why the package can live outside `internal/`. anfra's anfra-node client is internal, so the CLI wraps it, and an embedding platform wraps the clients it gets from `engine.Connect`.
+`Plan` will take a catalog of the user's datasets, fields and distinct values, read as the user. The writer is the caller's too: the CLI writes the changeset to disk, and a platform commits it as the member. `Apply`, `Resolve` and `Remap` write nothing.
 
 The commands are CLI-only, like `anfra skills`. They are not core HTTP or MCP ops: a core server shouldn't fetch from the internet and write repo files for its callers. A GUI calls the package through its own endpoint.
 
@@ -151,9 +147,11 @@ A reference is written three ways:
 | `<id>@1.2.0` | That released version. |
 | `<id>#<ref>` | A commit or branch, fetched from the repo directly. The escape hatch for authors. |
 
-The default fetcher reads the index from a configurable URL (`https://anfra.ai/templates/index.json` by default). It caches the index under the anfra home folder and refetches it at most once a day. Offline, it uses the cached copy without complaint. One setting turns the fetch off, next to `ANFRA_NO_UPDATE_NOTIFIER`.
+The default fetcher, `IndexFetcher`, reads the index from a configurable URL (`https://anfra.ai/templates/index.json` by default). It caches the index in the folder its caller gives it (the CLI's is the anfra home folder) and refetches it at most once a day. When the fetch fails, it uses the cached copy, however old, without complaint. Its `Off` setting stops it fetching the index at all, for the switch next to `ANFRA_NO_UPDATE_NOTIFIER`; it then reads only the cached copy.
 
-A release is a tarball whose URL and SHA-256 the index lists. The fetcher checks the checksum and refuses a mismatch. Neither path calls the GitHub API, so none hits its rate limits. A platform supplies its own fetcher: from its own cache, or from an offline bundle on premise.
+Of the index, the fetcher reads, per template ID, `latest` (the latest release's version), `releases` (each with its `version`, `commit`, `tarball` URL and `sha256`) and `fields` (per field, keyed as `manifest.json` keys them, its `kind`, `type` and the template `datasets` whose apps use it). `anfra template index` writes these keys among the rest.
+
+A release's tarball is its repo's archive at the release tag, as GitHub serves one: every file under one top folder, the template at its path within. The fetcher checks the tarball against the index's SHA-256 and refuses a mismatch. A `#<ref>` fetch gets the repo's archive at that ref from `codeload.github.com`, with no checksum, and reads its commit from the archive's global header, where `git archive` writes it. Its fields are the latest release's, when the index lists the template. Neither path calls the GitHub API, so none hits its rate limits. A platform supplies its own fetcher: from its own cache, or from an offline bundle on premise.
 
 A template's `min_anfra_version` newer than the running anfra fails the fetch, with a hint to run `anfra update`.
 
@@ -438,15 +436,21 @@ The result lists, per field, the top three candidates with their scores and the 
 
 ## Apply
 
-`Apply(template, parts, mapping)` returns a changeset: the selected parts' files, the apps rewritten when they are installed alone, the data source to add when data is selected, and the record entry. It writes nothing.
+`Mapper.Apply(ctx, template, parts, mapping, folder)` returns a changeset: the selected parts' files, the apps rewritten when they are installed alone, the data sources to add when data is selected, the install folder, and the record entry. It writes nothing.
 
-- Every typed artifact has a handler that extracts its references and rewrites them. Phase 1 ships the app handler. Phase 2 adds AML, with an `aml.references` call.
-- The interface is the references the selected parts make that no selected part satisfies. Apps installed with the template's modeling have none.
-- Every field in the interface needs a target. A missing one fails `Apply` and names the field.
-- A clash fails `Apply`, naming each one. A reused file is not rewritten.
-- The apps of a template without modeling are copied as they are, whatever the mapping.
-- A field target that doesn't validate in a user dataset it must work in, or a rewritten fragment that no longer reads, fails `Apply`, naming the app, the fragment and the mapped fields it uses. `Apply` runs no whole query.
+- The parts are detected from the template's files (`Template.Shipped`), and the selection is checked against them (`Parts.Check`): at least one part, data only with modeling, and only the phase 1 selections. Each refusal names its rule.
+- Modeling (`models/`, `datasets/`) and data (`example-data/*.duckdb`) are copied byte for byte at their template paths. The data sources are those of the template's `.anfra/data_sources.yml.example`, each entry's YAML with its keys in order of name.
+- Apps go under the install folder. With modeling, or from a template that ships none, they are copied as they are, and the record's mapping is empty whatever was passed.
+- Apps installed alone from a template with modeling are mapped. Every typed artifact has a handler that extracts its references and rewrites them; phase 1 ships the app handler. Phase 2 adds AML, with an `aml.references` call.
+- The interface is the references the selected parts make that no selected part satisfies: the template datasets the chosen apps' handles name, and the fields their fragments use. Every one needs a target. Missing ones fail `Apply`, which names them all.
+- A dataset name or a mapped value is written between the template's own quotes, so it can't hold that quote, a backslash, a backtick, `${` or a line break: a tagged literal reaches AQL raw, and extraction refuses escapes. A field target can't hold a backslash, a backtick or `${`.
+- Each target is checked once in every user dataset that a template dataset using the field maps to (the index's `datasets` for the field), through `Datasets`: it must read there, as the field's kind and type, a datetime standing for a date. A field the index doesn't describe can't be checked, and fails `Apply`.
+- Each rewritten app is extracted again, and each fragment read again. Any problem fails `Apply`, naming the app and the line. `Apply` runs no whole query.
 - Same template, commit, parts and mapping give the same bytes. The record's file hashes depend on it, and so does re-mapping.
+
+`Resolve(changeset, repo)` sets the changeset's modeling and data files, and its data sources, against what the caller read of the repo: its AML files, its files at the changeset's paths, and its `data_sources.yml`. Each is **new**, **reused** (the same path and bytes, or a data source with the same entry) or a **clash** (the same path with other bytes, a model or dataset name another file declares, or a data source of the same name set up differently), with a reason. Names are read from each AML file's `Model <name>` and `Dataset <name>` declarations. It is pure; the caller refuses an install with any clash, and records reused files under the install too.
+
+`Remap(ctx, base, theirs, ours)` is the merge of a re-map, below.
 
 ## Install record
 
@@ -463,15 +467,15 @@ installs:
       modeling: false
       data: false
     mapping:
-      ecommerce:
-        dataset: sales
-        fields:
-          ecommerce_orders.created_at: orders.placed_at
-          revenue: net_revenue
-          aov: net_revenue / orders_count
-        values:
-          ecommerce_orders.status:
-            completed: delivered
+      datasets:
+        ecommerce: sales
+      fields:
+        ecommerce_orders.created_at: orders.placed_at
+        revenue: net_revenue
+        aov: net_revenue / orders_count
+      values:
+        ecommerce_orders.status:
+          completed: delivered
     files:
       apps/<owner>/anfra-templates/ecommerce-overview/overview.html: sha256:9c41e0b7…
       apps/<owner>/anfra-templates/ecommerce-overview/retention.html: sha256:51d2a8f0…
@@ -492,6 +496,7 @@ installs:
 ```
 
 - Entries are keyed by install folder, so one template can be installed twice. The writer keeps entries and keys in a stable order, so `anfra pull` merges two members' installs as text.
+- `mapping` is the whole install's: `datasets` maps each template dataset the apps use to a user dataset, several to the same one if need be, and `fields` and `values` key each field once, by `model.field` or a bare dataset-level name. So a model two template datasets share can't map its field differently per user dataset.
 - A field target is AQL text. A bare field name is AQL too; the rewrite puts anything else in parentheses.
 - An install with modeling and data has an empty `mapping`.
 - A file several installs reused is listed under each. `remove` deletes it only once no install lists it.
@@ -539,7 +544,7 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 | ours | The files in the repo |
 | theirs | `Apply(recorded commit, new parts, new mapping)` |
 
-[treemerge](treemerge.md) merges the three, as `anfra pull` does. An unedited file (its hash matches the record) is replaced. An edited one is merged, with conflict markers where the edits overlap. Mapped fields never show as user edits, because the base carries the old rewrite too. Updating to a new version, in a later phase, is the same merge with the new commit as theirs.
+`Remap` merges the three with [treemerge](treemerge.md), as `anfra pull` does, and answers each path's content after the merge and the paths in conflict, whose markers name the sides `yours`, `installed` and `re-mapped`. An unedited file (its hash matches the record) is replaced. An edited one is merged, with conflict markers where the edits overlap. Mapped fields never show as user edits, because the base carries the old rewrite too. Updating to a new version, in a later phase, is the same merge with the new commit as theirs.
 
 **remove** deletes each file whose hash still matches the record and that no other install lists, and the entry. An edited file is kept, with a warning naming it.
 
