@@ -1,0 +1,10 @@
+Model ecommerce_returns {
+  type: 'table'
+  label: 'Returns'
+  data_source_name: 'ecommerce'
+  table_name: 'main.returns'
+
+  dimension id { label: 'ID' type: 'number' }
+  dimension reason { label: 'Reason' type: 'text' }
+  dimension amount { label: 'Amount' type: 'number' }
+}

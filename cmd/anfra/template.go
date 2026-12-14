@@ -43,7 +43,7 @@ func newTemplateCmd() *cobra.Command {
 			"your edits, and `anfra template remove` removes it.",
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(newTemplateAddCmd(), newTemplateMapCmd(), newTemplateRemoveCmd())
+	cmd.AddCommand(newTemplateAddCmd(), newTemplateMapCmd(), newTemplateRemoveCmd(), newTemplateCheckCmd(), newTemplateIndexCmd())
 	return cmd
 }
 

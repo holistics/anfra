@@ -55,6 +55,19 @@ type Field struct {
 	// Controls are the values the apps' filter controls set on it, which no
 	// mapping rewrites.
 	Controls []Control `json:"controls,omitempty"`
+	// Name is its name in its model, or its bare name.
+	Name string `json:"name,omitempty"`
+	// Grains are the date truncations the AQL puts on it: month, week.
+	Grains []string `json:"grains,omitempty"`
+	// Literals are the values the AQL compares it with, which a mapping can
+	// rewrite.
+	Literals []string `json:"literals,omitempty"`
+	// Queries are the startup queries that use it, and Apps the apps.
+	Queries []QueryUse `json:"queries,omitempty"`
+	Apps    []string   `json:"apps,omitempty"`
+	// Samples are some of its values in the template's data: a text
+	// dimension's most common.
+	Samples []string `json:"samples,omitempty"`
 }
 
 // Control is a value an app's filter control sets on a field: a

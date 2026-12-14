@@ -1,6 +1,6 @@
 # App templates
 
-> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Plan, Apply, Resolve and Remap, and `anfra template add`, `map` and `remove` for apps installed alone. To build: installing the modeling and data parts, `check` and `index`. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
+> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Plan, Apply, Resolve and Remap, `anfra template add`, `map` and `remove` for apps installed alone, and `anfra template check` and `index`. To build: installing the modeling and data parts, and `check`'s version rules. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
 
 A template is a set of ready-made Data Apps, shipped with the modeling and data they run on. A user installs the parts they want. With the modeling and data, the apps run on the template's own data as they are. With the apps alone, the user maps the fields the apps use to fields of their own datasets, and the installer rewrites the apps' AQL once, at install, into plain apps that query the user's data. Nothing is rewritten when a query runs.
 
@@ -23,7 +23,7 @@ The mapping is deterministic. A mapper recommends a target for each field, and t
 ## Where it lives
 
 ```txt
-shared/templates/       Fetch, Plan, Apply, Resolve, Remap, the record, the app handler. No I/O but the default fetcher's.
+shared/templates/       Fetch, Plan, Apply, Resolve, Remap, the record, the app handler, Check and the index's Entry. No I/O but the default fetcher's.
 cmd/anfra/template*.go  anfra template add | map | remove | check | index
 internal/sidecar/anfranode/  AppExtract, AQLReferences and AQLFragmentReferences, the Go side of the parser calls
 ```
@@ -432,7 +432,7 @@ Extraction follows the SDK's own names and does no data-flow analysis. It report
 - ES module imports.
 - A sloppy function's `this`, read as the global object.
 
-Two gaps are known and open, decided in `template check` (#74): `<script src>` and inline event handler attributes are skipped without a problem, so a fragment built there is invisible. `check` is to refuse a local `src` script, and a handler attribute that touches `Anfra`. And `const H = window.Anfra` reports `aliased_sdk_name`, which `check` treats as failing in any template until it decides whether an apps-only template may alias the global.
+`<script src>` and inline event handler attributes are skipped by extraction, so a fragment built there would be invisible. `check` closes both in Go: it scans every app's HTML and fails on a `<script src>` to a file of the template, and on a handler attribute whose code names `Anfra` or `aql`. A `<script src>` to another origin, a CDN library, passes. `aliased_sdk_name`, such as `const H = window.Anfra`, fails `check` in every template, apps-only ones included, since the mapper can't follow a call through an alias.
 
 ## Plan
 
@@ -570,20 +570,21 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 
 **remove** deletes each file whose hash still matches the record and that no other install lists, and the entry. An edited file is kept, with a warning naming it.
 
-**check** fails, naming the file and line or the field, when:
+**check** takes one or more template folders, and fails naming the file and line, or the field, of every problem in them. The templates repo is the nearest folder above each with `featured.json` or `.git`. It fails when:
 
-- `manifest.json` is invalid or lists missing files, or `preview.png` is missing;
-- the template ships modeling without data, or data without modeling;
-- a data source isn't DuckDB, its file isn't under `example-data/`, or it isn't opened read-only;
-- a model, dataset or data source has the same name as one in another template of the repo, but different content;
-- `network` isn't empty;
-- the parser calls' results break the rules in [what `check` does with the codes](#what-check-does-with-the-codes): in a template with modeling, any problem, no literal `strict: true`, an `aql.raw`, a hole that is a string literal or a const bound to one, or a fragment that reads in no form; in one without, a field reference, an `Anfra.dataset` literal, or a problem other than `dynamic_dataset`;
-- `aql.references` gives different references under v1 and v2, a name the query defines reuses the name of a field of the template's dataset, a bare name it lists is a model of that dataset, or two of the template's datasets define the same bare dataset-level field name;
-- a startup query has an output column without an alias, or doesn't validate against the template's own modeling and data under both v1 and v2, as the app declaration reader collects them;
-- a metric the apps use has no `description`, or `fields` describes a field no query uses;
-- in a pull request, the template's files changed but `version` didn't, or `version` isn't greater than its latest tag.
+- `manifest.json` doesn't read (an unknown key, such as `demo`, included), has no title, description, release version or known category, lists an app the template doesn't have, or has a non-empty `network`; or `preview.png` is missing;
+- the template ships modeling without data, data without modeling, or nothing;
+- a data source isn't DuckDB, its file isn't a `.duckdb` directly under `example-data/` that the template has, or it isn't opened read-only (`?access_mode=read_only`);
+- a model, dataset or data source has the same name as one in another template of the repo, at another path or with other content;
+- an app has a `<script src>` to a file of the template, or an inline handler whose code names `Anfra` or `aql` ([accepted gaps](#accepted-gaps));
+- the parser calls' results break the rules in [what `check` does with the codes](#what-check-does-with-the-codes): in a template with modeling, any problem, no literal `strict: true`, an `aql.raw`, a hole that is a string literal or a const bound to one, a fragment problem, or a fragment whose references differ under v1 and v2; in one without, a problem other than `dynamic_dataset`, an `Anfra.dataset` literal, or a fragment that references a field;
+- two of the template's datasets define the same bare dataset-level field name;
+- a startup query doesn't compile against the template's own modeling and data, or has an output column named after what it draws (no alias, or an alias that is a field's name). The startup queries come from running each app in the app declaration reader against the template's stack, staged as a repo of its own in anfra's folder, with the SDK the binary embeds; a script that throws there fails too. A column's name is read from the compiled SQL's last `SELECT` (AQL names an unaliased dimension `model->field` and an expression after its function and fields) and from the column descriptions (a bare metric keeps its own name);
+- a metric the apps use has no `description` in the manifest's `fields`, or `fields` describes a field no fragment uses.
 
-**index** writes `index.json`: each template's manifest keys, its `featured` rank, latest tag, `updated_at`, and a tarball URL and checksum per release. Per template it lists the parts it ships, their files and sizes, and whether its models are portable (no raw SQL), for phase 2. Per field it derives the name, kind, type, a metric's definition in the template's dataset, the time grains used, the literals filtered on, the queries and apps that use it, and sample values from the template's data, then merges in the authored meaning. A JSON schema for it is committed with its tests.
+Not built: the version rules (in a pull request, files changed without a `version` bump, or a `version` not above the latest tag), which need the base branch and are the templates repo's CI's; validating startup queries under v1 as well as v2 (only the staged repo's compiler, v2 by default, compiles them); and the rule that no name a query defines reuses a field's name, which only the alias check covers.
+
+**index** writes `index.json` under `--out`, which is published at `--base-url`. Template IDs start with `--id`, or the origin remote's `owner/repo` on GitHub. A template is released by a tag `<folder>@<version>`; one no tag releases is left out with a warning. Per release, `index` writes `releases/<folder>@<version>.tar.gz`: `git archive` of the tag, the template's folder under one top folder with the commit in the global header, as GitHub archives a repo, gzipped with no name or time, so the same commit gives the same bytes. The release lists its URL, commit and SHA-256. Every key of an entry describes the template as its latest release's tag holds it, the files its tarball installs, not the checkout. Per template the entry has the manifest's keys but `version` and `fields`, its `featured` rank (from 1), `latest`, `updated_at` (the latest tag's commit time), the files of each part with their sizes, and `portable` (no model is a query model or holds `@sql`). The rest is derived through the same checker as `check`: per template dataset the apps' handles name, the fields they use from it; per field, keyed by identity, its name, label, kind, type, the template datasets that have it, a metric's definition, the grains the AQL puts on it (`| month()`), the literals it is compared with, the values the startup filters set on it (`controls`), the startup queries and the apps that use it, and up to ten of a text dimension's most common values (`samples`), merged with the manifest's `description`, `synonyms` and `values`. Its schema is `shared/templates/index.schema.json`, which the tests validate the output against; `Fetch` reads the same types.
 
 ## Build and release order
 
@@ -597,6 +598,5 @@ The parser calls ship in an anfra-node release before core can use them. A sidec
 
 ## Open questions
 
-1. **Apps-only templates and `aliased_sdk_name`.** `check` fails on it in any template today. Whether an apps-only template may alias the global (`const H = window.Anfra`), and whether `check` refuses `<script src>` and handler attributes that touch `Anfra`, is decided with `check`.
-2. **Template data in cloud.** Whether cloud hosts template data itself, or only receives it through `anfra publish`'s MotherDuck copy, is decided with the demo gallery. Until then, cloud's install doesn't offer data.
-3. **Literals in updates.** `app.extract` doesn't yet check `query.update(changes)` or `app.updateQuery(query, changes)` for a literal `aql` or `dataset`, which strict mode throws on at runtime. A follow-up in anfra-node.
+1. **Template data in cloud.** Whether cloud hosts template data itself, or only receives it through `anfra publish`'s MotherDuck copy, is decided with the demo gallery. Until then, cloud's install doesn't offer data.
+2. **Literals in updates.** `app.extract` doesn't yet check `query.update(changes)` or `app.updateQuery(query, changes)` for a literal `aql` or `dataset`, which strict mode throws on at runtime. A follow-up in anfra-node.

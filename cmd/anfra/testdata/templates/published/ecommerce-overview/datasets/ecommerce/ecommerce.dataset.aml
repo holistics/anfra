@@ -1,0 +1,18 @@
+Dataset ecommerce {
+  label: 'E-commerce'
+  data_source_name: 'ecommerce'
+  models: [ecommerce_orders]
+  relationships: []
+
+  metric revenue {
+    label: 'Revenue'
+    type: 'number'
+    definition: @aql sum(ecommerce_orders.total) ;;
+  }
+
+  metric total_orders {
+    label: 'Orders'
+    type: 'number'
+    definition: @aql count(ecommerce_orders.id) ;;
+  }
+}

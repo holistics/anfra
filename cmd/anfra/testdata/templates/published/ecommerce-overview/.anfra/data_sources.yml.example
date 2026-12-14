@@ -1,0 +1,5 @@
+data_sources:
+  ecommerce:
+    type: duckdb
+    connection:
+      path: example-data/ecommerce.duckdb?access_mode=read_only
