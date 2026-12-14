@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "anfra templates index",
+  "description": "index.json, which anfra template index builds for a templates repo. Every gallery, the CLI and cloud read it.",
+  "type": "object",
+  "required": ["templates"],
+  "additionalProperties": false,
+  "properties": {
+    "templates": {
+      "description": "Each released template, by ID: owner/repo[/path].",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/template" }
+    }
+  },
+  "$defs": {
+    "template": {
+      "type": "object",
+      "required": ["title", "description", "category", "latest", "updated_at", "releases", "parts", "datasets", "fields"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 },
+        "min_anfra_version": { "type": "string" },
+        "category": { "enum": ["dashboard", "report", "analysis", "tool"] },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "authors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string" }, "github": { "type": "string" } }
+          }
+        },
+        "apps": { "description": "The apps, the first opening first.", "type": "array", "items": { "type": "string" } },
+        "network": { "type": "array", "items": { "type": "string" } },
+        "featured": { "description": "Its rank in featured.json, from 1. Absent when it isn't featured.", "type": "integer", "minimum": 1 },
+        "latest": { "description": "The latest release's version.", "type": "string" },
+        "updated_at": { "description": "When the latest release was made, RFC 3339.", "type": "string" },
+        "releases": {
+          "description": "Every release, oldest first.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["version", "commit", "tarball", "sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "version": { "type": "string" },
+              "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+              "tarball": { "type": "string" },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        },
+        "parts": {
+          "description": "The files of each part the template ships, and whether its models hold no raw SQL.",
+          "type": "object",
+          "required": ["apps", "modeling", "data", "portable"],
+          "additionalProperties": false,
+          "properties": {
+            "apps": { "$ref": "#/$defs/files" },
+            "modeling": { "$ref": "#/$defs/files" },
+            "data": { "$ref": "#/$defs/files" },
+            "portable": { "type": "boolean" }
+          }
+        },
+        "datasets": {
+          "description": "Per template dataset the apps name, the fields they use from it.",
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "fields": {
+          "description": "Per field the apps use, keyed by model.field or a bare dataset-level name.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/field" }
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "size"],
+        "additionalProperties": false,
+        "properties": { "path": { "type": "string" }, "size": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["kind", "type", "datasets"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["metric", "dimension"] },
+        "type": { "description": "Its AML type: text, number, date, datetime, truefalse.", "type": "string" },
+        "datasets": { "description": "The template datasets whose apps use it.", "type": "array", "items": { "type": "string" } },
+        "name": { "type": "string" },
+        "label": { "type": "string" },
+        "description": { "description": "The author's, from the manifest.", "type": "string" },
+        "synonyms": { "description": "The author's, from the manifest.", "type": "array", "items": { "type": "string" } },
+        "values": { "description": "The author's meaning of each literal, from the manifest.", "type": "object", "additionalProperties": { "type": "string" } },
+        "definition": { "description": "A metric's AQL in the template's dataset.", "type": "string" },
+        "grains": { "description": "The date truncations the AQL puts on it.", "type": "array", "items": { "type": "string" } },
+        "literals": { "description": "The values the AQL compares it with, which a mapping can rewrite.", "type": "array", "items": { "type": "string" } },
+        "controls": {
+          "description": "The values the apps' filter controls set on it, to check after install.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["app", "call", "value"],
+            "additionalProperties": false,
+            "properties": { "app": { "type": "string" }, "call": { "type": "string" }, "value": { "type": "string" } }
+          }
+        },
+        "queries": {
+          "description": "The startup queries that use it.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["app", "query"],
+            "additionalProperties": false,
+            "properties": { "app": { "type": "string" }, "query": { "type": "string" } }
+          }
+        },
+        "apps": { "type": "array", "items": { "type": "string" } },
+        "samples": { "description": "Some of a text dimension's values in the template's data, most common first.", "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}
