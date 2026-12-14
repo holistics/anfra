@@ -82,6 +82,11 @@ func withRepo(ctx context.Context, logStderr bool, fn func(ctx context.Context, 
 	if err != nil {
 		return fmt.Errorf("resolve repo dir: %w", err)
 	}
+	return withRepoAt(ctx, repoDir, logStderr, fn)
+}
+
+// withRepoAt is withRepo for the repo in repoDir.
+func withRepoAt(ctx context.Context, repoDir string, logStderr bool, fn func(ctx context.Context, h hostContext) error) error {
 	repo := repo.Resolve(repoDir)
 
 	lg, err := logging.Setup(repo.LogsDir(), repo.ID, envflag.OnOr(envflag.LogStderr, logStderr))

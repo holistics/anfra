@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Overview</title></head>
+<body>
+<h1>Overview</h1>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const app = Anfra.createApp({ title: 'Overview', strict: true });
+const { aql } = Anfra;
+const ecommerce = Anfra.dataset('ecommerce');
+
+const F = {
+  month: aql`ecommerce_orders.created_at | month()`,
+  revenue: aql`revenue`,
+  orders: aql`total_orders`,
+};
+const completed = aql`ecommerce_orders.status == 'completed'`;
+const trend = (name, measure) => app.createQuery(name, {
+  dataset: ecommerce,
+  aql: aql`explore {
+    dimensions { month: ${F.month} }
+    measures { value: ${measure} }
+    filters { ${completed} }
+  }`,
+});
+trend('revenue', F.revenue);
+trend('orders', F.orders);
+app.createFilter('status', { dataset: ecommerce, field: aql`ecommerce_orders.status`, default: { operator: 'is', values: ['pending'] } });
+</script>
+</body>
+</html>
