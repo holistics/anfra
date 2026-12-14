@@ -35,17 +35,30 @@ before the definition's first script runs.
 
 ```js
 const app = Anfra.createApp({ title: 'Sales' });
+const { aql } = Anfra;
+const ecommerce = Anfra.dataset('ecommerce');
 
-const status = app.createFilter('status', { dataset: 'ecommerce', field: 'orders.status' });
+const status = app.createFilter('status', { dataset: ecommerce, field: aql`orders.status` });
 const byRegion = app.createQuery('byRegion', {
-  dataset: 'ecommerce',
-  aql: 'explore { dimensions { region: users.region } measures { revenue: sum(orders.amount) } }',
+  dataset: ecommerce,
+  aql: aql`explore { dimensions { region: users.region } measures { revenue: sum(orders.amount) } }`,
 });
-app.mapControl(status, byRegion, { field: 'orders.status' });
+app.mapControl(status, byRegion, { field: aql`orders.status` });
 
 app.subscribe(() => render(byRegion.result));
 await app.execute();
 ```
+
+AQL is written in `Anfra.aql` tagged literals, each a fragment, and a dataset is named by a handle,
+`Anfra.dataset(name)`. A hole in a fragment takes another fragment, spliced as AQL, or a runtime
+value, which the SDK writes as a quoted AQL literal: a string, number, boolean, `null`, or a list of
+those (`orders.status in ${statuses}`). Dates go through `aql.date`, `aql.datetime` and
+`aql.dateRange(start, end)` (end-exclusive), and `aql.join(fragments, ', ')` joins fragments. The
+entry points turn fragments and handles into the strings `app.toJSON()` shows, and still take plain
+strings. `Anfra.createApp({ strict: true })` refuses them: a plain-string `aql` or `field`, or a
+string `dataset`, throws, so every AQL token and dataset name a query runs with is in a tagged
+literal or a handle. A template with modeling needs it. `aql.raw(text)` is the unchecked escape
+hatch, which such a template can't use.
 
 An app may change what it declared while it runs, as a chart or dashboard builder does: `update`
 a query or a control in place (`byRegion.update({ aql })`), `remove()` one with its edges, or

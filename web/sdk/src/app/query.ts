@@ -3,6 +3,7 @@ import { ValidationError, type DataAppError } from '../common/errors';
 import { tagCall } from '../common/runtimeErrors';
 import { assertCacheDuration, gave, type DatasetIndex, type Giving } from './validation';
 import type { AppContext } from './internal';
+import type { AqlInput, DatasetInput } from './fragments';
 import type { PluginMembers } from './pluginTypes';
 import type { Run } from './execution/submitQuery';
 import { resolveAnnotations } from './annotations';
@@ -19,6 +20,9 @@ import type {
   Row,
 } from '../common/types';
 
+/** What `createQuery` takes: a declaration whose `aql` may be an `Anfra.aql` fragment and `dataset` an `Anfra.dataset` handle. */
+export type QueryInput = Omit<QueryDeclaration, 'dataset' | 'aql'> & { dataset: DatasetInput, aql: AqlInput };
+
 /** How a run ended for `execute()`'s summary: undefined when it was aborted or taken over. */
 export type RunOutcome = 'succeeded' | 'failed' | undefined;
 
@@ -34,8 +38,8 @@ export interface StartedRun {
  * goes back to the app's default cache duration.
  */
 export interface QueryUpdate {
-  dataset?: string;
-  aql?: string;
+  dataset?: DatasetInput;
+  aql?: AqlInput;
   pageSize?: number;
   cache?: QueryCacheSettings;
   /** The sort to keep; left out, a new AQL or dataset clears the sort, and anything else keeps it. */
