@@ -67,8 +67,8 @@ type templateMapResult struct {
 	Install string `json:"install" doc:"the install folder"`
 	// Written, Deleted and Kept are paths, each in order.
 	Written           []string                 `json:"written" doc:"the files written: re-mapped, merged with your edits, or added"`
-	Deleted           []string                 `json:"deleted" doc:"the files deleted: the unedited files of the apps left out"`
-	Kept              []string                 `json:"kept" doc:"the files of the apps left out that you edited: kept, and no longer the install's"`
+	Deleted           []string                 `json:"deleted" doc:"the files deleted: the unedited files of the parts left out that no other install lists"`
+	Kept              []string                 `json:"kept" doc:"the files of the parts left out that you edited: kept, and no longer the install's"`
 	Conflicts         []string                 `json:"conflicts" doc:"the files where your edits and the re-map overlap: each has conflict markers, yours, installed and re-mapped, to resolve"`
 	CheckAfterInstall []templates.ControlValue `json:"check_after_install" doc:"the values the apps' filter controls set on fields, which no mapping rewrites"`
 }
@@ -82,9 +82,12 @@ func newTemplateMapCmd() *cobra.Command {
 			"  anfra template map apps/<owner>/anfra-templates/ecommerce-overview --apps all",
 		Long: "Map an installed template again, from the version it was installed at, keeping your edits to its apps.\n\n" +
 			"<install> is the install's folder, as .anfra/templates.yml keys it, or the template when it is\n" +
-			"installed once. It starts from the recorded apps and mapping: the flags change them as add's do, and\n" +
-			"in a terminal it asks again, the recorded answers the defaults. --apps picks the apps anew: an app\n" +
-			"left out is removed as remove removes it, and an app added is written and mapped.\n\n" +
+			"installed once. It starts from the recorded parts and mapping: the flags change them as add's do, and\n" +
+			"in a terminal it asks again, the recorded answers the defaults. --apps, --modeling and --data pick the\n" +
+			"parts anew: once any is given, the modeling and data are the flags', and the apps --apps's, else the\n" +
+			"recorded ones. A part left out is removed as remove removes it. A part added is written, and the apps\n" +
+			"are mapped when they are installed without the modeling. So --apps all, with the mapping flags, moves\n" +
+			"a template you tried on its own data onto yours.\n\n" +
 			"Your edits are merged, as anfra pull merges: an app you didn't edit is replaced; one you edited is\n" +
 			"merged, with conflict markers where your edits and the re-map overlap.\n\n" +
 			"Its result is the files written, deleted and kept, and those in conflict.",
@@ -118,20 +121,33 @@ func newTemplateMapCmd() *cobra.Command {
 				return clierr.Precondition("%s is now commit %s, not %s, which %s was installed from, so the install can't be mapped again.", templateName(t), t.Commit, in.Commit, folder)
 			}
 			_, input := stdinQuestions(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
-			apps, err := pickApps(cmd, input, t, f.apps, "Map "+folder, in.Parts.Apps)
+			parts, err := pickParts(cmd, input, t, f, "Map "+folder, in.Parts)
 			if err != nil {
 				return err
 			}
-			parts := in.Parts
-			parts.Apps = apps
+			others := rec
+			others.Installs = maps.Clone(rec.Installs)
+			delete(others.Installs, folder)
+			dropped, err := droppedDatasets(dir, in, parts, others)
+			if err != nil {
+				return err
+			}
 
 			var base, theirs templates.Changeset
 			var plan *templates.Plan
 			err = withMapperFor(cmd.Context(), mappedAlone(t, parts) || mappedAlone(t, in.Parts), func(ctx context.Context, m templates.Mapper, catalog templates.Catalog) error {
+				if catalog != nil && len(dropped) > 0 {
+					catalog = catalogWithout{catalog, dropped}
+				}
 				mapping, p, err := installMapping(ctx, cmd, m, catalog, mappingAsked{t: t, parts: parts, prior: in.Mapping, given: given, f: f, input: input})
 				if err != nil || p != nil {
 					plan = p
 					return err
+				}
+				for _, d := range slices.Sorted(maps.Keys(mapping.Datasets)) {
+					if slices.Contains(dropped, mapping.Datasets[d]) {
+						return refused("--dataset", "invalid", fmt.Sprintf("The template dataset %s maps onto %s, the template's own dataset, which this map removes with its modeling. Map it onto a dataset of yours.", d, mapping.Datasets[d]))
+					}
 				}
 				if base, err = m.Replay(ctx, t, in.Parts, in.Mapping, folder); err != nil {
 					return templateFailed(fmt.Errorf("replay the install as it was recorded: %w", err))
@@ -146,8 +162,18 @@ func newTemplateMapCmd() *cobra.Command {
 				return writeResult(cmd, plan)
 			}
 
-			res, err := mergeRemap(cmd.Context(), dir, in, base, theirs)
+			added, err := resolveStack(dir, addedStack(base, theirs, in.Parts.Data))
 			if err != nil {
+				return err
+			}
+			res, err := mergeRemap(cmd.Context(), dir, in, others, base, theirs)
+			if err != nil {
+				return err
+			}
+			if err := (stackWritten{dataSources: added.dataSources}).write(dir); err != nil {
+				return err
+			}
+			if err := removeDataSourcesOf(dir, res.Deleted); err != nil {
 				return err
 			}
 			rec.Installs[folder] = theirs.Install
@@ -158,7 +184,7 @@ func newTemplateMapCmd() *cobra.Command {
 			res.CheckAfterInstall = t.Controls(parts.Apps)
 			res.Message = fmt.Sprintf("Mapped %s again: %s written, %d deleted.", folder, count(len(res.Written), "file"), len(res.Deleted))
 			for _, p := range res.Kept {
-				printWarning(cmd.ErrOrStderr(), "template_file_kept", fmt.Sprintf("Kept %s, which you edited, though its app is left out. It's no longer the install's.", p))
+				printWarning(cmd.ErrOrStderr(), "template_file_kept", fmt.Sprintf("Kept %s, which you edited, though its part is left out. It's no longer the install's.", p))
 			}
 			for _, p := range res.Conflicts {
 				printWarning(cmd.ErrOrStderr(), "template_conflict", fmt.Sprintf("%s has conflict markers where your edits and the re-map overlap. Resolve them.", p))
@@ -174,9 +200,10 @@ func newTemplateMapCmd() *cobra.Command {
 }
 
 // mergeRemap writes the re-map theirs of the install in, whose recorded
-// files base replays, merged into the repo's files at dir. A file of an app
-// left out is deleted when unedited, and kept when edited.
-func mergeRemap(ctx context.Context, dir string, in templates.Install, base, theirs templates.Changeset) (templateMapResult, error) {
+// files base replays, merged into the repo's files at dir. A file of a part
+// left out is deleted when unedited and none of others lists it, and kept
+// when edited.
+func mergeRemap(ctx context.Context, dir string, in templates.Install, others templates.Record, base, theirs templates.Changeset) (templateMapResult, error) {
 	paths := slices.Sorted(maps.Keys(base.Files))
 	for p := range theirs.Files {
 		if _, ok := base.Files[p]; !ok {
@@ -196,7 +223,7 @@ func mergeRemap(ctx context.Context, dir string, in templates.Install, base, the
 		delete(base.Files, p)
 		delete(ours, p)
 		switch {
-		case !ok:
+		case !ok || len(others.InstallsListing(p)) > 0:
 		case templates.Hash(content) == in.Files[p]:
 			res.Deleted = append(res.Deleted, p)
 		default:
@@ -238,7 +265,8 @@ func newTemplateRemoveCmd() *cobra.Command {
 		Short:   "Remove an installed template: its unedited files, and its entry in .anfra/templates.yml",
 		Example: "  anfra template remove apps/<owner>/anfra-templates/ecommerce-overview",
 		Long: "Remove an installed template: the files it wrote that you didn't edit and no other install lists, and\n" +
-			"its entry in .anfra/templates.yml. A file you edited is kept, with a warning.\n\n" +
+			"its entry in .anfra/templates.yml. A file you edited is kept, with a warning. A data source goes with\n" +
+			"the template data file it reads.\n\n" +
 			"<install> is the install's folder, as .anfra/templates.yml keys it, or the template when it is\n" +
 			"installed once.\n\n" +
 			"Its result is the files deleted and kept.",
@@ -276,6 +304,9 @@ func newTemplateRemoveCmd() *cobra.Command {
 			if err := writeChangeset(dir, nil, res.Deleted); err != nil {
 				return err
 			}
+			if err := removeDataSourcesOf(dir, res.Deleted); err != nil {
+				return err
+			}
 			if err := templates.Write(dir, rec); err != nil {
 				return err
 			}
@@ -289,4 +320,56 @@ func newTemplateRemoveCmd() *cobra.Command {
 	markPrettyOutput(cmd)
 	resultIs[templateRemoveResult](cmd)
 	return cmd
+}
+
+// addedStack is the part of theirs, a re-map, that base, the install as
+// recorded, lacks: the modeling and data files it adds, and its data
+// sources when the install had no data.
+func addedStack(base, theirs templates.Changeset, hadData bool) templates.Changeset {
+	added := theirs
+	added.Files = map[string][]byte{}
+	for p, content := range theirs.Files {
+		if _, ok := base.Files[p]; !ok {
+			added.Files[p] = content
+		}
+	}
+	if hadData {
+		added.DataSources = nil
+	}
+	return added
+}
+
+// droppedDatasets are the datasets a map to parts removes from the repo at
+// dir with the install in's modeling: those its modeling files declare that
+// none of others lists.
+func droppedDatasets(dir string, in templates.Install, parts templates.Parts, others templates.Record) ([]string, error) {
+	if !in.Parts.Modeling || parts.Modeling {
+		return nil, nil
+	}
+	var paths []string
+	for p := range in.Files {
+		if isModeling(p) && len(others.InstallsListing(p)) == 0 {
+			paths = append(paths, p)
+		}
+	}
+	files, err := readRepoFiles(dir, paths)
+	if err != nil {
+		return nil, err
+	}
+	return templates.Repo{Files: files}.Datasets(), nil
+}
+
+// catalogWithout is a catalog that doesn't list the datasets drop, which a
+// map removes.
+type catalogWithout struct {
+	templates.Catalog
+	drop []string
+}
+
+func (c catalogWithout) List(ctx context.Context) ([]templates.CatalogDataset, error) {
+	all, err := c.Catalog.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(all), func(d templates.CatalogDataset) bool { return slices.Contains(c.drop, d.Name) }), nil
 }

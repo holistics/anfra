@@ -126,13 +126,14 @@ func TestTemplateCheckFailsEachRule(t *testing.T) {
 		}, overview + "/models", 0, "", "modeling without data"},
 		{"data without modeling", catalog, func(t *testing.T) {
 			write(t, catalog+"/example-data/catalog.duckdb", "DUCK")
-			write(t, catalog+"/.anfra/data_sources.yml.example", "data_sources:\n  catalog:\n    type: duckdb\n    connection:\n      path: example-data/catalog.duckdb?access_mode=read_only\n")
+			write(t, catalog+"/.anfra/data_sources.yml.example", "data_sources:\n  catalog:\n    type: duckdb\n    connection:\n      path: example-data/catalog.duckdb?access_mode=read_only&enable_external_access=false\n")
 		}, catalog + "/example-data", 0, "", "data without modeling"},
 		{"data source isn't DuckDB", overview, func(t *testing.T) { edit(t, sources, "type: duckdb", "type: postgresql") }, sources, 0, "ecommerce", "is \"postgresql\""},
 		{"data outside example-data", overview, func(t *testing.T) {
 			edit(t, sources, "path: example-data/", "path: data/")
 		}, sources, 0, "ecommerce", "directly under example-data/"},
-		{"data source not read-only", overview, func(t *testing.T) { edit(t, sources, "?access_mode=read_only", "") }, sources, 0, "ecommerce", "read-only"},
+		{"data source not read-only", overview, func(t *testing.T) { edit(t, sources, "access_mode=read_only&", "") }, sources, 0, "ecommerce", "read-only"},
+		{"data source with external access", overview, func(t *testing.T) { edit(t, sources, "&enable_external_access=false", "") }, sources, 0, "ecommerce", "enable_external_access=false"},
 		{"extraction fails", overview, func(t *testing.T) { edit(t, refunds, "<script>", "<script type=\"text/babel\"></script>\n<script>") }, refunds, 5, "", "text/babel"},
 		{"not strict", overview, func(t *testing.T) { edit(t, refunds, "strict: true", "strict: false") }, refunds, 6, "", "strict: true"},
 		{"aql.raw", overview, func(t *testing.T) { edit(t, refunds, "aql`explore {", "aql.raw('') && aql`explore {") }, refunds, 10, "", "aql.raw"},

@@ -40,7 +40,7 @@ func newTemplateCheckCmd() *cobra.Command {
 			"problem it finds:\n\n" +
 			"  - manifest.json is invalid or lists missing apps, preview.png is missing, or network isn't empty\n" +
 			"  - modeling ships without data, or data without modeling, or the data source isn't DuckDB, under\n" +
-			"    example-data/ and read-only\n" +
+			"    example-data/, and read-only with external access off\n" +
 			"  - a model, dataset or data source has the same name as one in another template of the repo, with\n" +
 			"    other content\n" +
 			"  - an app loads a file of the template with <script src>, or uses the SDK in an inline handler\n" +

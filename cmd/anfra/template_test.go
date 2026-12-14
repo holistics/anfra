@@ -71,73 +71,99 @@ var mappingFlags = []string{
 // an anfra-node with the template calls.
 func templateRepo(t *testing.T) string {
 	t.Helper()
+	return templateRepoServing(t, "testdata/templates/repo", map[string]map[string][]byte{templateID: fixtureFiles(t)})
+}
+
+// templateRepoServing is a copy of the repo at from, the test's working
+// directory, with each template of served, its files by path, in the index.
+func templateRepoServing(t *testing.T, from string, served map[string]map[string][]byte) string {
+	t.Helper()
 	anfranodetest.Start(t)
 	t.Setenv("ANFRA_HOME", t.TempDir())
 	t.Setenv("ANFRA_SIDECAR_SKIP_VERSION_CHECK", "1")
-	t.Setenv("ANFRA_TEMPLATES_INDEX_URL", serveTemplate(t))
+	t.Setenv("ANFRA_TEMPLATES_INDEX_URL", serveTemplates(t, served))
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("testdata/templates/repo")); err != nil {
-		t.Fatal(err)
+	if from != "" {
+		if err := os.CopyFS(dir, os.DirFS(from)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Chdir(dir)
 	return dir
 }
 
-// serveTemplate serves the fixture's index and its 1.2.0 release, and is the
-// index's URL.
-func serveTemplate(t *testing.T) string {
+// fixtureFiles are shared/templates' ecommerce fixture's files, by path.
+func fixtureFiles(t *testing.T) map[string][]byte {
 	t.Helper()
-	var b bytes.Buffer
-	gz := gzip.NewWriter(&b)
-	tw := tar.NewWriter(gz)
+	files := map[string][]byte{}
 	root := os.DirFS("../../shared/templates/testdata/ecommerce")
 	err := fs.WalkDir(root, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		content, err := fs.ReadFile(root, p)
-		if err != nil {
-			return err
-		}
-		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "anfra-templates-1.2.0/ecommerce/" + p, Mode: 0o644, Size: int64(len(content))}); err != nil {
-			return err
-		}
-		_, err = tw.Write(content)
+		files[p], err = fs.ReadFile(root, p)
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
-	tarball := b.Bytes()
-	sum := sha256.Sum256(tarball)
+	return files
+}
 
-	var index []byte
+// serveTemplates serves an index of the templates, each with its 1.2.0
+// release of the files given, and is the index's URL.
+func serveTemplates(t *testing.T, served map[string]map[string][]byte) string {
+	t.Helper()
+	tarballs := map[string][]byte{}
+	entries := map[string]any{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/index.json":
+		if r.URL.Path == "/index.json" {
+			index, err := jsonkit.Marshal(map[string]any{"templates": entries})
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 			_, _ = w.Write(index)
-		case "/ecommerce-1.2.0.tar.gz":
-			_, _ = w.Write(tarball)
-		default:
-			http.NotFound(w, r)
+			return
 		}
+		tarball, ok := tarballs[strings.TrimPrefix(r.URL.Path, "/")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(tarball)
 	}))
 	t.Cleanup(srv.Close)
-	index, err = jsonkit.Marshal(map[string]any{"templates": map[string]any{templateID: map[string]any{
-		"latest": "1.2.0",
-		"releases": []map[string]string{{
-			"version": "1.2.0", "commit": "3f2a9c1", "tarball": srv.URL + "/ecommerce-1.2.0.tar.gz", "sha256": hex.EncodeToString(sum[:]),
-		}},
-		"fields": templateFields,
-	}}})
-	if err != nil {
-		t.Fatal(err)
+	for _, id := range slices.Sorted(maps.Keys(served)) {
+		var b bytes.Buffer
+		gz := gzip.NewWriter(&b)
+		tw := tar.NewWriter(gz)
+		_, folder, _ := strings.Cut(strings.TrimPrefix(id, "acme/"), "/")
+		for _, p := range slices.Sorted(maps.Keys(served[id])) {
+			content := served[id][p]
+			if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "anfra-templates-1.2.0/" + folder + "/" + p, Mode: 0o644, Size: int64(len(content))}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tw.Write(content); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+		name := folder + "-1.2.0.tar.gz"
+		tarballs[name] = b.Bytes()
+		sum := sha256.Sum256(b.Bytes())
+		entries[id] = map[string]any{
+			"latest": "1.2.0",
+			"releases": []map[string]string{{
+				"version": "1.2.0", "commit": "3f2a9c1", "tarball": srv.URL + "/" + name, "sha256": hex.EncodeToString(sum[:]),
+			}},
+			"fields": templateFields,
+		}
 	}
 	return srv.URL + "/index.json"
 }

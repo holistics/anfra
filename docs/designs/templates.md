@@ -1,6 +1,6 @@
 # App templates
 
-> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Plan, Apply, Resolve and Remap, `anfra template add`, `map` and `remove` for apps installed alone, and `anfra template check` and `index`. To build: installing the modeling and data parts, and `check`'s version rules. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
+> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Plan, Apply, Resolve and Remap, `anfra template add`, `map` and `remove` with every phase 1 selection of parts, and `anfra template check` and `index`. To build: `check`'s version rules. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
 
 A template is a set of ready-made Data Apps, shipped with the modeling and data they run on. A user installs the parts they want. With the modeling and data, the apps run on the template's own data as they are. With the apps alone, the user maps the fields the apps use to fields of their own datasets, and the installer rewrites the apps' AQL once, at install, into plain apps that query the user's data. Nothing is rewritten when a query runs.
 
@@ -85,7 +85,7 @@ The commands are CLI-only, like `anfra skills`. They are not core HTTP or MCP op
   metric-catalog/             # apps only: references no fields
 ```
 
-Any folder with a `manifest.json` is a template, and its ID is the folder's path. Files sit in the same folders as in an anfra repo (`apps/`, `models/`, `datasets/`), and the parts are detected from them. Templates that share a stack hold identical copies of it, which git stores once. The template's data source is DuckDB, its file is under `example-data/`, and it is opened read-only.
+Any folder with a `manifest.json` is a template, and its ID is the folder's path. Files sit in the same folders as in an anfra repo (`apps/`, `models/`, `datasets/`), and the parts are detected from them. Templates that share a stack hold identical copies of it, which git stores once. The template's data source is DuckDB, its file is under `example-data/`, and it is opened read-only with no access outside that file.
 
 `manifest.json` holds only what authors know and the code can't say: title, description, version, `min_anfra_version`, category, tags, authors, the `apps` list, and per field of the template's datasets a `description` (required for metrics), `synonyms` and the meaning of each literal value that can be mapped (`values`). `network` lists extra origins the apps load from, and must be empty in phase 1, since in a published repo only an Admin can change `apps.allow_origins`. Names, kinds and types are derived from the apps and the template's own modeling and data by `anfra template index`, never restated by the author.
 
@@ -138,7 +138,7 @@ Before phase 2, the CLI lists the phase 2 selections disabled. Modeling is all o
 |---|---|---|
 | Apps | The install folder: the template ID under `apps/`, for example `apps/<owner>/anfra-templates/ecommerce-overview/` | Picks another folder |
 | Modeling | The template's own paths, for example `models/ecommerce/orders.model.aml` | Doesn't apply |
-| Data | The template's own path, for example `example-data/ecommerce.duckdb`. Its data source is added to `.anfra/data_sources.yml` and its `.example`, with a relative, read-only path, as `anfra init --example` does | Doesn't apply |
+| Data | The template's own path, for example `example-data/ecommerce.duckdb`. Its data source is added to `.anfra/data_sources.yml` and its `.example`, with a relative, read-only path and no external access, as `anfra init --example` does. add and map refuse a data source that breaks the rules `anfra template check` applies to it | Doesn't apply |
 
 Modeling and data keep their paths so templates that share a stack share its files:
 
@@ -533,7 +533,7 @@ installs:
 | `anfra template check <dir>` | Check a template before it is published. |
 | `anfra template index <repo>` | Build `index.json` for a templates repo. |
 
-**add.** In a terminal, it first shows the parts as a checklist. All apps start ticked. Modeling and data start ticked when the repo has no datasets, since there's nothing to map onto, and data stays greyed until modeling is ticked. Then, for apps alone, it asks for the dataset (ranked by coverage), then each field (top three, the best preselected, unmatched fields first, or an AQL expression typed in), then each value.
+**add.** In a terminal, it first shows the parts as a checklist. All apps start ticked. Modeling and data start ticked when the repo has no datasets, since there's nothing to map onto. Data needs modeling: unticking modeling unticks data, and the checklist refuses data alone or modeling alone (phase 2). Without a terminal, the part flags pick, and refuse the same selections, naming the flag to change. Then, for apps alone, it asks for the dataset (ranked by coverage), then each field (top three, the best preselected, unmatched fields first, or an AQL expression typed in), then each value.
 
 | Part flag | Default | Notes |
 |---|---|---|
@@ -556,7 +556,7 @@ anfra template add <owner>/anfra-templates/ecommerce-overview \
 
 Trying a template on its own data is `anfra template add <owner>/anfra-templates/ecommerce-overview --modeling --data`. The data is a DuckDB file; `anfra publish` copies it to MotherDuck like any other.
 
-Parts go where [parts](#parts) says, and the rules there hold: nothing overwritten or renamed, identical files reused, clashes refused.
+Parts go where [parts](#parts) says, and the rules there hold: nothing overwritten or renamed, identical files reused, clashes refused. The CLI reads the repo for `Resolve`: every `.aml` file outside dot folders and `node_modules`, the files at the changeset's paths, and `data_sources.yml` (its `.example` in a clone without it). A clash refuses the whole install, listing each with its reason. A reused file isn't written. A new data source is added to `data_sources.yml` and its `.example`, each getting the ones it lacks by name, with the rest of each file, comments included, kept as it was.
 
 **map** replays the rewrite. The record keeps the confirmed parts and mapping, so the base can be recomputed instead of stored:
 
@@ -566,15 +566,17 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 | ours | The files in the repo |
 | theirs | `Apply(recorded commit, new parts, new mapping)` |
 
+Its part flags pick the parts anew: once any of `--apps`, `--modeling` or `--data` is given, modeling and data are the flags', and the apps are `--apps`', or the recorded ones without it. So `map --apps all` with mapping flags takes a whole-stack install onto the user's datasets, and `map --modeling --data` takes a mapped install back to the template's own data. With no part flag, the recorded parts are kept, or asked again in a terminal. A part dropped is removed by `remove`'s rules. While it plans, a map that drops modeling hides the datasets that modeling declares, and refuses a mapping onto one of them. A part added is resolved against the repo as in `add`, and its data sources added.
+
 `Remap` merges the three with [treemerge](treemerge.md), as `anfra pull` does, and answers each path's content after the merge and the paths in conflict, whose markers name the sides `yours`, `installed` and `re-mapped`. An unedited file (its hash matches the record) is replaced. An edited one is merged, with conflict markers where the edits overlap. Mapped fields never show as user edits, because the base carries the old rewrite too. Updating to a new version, in a later phase, is the same merge with the new commit as theirs.
 
-**remove** deletes each file whose hash still matches the record and that no other install lists, and the entry. An edited file is kept, with a warning naming it.
+**remove** deletes each file whose hash still matches the record and that no other install lists, and the entry. An edited file is kept, with a warning naming it. A data source goes only with its file: a data source of `data_sources.yml` or its `.example` whose `connection.path`, before its `?`, is a file deleted is removed from both. Folders left empty are removed too, apart from `apps/`, `models/` and `datasets/`. A file the repo had before any install, reused, counts as the install's: removing the last install that lists it deletes it, the Sample project's stack included.
 
 **check** takes one or more template folders, and fails naming the file and line, or the field, of every problem in them. The templates repo is the nearest folder above each with `featured.json` or `.git`. It fails when:
 
 - `manifest.json` doesn't read (an unknown key, such as `demo`, included), has no title, description, release version or known category, lists an app the template doesn't have, or has a non-empty `network`; or `preview.png` is missing;
 - the template ships modeling without data, data without modeling, or nothing;
-- a data source isn't DuckDB, its file isn't a `.duckdb` directly under `example-data/` that the template has, or it isn't opened read-only (`?access_mode=read_only`);
+- a data source isn't DuckDB, its file isn't a `.duckdb` directly under `example-data/` that the template has, or it isn't opened read-only with external access off (`?access_mode=read_only&enable_external_access=false`);
 - a model, dataset or data source has the same name as one in another template of the repo, at another path or with other content;
 - an app has a `<script src>` to a file of the template, or an inline handler whose code names `Anfra` or `aql` ([accepted gaps](#accepted-gaps));
 - the parser calls' results break the rules in [what `check` does with the codes](#what-check-does-with-the-codes): in a template with modeling, any problem, no literal `strict: true`, an `aql.raw`, a hole that is a string literal or a const bound to one, a fragment problem, or a fragment whose references differ under v1 and v2; in one without, a problem other than `dynamic_dataset`, an `Anfra.dataset` literal, or a fragment that references a field;
