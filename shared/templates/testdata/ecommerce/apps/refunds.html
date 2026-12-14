@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Refunds</title></head>
+<body>
+<script>
+const app = Anfra.createApp({ strict: true });
+const { aql } = Anfra;
+app.createQuery('total', {
+  dataset: Anfra.dataset('ecommerce_refunds'),
+  aql: aql`explore { measures { s: sum(ecommerce_returns.amount) } }`,
+});
+</script>
+</body>
+</html>
