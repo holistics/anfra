@@ -255,8 +255,7 @@ See [designs/templates.md](../designs/templates.md#commands).
 
 | Variable | Effect |
 |---|---|
-| `ANFRA_TEMPLATES_INDEX_URL` | The templates index `anfra template` reads. Default: `https://anfra.ai/templates/index.json`. |
-| `ANFRA_NO_TEMPLATES_INDEX` | `1`: `anfra template` fetches no index, and reads only the copy it cached in the anfra home folder. |
+| `ANFRA_NO_TEMPLATES_INDEX` | `1`: `anfra template` fetches no templates repo's `index.json`, and reads only the copies it cached in the anfra home folder. |
 
 ### Data Apps
 
