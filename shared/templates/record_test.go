@@ -10,7 +10,8 @@ import (
 )
 
 // The install record's example, as the app templates design writes it: an
-// apps-only install with a mapping, and a whole-stack install.
+// apps-only install with a mapping, where two template datasets map onto one,
+// and a whole-stack install whose modeling and data another install reuses.
 const example = `installs:
   apps/acme/anfra-templates/ecommerce-overview:
     template: acme/anfra-templates/ecommerce-overview
@@ -21,15 +22,16 @@ const example = `installs:
       modeling: false
       data: false
     mapping:
-      ecommerce:
-        dataset: sales
-        fields:
-          aov: net_revenue / orders_count
-          ecommerce_orders.created_at: orders.placed_at
-          revenue: net_revenue
-        values:
-          ecommerce_orders.status:
-            completed: delivered
+      datasets:
+        ecommerce: sales
+        ecommerce_returns: sales
+      fields:
+        aov: net_revenue / orders_count
+        ecommerce_orders.created_at: orders.placed_at
+        revenue: net_revenue
+      values:
+        ecommerce_orders.status:
+          completed: delivered
     files:
       apps/acme/anfra-templates/ecommerce-overview/overview.html: sha256:9c41e0b7d2a1c3f4e5b6a7980112233445566778899aabbccddeeff001122334
       apps/acme/anfra-templates/ecommerce-overview/retention.html: sha256:51d2a8f0d2a1c3f4e5b6a7980112233445566778899aabbccddeeff001122334
@@ -74,12 +76,12 @@ func TestRecordRoundTrips(t *testing.T) {
 	if !slices.Equal(overview.Parts.Apps, []string{"overview.html", "retention.html"}) || overview.Parts.Modeling || overview.Parts.Data {
 		t.Errorf("overview's parts: %+v", overview.Parts)
 	}
-	m := overview.Mapping["ecommerce"]
-	if m.Dataset != "sales" || m.Fields["aov"] != "net_revenue / orders_count" || m.Values["ecommerce_orders.status"]["completed"] != "delivered" {
+	m := overview.Mapping
+	if m.Datasets["ecommerce"] != "sales" || m.Datasets["ecommerce_returns"] != "sales" || m.Fields["aov"] != "net_revenue / orders_count" || m.Values["ecommerce_orders.status"]["completed"] != "delivered" {
 		t.Errorf("overview's mapping: %+v", m)
 	}
 	cohorts := r.Installs["apps/acme/cohort-retention"]
-	if !cohorts.Parts.Modeling || !cohorts.Parts.Data || len(cohorts.Mapping) != 0 || len(cohorts.Files) != 4 {
+	if !cohorts.Parts.Modeling || !cohorts.Parts.Data || len(cohorts.Mapping.Datasets) != 0 || len(cohorts.Files) != 4 {
 		t.Errorf("cohorts: %+v", cohorts)
 	}
 	if got := string(r.Format()); got != example {
@@ -126,9 +128,10 @@ func TestInstallsListing(t *testing.T) {
 
 func TestParseRefusesWhatItDoesntKnow(t *testing.T) {
 	for name, content := range map[string]string{
-		"an unknown key":   "installs:\n  apps/a:\n    template: acme/a\n    source: acme/a\n",
-		"a malformed hash": "installs:\n  apps/a:\n    files:\n      apps/a/x.html: md5:abc\n",
-		"not a mapping":    "installs: [apps/a]\n",
+		"an unknown key":          "installs:\n  apps/a:\n    template: acme/a\n    source: acme/a\n",
+		"a dataset-level mapping": "installs:\n  apps/a:\n    mapping:\n      ecommerce:\n        dataset: sales\n",
+		"a malformed hash":        "installs:\n  apps/a:\n    files:\n      apps/a/x.html: md5:abc\n",
+		"not a mapping":           "installs: [apps/a]\n",
 	} {
 		if _, err := templates.Parse([]byte(content)); err == nil {
 			t.Errorf("%s: parsed, want an error", name)

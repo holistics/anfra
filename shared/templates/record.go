@@ -39,9 +39,9 @@ type Install struct {
 	// Commit is the template repo's commit the files were installed from.
 	Commit string `yaml:"commit"`
 	Parts  Parts  `yaml:"parts"`
-	// Mapping is, by template dataset, what the installed apps were mapped
-	// onto. Empty when modeling and data were installed.
-	Mapping map[string]DatasetMapping `yaml:"mapping"`
+	// Mapping is what the installed apps were mapped onto. Empty when
+	// modeling and data were installed.
+	Mapping Mapping `yaml:"mapping"`
 	// Files are the repo's files the install wrote or reused, each with its
 	// content's Hash as installed. A file several installs reused is listed
 	// under each.
@@ -56,11 +56,13 @@ type Parts struct {
 	Data     bool     `yaml:"data"`
 }
 
-// DatasetMapping is a template dataset as the install mapped it onto the
-// repo's own.
-type DatasetMapping struct {
-	// Dataset is the repo's dataset the template's dataset became.
-	Dataset string `yaml:"dataset"`
+// Mapping is how an install's apps were mapped onto the repo's datasets and
+// fields. It holds the whole install: a field is keyed once, by model.field or
+// a bare dataset-level name, under no dataset.
+type Mapping struct {
+	// Datasets are, by template dataset, the repo's dataset it became.
+	// Several may become the same one.
+	Datasets map[string]string `yaml:"datasets,omitempty"`
 	// Fields are, by template field, the AQL each became: a field's name, or
 	// an expression.
 	Fields map[string]string `yaml:"fields,omitempty"`
