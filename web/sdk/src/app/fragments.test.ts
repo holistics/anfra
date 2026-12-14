@@ -147,15 +147,28 @@ describe('aql.join and aql.raw', () => {
     expect(query.declaration.aql).toBe('x | where(a and b)');
   });
 
-  it('takes only a fragment separator in a strict app', () => {
+  describe('in a strict app', () => {
     const app = Anfra.createApp({ strict: true });
     const sales = Anfra.dataset('sales');
-    const joined = aql.join([aql`a`, aql`b`], ' and ');
-    expect(() => app.createQuery('s', { dataset: sales, aql: aql`x | where(${joined})` }))
-      .toThrow(/createQuery\('s'\) was given `aql` built with aql\.join and a plain-string separator, but the app is strict/);
-    expect(() => app.createQuery('t', { dataset: sales, aql: aql.join([joined], aql`, `) })).toThrow(ValidationError);
-    expect(app.createQuery('u', { dataset: sales, aql: aql.join([aql`a`, aql`b`], aql` and `) }).declaration.aql).toBe('a and b');
-    expect(app.createQuery('v', { dataset: sales, aql: aql.join([aql`a`, aql`b`]) }).declaration.aql).toBe('a, b');
+    const declared = (name: string, fragment: AqlFragment) => app.createQuery(name, { dataset: sales, aql: fragment }).declaration.aql;
+
+    it('takes the separators ", ", " and " and " or ", and the default', () => {
+      expect(declared('comma', aql.join([aql`a`, aql`b`], ', '))).toBe('a, b');
+      expect(declared('and', aql`x | where(${aql.join([aql`a`, aql`b`], ' and ')})`)).toBe('x | where(a and b)');
+      expect(declared('or', aql.join([aql`a`, aql`b`], ' or '))).toBe('a or b');
+      expect(declared('default', aql.join([aql`a`, aql`b`]))).toBe('a, b');
+    });
+
+    it('takes a fragment separator', () => {
+      expect(declared('fragment', aql.join([aql`a`, aql`b`], aql` + `))).toBe('a + b');
+    });
+
+    it('refuses any other plain-string separator, however deep', () => {
+      const joined = aql.join([aql`a`, aql`b`], ' + ');
+      expect(() => declared('s', aql`x | select(${joined})`))
+        .toThrow(/createQuery\('s'\) was given `aql` built with aql\.join and a plain-string separator other than/);
+      expect(() => declared('t', aql.join([joined], aql`, `))).toThrow(ValidationError);
+    });
   });
 
   it('writes raw text as it is', () => {
