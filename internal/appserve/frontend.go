@@ -25,6 +25,14 @@ func frontend() (fs.FS, bool) {
 	return sub, true
 }
 
+// DeclarationBundle is the SDK's declaration bundle (@holistics/anfra-sdk/declaration.js) from the
+// SDK build the frontend runs, or false when this binary was built without the frontend. The CLI
+// is a host: it reads apps' declarations with the SDK its Data Apps run on anfra serve.
+func DeclarationBundle() ([]byte, bool) {
+	bundle, err := dist.ReadFile("dist/declaration.js")
+	return bundle, err == nil
+}
+
 const notBuilt = `<!doctype html>
 <meta charset="utf-8">
 <title>Data Apps</title>

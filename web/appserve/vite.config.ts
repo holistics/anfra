@@ -1,6 +1,8 @@
 /// <reference types="vitest/config" />
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -12,11 +14,22 @@ const serve = process.env.ANFRA_SERVE_URL || 'http://127.0.0.1:7878';
 // it), so it must not move to another port when this one is taken.
 const dev = new URL(process.env.ANFRA_APPSERVE_DEV_URL || 'http://127.0.0.1:5173');
 
+// The SDK's declaration bundle, from the same SDK build the pages run, written beside them so the
+// binary embeds it: anfra template check reads apps' declarations with it, as anfra serve runs them.
+const declaration: Plugin = {
+  name: 'anfra-declaration-bundle',
+  apply: 'build',
+  generateBundle () {
+    const file = createRequire(import.meta.url).resolve('@holistics/anfra-sdk/declaration.js');
+    this.emitFile({ type: 'asset', fileName: 'declaration.js', source: readFileSync(file) });
+  },
+};
+
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/appserve/' : '/',
   // Tailwind, for the shadcn-vue components in src/components/ui (taken from anfra Cloud) and the
   // utilities beside them; `@` is src, as those components import it.
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue(), tailwindcss(), declaration],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
     outDir: '../../internal/appserve/dist',
