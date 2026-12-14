@@ -91,7 +91,7 @@ func (c *catalog) Field(_ context.Context, dataset, expr string) (templates.Fiel
 
 func plan(t *testing.T, tpl templates.Template, parts templates.Parts, c templates.Catalog) templates.Plan {
 	t.Helper()
-	p, err := mapper(t, nil).Plan(context.Background(), tpl, parts, c, nil)
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, parts, c, templates.Mapping{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +366,7 @@ func TestPlanIsEmptyForModelingAndData(t *testing.T) {
 // planned against, whatever the ranking recommends.
 func TestPlanPlansFieldsAgainstThePickedDatasets(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
-	p, err := mapper(t, nil).Plan(context.Background(), tpl, bothApps, loadCatalog(t, "camel"), map[string]string{"ecommerce": "shopRefunds"})
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, bothApps, loadCatalog(t, "camel"), templates.Mapping{Datasets: map[string]string{"ecommerce": "shopRefunds"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,6 +385,34 @@ func TestPlanPlansFieldsAgainstThePickedDatasets(t *testing.T) {
 	}
 }
 
+// A field's literals are matched among the values of the target the user
+// gave it, not its top candidate's, and --yes never takes a match made
+// among another target's values.
+func TestPlanMatchesValuesAmongTheGivenTarget(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	given := templates.Mapping{Fields: map[string]string{"ecommerce_orders.status": "customers.status"}}
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, bothApps, loadCatalog(t, "snake"), given)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := fieldPlan(t, p, "ecommerce_orders.status")
+	if top(status) != "orders.status" || status.ValuesOf != "customers.status" {
+		t.Errorf("top %q, values of %q", top(status), status.ValuesOf)
+	}
+	if len(status.Values) != 1 || status.Values[0].Match != "" {
+		t.Errorf("values %+v, want completed unmatched among active and churned", status.Values)
+	}
+	m, left := p.Complete(given)
+	if _, ok := m.Values["ecommerce_orders.status"]; ok || !slices.Contains(left.Values, "ecommerce_orders.status: completed") {
+		t.Errorf("values %v, left %v", m.Values, left.Values)
+	}
+
+	m, left = plan(t, tpl, bothApps, loadCatalog(t, "snake")).Complete(given)
+	if _, ok := m.Values["ecommerce_orders.status"]; ok || !slices.Contains(left.Values, "ecommerce_orders.status: completed") {
+		t.Errorf("a plan matched among orders.status: values %v, left %v", m.Values, left.Values)
+	}
+}
+
 func TestPlanRefusesAPickOfNoDataset(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
 	for picked, want := range map[string]string{
@@ -392,7 +420,7 @@ func TestPlanRefusesAPickOfNoDataset(t *testing.T) {
 		"ecommerce_refunds=x": "x",
 	} {
 		d, u, _ := strings.Cut(picked, "=")
-		_, err := mapper(t, nil).Plan(context.Background(), tpl, bothApps, loadCatalog(t, "camel"), map[string]string{d: u})
+		_, err := mapper(t, nil).Plan(context.Background(), tpl, bothApps, loadCatalog(t, "camel"), templates.Mapping{Datasets: map[string]string{d: u}})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want an error naming %s", picked, err, want)
 		}
@@ -404,7 +432,7 @@ func TestPlanRefusesAPickOfNoDataset(t *testing.T) {
 func TestPlanIgnoresAPickTheAppsDontUse(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
 	refunds := templates.Parts{Apps: []string{"refunds.html"}}
-	p, err := mapper(t, nil).Plan(context.Background(), tpl, refunds, loadCatalog(t, "camel"), map[string]string{"ecommerce": "nosuch"})
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, refunds, loadCatalog(t, "camel"), templates.Mapping{Datasets: map[string]string{"ecommerce": "nosuch"}})
 	if err != nil {
 		t.Fatal(err)
 	}

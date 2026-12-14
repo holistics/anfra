@@ -26,7 +26,9 @@ func (u Unsettled) Empty() bool {
 // Complete is given with what it leaves open settled by p where p is
 // confident: each template dataset gets its chosen user dataset, each field
 // its top candidate when that scores ConfidentScore or more, and each
-// literal its match. What is still open is left to the user.
+// literal its match, when its field's target is the one p matched it among.
+// What is still open is left to the user, apart from the literals of a field
+// with no target, which a plan against the target the user gives matches.
 func (p Plan) Complete(given Mapping) (Mapping, Unsettled) {
 	m := Mapping{
 		Datasets: maps.Clone(given.Datasets),
@@ -57,15 +59,15 @@ func (p Plan) Complete(given Mapping) (Mapping, Unsettled) {
 		if _, ok := m.Fields[f.Field]; !ok {
 			if len(f.Candidates) == 0 || f.Candidates[0].Score < ConfidentScore {
 				left.Fields = append(left.Fields, f.Field)
-			} else {
-				m.Fields[f.Field] = f.Candidates[0].Target
+				continue
 			}
+			m.Fields[f.Field] = f.Candidates[0].Target
 		}
 		for _, v := range f.Values {
 			if _, ok := m.Values[f.Field][v.Literal]; ok {
 				continue
 			}
-			if v.Match == "" {
+			if v.Match == "" || m.Fields[f.Field] != f.ValuesOf {
 				left.Values = append(left.Values, f.Field+": "+v.Literal)
 				continue
 			}

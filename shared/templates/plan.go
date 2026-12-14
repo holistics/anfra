@@ -103,8 +103,11 @@ type FieldPlan struct {
 	// are recommended to map to.
 	Candidates []Candidate `json:"candidates"`
 	// Values are the literals the apps' AQL compares it with, each matched
-	// among the top candidate's values.
+	// among the values of ValuesOf.
 	Values []ValuePlan `json:"values"`
+	// ValuesOf is the target Values are matched among: the one given for
+	// the field, else its top candidate. Empty with neither, or no Values.
+	ValuesOf string `json:"values_of,omitempty"`
 }
 
 // Candidate is a target recommended for a field.
@@ -137,10 +140,11 @@ type ControlValue struct {
 // catalog. Only apps installed alone from a template that ships modeling
 // are mapped; for any other selection the plan lists the parts and nothing
 // else. Fields come from the chosen apps only, and are planned against the
-// user datasets picked, by template dataset, else against the top of each
-// ranking. A pick for a template dataset the chosen apps don't use is
-// ignored. The same inputs give the same plan.
-func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catalog, picked map[string]string) (Plan, error) {
+// user datasets given, by template dataset, else against the top of each
+// ranking. A dataset given for a template dataset the chosen apps don't use
+// is ignored. Each literal is matched among the values of its field's given
+// target, else its top candidate's. The same inputs give the same plan.
+func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catalog, given Mapping) (Plan, error) {
 	shipped := t.Shipped()
 	if err := parts.Check(shipped); err != nil {
 		return Plan{}, err
@@ -169,7 +173,7 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		pl.datasets[d.Name] = d
 	}
 	for _, d := range refs.datasets {
-		if u, ok := picked[d]; ok {
+		if u, ok := given.Datasets[d]; ok {
 			if _, ok := pl.datasets[u]; !ok {
 				return Plan{}, fmt.Errorf("your repo has no dataset %s, picked for the template dataset %s", u, d)
 			}
@@ -203,7 +207,7 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		if err != nil {
 			return Plan{}, err
 		}
-		if u, ok := picked[d]; ok {
+		if u, ok := given.Datasets[d]; ok {
 			chosen[d] = u
 		} else if len(r.Candidates) > 0 {
 			chosen[d] = r.Candidates[0].Dataset
@@ -240,13 +244,20 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		if len(fp.Candidates) == 0 {
 			p.Unmatched = append(p.Unmatched, fp.Field)
 		}
-		for _, literal := range refs.literals[fp.Field] {
-			var values []string
-			if len(fp.Candidates) > 0 {
-				if values, err = pl.targetValues(ctx, mapped[i], fp.Candidates[0].Target); err != nil {
-					return Plan{}, err
-				}
-			}
+		literals := refs.literals[fp.Field]
+		if len(literals) == 0 {
+			continue
+		}
+		target := given.Fields[fp.Field]
+		if target == "" && len(fp.Candidates) > 0 {
+			target = fp.Candidates[0].Target
+		}
+		values, err := pl.targetValues(ctx, mapped[i], target)
+		if err != nil {
+			return Plan{}, err
+		}
+		p.Fields[i].ValuesOf = target
+		for _, literal := range literals {
 			p.Fields[i].Values = append(p.Fields[i].Values, matchValue(literal, t.Fields[fp.Field].Values[literal], values))
 		}
 	}

@@ -236,7 +236,7 @@ func installMapping(ctx context.Context, cmd *cobra.Command, m templates.Mapper,
 	if !f.plan && (catalog == nil || !f.yes && !terminal.interactive) {
 		return start, nil, nil
 	}
-	p, err := m.Plan(ctx, t, parts, catalog, start.Datasets)
+	p, err := m.Plan(ctx, t, parts, catalog, start)
 	if err != nil {
 		return templates.Mapping{}, nil, templateFailed(err)
 	}
@@ -259,16 +259,21 @@ func installMapping(ctx context.Context, cmd *cobra.Command, m templates.Mapper,
 		return templates.Mapping{}, nil, err
 	}
 	if replan {
-		if p, err = m.Plan(ctx, t, parts, catalog, picked); err != nil {
+		if p, err = m.Plan(ctx, t, parts, catalog, templates.Mapping{Datasets: picked, Fields: start.Fields}); err != nil {
 			return templates.Mapping{}, nil, templateFailed(err)
 		}
 	}
-	mapping, err := q.fields(p, prior, given)
+	mapping, err := q.targets(p, prior, given)
 	if err != nil {
 		return templates.Mapping{}, nil, err
 	}
 	mapping.Datasets = picked
-	return mapping, nil, nil
+	if valuesStale(p, mapping) {
+		if p, err = m.Plan(ctx, t, parts, catalog, mapping); err != nil {
+			return templates.Mapping{}, nil, templateFailed(err)
+		}
+	}
+	return q.values(p, prior, given, mapping), nil, nil
 }
 
 // checkPicked refuses a --dataset for a template dataset the apps planned in

@@ -26,6 +26,16 @@ func answering(answers ...string) (publish.Input, *[]string) {
 	}, &asked
 }
 
+// fields asks q for the targets, then the values, as installMapping does
+// when the targets leave the plan's values as they are.
+func fields(q mappingQuestions, p templates.Plan, prior, given templates.Mapping) (templates.Mapping, error) {
+	m, err := q.targets(p, prior, given)
+	if err != nil {
+		return templates.Mapping{}, err
+	}
+	return q.values(p, prior, given, m), nil
+}
+
 var askedPlan = templates.Plan{
 	Datasets: []templates.DatasetRanking{
 		{Dataset: "ecommerce", Fields: 2, Candidates: []templates.DatasetCandidate{{Dataset: "sales", Covered: 2}, {Dataset: "shop", Covered: 1}}, Chosen: "sales"},
@@ -35,7 +45,7 @@ var askedPlan = templates.Plan{
 		{Field: "aov", Kind: templates.Metric, Type: "number"},
 		{Field: "ecommerce_orders.status", Kind: templates.Dimension, Type: "text",
 			Candidates: []templates.Candidate{{Target: "orders.status", Score: 83}, {Target: "orders.state", Score: 60}},
-			Values:     []templates.ValuePlan{{Literal: "completed", Match: "delivered"}, {Literal: "pending"}}},
+			Values:     []templates.ValuePlan{{Literal: "completed", Match: "delivered"}, {Literal: "pending"}}, ValuesOf: "orders.status"},
 		{Field: "revenue", Kind: templates.Metric, Type: "number", Candidates: []templates.Candidate{{Target: "net_revenue", Score: 70}}},
 	},
 }
@@ -52,12 +62,15 @@ func TestMappingQuestionsAskWhatTheFlagsLeave(t *testing.T) {
 	if want := map[string]string{"ecommerce": "shop", "ecommerce_refunds": "refunds"}; !maps.Equal(picked, want) || !replan {
 		t.Errorf("picked %v (replan %v), want %v", picked, replan, want)
 	}
-	m, err := q.fields(askedPlan, templates.Mapping{}, given)
+	m, err := fields(q, askedPlan, templates.Mapping{}, given)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := map[string]string{"aov": "net_revenue / orders_count", "ecommerce_orders.status": "orders.state", "revenue": "gross"}; !maps.Equal(m.Fields, want) {
 		t.Errorf("fields %v, want %v", m.Fields, want)
+	}
+	if !valuesStale(askedPlan, m) {
+		t.Errorf("orders.state, picked over orders.status, keeps the values matched among orders.status")
 	}
 	if want := map[string]string{"completed": "delivered", "pending": "open"}; !maps.Equal(m.Values["ecommerce_orders.status"], want) {
 		t.Errorf("values %v, want %v", m.Values, want)
@@ -81,7 +94,7 @@ func TestMappingQuestionsDefaultToThePriorMapping(t *testing.T) {
 	if err != nil || picked["ecommerce"] != "shop" {
 		t.Errorf("picked %v, %v", picked, err)
 	}
-	m, err := q.fields(askedPlan, prior, templates.Mapping{})
+	m, err := fields(q, askedPlan, prior, templates.Mapping{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +109,7 @@ func TestMappingQuestionsDefaultToThePriorMapping(t *testing.T) {
 func TestMappingQuestionsFailOnAFieldLeftWithNoTarget(t *testing.T) {
 	input, _ := answering("")
 	q := mappingQuestions{out: &bytes.Buffer{}, input: input}
-	if _, err := q.fields(askedPlan, templates.Mapping{}, templates.Mapping{}); err == nil || !strings.Contains(err.Error(), "--field aov=") {
+	if _, err := fields(q, askedPlan, templates.Mapping{}, templates.Mapping{}); err == nil || !strings.Contains(err.Error(), "--field aov=") {
 		t.Errorf("fields() = %v, want it to name aov and its flag", err)
 	}
 }
@@ -122,7 +135,7 @@ func TestAskAppsTicksAndUnticks(t *testing.T) {
 func TestMappingQuestionsFlagAValueWithNoMatch(t *testing.T) {
 	input, asked := answering("x", "x", "x")
 	q := mappingQuestions{out: &bytes.Buffer{}, input: input}
-	if _, err := q.fields(askedPlan, templates.Mapping{}, templates.Mapping{}); err != nil {
+	if _, err := fields(q, askedPlan, templates.Mapping{}, templates.Mapping{}); err != nil {
 		t.Fatal(err)
 	}
 	var completed, pending string

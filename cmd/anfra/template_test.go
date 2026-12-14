@@ -466,6 +466,14 @@ func TestTemplateAddYesFailsListingWhatsLeft(t *testing.T) {
 		t.Errorf("the failed add wrote the record")
 	}
 
+	// completed matches delivered among orders.status's values, the top
+	// candidate's, but not among those of the target given.
+	_, stderr, code = anfra(t, "template", "add", templateID, "--yes", "--field", "ecommerce_returns.amount=returns.amount_due", "--value", "ecommerce_returns.reason:late=overdue",
+		"--field", "ecommerce_orders.status=upper(orders.status)")
+	if code == 0 || !strings.Contains(stderr, "ecommerce_orders.status: completed") {
+		t.Fatalf("add --yes with another status target: exit %d, %s", code, stderr)
+	}
+
 	_, stderr, code = anfra(t, "template", "add", templateID, "--yes", "--field", "ecommerce_returns.amount=returns.amount_due", "--value", "ecommerce_returns.reason:late=overdue")
 	if code != 0 {
 		t.Fatalf("add --yes with the rest mapped: %s", stderr)
