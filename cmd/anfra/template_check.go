@@ -62,8 +62,12 @@ func newTemplateCheckCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				t, err := templates.ReadTemplate(os.DirFS(repo), dir)
+				if err != nil {
+					return templateFailed(err)
+				}
 				var found []templates.Finding
-				err = withTemplateChecker(cmd.Context(), repo, dir, func(ctx context.Context, c templates.Checker) error {
+				err = withTemplateChecker(cmd.Context(), filepath.Join(repo, filepath.FromSlash(dir)), t, func(ctx context.Context, c templates.Checker) error {
 					var err error
 					found, err = c.Check(ctx, os.DirFS(repo), dir)
 					return err
@@ -123,16 +127,12 @@ func exists(p string) bool {
 	return err == nil
 }
 
-// withTemplateChecker runs fn with a checker of the template in dir of repo:
+// withTemplateChecker runs fn with a checker of t, the template in dir:
 // anfra-node reads its apps, and, when it ships modeling, its own stack,
 // staged as a repo of its own in anfra's folder, answers for its modeling
 // and data.
-func withTemplateChecker(ctx context.Context, repo, dir string, fn func(context.Context, templates.Checker) error) error {
-	t, err := templates.ReadTemplate(os.DirFS(repo), dir)
-	if err != nil {
-		return err
-	}
-	staged, err := stageTemplate(filepath.Join(repo, filepath.FromSlash(dir)), t)
+func withTemplateChecker(ctx context.Context, dir string, t templates.Template, fn func(context.Context, templates.Checker) error) error {
+	staged, err := stageTemplate(dir, t)
 	if err != nil {
 		return err
 	}
