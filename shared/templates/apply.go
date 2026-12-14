@@ -57,6 +57,17 @@ type Changeset struct {
 // are copied as they are, and the mapping is ignored.
 // The same template, parts and mapping always give the same bytes.
 func (m Mapper) Apply(ctx context.Context, t Template, parts Parts, mapping Mapping, folder string) (Changeset, error) {
+	return m.apply(ctx, t, parts, mapping, folder, true)
+}
+
+// Replay is the install Apply gave with a mapping it recorded, without
+// checking the targets in the user's repo: a modeling change since may have
+// broken them, and a re-map is how the user mends that.
+func (m Mapper) Replay(ctx context.Context, t Template, parts Parts, mapping Mapping, folder string) (Changeset, error) {
+	return m.apply(ctx, t, parts, mapping, folder, false)
+}
+
+func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapping, folder string, check bool) (Changeset, error) {
 	shipped := t.Shipped()
 	if err := parts.Check(shipped); err != nil {
 		return Changeset{}, err
@@ -69,7 +80,7 @@ func (m Mapper) Apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 
 	cs := Changeset{Files: map[string][]byte{}, Folder: folder}
 	if mapped {
-		rewritten, applied, err := m.mapApps(ctx, t, apps, mapping)
+		rewritten, applied, err := m.mapApps(ctx, t, apps, mapping, check)
 		if err != nil {
 			return Changeset{}, err
 		}

@@ -22,10 +22,10 @@ type edit struct {
 	text string
 }
 
-// mapApps rewrites the apps, by name, with mapping, then checks every target
-// the rewrite used, and reads each rewritten app again. It answers the apps
-// and the part of mapping they used.
-func (m Mapper) mapApps(ctx context.Context, t Template, apps []string, mapping Mapping) (map[string][]byte, Mapping, error) {
+// mapApps rewrites the apps, by name, with mapping. With check, it then checks
+// every target the rewrite used, and reads each rewritten app again. It
+// answers the apps and the part of mapping they used.
+func (m Mapper) mapApps(ctx context.Context, t Template, apps []string, mapping Mapping, check bool) (map[string][]byte, Mapping, error) {
 	out := map[string][]byte{}
 	used := map[string]bool{}
 	applied := Mapping{Datasets: map[string]string{}, Fields: map[string]string{}, Values: map[string]map[string]string{}}
@@ -45,6 +45,9 @@ func (m Mapper) mapApps(ctx context.Context, t Template, apps []string, mapping 
 	}
 	if len(missing) > 0 {
 		return nil, Mapping{}, fmt.Errorf("the mapping gives no target for the fields %s, which the apps use", strings.Join(missing, ", "))
+	}
+	if !check {
+		return out, applied, nil
 	}
 	for _, key := range slices.Sorted(maps.Keys(used)) {
 		if err := m.checkTarget(ctx, t, key, mapping); err != nil {

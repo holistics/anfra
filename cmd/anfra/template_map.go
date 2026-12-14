@@ -132,7 +132,7 @@ func newTemplateMapCmd() *cobra.Command {
 					plan = p
 					return err
 				}
-				if base, err = m.Apply(ctx, t, in.Parts, in.Mapping, folder); err != nil {
+				if base, err = m.Replay(ctx, t, in.Parts, in.Mapping, folder); err != nil {
 					return templateFailed(fmt.Errorf("replay the install as it was recorded: %w", err))
 				}
 				theirs, err = m.Apply(ctx, t, parts, mapping, folder)

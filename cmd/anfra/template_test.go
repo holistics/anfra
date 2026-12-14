@@ -359,6 +359,28 @@ func TestTemplateMapPlansTheAppsKept(t *testing.T) {
 	}
 }
 
+// map re-maps a field whose recorded target the user's modeling no longer
+// has: the recorded install is replayed for the merge, not checked.
+func TestTemplateMapFixesATargetThatNoLongerReads(t *testing.T) {
+	dir := templateRepo(t)
+	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID}, mappingFlags...)...); code != 0 {
+		t.Fatalf("add failed: %s", stderr)
+	}
+	sales := filepath.Join(dir, "datasets", "sales.dataset.aml")
+	aml := strings.Replace(readFile(t, dir, "datasets/sales.dataset.aml"), "metric net_revenue {", "metric revenue_net {", 1)
+	if err := os.WriteFile(sales, []byte(aml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, stderr, code := anfra(t, "template", "map", templateFolder, "--field", "revenue=revenue_net", "--field", "aov=revenue_net / orders_count")
+	if code != 0 {
+		t.Fatalf("map failed: %s", stderr)
+	}
+	if got := readFile(t, dir, templateFolder+"/overview.html"); strings.Contains(got, "net_revenue") || !strings.Contains(got, "revenue_net") {
+		t.Errorf("overview.html after map:\n%s", got)
+	}
+}
+
 // templateData fills the test repo's DuckDB file, which the mapper reads
 // values from: it needs canal-query.
 func templateData(t *testing.T) {
