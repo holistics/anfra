@@ -117,7 +117,8 @@ func newTemplateMapCmd() *cobra.Command {
 			if t.Commit != in.Commit {
 				return clierr.Precondition("%s is now commit %s, not %s, which %s was installed from, so the install can't be mapped again.", templateName(t), t.Commit, in.Commit, folder)
 			}
-			apps, err := pickApps(cmd, t, f.apps, "Map "+folder, in.Parts.Apps)
+			_, input := stdinQuestions(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
+			apps, err := pickApps(cmd, input, t, f.apps, "Map "+folder, in.Parts.Apps)
 			if err != nil {
 				return err
 			}
@@ -127,7 +128,7 @@ func newTemplateMapCmd() *cobra.Command {
 			var base, theirs templates.Changeset
 			var plan *templates.Plan
 			err = withMapperFor(cmd.Context(), mappedAlone(t, parts) || mappedAlone(t, in.Parts), func(ctx context.Context, m templates.Mapper, catalog templates.Catalog) error {
-				mapping, p, err := installMapping(ctx, cmd, m, catalog, mappingAsked{t: t, parts: parts, prior: in.Mapping, given: given, f: f})
+				mapping, p, err := installMapping(ctx, cmd, m, catalog, mappingAsked{t: t, parts: parts, prior: in.Mapping, given: given, f: f, input: input})
 				if err != nil || p != nil {
 					plan = p
 					return err
