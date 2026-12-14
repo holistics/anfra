@@ -60,8 +60,7 @@ func (m Mapper) Apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 	if err := parts.Check(shipped); err != nil {
 		return Changeset{}, err
 	}
-	apps := slices.Sorted(slices.Values(parts.Apps))
-	apps = slices.Compact(apps)
+	apps := slices.Compact(slices.Sorted(slices.Values(parts.Apps)))
 	mapped := !parts.Modeling && shipped.Modeling
 	if !mapped {
 		mapping = Mapping{}
