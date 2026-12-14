@@ -8,12 +8,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/holistics/anfra/internal/envflag"
 	"github.com/holistics/anfra/shared/apperr"
 )
 
 // The tests run as the binary does by default (main): causes shown, since
-// ANFRA_HIDE_ERROR_CAUSES is unset.
+// ANFRA_HIDE_ERROR_CAUSES is unset. With no update notifier: a run's background
+// refresh re-executes os.Executable(), which here is the test binary, so each
+// copy would run the whole suite and spawn more.
 func TestMain(m *testing.M) {
+	if slices.Contains(os.Args[1:], "__update-check") {
+		os.Exit(0)
+	}
+	if err := os.Setenv(envflag.NoUpdateNotifier, "1"); err != nil {
+		panic(err)
+	}
 	apperr.DisableErrorEncapsulation()
 	os.Exit(m.Run())
 }
