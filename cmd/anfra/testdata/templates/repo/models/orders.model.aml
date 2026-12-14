@@ -1,0 +1,11 @@
+Model orders {
+  type: 'table'
+  label: 'Orders'
+  data_source_name: 'shop'
+  table_name: 'main.orders'
+
+  dimension id { label: 'ID' type: 'number' }
+  dimension status { label: 'Status' type: 'text' }
+  dimension placed_at { label: 'Placed at' type: 'datetime' }
+  dimension amount { label: 'Amount' type: 'number' }
+}

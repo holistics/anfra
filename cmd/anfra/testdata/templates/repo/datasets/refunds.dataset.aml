@@ -1,0 +1,6 @@
+Dataset refunds {
+  label: 'Refunds'
+  data_source_name: 'shop'
+  models: [returns]
+  relationships: []
+}
