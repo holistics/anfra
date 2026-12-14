@@ -88,7 +88,7 @@ Apps are normal apps: consts, helpers, field tables, runtime values, several dat
 A template with modeling is strict:
 
 - The app calls `Anfra.createApp({ strict: true })`, with `strict: true` a literal.
-- AQL is written in `Anfra.aql` tagged literals, each a fragment. A hole takes another fragment, spliced as AQL, or a JS value that the SDK writes as a quoted AQL literal (`aql.date`, `aql.datetime` and `aql.dateRange` for dates). `aql.join(list, sep)` combines fragments.
+- AQL is written in `Anfra.aql` tagged literals, each a fragment. A hole takes another fragment, spliced as AQL, or a JS value that the SDK writes as a quoted AQL literal (`aql.date`, `aql.datetime` and `aql.dateRange` for dates, `aql.number` for a number from a result row). `aql.join(list, sep)` combines fragments. In strict mode its separator is a fragment, or one of the plain strings `", "` (the default), `" and "` and `" or "`: other text in a string would be AQL that extraction can't see, and these hold no name to map, so `check` needs no exemption for them.
 - A dataset is a handle, `Anfra.dataset('ecommerce')`, with a literal name.
 - In strict mode `createQuery`, `update`, `createFilter` and `mapControl` throw on an `aql` or `field` that is a plain string, or a `dataset` that is not a handle. So a literal `dataset`, `aql` or `field` argument is not mapped: the SDK refuses it.
 - A value the user may need to map, such as a status, is written in the AQL text (`orders.status == 'completed'`). A hole is for runtime values, which are not mapped. A hole that is a string literal, or a const bound to one, fails `check`, since the value would never be mapped.
@@ -563,7 +563,7 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 The parser calls ship in an anfra-node release before core can use them. A sidecar's wire contract is versioned with anfra ([sidecars](sidecars.md#where-the-binaries-come-from)), so:
 
 1. anfra-node adds `app.extract` and `aql.references` with tagged fragments, dataset handles and fragment mode (in review), and cuts a release.
-2. Core adds `AppExtract`, `AQLReferences` and `AQLFragmentReferences` to its client, with tests against the real binary, and bumps `manifest.yml`'s anfra-node pin once the release has them. Until the release, the tests run against a local build through `ANFRA_NODE_BIN` and skip without it. The SDK drift test, which holds the literal arguments `app.extract` refuses to `web/sdk`, is in `internal/appdeclaration`: it checks the calls the SDK has today, and the strict-mode fixture waits for the SDK to gain `Anfra.aql`, `aql.join`, `aql.raw`, `Anfra.dataset` and `strict` (its test fails when it does, until its switch is set).
+2. Core adds `AppExtract`, `AQLReferences` and `AQLFragmentReferences` to its client, with tests against the real binary, and bumps `manifest.yml`'s anfra-node pin once the release has them. Until the release, the tests run against a local build through `ANFRA_NODE_BIN` and skip without it. The SDK drift test, which holds the literal arguments `app.extract` refuses to `web/sdk`, is in `internal/appdeclaration`: it runs both fixtures, the plain calls and a strict template's (`Anfra.aql`, `aql.join`, `aql.raw`, `Anfra.dataset`, `strict`), against the SDK's declaration bundle.
 3. In parallel, nothing needing the parser: the install record and its `Publishable` change.
 4. `shared/templates`: Fetch and Apply with the app handler, then Plan.
 5. The commands, then installing the modeling and data parts, then the skill and the user docs.

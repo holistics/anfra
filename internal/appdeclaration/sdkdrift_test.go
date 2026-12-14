@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/anfranode/anfranodetest"
 )
@@ -17,11 +16,6 @@ import (
 // These tests hold the two together: a fixture app that passes every literal extract refuses runs
 // against the SDK as it is built here, and is read by extract, so a signature the SDK changes, or
 // one extract keeps, fails the one that moved.
-
-// sdkHasTemplateCalls is whether the SDK has Anfra.aql, aql.join, aql.raw, Anfra.dataset and strict
-// mode (#85). It does not yet, so only extract reads that fixture. When #85 lands,
-// TestTemplateCallsAreNotInTheSDKYet fails and says to set this: from then the SDK runs the fixture too.
-const sdkHasTemplateCalls = false
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()
@@ -39,6 +33,9 @@ func TestEveryCallExtractReadsRunsAgainstTheSDK(t *testing.T) {
 	}
 	if len(res.Problems) != 0 {
 		t.Fatalf("the SDK refuses a call extract recognizes: %+v", res.Problems)
+	}
+	if len(res.Apps) != 1 {
+		t.Fatalf("got %d apps, want 1: %+v", len(res.Apps), res.Apps)
 	}
 	app := res.Apps[0]
 	for key, want := range map[string]int{"queries": 2, "filters": 2, "dateDrills": 2, "mappings": 2} {
@@ -94,7 +91,7 @@ func TestEveryLiteralArgumentExtractRefusesIsReported(t *testing.T) {
 	}
 }
 
-// The calls #85 adds to the SDK, read by extract: every reference, and no problem at all, since a
+// The calls a strict template writes, read by extract: every reference, and no problem at all, since a
 // strict app builds its queries and filters from handles and fragments.
 func TestTemplateCallsAreRead(t *testing.T) {
 	html := fixture(t, "sdk-template-calls.html")
@@ -135,27 +132,23 @@ func TestTemplateCallsAreRead(t *testing.T) {
 	}
 }
 
-// The SDK has none of the template calls until #85. This holds that fact, so that #85 can't land
-// without the fixture starting to run against it.
-func TestTemplateCallsAreNotInTheSDKYet(t *testing.T) {
+// A strict template's calls run against the SDK, as extract reads them above.
+func TestTemplateCallsRunAgainstTheSDK(t *testing.T) {
 	res, err := reader(t).Read(context.Background(), []byte(fixture(t, "sdk-template-calls.html")), sales)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sdkHasTemplateCalls {
-		if len(res.Problems) != 0 {
-			t.Errorf("the SDK refuses a call a strict template writes: %+v", res.Problems)
-		}
-		return
+	if len(res.Problems) != 0 {
+		t.Fatalf("the SDK refuses a call a strict template writes: %+v", res.Problems)
 	}
-	html := fixture(t, "sdk-template-calls.html")
-	at := strings.Index(html, "Anfra.dataset(")
-	if at < 0 {
-		t.Fatal("the fixture has no Anfra.dataset call")
+	if len(res.Apps) != 1 {
+		t.Fatalf("got %d apps, want 1: %+v", len(res.Apps), res.Apps)
 	}
-	line := 1 + strings.Count(html[:at], "\n")
-	want := []appdeclaration.Problem{{Kind: appdeclaration.ScriptError, Message: "TypeError: not a function", Line: line}}
-	if !slices.Equal(res.Problems, want) {
-		t.Errorf("the SDK fails the template calls differently than by lacking Anfra.dataset, or now runs them (#85: then set sdkHasTemplateCalls to true, so this fixture is checked against it): %+v, want %+v", res.Problems, want)
+	queries, ok := res.Apps[0]["queries"].(map[string]any)
+	if !ok {
+		t.Fatalf("the app declares no queries map: %+v", res.Apps[0])
+	}
+	if len(queries) != 1 {
+		t.Errorf("the app declares %d queries, want 1: %+v", len(queries), res.Apps[0])
 	}
 }

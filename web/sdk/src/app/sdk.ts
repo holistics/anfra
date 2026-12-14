@@ -3,6 +3,7 @@ import type { Query } from './query';
 import type { Control } from './controls';
 import type { EntityExtensions } from './extensions';
 import { DatasetIndex } from './validation';
+import { aql, dataset, type AqlTag, type DatasetHandle } from './fragments';
 import { ValidationError } from '../common/errors';
 import type { PluginInfo } from '../common/bridge';
 import type {
@@ -128,6 +129,21 @@ export class Sdk {
 
   /** The host's theme: `light` or `dark`, and its tokens. */
   readonly theme = new HostTheme();
+
+  /**
+   * The AQL tag: `Anfra.aql\`orders.status == ${status}\`` is a fragment, which `createQuery`,
+   * `update`, `createFilter` and `mapControl` take wherever they take AQL or a field. A hole takes
+   * another fragment, spliced as AQL, or a value (a string, number, boolean, null or a list of
+   * those), written as an AQL literal. For dates: `aql.date`, `aql.datetime`, `aql.dateRange`; for
+   * a number from a result row: `aql.number`. `aql.join(list, separator)` joins fragments.
+   * `aql.raw(text)` is the unchecked escape hatch.
+   */
+  readonly aql: AqlTag = aql;
+
+  /** A handle on the dataset named `name`, for `dataset` in `createQuery` and `createFilter`. */
+  dataset (name: string): DatasetHandle {
+    return dataset(name);
+  }
 
   /** The kernel's gates (`dateDrill`), as the environment gave them. */
   private readonly gates: Readonly<SdkFeatures>;

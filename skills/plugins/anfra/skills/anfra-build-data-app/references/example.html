@@ -402,12 +402,15 @@
     // ---- SDK wiring ----
     // Queries answer from results cached up to 5 minutes ago; the host's Refresh reads them again.
     const app = Anfra.createApp({ title: 'Sales', query: { default: { cache: { duration: '5m' } } } });
+    const { aql } = Anfra;
+    const ecommerce = Anfra.dataset('ecommerce');
+    const F = { createdAt: aql`orders.created_at`, region: aql`users.region` };
 
     // Each figure and the same figure one year earlier. relative_period shifts the period filter.
     // No alias is named after a model (orders), because it would hide the model from the others.
     const kpis = app.createQuery('kpis', {
-      dataset: 'ecommerce',
-      aql: `
+      dataset: ecommerce,
+      aql: aql`
         explore {
           measures {
             revenue: orders | sum(orders.amount),
@@ -423,10 +426,10 @@
     });
 
     const trend = app.createQuery('trend', {
-      dataset: 'ecommerce',
-      aql: `
+      dataset: ecommerce,
+      aql: aql`
         explore {
-          dimensions { period: orders.created_at | month() }
+          dimensions { period: ${F.createdAt} | month() }
           measures {
             revenue: orders | sum(orders.amount),
             revenue_ly: orders | sum(orders.amount) | relative_period(orders.created_at, interval(-1 year))
@@ -437,10 +440,10 @@
     });
 
     const byRegion = app.createQuery('byRegion', {
-      dataset: 'ecommerce',
-      aql: `
+      dataset: ecommerce,
+      aql: aql`
         explore {
-          dimensions { region: users.region }
+          dimensions { region: ${F.region} }
           measures { revenue: orders | sum(orders.amount) }
           sorts { revenue desc }
         }
@@ -449,17 +452,17 @@
 
     // The page opens on the last 12 months: a comparison needs a period, and "all time" has none.
     const period = app.createFilter('period', {
-      dataset: 'ecommerce', field: 'orders.created_at',
+      dataset: ecommerce, field: F.createdAt,
       default: { operator: 'matches', values: ['last 12 months'] },
     });
-    const region = app.createFilter('region', { dataset: 'ecommerce', field: 'users.region' });
+    const region = app.createFilter('region', { dataset: ecommerce, field: F.region });
     const grain = app.createDateDrill('grain', { default: 'month' });
 
     for (const query of [kpis, trend, byRegion]) {
-      app.mapControl(period, query, { field: 'orders.created_at' });
-      app.mapControl(region, query, { field: 'users.region' });
+      app.mapControl(period, query, { field: F.createdAt });
+      app.mapControl(region, query, { field: F.region });
     }
-    app.mapControl(grain, trend, { field: 'orders.created_at' });
+    app.mapControl(grain, trend, { field: F.createdAt });
     app.mapCrossFilter(byRegion, kpis);
     app.mapCrossFilter(byRegion, trend);
 

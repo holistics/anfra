@@ -1,7 +1,12 @@
 import { Observable } from './observable';
-import { Query, assertDeclaration, type QueryUpdate, type RunOutcome } from './query';
 import {
-  Control, DateDrillControl, Filter,
+  Query, assertDeclaration, type QueryInput, type QueryUpdate, type RunOutcome,
+} from './query';
+import {
+  aqlText, datasetName, type AqlInput, type DatasetInput,
+} from './fragments';
+import {
+  Control, DateDrillControl, Filter, type FilterInput, type FilterUpdate,
 } from './controls';
 import { CrossFilter, Mapping, type Edge } from './mapping';
 import { DataAppError, ValidationError, isDataAppError } from '../common/errors';
@@ -191,6 +196,9 @@ export class App extends Observable implements AppContext {
 
   readonly features?: SdkFeatures;
 
+  /** Whether the app takes AQL and fields only as `Anfra.aql` fragments, and datasets only as `Anfra.dataset` handles. */
+  readonly strict: boolean;
+
   private readonly _queries = new Map<string, Query>();
 
   private readonly _controls = new Map<string, Control>();
@@ -223,6 +231,7 @@ export class App extends Observable implements AppContext {
   ) {
     super();
     this.title = declaration.title;
+    this.strict = declaration.strict === true;
     this._timezone = declaration.timezone;
     assertWeekStartDay(declaration.weekStartDay, 'The app', 'weekStartDay');
     this._weekStartDay = declaration.weekStartDay;
@@ -258,8 +267,14 @@ export class App extends Observable implements AppContext {
     return this._crossFilters;
   }
 
-  createQuery (name: string, declaration: QueryDeclaration): Query {
+  createQuery (name: string, input: QueryInput): Query {
     this.assertNameFree(name, 'query');
+    const given = { call: `createQuery('${name}')`, entity: name };
+    const declaration: QueryDeclaration = {
+      ...input,
+      dataset: datasetName(input.dataset, this.strict, { ...given, key: 'dataset' }),
+      aql: aqlText(input.aql, this.strict, { ...given, key: 'aql' }),
+    };
     const query = applyExtensions(new Query(name, this, declaration, this.nextQueryId++), this.extensions?.query);
     this._queries.set(name, query);
     // Declaring is a change too: a host inspecting the app sees the new entity at once, and a
@@ -268,8 +283,9 @@ export class App extends Observable implements AppContext {
     return query;
   }
 
-  createFilter (name: string, declaration: FilterDeclaration & { dataset?: string }): Filter {
+  createFilter (name: string, input: FilterInput): Filter {
     this.assertNameFree(name, 'filter');
+    const declaration = this.filterDeclaration(input, `createFilter('${name}')`, name);
     const dataset = this.filterDataset(name, declaration);
     const filter = applyExtensions(new Filter(name, this, declaration, dataset, this.backend), this.extensions?.control);
     this._controls.set(name, filter);
@@ -305,7 +321,7 @@ export class App extends Observable implements AppContext {
   mapControl (
     from: Control,
     to: Query,
-    options: { field: string, aggregation?: FilterAggregation },
+    options: { field: AqlInput, aggregation?: FilterAggregation },
   ): Mapping {
     if (!(from instanceof Control)) {
       throw new ValidationError(
@@ -331,7 +347,10 @@ export class App extends Observable implements AppContext {
       assertValidFilterAggregation(options.aggregation, from.name);
     }
 
-    const mapping = new Mapping(from, to, options.field, options.aggregation, this);
+    const field = aqlText(options.field, this.strict, {
+      call: `mapControl('${from.name}', '${to.name}')`, key: 'field', entity: from.name,
+    });
+    const mapping = new Mapping(from, to, field, options.aggregation, this);
     if (this._mappings.some((existing) => existing.id === mapping.id)) {
       throw new ValidationError(`Mapping '${mapping.id}' is already declared.`, from.name);
     }
@@ -402,8 +421,13 @@ export class App extends Observable implements AppContext {
   }
 
   /** @internal Backs `query.update`: checks the change against the app, then swaps it in. */
-  updateQuery (query: Query, changes: QueryUpdate): void {
+  updateQuery (query: Query, update: QueryUpdate): void {
     const previous = query.declaration;
+    const given = { call: `Query '${query.name}' update`, entity: query.name };
+    const { dataset: givenDataset, aql: givenAql, ...rest } = update;
+    const changes: Partial<QueryDeclaration> & Pick<QueryUpdate, 'sort'> = rest;
+    if ('dataset' in update) changes.dataset = datasetName(givenDataset, this.strict, { ...given, key: 'dataset' });
+    if ('aql' in update) changes.aql = aqlText(givenAql, this.strict, { ...given, key: 'aql' });
     const declaration = withChanges<QueryDeclaration>(previous, changes, ['dataset', 'aql', 'pageSize', 'cache']);
     assertDeclaration(query.name, declaration, 'sets');
     const dataset = this.datasetIndex(declaration.dataset, query.name);
@@ -552,6 +576,15 @@ export class App extends Observable implements AppContext {
   /* ----------------------------------------------------------------
   AppContext
   ---------------------------------------------------------------- */
+
+  filterDeclaration (input: FilterUpdate, call: string, entity: string): FilterDeclaration & { dataset?: string } {
+    const given = { call, entity };
+    const { field, dataset, ...rest } = input;
+    const written: FilterDeclaration & { dataset?: string } = rest;
+    if ('field' in input) written.field = aqlText(field, this.strict, { ...given, key: 'field' });
+    if ('dataset' in input) written.dataset = datasetName(dataset, this.strict, { ...given, key: 'dataset' });
+    return written;
+  }
 
   datasetIndex (uname: string, entity: string): DatasetIndex {
     return resolveDataset(this.datasets, uname, entity);
