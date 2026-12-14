@@ -68,7 +68,7 @@ type QueryRows struct {
 
 // CompiledQuery is the `query compile` result: the SQL the query compiles to.
 type CompiledQuery struct {
-	SQL     string      `json:"sql"`
+	SQL     string      `json:"sql,omitempty" doc:"the SQL the query compiles to. Absent when the server leaves it out for a caller who may not see it."`
 	AQL     string      `json:"aql,omitempty" doc:"the final AQL (with the Query Input applied). Absent for a SQL query."`
 	Input   *QueryInput `json:"input,omitempty" doc:"the query's input as it compiled, every default filled in, its seeds included. Send it back with the same query to compile it the same way again. Absent for a SQL query."`
 	Columns []Column    `json:"columns,omitempty" doc:"what each column of an explore query's result will be, with its semantic type. Absent for other queries."`

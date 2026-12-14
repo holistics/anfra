@@ -385,6 +385,9 @@ type (
 	// QueryResult is core.query's page: what a host narrows when it reads the
 	// run as a page (apikit.AnswerRunWith).
 	QueryResult = querycmd.QueryResult
+	// QueryCompileResult is core.query.compile's answer, with the SQL the
+	// query compiles to: what a host narrows (apikit.AnswerWith).
+	QueryCompileResult = querycmd.CompiledQuery
 	// QueryCompiled is core.query's compiled event, with the SQL that runs:
 	// what a host narrows when it streams the run (apikit.AnswerRunWith).
 	QueryCompiled = querycmd.QueryCompiled

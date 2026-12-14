@@ -250,9 +250,8 @@ components:
           $ref: "#/components/schemas/QueryInput"
           description: the query's input as it compiled, every default filled in, its seeds included. Send it back with the same query to compile it the same way again. Absent for a SQL query.
         sql:
+          description: the SQL the query compiles to. Absent when the server leaves it out for a caller who may not see it.
           type: string
-      required:
-        - sql
       type: object
     ContextEntry:
       additionalProperties: false

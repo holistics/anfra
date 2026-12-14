@@ -410,7 +410,8 @@ export interface components {
             columns?: components["schemas"]["Column"][];
             /** @description the query's input as it compiled, every default filled in, its seeds included. Send it back with the same query to compile it the same way again. Absent for a SQL query. */
             input?: components["schemas"]["QueryInput"];
-            sql: string;
+            /** @description the SQL the query compiles to. Absent when the server leaves it out for a caller who may not see it. */
+            sql?: string;
         };
         ContextEntry: {
             params?: {
