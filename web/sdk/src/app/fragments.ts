@@ -5,21 +5,29 @@
  * strings a declaration holds, and refuse plain strings in a strict app.
  */
 import { ValidationError } from '../common/errors';
-import { literal, type AqlValue } from './aql';
+import { literal, numberLiteral, type AqlValue } from './aql';
 
 /** AQL text built by `Anfra.aql`. Opaque: it becomes text only where an entry point takes it. */
 export class AqlFragment {
   readonly #text: string;
 
+  readonly #stringJoined: boolean;
+
   /** @internal Fragments come from `Anfra.aql` and its helpers. */
-  constructor (text: string) {
+  constructor (text: string, stringJoined = false) {
     this.#text = text;
+    this.#stringJoined = stringJoined;
     Object.freeze(this);
   }
 
   /** @internal */
   get text (): string {
     return this.#text;
+  }
+
+  /** @internal Whether `aql.join` was given a plain-string separator in it, which a strict app refuses. */
+  get stringJoined (): boolean {
+    return this.#stringJoined;
   }
 
   toString (): string {
@@ -44,10 +52,17 @@ export class DatasetHandle {
 /** What an `Anfra.aql` hole takes: a fragment, spliced as AQL, or a value or list of values, written as a literal. */
 export type AqlHole = AqlFragment | AqlValue | readonly AqlValue[];
 
-/** A date for `aql.date`, `aql.datetime` and `aql.dateRange`: a `Date`, read in UTC, or `YYYY-MM-DD[ HH:MM[:SS]]`. */
+/**
+ * A date for `aql.date`, `aql.datetime` and `aql.dateRange`: a `Date`, read by its local calendar
+ * fields, or a string as a result row holds it, `YYYY-MM-DD[ HH:MM[:SS[.fff]]][Z|±HH:MM]`, read by
+ * its written fields.
+ */
 export type AqlDate = Date | string;
 
-const STAMP = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/;
+// A result row's timestamp is the time in the query's timezone, with a `Z` or offset that the
+// encoding adds and that says nothing about it, so the fraction and the offset are dropped, never
+// applied, as selections drop them.
+const STAMP = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
 
 interface Stamp { day: string, time?: string }
 
@@ -58,11 +73,10 @@ function stampOf (value: AqlDate, call: string): Stamp {
     if (Number.isNaN(value.getTime())) {
       throw new ValidationError(`${call} was given an invalid Date.`);
     }
-    // UTC getters, as the SDK's own date conditions use: the calendar fields never shift with the
-    // browser's zone.
-    const time = `${pad(value.getUTCHours())}:${pad(value.getUTCMinutes())}:${pad(value.getUTCSeconds())}`;
+    // Local fields: `aql.date(new Date())` is today where the page runs.
+    const time = `${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`;
     return {
-      day: `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`,
+      day: `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`,
       ...(time === '00:00:00' ? {} : { time }),
     };
   }
@@ -73,11 +87,16 @@ function stampOf (value: AqlDate, call: string): Stamp {
   const back = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour ?? 0), Number(minute ?? 0), Number(second)));
   if (!match || Number.isNaN(back.getTime()) || back.toISOString().slice(0, 19) !== written) {
     throw new ValidationError(
-      `${call} was given ${JSON.stringify(value)}. Pass a Date, or a string such as "2024-03-31" or "2024-03-31 18:30:00".`,
+      `${call} was given ${JSON.stringify(value)}. Pass a Date, or a string such as "2024-03-31", "2024-03-31 18:30:00" `
+      + 'or "2024-03-31T18:30:00.000Z".',
     );
   }
   return { day: `${year}-${month}-${day}`, ...(hour === undefined ? {} : { time: `${hour}:${minute}:${second}` }) };
 }
+
+const stringJoined = (holes: readonly unknown[]): boolean => holes.some(
+  (hole) => hole instanceof AqlFragment && hole.stringJoined,
+);
 
 function holeText (hole: unknown, at: string): string {
   if (hole instanceof AqlFragment) return hole.text;
@@ -104,7 +123,8 @@ function describe (value: unknown): string {
   if (typeof value === 'number') return String(value);
   if (value instanceof Date) return 'a Date';
   if (value instanceof DatasetHandle) return `the dataset handle '${value.name}'`;
-  return `a ${typeof value}`;
+  const type = typeof value;
+  return `${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}`;
 }
 
 function isTemplate (strings: unknown): strings is TemplateStringsArray {
@@ -123,7 +143,7 @@ function tag (strings: TemplateStringsArray, ...holes: readonly AqlHole[]): AqlF
   holes.forEach((hole, i) => {
     text += holeText(hole, `Anfra.aql hole ${i + 1}`) + strings.raw[i + 1];
   });
-  return new AqlFragment(text);
+  return new AqlFragment(text, stringJoined(holes));
 }
 
 /** `Anfra.aql`: the tag, and its helpers. */
@@ -135,7 +155,9 @@ export interface AqlTag {
   datetime (value: AqlDate): AqlFragment;
   /** `@(start until end)`: from `start` up to, but not including, `end`. */
   dateRange (start: AqlDate, end: AqlDate): AqlFragment;
-  /** The fragments, or values, joined by `separator` (`, ` when left out). */
+  /** A number as a result row holds it, a string with every digit, as an AQL number literal. */
+  number (digits: string): AqlFragment;
+  /** The fragments, or values, joined by `separator` (`, ` when left out); a strict app takes only a fragment separator. */
   join (items: readonly AqlHole[], separator?: string | AqlFragment): AqlFragment;
   /** `text` as AQL, unchecked. An escape hatch: a template with modeling can't use it. */
   raw (text: string): AqlFragment;
@@ -153,15 +175,34 @@ export const aql: AqlTag = Object.freeze(Object.assign(tag, {
     const write = (stamp: Stamp) => (timed ? withTime(stamp) : stamp.day);
     return new AqlFragment(`@(${write(from)} until ${write(to)})`);
   },
-  join: (items: readonly AqlHole[], separator: string | AqlFragment = ', ') => {
+  number: (digits: string) => {
+    if (typeof digits !== 'string') {
+      throw new ValidationError(
+        `aql.number takes a number as a result row holds it, a string, but was given ${describe(digits)}. `
+        + 'Write a JS number as a plain hole.',
+      );
+    }
+    try {
+      return new AqlFragment(numberLiteral(digits));
+    } catch {
+      throw new ValidationError(
+        `aql.number was given ${JSON.stringify(digits)}, which is not a number AQL can write. `
+        + 'Pass a number as a result row holds it, such as "1234" or "-12.5".',
+      );
+    }
+  },
+  join: (items: readonly AqlHole[], separator?: string | AqlFragment) => {
     if (!Array.isArray(items)) {
       throw new ValidationError(`aql.join takes a list, but was given ${describe(items)}.`);
     }
-    const between = separator instanceof AqlFragment ? separator.text : separator;
+    const between = separator instanceof AqlFragment ? separator.text : (separator ?? ', ');
     if (typeof between !== 'string') {
       throw new ValidationError(`aql.join's separator is ${describe(separator)}. Pass a string or an Anfra.aql fragment.`);
     }
-    return new AqlFragment(items.map((item, i) => holeText(item, `aql.join item ${i + 1}`)).join(between));
+    return new AqlFragment(
+      items.map((item, i) => holeText(item, `aql.join item ${i + 1}`)).join(between),
+      typeof separator === 'string' || stringJoined([...items, separator]),
+    );
   },
   raw: (text: string) => {
     if (typeof text !== 'string') {
@@ -193,7 +234,16 @@ interface Given {
 
 /** @internal What an entry point was given as AQL, as the text its declaration holds. */
 export function aqlText<T> (value: AqlFragment | T, strict: boolean, given: Given): string | T {
-  if (value instanceof AqlFragment) return value.text;
+  if (value instanceof AqlFragment) {
+    if (strict && value.stringJoined) {
+      throw new ValidationError(
+        `${given.call} was given \`${given.key}\` built with aql.join and a plain-string separator, but the app is strict. `
+        + 'Write the separator as an Anfra.aql literal: aql.join(items, Anfra.aql` and `).',
+        given.entity,
+      );
+    }
+    return value.text;
+  }
   if (strict && typeof value === 'string') {
     throw new ValidationError(
       `${given.call} was given a plain string as \`${given.key}\`, but the app is strict. `

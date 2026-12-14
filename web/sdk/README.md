@@ -53,12 +53,22 @@ AQL is written in `Anfra.aql` tagged literals, each a fragment, and a dataset is
 `Anfra.dataset(name)`. A hole in a fragment takes another fragment, spliced as AQL, or a runtime
 value, which the SDK writes as a quoted AQL literal: a string, number, boolean, `null`, or a list of
 those (`orders.status in ${statuses}`). Dates go through `aql.date`, `aql.datetime` and
-`aql.dateRange(start, end)` (end-exclusive), and `aql.join(fragments, ', ')` joins fragments. The
-entry points turn fragments and handles into the strings `app.toJSON()` shows, and still take plain
-strings. `Anfra.createApp({ strict: true })` refuses them: a plain-string `aql` or `field`, or a
-string `dataset`, throws, so every AQL token and dataset name a query runs with is in a tagged
-literal or a handle. A template with modeling needs it. `aql.raw(text)` is the unchecked escape
-hatch, which such a template can't use.
+`aql.dateRange(start, end)` (end-exclusive). They take a `Date`, read by its local calendar fields,
+or a string as a result row holds it (`2026-01-01T00:00:00.000Z`), read by its written fields: the
+fraction and the `Z` or offset are dropped, since a result's timestamp is already the time in the
+query's timezone. A number from a result row, a string with every digit, goes through
+`aql.number(digits)`; a plain hole would quote it as text. `aql.join(fragments, ', ')` joins
+fragments. The entry points turn fragments and handles into the strings `app.toJSON()` shows, and
+still take plain strings. `Anfra.createApp({ strict: true })` refuses them: a plain-string `aql` or
+`field`, a string `dataset`, or a fragment `aql.join` built with a plain-string separator, throws,
+so every AQL token and dataset name a query runs with is in a tagged literal or a handle. A
+template with modeling needs it. `aql.raw(text)` is the unchecked escape hatch, which such a
+template can't use.
+
+The tag reads the template's raw text, so a backslash reaches AQL as written: `` \` `` and `\${` keep
+theirs, and `"a\\b"` is AQL's `"a\\b"`, where a plain JS string would have given it `"a\b"`. Check
+the backslashes when converting a string to a fragment. A fragment can't become a plain string: its
+`toString()` throws.
 
 An app may change what it declared while it runs, as a chart or dashboard builder does: `update`
 a query or a control in place (`byRegion.update({ aql })`), `remove()` one with its edges, or
