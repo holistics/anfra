@@ -20,8 +20,12 @@ can't, and pass the result to `anfra template add` as flags.
    something can't be mapped with the flags, tell the user; don't fix the app by hand.
 2. **Install only once the user confirms.** Before that, run only `--plan`, `anfra query` and
    `anfra query validate`, which change nothing.
-3. **Pass every target yourself.** Give a `--dataset` for each template dataset and a `--field`
-   for each field, rather than `--yes`, so the command shows the whole mapping the user agreed to.
+3. **Pass every target yourself.** Give a `--dataset` for each template dataset, a `--field` for
+   each field and a `--value` for each value the plan lists, the matches you accept included,
+   rather than `--yes`, so the command shows the whole mapping the user agreed to. Skip a
+   `--value` only when its match is the literal itself. Without a terminal, `add` applies only
+   the values its flags give: any other keeps the template's literal, with no error, and its
+   filter finds no rows in the user's data.
 4. **Don't work around a refusal.** When `add` refuses, such as for a folder that exists or a
    model that clashes, its error says what to do. Don't delete or rename the user's files to get
    an install through.
@@ -92,7 +96,8 @@ dataset-level name such as `revenue`.
   If nothing in their data stands for the field, say so. The install can't leave it out.
 - **Values:** check each `match` against what the literal means, since a match can be wrong:
   `completed` matched to `cancelled` is. List the user's values with [](../anfra-lookup-values/)
-  and ask when no value fits.
+  and ask when no value fits. Each value you settle, a match you accept as much as one you
+  correct, becomes a `--value field:literal=yours` at install.
 
 When you pick a target other than the plan's for a field with values, plan again with its
 `--field`, so its values are matched among the new target's.
@@ -108,7 +113,8 @@ anfra template add <template> \
   --field revenue=net_revenue \
   --field ecommerce_orders.created_at=orders.placed_at \
   --field 'aov=net_revenue / orders_count' \
-  --value ecommerce_orders.status:completed=delivered
+  --value ecommerce_orders.status:completed=delivered \
+  --value ecommerce_orders.status:pending=awaiting_payment
 ```
 
 Add `--apps overview.html,…` if the user wants only some apps, and `--into apps/<folder>` to
