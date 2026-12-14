@@ -114,20 +114,51 @@ func TestMappingQuestionsFailOnAFieldLeftWithNoTarget(t *testing.T) {
 	}
 }
 
-func TestAskAppsTicksAndUnticks(t *testing.T) {
-	apps := []string{"overview.html", "refunds.html", "trends.html"}
-	input, _ := answering("1, 3")
-	got, err := askApps(&bytes.Buffer{}, input, "Map", apps, []string{"overview.html", "refunds.html"})
-	if want := []string{"refunds.html", "trends.html"}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("askApps() = %v, %v; want %v", got, err, want)
+func TestAskPartsTicksAndUnticks(t *testing.T) {
+	stack := map[string][]byte{"models/m.model.aml": nil, "example-data/d.duckdb": make([]byte, 2048)}
+	tpl := func(apps ...string) templates.Template {
+		files := maps.Clone(stack)
+		for _, a := range apps {
+			files["apps/"+a] = nil
+		}
+		return templates.Template{Files: files}
 	}
-	input, _ = answering("1,2,3")
-	if _, err := askApps(&bytes.Buffer{}, input, "Add", apps, apps); err == nil {
-		t.Errorf("unticking every app is no error")
+	full := tpl("overview.html", "refunds.html", "trends.html")
+	ask := func(answer string, ticked templates.Parts) (templates.Parts, string, error) {
+		input, _ := answering(answer)
+		var out bytes.Buffer
+		got, err := askParts(&out, input, "Add", full, ticked)
+		return got, out.String(), err
 	}
-	input, _ = answering("4")
-	if _, err := askApps(&bytes.Buffer{}, input, "Add", apps, apps); err == nil {
-		t.Errorf("an app number out of range is no error")
+	some := templates.Parts{Apps: []string{"overview.html", "refunds.html"}}
+
+	got, out, err := ask("1, 3", some)
+	if err != nil || !slices.Equal(got.Apps, []string{"refunds.html", "trends.html"}) || got.Modeling {
+		t.Errorf("askParts() = %+v, %v", got, err)
+	}
+	if !strings.Contains(out, "[ ] 4. Modeling   models/m.model.aml") || !strings.Contains(out, "[ ] 5. Data       example-data/d.duckdb (2 KB), needs Modeling") || !strings.Contains(out, "phase 2") {
+		t.Errorf("the checklist:\n%s", out)
+	}
+	if got, _, err := ask("4,5", some); err != nil || !got.Modeling || !got.Data {
+		t.Errorf("ticking Modeling and Data: %+v, %v", got, err)
+	}
+	whole := templates.Parts{Apps: full.Shipped().Apps, Modeling: true, Data: true}
+	if got, _, err := ask("4", whole); err != nil || got.Modeling || got.Data {
+		t.Errorf("unticking Modeling leaves %+v, %v; want Data unticked too", got, err)
+	}
+	if got, _, err := ask("1,2,3", whole); err != nil || len(got.Apps) != 0 || !got.Modeling {
+		t.Errorf("the stack alone: %+v, %v", got, err)
+	}
+	for answer, ticked := range map[string]templates.Parts{
+		"1,2":     some,  // nothing ticked
+		"4":       some,  // modeling alone: phase 2
+		"5":       whole, // modeling alone: phase 2
+		"6":       some,  // out of range
+		"1,2,3,4": whole, // nothing ticked: Modeling's untick takes Data
+	} {
+		if got, _, err := ask(answer, ticked); err == nil {
+			t.Errorf("%q from %+v is no error: %+v", answer, ticked, got)
+		}
 	}
 }
 

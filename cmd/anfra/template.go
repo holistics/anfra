@@ -37,10 +37,11 @@ func newTemplateCmd() *cobra.Command {
 		Short: "Add app templates to the repo, map them onto your datasets, and remove them",
 		Long: "Add app templates to the repo, map them onto your datasets, and remove them.\n\n" +
 			"A template is a set of Data Apps, shipped with the modeling and data they run on. `anfra template add`\n" +
-			"installs its apps alone, mapped onto your datasets: the datasets, fields and values the apps' AQL uses\n" +
-			"are rewritten to yours, once, at install. `.anfra/templates.yml` records each install: where it came\n" +
-			"from, how it was mapped, and the files it wrote. `anfra template map` maps an install again, keeping\n" +
-			"your edits, and `anfra template remove` removes it.",
+			"installs its apps with its modeling and data, to run on the template's own data, or its apps alone,\n" +
+			"mapped onto your datasets: the datasets, fields and values the apps' AQL uses are rewritten to yours,\n" +
+			"once, at install. `.anfra/templates.yml` records each install: where it came from, how it was mapped,\n" +
+			"and the files it wrote. `anfra template map` maps an install again, keeping your edits, and\n" +
+			"`anfra template remove` removes it.",
 		Args: cobra.NoArgs,
 	}
 	cmd.AddCommand(newTemplateAddCmd(), newTemplateMapCmd(), newTemplateRemoveCmd(), newTemplateCheckCmd(), newTemplateIndexCmd())
@@ -49,17 +50,20 @@ func newTemplateCmd() *cobra.Command {
 
 // templateFlags are add's and map's: the apps to install, and the mapping.
 type templateFlags struct {
-	apps        string
-	datasets    []string
-	fields      []string
-	values      []string
-	mappingFile string
-	plan, yes   bool
+	apps           string
+	datasets       []string
+	fields         []string
+	values         []string
+	mappingFile    string
+	plan, yes      bool
+	modeling, data bool
 }
 
 func (f *templateFlags) add(cmd *cobra.Command) {
 	fs := cmd.Flags()
-	fs.StringVar(&f.apps, "apps", "", "the apps to install: all, or their file names, comma-separated, such as overview.html,retention.html (default: all)")
+	fs.StringVar(&f.apps, "apps", "", "the apps to install: all, none, or their file names, comma-separated, such as overview.html,retention.html (default: all). none needs --modeling")
+	fs.BoolVar(&f.modeling, "modeling", false, "install the template's models and datasets, at their paths in the template. Needs --data until phase 2")
+	fs.BoolVar(&f.data, "data", false, "install the template's data and add its data source, so the apps run on it unmapped. Needs --modeling")
 	fs.StringArrayVar(&f.datasets, "dataset", nil, "map a template dataset onto one of yours, as <template dataset>=<your dataset>. Once per template dataset the apps use; several may map onto the same one")
 	fs.StringArrayVar(&f.fields, "field", nil, "map a template field onto AQL of yours, as <field>=<target>: the field as model.field or a bare dataset-level name, the target a field or an expression, such as 'aov=net_revenue / orders_count'. Once per field, for the whole install")
 	fs.StringArrayVar(&f.values, "value", nil, "map a value the apps' AQL compares a field with onto one of yours, as <field>:<value>=<your value>, such as ecommerce_orders.status:completed=delivered")
@@ -137,7 +141,7 @@ func appsPicked(flag string, shipped []string) ([]string, error) {
 	case "", "all":
 		return shipped, nil
 	case "none":
-		return nil, refused("--apps", "invalid", "--apps none leaves nothing to install: pick at least one app, or all.")
+		return nil, nil
 	}
 	var apps []string
 	for _, a := range strings.Split(flag, ",") {
@@ -216,7 +220,7 @@ func withMapperFor(ctx context.Context, maps bool, fn func(context.Context, temp
 
 // mappingAsked is what an install's mapping is settled from: the parts of t
 // installed, the mapping given by the flags, and prior, the recorded one for
-// map. input is the command's one reader of answers, shared with pickApps.
+// map. input is the command's one reader of answers, shared with pickParts.
 type mappingAsked struct {
 	t            templates.Template
 	parts        templates.Parts
@@ -323,8 +327,12 @@ type templateInstallResult struct {
 	Template string `json:"template"`
 	Version  string `json:"version,omitempty"`
 	Commit   string `json:"commit"`
-	// Files are the files written, in order of path.
-	Files             []string                 `json:"files"`
+	// Files are the files written, and Reused those the repo had already,
+	// each in order of path.
+	Files  []string `json:"files"`
+	Reused []string `json:"reused" doc:"the template's modeling and data files your repo has already, the same at the same path: not written, and listed under this install too"`
+	// DataSources are the data sources added, in order of name.
+	DataSources       []string                 `json:"data_sources" doc:"the data sources added to .anfra/data_sources.yml and its example, for the template's data"`
 	CheckAfterInstall []templates.ControlValue `json:"check_after_install" doc:"the values the apps' filter controls set on fields, such as a filter's default. No mapping rewrites them: check that each is one of your data's values."`
 }
 
@@ -333,8 +341,9 @@ func newTemplateAddCmd() *cobra.Command {
 	var into string
 	cmd := &cobra.Command{
 		Use:   "add <template>",
-		Short: "Add a template's apps to the repo, mapped onto your datasets",
+		Short: "Add a template to the repo: its apps mapped onto your datasets, or with its own modeling and data",
 		Example: "  anfra template add <owner>/anfra-templates/ecommerce-overview\n" +
+			"  anfra template add <owner>/anfra-templates/ecommerce-overview --modeling --data\n" +
 			"  anfra template add <owner>/anfra-templates/ecommerce-overview --plan --json\n" +
 			"  anfra template add <owner>/anfra-templates/ecommerce-overview \\\n" +
 			"    --dataset ecommerce=sales \\\n" +
@@ -342,27 +351,35 @@ func newTemplateAddCmd() *cobra.Command {
 			"    --field ecommerce_orders.created_at=orders.placed_at \\\n" +
 			"    --field 'aov=net_revenue / orders_count' \\\n" +
 			"    --value ecommerce_orders.status:completed=delivered",
-		Long: "Add a template's apps to the repo, mapped onto your datasets.\n\n" +
+		Long: "Add a template to the repo: its apps mapped onto your datasets, or with its own modeling and data.\n\n" +
 			"The template is <owner>/<repo>[/<path>]: its latest release, or <template>@<version> for a released\n" +
 			"version, or <template>#<commit> for a commit or branch of its repo. Its apps go into\n" +
 			"apps/<template>/, or the folder --into names. A folder that exists already is refused.\n\n" +
-			"Mapping: the apps query the template's datasets. Each template dataset they use maps onto a dataset of\n" +
-			"yours, several onto the same one if need be. Each field they use maps onto a field of yours or an AQL\n" +
-			"expression, once for the whole install, and each value their AQL compares a field with onto one of your\n" +
-			"data's values. The apps' AQL is rewritten with the mapping once, at install, and every target is checked\n" +
-			"in your datasets.\n\n" +
-			"In a terminal, add asks: first which apps to install, then a dataset of yours for each template dataset,\n" +
-			"ranked by how many of its fields it covers, then a target for each field (the best match first, fields\n" +
-			"with no match before the rest), then each value. Without a terminal, the flags or --mapping give the\n" +
+			"Parts: the apps, the modeling (models/ and datasets/) and the data (a DuckDB file under example-data/).\n" +
+			"--modeling --data installs the template's modeling and data at their paths in the template, and adds\n" +
+			"its data source to .anfra/data_sources.yml and its example, so the apps run on the template's data as\n" +
+			"they are. A file your repo has already, the same at the same path, is reused, and listed under this\n" +
+			"install too. A model, dataset or data source of the same name with other content refuses the install,\n" +
+			"naming each. --data needs --modeling, and --apps none installs the modeling and data alone. Modeling\n" +
+			"without data, mapped onto your warehouse, comes in phase 2.\n\n" +
+			"Mapping, for the apps installed alone: the apps query the template's datasets. Each template dataset\n" +
+			"they use maps onto a dataset of yours, several onto the same one if need be. Each field they use maps\n" +
+			"onto a field of yours or an AQL expression, once for the whole install, and each value their AQL\n" +
+			"compares a field with onto one of your data's values. The apps' AQL is rewritten with the mapping once,\n" +
+			"at install, and every target is checked in your datasets.\n\n" +
+			"In a terminal, add asks: first which parts to install (modeling and data start ticked when your repo\n" +
+			"has no datasets), then, for the apps alone, a dataset of yours for each template dataset, ranked by\n" +
+			"how many of its fields it covers, then a target for each field (the best match first, fields with no\n" +
+			"match before the rest), then each value. Without a terminal, the flags or --mapping give the\n" +
 			"mapping, and add fails naming what they leave out. --yes takes the recommended matches that score\n" +
 			fmt.Sprintf("%d or more out of 100, and fails listing what's left. --plan prints the recommendations and changes\n", templates.ConfidentScore) +
 			"nothing: run it first, with --json, to pick the flags.\n\n" +
 			"After the install, check the values the apps' filter controls set (check_after_install): no mapping\n" +
 			"rewrites them.\n\n" +
-			"Its result is the install: its folder, the template, and the files written. With --plan, it is the plan:\n" +
-			"the parts with their files, the dataset ranking per template dataset, each field's candidates with\n" +
-			"their scores and reasons and its values' matches, the fields with no match, and the values to check\n" +
-			"after install.",
+			"Its result is the install: its folder, the template, the files written and reused, and the data\n" +
+			"sources added. With --plan, it is the plan: the parts with their files, the dataset ranking per\n" +
+			"template dataset, each field's candidates with their scores and reasons and its values' matches, the\n" +
+			"fields with no match, and the values to check after install.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ref, err := templates.ParseRef(args[0])
@@ -382,11 +399,16 @@ func newTemplateAddCmd() *cobra.Command {
 				return err
 			}
 			_, input := stdinQuestions(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
-			apps, err := pickApps(cmd, input, t, f.apps, "Add "+templateName(t), t.Shipped().Apps)
+			repoNow, err := templateRepoOf(dir, templates.Changeset{})
 			if err != nil {
 				return err
 			}
-			parts := templates.Parts{Apps: apps}
+			shipped := t.Shipped()
+			stack := shipped.Modeling && len(repoNow.Datasets()) == 0
+			parts, err := pickParts(cmd, input, t, f, "Add "+templateName(t), templates.Parts{Apps: shipped.Apps, Modeling: stack, Data: stack && shipped.Data})
+			if err != nil {
+				return err
+			}
 			folder := ""
 			if !f.plan {
 				if folder, err = installFolder(dir, into, t.ID); err != nil {
@@ -414,7 +436,11 @@ func newTemplateAddCmd() *cobra.Command {
 			if err != nil {
 				return templateFailed(err)
 			}
-			if err := writeChangeset(dir, cs.Files, nil); err != nil {
+			written, err := resolveStack(dir, cs)
+			if err != nil {
+				return err
+			}
+			if err := written.write(dir); err != nil {
 				return err
 			}
 			rec.Installs[cs.Folder] = cs.Install
@@ -422,12 +448,14 @@ func newTemplateAddCmd() *cobra.Command {
 				return err
 			}
 			return writeResult(cmd, templateInstallResult{
-				Message:           fmt.Sprintf("Added %s to %s, with %s.", templateName(t), cs.Folder, count(len(cs.Files), "app")),
+				Message:           addedMessage(t, cs, written),
 				Install:           cs.Folder,
 				Template:          t.ID,
 				Version:           t.Version,
 				Commit:            t.Commit,
-				Files:             slices.Sorted(maps.Keys(cs.Files)),
+				Files:             slices.Sorted(maps.Keys(written.files)),
+				Reused:            written.reused,
+				DataSources:       dataSourceNames(written.dataSources),
 				CheckAfterInstall: t.Controls(cs.Install.Parts.Apps),
 			})
 		},
@@ -451,22 +479,6 @@ func templateName(t templates.Template) string {
 // count is n of noun, a noun that takes an s for more than one.
 func count(n int, noun string) string {
 	return fmt.Sprintf("%d %s", n, plural(n, noun, noun+"s"))
-}
-
-// pickApps are the apps to install: --apps's, else, in a terminal, those
-// the user ticks of the checklist, which starts with ticked, else ticked.
-// input is the command's one reader of answers: a second would race it for
-// the next line typed.
-func pickApps(cmd *cobra.Command, input publish.Input, t templates.Template, flag, title string, ticked []string) ([]string, error) {
-	shipped := t.Shipped().Apps
-	terminal := newAuthTerminal(cmd.InOrStdin(), cmd.ErrOrStderr())
-	if flag != "" {
-		return appsPicked(flag, shipped)
-	}
-	if !terminal.interactive || len(shipped) < 2 {
-		return ticked, nil
-	}
-	return askApps(terminal.out, input, title, shipped, ticked)
 }
 
 // installFolder is where the apps go, relative to the repo: into, or
@@ -506,13 +518,40 @@ func writeChangeset(dir string, files map[string][]byte, deleted []string) error
 	return nil
 }
 
-// removeEmptyParents removes folder and the folders above it, up to apps/,
-// while they are empty.
+// removeEmptyParents removes folder and the folders above it while they
+// are empty, keeping the repo's layout: apps/, models/ and datasets/.
 func removeEmptyParents(dir, folder string) {
-	for strings.HasPrefix(folder, "apps/") {
+	for folder != "." && !slices.Contains(initLayout, folder) {
 		if os.Remove(filepath.Join(dir, filepath.FromSlash(folder))) != nil {
 			return
 		}
 		folder = path.Dir(folder)
 	}
+}
+
+// addedMessage is add's message: what it installed of t, and where.
+func addedMessage(t templates.Template, cs templates.Changeset, w stackWritten) string {
+	var parts []string
+	if n := len(cs.Install.Parts.Apps); n > 0 {
+		parts = append(parts, fmt.Sprintf("%s in %s", count(n, "app"), cs.Folder))
+	}
+	if cs.Install.Parts.Modeling {
+		parts = append(parts, "its modeling and data")
+	}
+	msg := fmt.Sprintf("Added %s: %s.", templateName(t), strings.Join(parts, ", and "))
+	if len(w.reused) > 0 {
+		msg += fmt.Sprintf(" Reused %s your repo had already.", count(len(w.reused), "file"))
+	}
+	if len(w.dataSources) > 0 {
+		msg += fmt.Sprintf(" Added the data source %s.", strings.Join(dataSourceNames(w.dataSources), ", "))
+	}
+	return msg
+}
+
+func dataSourceNames(sources []templates.DataSource) []string {
+	names := []string{}
+	for _, ds := range sources {
+		names = append(names, ds.Name)
+	}
+	return names
 }

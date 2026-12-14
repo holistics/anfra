@@ -7,44 +7,12 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cliui"
 	"github.com/holistics/anfra/internal/publish"
 	"github.com/holistics/anfra/shared/templates"
 )
-
-// askApps shows a template's apps as a checklist, all ticked, and asks which
-// to leave out.
-func askApps(out io.Writer, input publish.Input, title string, apps, ticked []string) ([]string, error) {
-	fmt.Fprintf(out, "%s\n  Apps\n", cliui.SafeText(title))
-	for i, a := range apps {
-		mark := "[ ]"
-		if slices.Contains(ticked, a) {
-			mark = "[x]"
-		}
-		fmt.Fprintf(out, "    %s %d. %s\n", mark, i+1, cliui.SafeText(a))
-	}
-	answer, _ := input("Apps to tick or untick, by number, such as 2 or 1,3 (Enter: as they are):")
-	picked := slices.Clone(ticked)
-	for _, n := range strings.FieldsFunc(answer, func(r rune) bool { return r == ',' || r == ' ' }) {
-		i, err := strconv.Atoi(n)
-		if err != nil || i < 1 || i > len(apps) {
-			return nil, clierr.Precondition("%s isn't the number of an app: they are 1 to %d.", n, len(apps))
-		}
-		if j := slices.Index(picked, apps[i-1]); j >= 0 {
-			picked = slices.Delete(picked, j, j+1)
-		} else {
-			picked = append(picked, apps[i-1])
-		}
-	}
-	if len(picked) == 0 {
-		return nil, clierr.Precondition("No app is ticked, so nothing was changed. Tick at least one.")
-	}
-	slices.Sort(picked)
-	return picked, nil
-}
 
 // mappingQuestions ask the user for a mapping, from a plan: a dataset of
 // theirs for each template dataset, then a target for each field, then a
