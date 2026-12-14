@@ -38,10 +38,11 @@ anfra show                 # every dataset: models, fields (dimensions, measures
 anfra show <dataset fqn>   # one dataset
 ```
 
-The fqn is what `Anfra.dataset(fqn)` takes, the handle a query's `dataset:` takes. A field is `model.field` (`orders.created_at`), a
-dataset metric its bare name. A measure is already aggregated: select it as it is, never wrap it
-in `sum()`. Read labels and descriptions: they carry the modeler's caveats on grain, fan-out and
-which date to use. For a metric's definition, read its `*.dataset.aml`.
+The fqn is what `Anfra.dataset(fqn)` takes, the handle a query's `dataset:` takes. A field is
+`model.field` (`orders.created_at`), a dataset metric its bare name. A measure is already
+aggregated: select it as it is, never wrap it in `sum()`. Read labels and descriptions: they carry
+the modeler's caveats on grain, fan-out and which date to use. For a metric's definition, read its
+`*.dataset.aml`.
 
 If a number the app needs has no field or metric, add it to the AML with the [](../anfra-aml/) skill
 rather than computing it in JavaScript.
@@ -174,10 +175,12 @@ anfra applies to the query's `explore { }` before it runs.
   into the query.
 
 In the app, write every query's `aql`, and every `field` of `createFilter` and `mapControl`, as an
-`Anfra.aql` tagged literal, and name each dataset once as a handle (`Anfra.dataset('<fqn>')`). Pass
-a value the page computes (a date it read from a result) as a hole, `${value}`, which the SDK
-quotes, and never concatenate strings into AQL. See
-[references/api.md](references/api.md#aql-fragments-and-dataset-handles).
+`Anfra.aql` tagged literal, and name each dataset once as a handle (`Anfra.dataset('<fqn>')`).
+Never concatenate strings into AQL. Pass a value the page computes as a hole: a plain `${value}`
+writes a string literal, so a date read from a result goes through `aql.date(value)` or
+`aql.datetime(value)`, and a number read from one through `aql.number(value)`. See
+[references/api.md](references/api.md#aql-fragments-and-dataset-handles). `Anfra.aql` and
+`Anfra.dataset` need anfra newer than v0.25.1: on an older `anfra serve` they are not functions.
 
 Run each query before it goes in the app, so a mistake surfaces here rather than in a frame:
 
