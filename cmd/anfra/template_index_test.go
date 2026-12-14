@@ -86,8 +86,8 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	}
 	gitIn(t, repo, "commit", "-q", "-am", "unreleased change")
 
-	out := t.TempDir()
-	if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--out", out, "--json"); code != 0 {
+	out := repo
+	if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--json"); code != 0 {
 		t.Fatalf("index failed: %s", stderr)
 	}
 	body, err := os.ReadFile(filepath.Join(out, "index.json"))
@@ -159,7 +159,7 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 		t.Errorf("the tarball's SHA-256 isn't the index's")
 	}
 	// The repo commits index.json and the tarballs at its root, which GitHub
-	// serves at raw.githubusercontent.com, here from --out.
+	// serves at raw.githubusercontent.com.
 	srv := httptest.NewServer(http.StripPrefix("/acme/anfra-templates/HEAD", http.FileServer(http.Dir(out))))
 	t.Cleanup(srv.Close)
 	github := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -175,6 +175,26 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	}
 	if !maps.EqualFunc(fetched.Files, tagged.Files, func(a, b []byte) bool { return string(a) == string(b) }) || fetched.Commit != e.Releases[0].Commit {
 		t.Errorf("the release fetched holds %v at %s, want the template's %v at %s", slices.Sorted(maps.Keys(fetched.Files)), fetched.Commit, slices.Sorted(maps.Keys(tagged.Files)), e.Releases[0].Commit)
+	}
+}
+
+func TestTemplateIndexBaseURLIsOutsFolderOnGitHub(t *testing.T) {
+	repo := t.TempDir()
+	for out, want := range map[string]string{
+		repo:                                     "https://raw.githubusercontent.com/acme/anfra-templates/HEAD",
+		filepath.Join(repo, "site", "templates"): "https://raw.githubusercontent.com/acme/anfra-templates/HEAD/site/templates",
+	} {
+		if got, err := githubBaseURL(repo, "acme/anfra-templates", out); err != nil || got != want {
+			t.Errorf("--out %s is published at %q (%v), want %q", out, got, err, want)
+		}
+	}
+}
+
+func TestTemplateIndexOutsideTheRepoNeedsABaseURL(t *testing.T) {
+	t.Chdir(t.TempDir())
+	_, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--out", t.TempDir())
+	if code == 0 || !strings.Contains(stderr, "Pass --base-url") {
+		t.Fatalf("index with --out outside the repo exited %d: %s", code, stderr)
 	}
 }
 
