@@ -1,6 +1,6 @@
 # App templates
 
-> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Plan, Apply, Resolve and Remap. To build: the commands. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
+> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Plan, Apply, Resolve and Remap, and `anfra template add`, `map` and `remove` for apps installed alone. To build: installing the modeling and data parts, `check` and `index`. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
 
 A template is a set of ready-made Data Apps, shipped with the modeling and data they run on. A user installs the parts they want. With the modeling and data, the apps run on the template's own data as they are. With the apps alone, the user maps the fields the apps use to fields of their own datasets, and the installer rewrites the apps' AQL once, at install, into plain apps that query the user's data. Nothing is rewritten when a query runs.
 
@@ -541,7 +541,9 @@ installs:
 | `--modeling` | Off | Copies the template's models and datasets |
 | `--data` | Off | Copies its data and adds its data source. Refused without `--modeling` |
 
-`--plan --json` prints the plan and writes nothing. That is the agent's way in: the `anfra-add-template` skill reads the plan, asks whether to try the template on its own data or map it to the user's, settles weak matches with the user, and calls `add` again with flags. `--dataset`, `--field`, `--value` and `--mapping` supply a mapping for apps installed alone. `--yes` accepts every match above a confidence threshold, and fails listing the fields below it.
+`--plan --json` prints the plan and writes nothing. That is the agent's way in: the `anfra-add-template` skill reads the plan, asks whether to try the template on its own data or map it to the user's, settles weak matches with the user, and calls `add` again with flags. `--dataset`, `--field`, `--value` and `--mapping` supply a mapping for apps installed alone. `--yes` accepts every match scoring `ConfidentScore` (50 of 100) or more, tuned on the fixture repos in `shared/templates/testdata/catalogs`, and fails listing what's left: datasets, fields below it, and values with no match.
+
+`--into` picks another install folder, under `apps/`. `ANFRA_TEMPLATES_INDEX_URL` points the CLI at another index, and `ANFRA_NO_TEMPLATES_INDEX=1` stops it fetching one (it reads only its cached copy).
 
 ```sh
 anfra template add <owner>/anfra-templates/ecommerce-overview \
@@ -596,6 +598,5 @@ The parser calls ship in an anfra-node release before core can use them. A sidec
 ## Open questions
 
 1. **Apps-only templates and `aliased_sdk_name`.** `check` fails on it in any template today. Whether an apps-only template may alias the global (`const H = window.Anfra`), and whether `check` refuses `<script src>` and handler attributes that touch `Anfra`, is decided with `check`.
-2. **The `--yes` threshold.** The weights are tuned on three fixture repos; the threshold above which `--yes` accepts a match is set with the commands, on the same fixtures.
-3. **Template data in cloud.** Whether cloud hosts template data itself, or only receives it through `anfra publish`'s MotherDuck copy, is decided with the demo gallery. Until then, cloud's install doesn't offer data.
-4. **Literals in updates.** `app.extract` doesn't yet check `query.update(changes)` or `app.updateQuery(query, changes)` for a literal `aql` or `dataset`, which strict mode throws on at runtime. A follow-up in anfra-node.
+2. **Template data in cloud.** Whether cloud hosts template data itself, or only receives it through `anfra publish`'s MotherDuck copy, is decided with the demo gallery. Until then, cloud's install doesn't offer data.
+3. **Literals in updates.** `app.extract` doesn't yet check `query.update(changes)` or `app.updateQuery(query, changes)` for a literal `aql` or `dataset`, which strict mode throws on at runtime. A follow-up in anfra-node.
