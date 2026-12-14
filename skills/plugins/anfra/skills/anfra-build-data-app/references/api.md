@@ -96,8 +96,9 @@ A tagged literal is a **fragment**. A hole (`${…}`) in it takes:
   digit (`"1234.50"`), which `aql.number` writes as an AQL number (`1234.50`) without losing any. A
   plain `${v}` would write the string `"1234.50"`, which AQL refuses where it wants a number.
 
-`aql.join(fragments, ', ')` joins fragments (a list of columns, a set of conditions); write any
-other separator as a fragment, `` aql.join(conditions, aql` and `) ``. A hole given anything else
+`aql.join(fragments, ', ')` joins fragments (a list of columns, a set of conditions). Its separator
+is `", "` (the default), `" and "` or `" or "` as a string; write any other as a fragment,
+`` aql.join(terms, aql` + `) ``. A hole given anything else
 (`undefined`, `NaN`, an object, a bare `Date`) throws a `ValidationError`. Write a literal the query
 always uses (`'completed'`) in the AQL text, not as a hole.
 
