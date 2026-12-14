@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,12 +167,11 @@ func stageTemplate(dir string, t templates.Template) (string, error) {
 	if err := os.RemoveAll(staged); err != nil {
 		return "", err
 	}
-	files := map[string][]byte{}
-	for p, content := range t.Files {
-		files[p] = content
-	}
+	files := maps.Clone(t.Files)
+	// A relative path opens from where anfra runs, not from the repo, so the
+	// data is opened at the staged copy.
 	if example, ok := t.Files[".anfra/data_sources.yml.example"]; ok {
-		files[".anfra/data_sources.yml"] = example
+		files[".anfra/data_sources.yml"] = bytes.ReplaceAll(example, []byte("path: example-data/"), []byte("path: "+filepath.ToSlash(staged)+"/example-data/"))
 	}
 	for p, content := range files {
 		to := filepath.Join(staged, filepath.FromSlash(p))

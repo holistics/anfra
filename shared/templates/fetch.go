@@ -80,25 +80,6 @@ type IndexFetcher struct {
 	Now func() time.Time
 }
 
-// index is what Fetch reads of index.json: per template ID, its releases,
-// the latest's version, and the fields its apps use.
-type index struct {
-	Templates map[string]indexEntry `json:"templates"`
-}
-
-type indexEntry struct {
-	Latest   string           `json:"latest"`
-	Releases []release        `json:"releases"`
-	Fields   map[string]Field `json:"fields"`
-}
-
-type release struct {
-	Version string `json:"version"`
-	Commit  string `json:"commit"`
-	Tarball string `json:"tarball"`
-	SHA256  string `json:"sha256"`
-}
-
 // indexCacheFile is the index's copy in CacheDir.
 const indexCacheFile = "templates-index.json"
 
@@ -124,7 +105,7 @@ func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
 			return Template{}, fmt.Errorf("the templates index lists no template %s", ref.ID)
 		}
 		t.Version = cmp.Or(ref.Version, entry.Latest)
-		var rel *release
+		var rel *Release
 		for i := range entry.Releases {
 			if entry.Releases[i].Version == t.Version {
 				rel = &entry.Releases[i]
@@ -171,7 +152,7 @@ func templatePath(id string) string {
 
 // index is the templates index: the cached copy when it's under a day old,
 // else a fresh one, else, when that fails, the cached copy however old.
-func (f *IndexFetcher) index(ctx context.Context) (index, error) {
+func (f *IndexFetcher) index(ctx context.Context) (Index, error) {
 	var cached []byte
 	fresh := false
 	if f.CacheDir != "" {
@@ -196,15 +177,15 @@ func (f *IndexFetcher) index(ctx context.Context) (index, error) {
 				_ = os.WriteFile(filepath.Join(f.CacheDir, indexCacheFile), got, 0o644) //nolint:gosec // G306: a public index
 			}
 		case cached == nil:
-			return index{}, fmt.Errorf("fetch the templates index: %w", err)
+			return Index{}, fmt.Errorf("fetch the templates index: %w", err)
 		}
 	}
 	if body == nil {
-		return index{}, errors.New("fetching the templates index is turned off, and there is no copy of it")
+		return Index{}, errors.New("fetching the templates index is turned off, and there is no copy of it")
 	}
-	var idx index
+	var idx Index
 	if err := jsonkit.Unmarshal(body, &idx); err != nil {
-		return index{}, fmt.Errorf("read the templates index: %w", err)
+		return Index{}, fmt.Errorf("read the templates index: %w", err)
 	}
 	return idx, nil
 }
