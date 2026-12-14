@@ -1,0 +1,5 @@
+Dataset ecommerce_refunds {
+  label: 'Refunds'
+  data_source_name: 'ecommerce'
+  models: [ecommerce_returns]
+}

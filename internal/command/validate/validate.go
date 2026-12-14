@@ -46,12 +46,13 @@ var Validate = command.Define(command.Def[ValidateInput, aml.RepoValidation]{
 		if err != nil {
 			return res, err
 		}
-		// A managed repo's Data Apps were checked where they were published from.
+		// A managed repo's Data Apps and install record were checked where they were published from.
 		local, isLocal := cc.Repo.Local()
 		var apps []string
 		if isLocal {
 			apps = dataApps(local.Dir)
 			res.Reports = append(res.Reports, appReports(local.Dir, apps, in.Globs)...)
+			res.Reports = append(res.Reports, templateReports(local.Dir, in.Globs)...)
 		}
 		if err := unmatched(in.Globs, res.Unmatched, apps, isLocal); err != nil {
 			return aml.RepoValidation{}, err

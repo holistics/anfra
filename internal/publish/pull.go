@@ -242,7 +242,7 @@ func (pl *puller) pull(ctx context.Context, org cloudapi.Org, configured, setOrg
 		return res, nil
 	}
 
-	settings, err := loadOrgSettings(ctx, client)
+	settings, err := loadOrgSettings(ctx, client, status)
 	if err != nil {
 		return PullResult{}, err
 	}
@@ -624,8 +624,8 @@ func content(ctx context.Context, m treemerge.Result, r blobReader, id string) (
 	return r.ReadBlob(ctx, id)
 }
 
-func listTree(ctx context.Context, c *cloudapi.Client, revision string, withConfig bool) (treemerge.Tree, error) {
-	files, err := c.ListFiles(ctx, revision, withConfig)
+func listTree(ctx context.Context, c *cloudapi.Client, in cloudapi.ListFilesIn) (treemerge.Tree, error) {
+	files, err := c.ListFiles(ctx, in)
 	if err != nil {
 		return nil, err
 	}

@@ -56,6 +56,11 @@ func TestOnlyTheAPIPackagesAreExported(t *testing.T) {
 		// How a server runs its background routines, anfra's and an embedding
 		// platform's alike (docs/designs/background-routines.md).
 		"shared/routine": true,
+		// App templates in a repo: installing one, and the install record,
+		// .anfra/templates.yml, for a platform installing templates from its
+		// own UI, or reading the ones a published repo installed. The file's
+		// format is public with it.
+		"shared/templates": true,
 		// The three-way merge of a repo's files, and of one file's text.
 		"shared/textmerge": true,
 		"shared/treemerge": true,
@@ -104,7 +109,7 @@ func TestOnlyTheAPIPackagesAreExported(t *testing.T) {
 	for _, pkg := range exported {
 		if !allowed[pkg] {
 			t.Errorf("package %q is importable from outside this module; "+
-				"only engine, engine/querycache, engine/querycachetest and shared/{apperr,appstep,apptracing,apikit,httpkit,jsonkit,logkit,repoconfig,repoformat,requestid,routine,textmerge,treemerge} are meant to be. Move it under internal/, "+
+				"only engine, engine/querycache, engine/querycachetest and shared/{apperr,appstep,apptracing,apikit,httpkit,jsonkit,logkit,repoconfig,repoformat,requestid,routine,templates,textmerge,treemerge} are meant to be. Move it under internal/, "+
 				"or add it here deliberately and accept that it is public API forever.", pkg)
 		}
 	}

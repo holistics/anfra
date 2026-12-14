@@ -174,7 +174,7 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	if err != nil {
 		return Result{}, err
 	}
-	settings, err := loadOrgSettings(ctx, client)
+	settings, err := loadOrgSettings(ctx, client, status)
 	if err != nil {
 		return Result{}, err
 	}
@@ -251,7 +251,7 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	}
 	p.Step("Publishing %s to %s…", selected, org)
 	in.Base = sc.base
-	in.WithConfig = settings.supported
+	in.WithConfig, in.WithTemplates = settings.supported, settings.templates
 	res, err := client.Publish(ctx, in)
 	if again, ok := cloudapi.Missing(err); ok {
 		// Uploaded, then collected before this publish named it: once more.

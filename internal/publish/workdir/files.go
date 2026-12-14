@@ -44,7 +44,7 @@ func Files(dir string) (files []string, err error) {
 		case rel == ".":
 			return nil
 		case d.IsDir() && rel == path.Dir(repoformat.ConfigFile):
-			return nil // walk into .anfra/ for the settings file. Publishable leaves out the rest
+			return nil // walk into .anfra/ for the settings file and the install record. Publishable leaves out the rest
 		case d.IsDir() && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules"):
 			return filepath.SkipDir // nothing under it is publishable: not worth walking
 		case d.IsDir():
