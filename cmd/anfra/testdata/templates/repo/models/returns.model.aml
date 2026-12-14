@@ -1,0 +1,10 @@
+Model returns {
+  type: 'table'
+  label: 'Returns'
+  data_source_name: 'shop'
+  table_name: 'main.returns'
+
+  dimension id { label: 'ID' type: 'number' }
+  dimension cause { label: 'Cause' type: 'text' }
+  dimension amount { label: 'Amount' type: 'number' }
+}

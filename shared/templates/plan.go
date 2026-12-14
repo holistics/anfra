@@ -77,6 +77,9 @@ type DatasetRanking struct {
 	// Fields counts its fields the chosen apps use.
 	Fields     int                `json:"fields"`
 	Candidates []DatasetCandidate `json:"candidates"`
+	// Chosen is the user dataset its fields are planned against: the one
+	// the user picked, else the top candidate. Empty when it has none.
+	Chosen string `json:"chosen,omitempty"`
 }
 
 // DatasetCandidate is a user dataset and how many of a template dataset's
@@ -100,8 +103,11 @@ type FieldPlan struct {
 	// are recommended to map to.
 	Candidates []Candidate `json:"candidates"`
 	// Values are the literals the apps' AQL compares it with, each matched
-	// among the top candidate's values.
+	// among the values of ValuesOf.
 	Values []ValuePlan `json:"values"`
+	// ValuesOf is the target Values are matched among: the one given for
+	// the field, else its top candidate. Empty with neither, or no Values.
+	ValuesOf string `json:"values_of,omitempty"`
 }
 
 // Candidate is a target recommended for a field.
@@ -133,9 +139,12 @@ type ControlValue struct {
 // Plan recommends a mapping of parts of t onto the user's datasets in
 // catalog. Only apps installed alone from a template that ships modeling
 // are mapped; for any other selection the plan lists the parts and nothing
-// else. Fields come from the chosen apps only. The same inputs give the same
-// plan.
-func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catalog) (Plan, error) {
+// else. Fields come from the chosen apps only, and are planned against the
+// user datasets given, by template dataset, else against the top of each
+// ranking. A dataset given for a template dataset the chosen apps don't use
+// is ignored. Each literal is matched among the values of its field's given
+// target, else its top candidate's. The same inputs give the same plan.
+func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catalog, given Mapping) (Plan, error) {
 	shipped := t.Shipped()
 	if err := parts.Check(shipped); err != nil {
 		return Plan{}, err
@@ -162,6 +171,13 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 	pl := planner{catalog: catalog, datasets: map[string]CatalogDataset{}, values: map[[2]string][]string{}}
 	for _, d := range users {
 		pl.datasets[d.Name] = d
+	}
+	for _, d := range refs.datasets {
+		if u, ok := given.Datasets[d]; ok {
+			if _, ok := pl.datasets[u]; !ok {
+				return Plan{}, fmt.Errorf("your repo has no dataset %s, picked for the template dataset %s", u, d)
+			}
+		}
 	}
 
 	for _, key := range slices.Sorted(maps.Keys(refs.literals)) {
@@ -191,9 +207,12 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		if err != nil {
 			return Plan{}, err
 		}
-		if len(r.Candidates) > 0 {
+		if u, ok := given.Datasets[d]; ok {
+			chosen[d] = u
+		} else if len(r.Candidates) > 0 {
 			chosen[d] = r.Candidates[0].Dataset
 		}
+		r.Chosen = chosen[d]
 		p.Datasets = append(p.Datasets, r)
 	}
 
@@ -225,28 +244,44 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		if len(fp.Candidates) == 0 {
 			p.Unmatched = append(p.Unmatched, fp.Field)
 		}
-		for _, literal := range refs.literals[fp.Field] {
-			var values []string
-			if len(fp.Candidates) > 0 {
-				if values, err = pl.targetValues(ctx, mapped[i], fp.Candidates[0].Target); err != nil {
-					return Plan{}, err
-				}
-			}
+		literals := refs.literals[fp.Field]
+		if len(literals) == 0 {
+			continue
+		}
+		target := given.Fields[fp.Field]
+		if target == "" && len(fp.Candidates) > 0 {
+			target = fp.Candidates[0].Target
+		}
+		values, err := pl.targetValues(ctx, mapped[i], target)
+		if err != nil {
+			return Plan{}, err
+		}
+		p.Fields[i].ValuesOf = target
+		for _, literal := range literals {
 			p.Fields[i].Values = append(p.Fields[i].Values, matchValue(literal, t.Fields[fp.Field].Values[literal], values))
 		}
 	}
 
+	p.CheckAfterInstall = t.Controls(apps)
+	return p, nil
+}
+
+// Controls are the values the filter controls of apps, by name, set, which
+// no mapping rewrites: the user checks them after the install. In order of
+// app, field and value.
+func (t Template) Controls(apps []string) []ControlValue {
+	values := []ControlValue{}
 	for _, key := range slices.Sorted(maps.Keys(t.Fields)) {
 		for _, c := range t.Fields[key].Controls {
 			if slices.Contains(apps, c.App) {
-				p.CheckAfterInstall = append(p.CheckAfterInstall, ControlValue{Field: key, Control: c})
+				values = append(values, ControlValue{Field: key, Control: c})
 			}
 		}
 	}
-	slices.SortStableFunc(p.CheckAfterInstall, func(a, b ControlValue) int {
+	slices.SortStableFunc(values, func(a, b ControlValue) int {
 		return cmp.Or(cmp.Compare(a.App, b.App), cmp.Compare(a.Field, b.Field), cmp.Compare(a.Value, b.Value))
 	})
-	return p, nil
+	return values
 }
 
 // partFiles are the files of each part t ships, selected or not.

@@ -22,16 +22,18 @@ type edit struct {
 	text string
 }
 
-// mapApps rewrites the apps, by name, with mapping, then checks every target
-// the rewrite used, and reads each rewritten app again.
-func (m Mapper) mapApps(ctx context.Context, t Template, apps []string, mapping Mapping) (map[string][]byte, error) {
+// mapApps rewrites the apps, by name, with mapping. With check, it then checks
+// every target the rewrite used, and reads each rewritten app again. It
+// answers the apps and the part of mapping they used.
+func (m Mapper) mapApps(ctx context.Context, t Template, apps []string, mapping Mapping, check bool) (map[string][]byte, Mapping, error) {
 	out := map[string][]byte{}
 	used := map[string]bool{}
+	applied := Mapping{Datasets: map[string]string{}, Fields: map[string]string{}, Values: map[string]map[string]string{}}
 	for _, a := range apps {
 		html := string(t.Files[appsDir+a])
-		edits, err := m.rewrites(ctx, appsDir+a, html, mapping, used)
+		edits, err := m.rewrites(ctx, appsDir+a, html, mapping, used, applied)
 		if err != nil {
-			return nil, err
+			return nil, Mapping{}, err
 		}
 		out[a] = splice(html, edits)
 	}
@@ -42,19 +44,22 @@ func (m Mapper) mapApps(ctx context.Context, t Template, apps []string, mapping 
 		}
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("the mapping gives no target for the fields %s, which the apps use", strings.Join(missing, ", "))
+		return nil, Mapping{}, fmt.Errorf("the mapping gives no target for the fields %s, which the apps use", strings.Join(missing, ", "))
+	}
+	if !check {
+		return out, applied, nil
 	}
 	for _, key := range slices.Sorted(maps.Keys(used)) {
 		if err := m.checkTarget(ctx, t, key, mapping); err != nil {
-			return nil, err
+			return nil, Mapping{}, err
 		}
 	}
 	for _, a := range apps {
 		if _, _, err := m.read(ctx, appsDir+a, string(out[a])); err != nil {
-			return nil, fmt.Errorf("after the rewrite, %w", err)
+			return nil, Mapping{}, fmt.Errorf("after the rewrite, %w", err)
 		}
 	}
-	return out, nil
+	return out, applied, nil
 }
 
 // fragment is a tagged literal of an app with its references, their spans in
@@ -99,8 +104,9 @@ func (m Mapper) read(ctx context.Context, p, html string) (anfranode.AppExtractR
 }
 
 // rewrites are the edits that map the app at p. The fields it uses are
-// added to used, those with no target in mapping too.
-func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, used map[string]bool) ([]edit, error) {
+// added to used, those with no target in mapping too, and the entries of
+// mapping it applies to applied.
+func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, used map[string]bool, applied Mapping) ([]edit, error) {
 	ex, frags, err := m.read(ctx, p, html)
 	if err != nil {
 		return nil, err
@@ -116,6 +122,7 @@ func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, u
 			return nil, fmt.Errorf("the template dataset %s maps to %q, which isn't a dataset name", d.Value, user)
 		}
 		edits = append(edits, edit{d.Span, text[1 : len(text)-1]})
+		applied.Datasets[d.Value] = user
 	}
 	for _, f := range frags {
 		for _, ref := range f.refs.Fields {
@@ -130,6 +137,7 @@ func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, u
 				return nil, err
 			}
 			edits = append(edits, edit{ref.Span, text})
+			applied.Fields[key] = target
 		}
 		for _, lit := range f.refs.Literals {
 			value, ok := mapping.Values[lit.Field][lit.Value]
@@ -141,6 +149,10 @@ func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, u
 				return nil, fmt.Errorf("the value %q of the field %s maps to %q, which can't be written in its literal: it holds a quote, a backslash, a backtick, ${ or a line break", lit.Value, lit.Field, value)
 			}
 			edits = append(edits, edit{lit.Span, text})
+			if applied.Values[lit.Field] == nil {
+				applied.Values[lit.Field] = map[string]string{}
+			}
+			applied.Values[lit.Field][lit.Value] = value
 		}
 	}
 	return edits, nil

@@ -125,3 +125,29 @@ func TestCheckRefusesAnInvalidOrPhaseTwoSelectionNamingTheRule(t *testing.T) {
 		t.Errorf("modeling from a template without any: %v", err)
 	}
 }
+
+func TestCheckAnfraVersionRefusesAnOlderAnfra(t *testing.T) {
+	tpl := func(manifest string) templates.Template {
+		return templates.Template{ID: "acme/t", Files: map[string][]byte{"manifest.json": []byte(manifest)}}
+	}
+	for name, c := range map[string]struct {
+		t       templates.Template
+		running string
+		refused bool
+	}{
+		"older":               {tpl(`{"min_anfra_version": "0.26.0"}`), "0.25.1", true},
+		"the same":            {tpl(`{"min_anfra_version": "0.25.1"}`), "0.25.1", false},
+		"a build from source": {tpl(`{"min_anfra_version": "0.25.1"}`), "0.25.1+f4fb358.dirty", false},
+		"no minimum":          {tpl(`{"title": "T"}`), "0.1.0", false},
+		"no manifest":         {templates.Template{ID: "acme/t"}, "0.1.0", false},
+		"an unknown version":  {tpl(`{"min_anfra_version": "0.26.0"}`), "", false},
+	} {
+		err := c.t.CheckAnfraVersion(c.running)
+		if refused := err != nil; refused != c.refused || refused && !strings.Contains(err.Error(), "anfra update") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := tpl(`{"min_anfra_version": 1}`).CheckAnfraVersion("0.25.1"); err == nil {
+		t.Errorf("a manifest that doesn't read is no error")
+	}
+}

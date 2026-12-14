@@ -20,6 +20,9 @@ const (
 	LogStderr        = "ANFRA_LOG_STDERR"
 	SidecarStdout    = "ANFRA_SIDECAR_STDOUT"
 	NoUpdateNotifier = "ANFRA_NO_UPDATE_NOTIFIER"
+	// NoTemplatesIndex stops anfra template fetching the templates index: it
+	// reads only the copy it cached.
+	NoTemplatesIndex = "ANFRA_NO_TEMPLATES_INDEX"
 	AutoUpdate       = "ANFRA_AUTO_UPDATE"
 	HideErrorCauses  = "ANFRA_HIDE_ERROR_CAUSES"
 	NoAppLogs        = "ANFRA_NO_APP_LOGS"
@@ -28,7 +31,7 @@ const (
 	QueryCacheEnabled = "ANFRA_QUERY_CACHE_ENABLED"
 )
 
-var all = []string{LogStderr, SidecarStdout, NoUpdateNotifier, AutoUpdate, HideErrorCauses, NoAppLogs, QueryCacheEnabled}
+var all = []string{LogStderr, SidecarStdout, NoUpdateNotifier, NoTemplatesIndex, AutoUpdate, HideErrorCauses, NoAppLogs, QueryCacheEnabled}
 
 // Validate refuses a switch set to anything but 1 or 0, naming it and the value
 // it has. Call it once, before anything reads a switch.

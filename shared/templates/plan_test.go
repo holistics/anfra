@@ -3,10 +3,13 @@ package templates_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -88,7 +91,7 @@ func (c *catalog) Field(_ context.Context, dataset, expr string) (templates.Fiel
 
 func plan(t *testing.T, tpl templates.Template, parts templates.Parts, c templates.Catalog) templates.Plan {
 	t.Helper()
-	p, err := mapper(t, nil).Plan(context.Background(), tpl, parts, c)
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, parts, c, templates.Mapping{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,5 +359,115 @@ func TestPlanIsEmptyForModelingAndData(t *testing.T) {
 		if len(selected) != len(parts.Apps)+6 { // 4 modeling files, the DuckDB file and its data source
 			t.Errorf("%+v selects %v", parts, selected)
 		}
+	}
+}
+
+// A dataset the user picked for a template dataset is the one its fields are
+// planned against, whatever the ranking recommends.
+func TestPlanPlansFieldsAgainstThePickedDatasets(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, bothApps, loadCatalog(t, "camel"), templates.Mapping{Datasets: map[string]string{"ecommerce": "shopRefunds"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chosen []string
+	for _, d := range p.Datasets {
+		chosen = append(chosen, d.Dataset+": "+d.Chosen)
+	}
+	if want := []string{"ecommerce: shopRefunds", "ecommerce_refunds: shopRefunds"}; !slices.Equal(chosen, want) {
+		t.Errorf("chose %v, want %v", chosen, want)
+	}
+	if got := top(fieldPlan(t, p, "revenue")); got == "totalRevenue" {
+		t.Errorf("revenue recommends totalRevenue, which shopRefunds doesn't have")
+	}
+	if got := top(fieldPlan(t, p, "ecommerce_orders.status")); got != "shopOrders.orderStatus" {
+		t.Errorf("ecommerce_orders.status recommends %q, want shopOrders.orderStatus, which shopRefunds has", got)
+	}
+}
+
+// A field's literals are matched among the values of the target the user
+// gave it, not its top candidate's, and --yes never takes a match made
+// among another target's values.
+func TestPlanMatchesValuesAmongTheGivenTarget(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	given := templates.Mapping{Fields: map[string]string{"ecommerce_orders.status": "customers.status"}}
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, bothApps, loadCatalog(t, "snake"), given)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := fieldPlan(t, p, "ecommerce_orders.status")
+	if top(status) != "orders.status" || status.ValuesOf != "customers.status" {
+		t.Errorf("top %q, values of %q", top(status), status.ValuesOf)
+	}
+	if len(status.Values) != 1 || status.Values[0].Match != "" {
+		t.Errorf("values %+v, want completed unmatched among active and churned", status.Values)
+	}
+	m, left := p.Complete(given)
+	if _, ok := m.Values["ecommerce_orders.status"]; ok || !slices.Contains(left.Values, "ecommerce_orders.status: completed") {
+		t.Errorf("values %v, left %v", m.Values, left.Values)
+	}
+
+	m, left = plan(t, tpl, bothApps, loadCatalog(t, "snake")).Complete(given)
+	if _, ok := m.Values["ecommerce_orders.status"]; ok || !slices.Contains(left.Values, "ecommerce_orders.status: completed") {
+		t.Errorf("a plan matched among orders.status: values %v, left %v", m.Values, left.Values)
+	}
+}
+
+func TestPlanRefusesAPickOfNoDataset(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	for picked, want := range map[string]string{
+		"ecommerce=nosuch":    "nosuch",
+		"ecommerce_refunds=x": "x",
+	} {
+		d, u, _ := strings.Cut(picked, "=")
+		_, err := mapper(t, nil).Plan(context.Background(), tpl, bothApps, loadCatalog(t, "camel"), templates.Mapping{Datasets: map[string]string{d: u}})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want an error naming %s", picked, err, want)
+		}
+	}
+}
+
+// A pick for a template dataset the chosen apps don't use, such as one map
+// recorded for an app it drops, is ignored.
+func TestPlanIgnoresAPickTheAppsDontUse(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	refunds := templates.Parts{Apps: []string{"refunds.html"}}
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, refunds, loadCatalog(t, "camel"), templates.Mapping{Datasets: map[string]string{"ecommerce": "nosuch"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Datasets) != 1 || p.Datasets[0].Dataset != "ecommerce_refunds" {
+		t.Errorf("datasets %+v", p.Datasets)
+	}
+}
+
+// Complete settles what the user left open with the plan's confident
+// recommendations, and leaves the rest to the user.
+func TestCompleteTakesOnlyConfidentMatches(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	snake := plan(t, tpl, bothApps, loadCatalog(t, "snake"))
+	m, left := snake.Complete(templates.Mapping{})
+	if want := map[string]string{"ecommerce": "sales", "ecommerce_refunds": "sales"}; !maps.Equal(m.Datasets, want) {
+		t.Errorf("datasets %v, want %v", m.Datasets, want)
+	}
+	if m.Fields["aov"] != "(net_revenue) / (orders_count)" || m.Fields["ecommerce_returns.reason"] != "returns.cause" || len(m.Fields) != 9 {
+		t.Errorf("fields %v", m.Fields)
+	}
+	if m.Values["ecommerce_orders.status"]["completed"] != "delivered" {
+		t.Errorf("values %v", m.Values)
+	}
+	if want := (templates.Unsettled{Values: []string{"ecommerce_returns.reason: late"}}); !reflect.DeepEqual(left, want) {
+		t.Errorf("left %+v, want %+v", left, want)
+	}
+
+	// camel's grandTotal and totalRevenue are the right targets, but weak
+	// ones: the user settles them. What the user gave is kept.
+	camel := plan(t, tpl, bothApps, loadCatalog(t, "camel"))
+	m, left = camel.Complete(templates.Mapping{Fields: map[string]string{"revenue": "refundTotal"}})
+	if !slices.Equal(left.Fields, []string{"ecommerce_orders.total"}) || len(left.Datasets)+len(left.Values) != 0 {
+		t.Errorf("left %+v, want only ecommerce_orders.total", left)
+	}
+	if _, ok := m.Fields["ecommerce_orders.total"]; ok || m.Fields["revenue"] != "refundTotal" {
+		t.Errorf("fields %v", m.Fields)
 	}
 }
