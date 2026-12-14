@@ -36,7 +36,13 @@ can't, and pass the result to `anfra template add` as flags.
 anfra template add <template> --plan --json
 ```
 
-It changes nothing. Its result:
+It changes nothing. `<template>` is `<owner>/<repo>[/<path>]`, with `@<version>` or `#<branch>`
+after it if the user names one. anfra reads the template from that repo's own `index.json`, on
+GitHub. If `add` says the repo has no `index.json`, tell the user: the repo must be public, and its
+author runs `anfra template index` in it and commits `index.json` at its root (on that branch, for
+a `#<branch>`). Don't look for the template anywhere else.
+
+Its result:
 
 | Key | What it holds |
 |---|---|
