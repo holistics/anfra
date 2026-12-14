@@ -10,6 +10,11 @@ export {
 } from './sdk';
 export { installSandbox, SANDBOX_GLOBAL } from './sandbox';
 export { App } from './app';
+export {
+  AqlFragment, DatasetHandle, type AqlTag, type AqlHole, type AqlDate, type AqlInput, type DatasetInput,
+} from './fragments';
+export type { QueryInput } from './query';
+export type { FilterInput } from './controls';
 export { Query } from './query';
 export { Control, Filter, DateDrillControl } from './controls';
 export { ATTR as STRUCTURE_ATTRIBUTES, buildStructure, parseRef } from './structure';

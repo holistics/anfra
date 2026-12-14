@@ -6,6 +6,7 @@ import { abortError } from '../common/endpoint';
 import { tagCall } from '../common/runtimeErrors';
 import { withChanges } from './changes';
 import type { AppContext } from './internal';
+import type { AqlInput, DatasetInput } from './fragments';
 import type { PluginMembers } from './pluginTypes';
 import type { DatasetIndex, ResolvedField } from './validation';
 import type {
@@ -179,8 +180,11 @@ export abstract class Control extends Observable {
   abstract toJSON (): unknown;
 }
 
+/** What `createFilter` takes: a declaration whose `field` may be an `Anfra.aql` fragment, with a `dataset` as a name or an `Anfra.dataset` handle. */
+export type FilterInput = Omit<FilterDeclaration, 'field'> & { field?: AqlInput, dataset?: DatasetInput };
+
 /** What `filter.update` may change. Left out, each keeps its value; `undefined` clears it. */
-export type FilterUpdate = Partial<FilterDeclaration & { dataset: string }>;
+export type FilterUpdate = Partial<FilterInput>;
 
 /** The deprecated names each warn once per page, so a page that uses one doesn't fill the console. */
 const warned = new Set<string>();
@@ -298,7 +302,10 @@ export class Filter extends Control {
    */
   update (changes: FilterUpdate): void {
     this.assertLive();
-    const declaration = withChanges<FilterDeclaration & { dataset?: string }>(this._declaration, withSuggestedOptions(this.name, changes));
+    const declaration = withChanges<FilterDeclaration & { dataset?: string }>(
+      this._declaration,
+      withSuggestedOptions(this.name, this.app.filterDeclaration(changes, `Filter '${this.name}' update`, this.name)),
+    );
     const previous = this._declaration as FilterDeclaration & { dataset?: string };
     const redefined = (['field', 'dataset', 'type'] as const).some((key) => declaration[key] !== previous[key]);
     const resolution = redefined

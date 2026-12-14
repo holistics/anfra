@@ -337,6 +337,13 @@ export interface DateDrillDeclaration {
 export interface AppDeclaration {
   title?: string;
   /**
+   * Takes AQL and fields only as `Anfra.aql` fragments, and datasets only as `Anfra.dataset`
+   * handles: `createQuery`, `update`, `createFilter` and `mapControl` throw when given a plain
+   * string. A template with modeling needs it, written as the literal `strict: true`, so every
+   * field and dataset its queries name can be found in its source.
+   */
+  strict?: boolean;
+  /**
    * The app's timezone: for its own UI (`app.timezone`), and for its queries unless
    * `query.default.input.timezone` says otherwise. Omitted means the server's default, such as the
    * tenant's reporting timezone — the SDK does not guess the browser's. Part of the declaration, not

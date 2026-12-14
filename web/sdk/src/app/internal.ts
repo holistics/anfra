@@ -1,9 +1,10 @@
-import type { Control } from './controls';
+import type { Control, FilterUpdate } from './controls';
 import type { Mapping } from './mapping';
 import type { Query, QueryUpdate } from './query';
 import type { DatasetIndex } from './validation';
 import type {
-  ExecuteOptions, ExecuteSummary, LocateKind, QueryInputDefaults, Row, SdkFeatures, Selection, SelectionCondition, SelectionOrCondition,
+  ExecuteOptions, ExecuteSummary, FilterDeclaration, LocateKind, QueryInputDefaults, Row, SdkFeatures, Selection, SelectionCondition,
+  SelectionOrCondition,
 } from '../common/types';
 
 /**
@@ -23,6 +24,8 @@ export interface AppContext {
   /** The live selection, if any. App-scoped: at most one query is the source at a time. */
   readonly selection?: Selection;
   datasetIndex (uname: string, entity: string): DatasetIndex;
+  /** A filter's declaration or changes as given, with fragments and handles written as text, as the app's strictness allows. */
+  filterDeclaration (input: FilterUpdate, call: string, entity: string): FilterDeclaration & { dataset?: string };
   /** The dataset a field-backed filter resolves in: the one it names, or the app's only one. */
   filterDataset (entity: string, declaration: { dataset?: string, field?: string }): DatasetIndex | undefined;
   /** Backs `query.update`: checks the change against the app, then swaps the declaration. */
