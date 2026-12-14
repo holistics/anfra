@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -67,6 +68,22 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	gitIn(t, repo, "commit", "-q", "-m", "templates")
 	gitIn(t, repo, "tag", overview+"@1.0.0")
 	gitIn(t, repo, "tag", catalog+"@0.3.0")
+	tagged, err := templates.ReadTemplate(os.DirFS(repo), overview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// main moves on after the release: the index still describes the
+	// template as tagged, the one its tarball installs.
+	manifest := filepath.Join(repo, overview, "manifest.json")
+	content, err := os.ReadFile(manifest) //nolint:gosec // G304: the test's own fixture
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, manifest, strings.Replace(string(content), "E-commerce Overview", "Shop Overview", 1))
+	if err := os.Remove(filepath.Join(repo, overview, "apps", "refunds.html")); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "commit", "-q", "-am", "unreleased change")
 
 	out := t.TempDir()
 	srv := httptest.NewServer(http.FileServer(http.Dir(out)))
@@ -146,11 +163,7 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := templates.ReadTemplate(os.DirFS(repo), overview)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !maps.EqualFunc(fetched.Files, want.Files, func(a, b []byte) bool { return string(a) == string(b) }) || fetched.Commit != e.Releases[0].Commit {
-		t.Errorf("the release fetched holds %v at %s, want the template's %v at %s", slices.Sorted(maps.Keys(fetched.Files)), fetched.Commit, slices.Sorted(maps.Keys(want.Files)), e.Releases[0].Commit)
+	if !maps.EqualFunc(fetched.Files, tagged.Files, func(a, b []byte) bool { return string(a) == string(b) }) || fetched.Commit != e.Releases[0].Commit {
+		t.Errorf("the release fetched holds %v at %s, want the template's %v at %s", slices.Sorted(maps.Keys(fetched.Files)), fetched.Commit, slices.Sorted(maps.Keys(tagged.Files)), e.Releases[0].Commit)
 	}
 }

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -45,9 +48,9 @@ func newTemplateIndexCmd() *cobra.Command {
 			"--base-url and its SHA-256. Per template the index has the manifest's keys, its rank in\n" +
 			"featured.json, its latest release and when it was made, the files of each part with their sizes,\n" +
 			"whether its models are portable, the fields its apps use per dataset, and per field what its apps\n" +
-			"and its own modeling and data say of it, merged with the manifest's meaning. It reads the templates\n" +
-			"as they are checked out, running their apps against their own data: it needs anfra-node and\n" +
-			"canal-query.",
+			"and its own modeling and data say of it, merged with the manifest's meaning. It reads each template\n" +
+			"as its latest release's tag holds it, running its apps against its own data: it needs anfra-node\n" +
+			"and canal-query.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repo, err := filepath.Abs(args[0])
@@ -118,19 +121,18 @@ func buildIndex(ctx context.Context, repo, id, out, baseURL string) (templates.I
 		if dir != "." {
 			tid = id + "/" + dir
 		}
-		var entry templates.IndexEntry
-		err = withTemplateChecker(ctx, repo, dir, func(ctx context.Context, c templates.Checker) error {
-			t, err := templates.ReadTemplate(os.DirFS(repo), dir)
-			if err != nil {
-				return err
-			}
-			entry, err = c.Entry(ctx, t)
-			return err
-		})
-		if err != nil {
-			return idx, res, fmt.Errorf("index %s: %w", dir, err)
-		}
 		latest := releases[len(releases)-1]
+		var entry templates.IndexEntry
+		t, err := releasedTemplate(repo, dir, latest.Commit)
+		if err == nil {
+			err = withTemplateChecker(ctx, filepath.Join(repo, filepath.FromSlash(dir)), t, func(ctx context.Context, c templates.Checker) error {
+				entry, err = c.Entry(ctx, t)
+				return err
+			})
+		}
+		if err != nil {
+			return idx, res, fmt.Errorf("index %s@%s: %w", dir, latest.Version, err)
+		}
 		entry.Releases, entry.Latest = releases, latest.Version
 		if entry.UpdatedAt, err = git(repo, "log", "-1", "--format=%cI", latest.Commit); err != nil {
 			return idx, res, err
@@ -185,7 +187,65 @@ func templateReleases(repo, dir, repoName string, tags []string, out, baseURL st
 // writes the tar the same each time, and it is compressed with no name or
 // time, so the same commit gives the same bytes.
 func archive(repo, dir, top, commit string) ([]byte, error) {
-	args := []string{"archive", "--format=tar", "--prefix=" + top + "/", commit}
+	body, err := gitTar(repo, dir, top+"/", commit)
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	if _, err := gz.Write(body); err != nil {
+		return nil, err
+	}
+	if err := gz.Close(); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+// releasedTemplate is the template in dir as commit holds it, so the index
+// describes the release its tarball installs, not the checkout.
+func releasedTemplate(repo, dir, commit string) (templates.Template, error) {
+	body, err := gitTar(repo, dir, "", commit)
+	if err != nil {
+		return templates.Template{}, err
+	}
+	tree, err := os.MkdirTemp("", "anfra-template-")
+	if err != nil {
+		return templates.Template{}, err
+	}
+	defer os.RemoveAll(tree)
+	tr := tar.NewReader(bytes.NewReader(body))
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return templates.ReadTemplate(os.DirFS(tree), dir)
+		}
+		if err != nil {
+			return templates.Template{}, err
+		}
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		if !filepath.IsLocal(h.Name) {
+			return templates.Template{}, fmt.Errorf("git archive %s holds the path %q", commit, h.Name)
+		}
+		to := filepath.Join(tree, filepath.FromSlash(h.Name))
+		if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+			return templates.Template{}, err
+		}
+		content, err := io.ReadAll(tr)
+		if err != nil {
+			return templates.Template{}, err
+		}
+		if err := os.WriteFile(to, content, 0o600); err != nil {
+			return templates.Template{}, err
+		}
+	}
+}
+
+// gitTar is git's tar of dir at commit, its paths under prefix.
+func gitTar(repo, dir, prefix, commit string) ([]byte, error) {
+	args := []string{"archive", "--format=tar", "--prefix=" + prefix, commit}
 	if dir != "." {
 		args = append(args, "--", dir)
 	}
@@ -193,19 +253,11 @@ func archive(repo, dir, top, commit string) ([]byte, error) {
 	cmd.Dir = repo
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	tar, err := cmd.Output()
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("git archive %s: %w: %s", commit, err, strings.TrimSpace(stderr.String()))
 	}
-	var b bytes.Buffer
-	gz := gzip.NewWriter(&b)
-	if _, err := gz.Write(tar); err != nil {
-		return nil, err
-	}
-	if err := gz.Close(); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	return out, nil
 }
 
 // git runs git in repo, and is its output, trimmed.
