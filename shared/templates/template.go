@@ -1,0 +1,111 @@
+package templates
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+)
+
+// Template is a template's files at one commit, as a Fetcher returns it.
+type Template struct {
+	// ID is owner/repo[/path].
+	ID string
+	// Version is the release fetched: "" for a commit fetched by #ref.
+	Version string
+	Commit  string
+	// Files are the template folder's files, by slash-separated path within
+	// it: apps/overview.html, models/ecommerce/orders.model.aml.
+	Files map[string][]byte
+	// Fields are what the index derived of each field the template's apps
+	// use, keyed by model.field or a bare dataset-level name.
+	Fields map[string]Field
+}
+
+// FieldKind is whether a field is a metric or a dimension.
+type FieldKind string
+
+const (
+	Metric    FieldKind = "metric"
+	Dimension FieldKind = "dimension"
+)
+
+// Field is a template field as the index describes it.
+type Field struct {
+	Kind FieldKind `json:"kind"`
+	// Type is its AML type: text, number, date, datetime, truefalse.
+	Type string `json:"type"`
+	// Datasets are the template datasets whose apps use it.
+	Datasets []string `json:"datasets"`
+}
+
+// accepts reports whether a target of kind and type got can stand for f: the
+// same kind and type, or a datetime for a date.
+func (f Field) accepts(got Field) bool {
+	return f.Kind == got.Kind && (f.Type == got.Type || f.Type == "date" && got.Type == "datetime")
+}
+
+const (
+	appsDir     = "apps/"
+	dataDir     = "example-data/"
+	dataSources = ".anfra/data_sources.yml.example"
+)
+
+// app is the name of the app at p, within the template's apps, or "" when p
+// is not an app: an .html file directly under apps/.
+func app(p string) string {
+	name, ok := strings.CutPrefix(p, appsDir)
+	if !ok || strings.Contains(name, "/") || path.Ext(name) != ".html" {
+		return ""
+	}
+	return name
+}
+
+func modeling(p string) bool {
+	return strings.HasPrefix(p, "models/") || strings.HasPrefix(p, "datasets/")
+}
+
+func data(p string) bool {
+	name, ok := strings.CutPrefix(p, dataDir)
+	return ok && !strings.Contains(name, "/") && path.Ext(name) == ".duckdb" || p == dataSources
+}
+
+// Shipped is every part t ships, detected from its files: its apps by name,
+// whether it has modeling and whether it has data.
+func (t Template) Shipped() Parts {
+	p := Parts{Apps: []string{}}
+	for _, f := range slices.Sorted(maps.Keys(t.Files)) {
+		if name := app(f); name != "" {
+			p.Apps = append(p.Apps, name)
+		}
+		p.Modeling = p.Modeling || modeling(f)
+		p.Data = p.Data || data(f)
+	}
+	return p
+}
+
+// Check refuses a selection of parts that can't be installed from a template
+// that ships shipped. Phase 1 installs apps alone, apps with modeling and
+// data, or modeling and data.
+func (p Parts) Check(shipped Parts) error {
+	switch {
+	case len(p.Apps) == 0 && !p.Modeling && !p.Data:
+		return errors.New("pick at least one part: apps, modeling or data")
+	case p.Data && !p.Modeling:
+		return errors.New("data needs modeling: the data is what the template's models query")
+	case p.Modeling && !shipped.Modeling:
+		return errors.New("the template ships no modeling")
+	case p.Data && !shipped.Data:
+		return errors.New("the template ships no data")
+	case p.Modeling && !p.Data:
+		return errors.New("modeling without data maps the models onto your warehouse, which comes in phase 2. Pick data too, or apps alone")
+	}
+	for _, a := range p.Apps {
+		if !slices.Contains(shipped.Apps, a) {
+			return fmt.Errorf("the template has no app %s. Its apps are %s", a, strings.Join(shipped.Apps, ", "))
+		}
+	}
+	return nil
+}

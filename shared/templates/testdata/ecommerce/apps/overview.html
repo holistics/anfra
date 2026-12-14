@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>E-commerce – Overview</title></head>
+<body>
+<h1>Overview</h1>
+<script>
+const app = Anfra.createApp({ strict: true });
+const { aql } = Anfra;
+const SALES = Anfra.dataset('ecommerce');
+const REFUNDS = Anfra.dataset("ecommerce_refunds");
+
+// The fields each chart reads, by role.
+const FIELDS = {
+  status: aql`ecommerce_orders.status`,
+  month: aql`ecommerce_orders.created_at | month()`,
+};
+const REVENUE = aql`revenue`;
+const done = aql`ecommerce_orders.status == 'completed'`;
+const atLeast = (n) => aql`ecommerce_orders.total >= ${n}`;
+
+app.createQuery('by-month', {
+  dataset: SALES,
+  aql: aql`explore {
+    dimensions { m: ${FIELDS.month} }
+    measures { r: ${REVENUE}, aov: aov }  // average order value
+    filters { ${done} and ${atLeast(10)} }
+  }`,
+});
+app.createQuery('refunds', {
+  dataset: REFUNDS,
+  aql: aql`explore {
+    dimensions { reason: ecommerce_returns.reason }
+    measures { n: count(ecommerce_returns.id) }
+    filters { ecommerce_returns.reason in ['damaged', "late"] }
+  }`,
+});
+</script>
+</body>
+</html>

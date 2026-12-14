@@ -1,0 +1,11 @@
+Model ecommerce_orders {
+  type: 'table'
+  label: 'Orders'
+  data_source_name: 'ecommerce'
+  table_name: 'main.orders'
+
+  dimension id { type: 'number' }
+  dimension status { type: 'text' }
+  dimension created_at { type: 'datetime' }
+  dimension total { type: 'number' }
+}

@@ -1,0 +1,93 @@
+package templates_test
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/holistics/anfra/shared/templates"
+)
+
+// fixture is the template under testdata/<name>, as a fetch returns it.
+func fixture(t *testing.T, name string) templates.Template {
+	t.Helper()
+	root := os.DirFS(filepath.Join("testdata", name))
+	files := map[string][]byte{}
+	err := fs.WalkDir(root, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files[path], err = fs.ReadFile(root, path)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return templates.Template{
+		ID: "acme/anfra-templates/" + name, Version: "1.2.0", Commit: "3f2a9c1", Files: files,
+		Fields: map[string]templates.Field{
+			"ecommerce_orders.status":     {Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce"}},
+			"ecommerce_orders.created_at": {Kind: templates.Dimension, Type: "datetime", Datasets: []string{"ecommerce"}},
+			"ecommerce_orders.total":      {Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce"}},
+			"revenue":                     {Kind: templates.Metric, Type: "number", Datasets: []string{"ecommerce"}},
+			"aov":                         {Kind: templates.Metric, Type: "number", Datasets: []string{"ecommerce"}},
+			"ecommerce_returns.reason":    {Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce_refunds"}},
+			"ecommerce_returns.id":        {Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce_refunds"}},
+			"ecommerce_returns.amount":    {Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce_refunds"}},
+		},
+	}
+}
+
+func TestShippedDetectsThePartsFromTheFiles(t *testing.T) {
+	got := fixture(t, "ecommerce").Shipped()
+	want := templates.Parts{Apps: []string{"overview.html", "refunds.html"}, Modeling: true, Data: true}
+	if !slices.Equal(got.Apps, want.Apps) || got.Modeling != want.Modeling || got.Data != want.Data {
+		t.Errorf("Shipped() = %+v, want %+v", got, want)
+	}
+
+	appsOnly := templates.Template{Files: map[string][]byte{"manifest.json": nil, "apps/catalog.html": nil, "apps/lib/x.html": nil}}
+	if got := appsOnly.Shipped(); !slices.Equal(got.Apps, []string{"catalog.html"}) || got.Modeling || got.Data {
+		t.Errorf("an apps-only template ships %+v", got)
+	}
+}
+
+func TestCheckAcceptsThePhaseOneSelections(t *testing.T) {
+	shipped := fixture(t, "ecommerce").Shipped()
+	for name, p := range map[string]templates.Parts{
+		"apps alone":              {Apps: []string{"overview.html"}},
+		"apps, modeling and data": {Apps: []string{"overview.html", "refunds.html"}, Modeling: true, Data: true},
+		"modeling and data":       {Modeling: true, Data: true},
+	} {
+		if err := p.Check(shipped); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestCheckRefusesAnInvalidOrPhaseTwoSelectionNamingTheRule(t *testing.T) {
+	shipped := fixture(t, "ecommerce").Shipped()
+	for name, c := range map[string]struct {
+		parts templates.Parts
+		rule  string
+	}{
+		"nothing":                {templates.Parts{}, "at least one part"},
+		"data alone":             {templates.Parts{Data: true}, "data needs modeling"},
+		"apps and data":          {templates.Parts{Apps: []string{"overview.html"}, Data: true}, "data needs modeling"},
+		"modeling alone":         {templates.Parts{Modeling: true}, "phase 2"},
+		"apps and modeling":      {templates.Parts{Apps: []string{"overview.html"}, Modeling: true}, "phase 2"},
+		"an app it doesn't ship": {templates.Parts{Apps: []string{"missing.html"}}, "missing.html"},
+	} {
+		err := c.parts.Check(shipped)
+		if err == nil || !strings.Contains(err.Error(), c.rule) {
+			t.Errorf("%s: Check() = %v, want an error naming %q", name, err, c.rule)
+		}
+	}
+
+	appsOnly := templates.Parts{Apps: []string{"catalog.html"}}
+	if err := (templates.Parts{Apps: []string{"catalog.html"}, Modeling: true, Data: true}).Check(appsOnly); err == nil || !strings.Contains(err.Error(), "ships no modeling") {
+		t.Errorf("modeling from a template without any: %v", err)
+	}
+}
