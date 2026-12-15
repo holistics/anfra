@@ -31,7 +31,7 @@ So anfra runs the definition in **QuickJS-NG compiled to WebAssembly, inside the
 | Backend | The host runs `core.submitQuery`, and the other calls | A backend that runs nothing: `submitQuery` never settles, `fieldSuggestions` answers `[]` |
 | Datasets | The repo's descriptors, built from `show` by the SDK's `toDescriptor` | The same: `show`'s answer, built by the same `toDescriptor` inside the run |
 | Reader | The person viewing | A fixed neutral reader: no name, no permissions, no plugins |
-| `document`, `window` | A real DOM | `window` is the global, with its events. `document` has its events and `readyState`. Any other lookup is a value whose every property, call and `new` is another such value, and which reads as `''` or `0`: an element that is never `null`. An unknown global (a missing `echarts`) is one too. |
+| `document`, `window` | A real DOM | `window` is the global, with its events. `document` has its events, its `readyState`, and `fonts`, which are ready at once. Any other lookup is a value whose every property, call and `new` is another such value, and which reads as `''` or `0`: an element that is never `null`. An unknown global (a missing `echarts`) is one too. |
 | `Intl`, `AbortController`, `matchMedia`, `console`, `queueMicrotask` | The browser's | Minimal stand-ins. `console` prints nothing. |
 | Timers | Run | Recorded, never fired |
 | External `<script src>` | Fetched | Never fetched |

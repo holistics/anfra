@@ -16,6 +16,8 @@ References, read when a step needs them:
   the default look.** Creative and own-design builds skip it.
 - [references/api.md](references/api.md): every SDK call, the result shape, the plugins, errors.
   **Read it before writing any code; do not invent APIs.**
+- [references/readers.md](references/readers.md): how who the app is for decides what it can do, and
+  when it should create its queries. Read it at step 2 when the app will be published to an org.
 - [references/plugins/](references/plugins/): one file per built-in plugin beyond `core`
   ([export](references/plugins/export.md), [render](references/plugins/render.md),
   [lineage](references/plugins/lineage.md)). Read one only when the agreed design uses that plugin,
@@ -64,6 +66,12 @@ because the user corrects a written guess in one reply.
    another kind: an explorer, a catalog, a lineage view, a detail lookup, an ops list.
 2. **Reader and decision:** who opens the page, when, and what they do after reading it ("GMs, at
    the Monday meeting: which hotel needs a push this week"). The moment sets the default period.
+   For an app that will be published to an org, also say whether everyone who opens it can query its
+   datasets. That decides whether it may create queries as the reader works, or should declare them
+   all as the page loads ([references/readers.md](references/readers.md)). If the user doesn't say,
+   assume that some readers of a dashboard or report can't query its datasets. For an app where
+   readers build their own charts, assume that they all can, because each chart they build is a new
+   query.
 3. **The lead**, on a KPI or monitoring page: the one number the decision turns on, and what it is
    compared with. Other kinds have no lead, so don't invent one. Lead with the control or view the
    reader came for.
@@ -197,6 +205,8 @@ skeleton: declare everything, `subscribe` a render function, `execute()`, then w
 clicks to set state and `execute()` again. Keep its two layers apart: the look (styles, markup,
 chart theme) and the SDK wiring. Lay the page out in the plan's order.
 
+No script may throw as the page loads, because nothing after the error in that script runs.
+
 Delete what the plan doesn't use from the example, markup and script together. Script left without
 its markup throws on `null` before `execute()`, so the page shows skeletons forever. Markup left
 without its script is a control that does nothing. Replace the example's header comment with one
@@ -318,6 +328,10 @@ An error's `kind` says whose code failed: `call.*` and `app.*` are the app's to 
 report them to the user rather than change the app. A stack names the file's own lines as
 `definition:<line>:<column>`, and the SDK's as `anfra-sdk.js`. [](../anfra-read-logs/) covers the
 rest of the log.
+
+A warning that starts with `[anfra-sdk] Users who don't have permission to query datasets` names what
+those readers can't use. Whether to fix it depends on who the app is for
+([references/readers.md](references/readers.md)).
 
 The same errors are in the panel's Overview, under Problems. Read errors against
 [references/api.md](references/api.md#errors), by `code`: a `declaration_invalid` error
