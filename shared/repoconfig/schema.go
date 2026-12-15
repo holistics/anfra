@@ -85,6 +85,11 @@ var specs = map[Key]Spec{
 		Description: "Readers can list the rows behind a point on a chart, from its menu",
 		Default:     true,
 	},
+	PluginKey("breakdown"): {
+		Label:       "Breakdown",
+		Description: "Readers can change the dimensions a chart's query groups by, from its menu. Being tried out, so off unless turned on",
+		Default:     false,
+	},
 	PluginKey("render"): {
 		Label:       "Render",
 		Description: "Data apps can save a picture of themselves, or of a part, as a PNG or PDF file for the reader",

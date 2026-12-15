@@ -52,6 +52,7 @@ type Config struct {
 			Inspect            Plugin `yaml:"inspect"`
 			Lineage            Plugin `yaml:"lineage"`
 			ViewUnderlyingData Plugin `yaml:"view-underlying-data"`
+			Breakdown          Plugin `yaml:"breakdown"`
 			Render             Plugin `yaml:"render"`
 			Export             Plugin `yaml:"export"`
 		} `yaml:"plugins"`
@@ -98,7 +99,8 @@ type Config struct {
 
 // Plugin is one SDK plugin's settings, under apps.plugins.<name>.
 type Plugin struct {
-	// Enabled installs the plugin in the repo's Data Apps. Unset is on.
+	// Enabled installs the plugin in the repo's Data Apps. Unset is the
+	// plugin's default: on, but for a plugin still being tried out.
 	Enabled *bool `yaml:"enabled"`
 }
 
@@ -111,13 +113,14 @@ var Plugins = yamlNames(reflect.TypeOf(Config{}.Apps.Plugins))
 func PluginKey(name string) Key { return Key("apps.plugins").child(name).child("enabled") }
 
 // EnabledPlugins are the names of the SDK plugins the repo's Data Apps get
-// beyond core, in Plugins' order: each one its setting leaves on.
+// beyond core, in Plugins' order: each one its setting leaves on, or that is
+// on by default when unset.
 func (c Config) EnabledPlugins() []string {
 	v := reflect.ValueOf(c)
 	on := []string{}
 	for _, name := range Plugins {
 		f, _ := field(v, PluginKey(name))
-		if f.IsNil() || f.Elem().Bool() {
+		if f.IsNil() && specs[PluginKey(name)].Default != false || !f.IsNil() && f.Elem().Bool() {
 			on = append(on, name)
 		}
 	}
