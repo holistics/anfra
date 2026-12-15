@@ -99,6 +99,9 @@ type StatusOut struct {
 	// Limits are read from the root: the server's deprecated publish.limits,
 	// the same values, is for CLIs from before pull.
 	Limits Limits `json:"limits"`
+	// TakesTemplates is a server that takes WithTemplates. An older one
+	// refuses the field.
+	TakesTemplates bool `json:"takes_templates"`
 }
 
 // Limits are the server's bounds on the repo ops, which the client batches by.
@@ -165,6 +168,10 @@ type PublishIn struct {
 	// refuses the settings file, and keeps the one published. Sent to a server
 	// that has repo_config.get (Client.RepoConfig).
 	WithConfig bool `json:"with_config,omitempty"`
+	// WithTemplates says Files hold the templates install record,
+	// .anfra/templates.yml, as WithConfig the settings. Sent to a server that
+	// says StatusOut.TakesTemplates.
+	WithTemplates bool `json:"with_templates,omitempty"`
 }
 
 // ListFilesIn names a revision of the org's repo.
@@ -172,6 +179,8 @@ type ListFilesIn struct {
 	Revision string `json:"revision"`
 	// WithConfig lists the repo's settings file with its other files.
 	WithConfig bool `json:"with_config,omitempty"`
+	// WithTemplates lists the templates install record with them.
+	WithTemplates bool `json:"with_templates,omitempty"`
 }
 
 // ListFilesOut is a revision's files, as a publish carries them, by path.

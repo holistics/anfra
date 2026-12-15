@@ -151,7 +151,10 @@ type server struct {
 	// repoConfig is the org's repo settings; nil: a server from before them,
 	// without repo_config.get, which neither lists nor takes the settings file.
 	repoConfig *cloudapi.RepoConfigOut
-	history    map[string][]cloudapi.File // every revision's files, for repos.list_files
+	// beforeTemplates is a server from before with_templates, which neither
+	// lists nor takes the install record, and refuses the field.
+	beforeTemplates bool
+	history         map[string][]cloudapi.File // every revision's files, for repos.list_files
 	// race, when set, is published by someone else just before the next
 	// publish arrives, as if they published in between.
 	race map[string]string
@@ -194,7 +197,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rev := s.rev
 	switch op {
 	case cloudapi.OpStatus:
-		reply(cloudapi.StatusOut{Revision: rev(), PublishedBy: s.by, PublishedAt: time.Now(), Limits: s.limits})
+		reply(cloudapi.StatusOut{Revision: rev(), PublishedBy: s.by, PublishedAt: time.Now(), Limits: s.limits, TakesTemplates: !s.beforeTemplates})
 	case cloudapi.OpListMissingBlobs:
 		var in cloudapi.ListMissingBlobsIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
@@ -218,6 +221,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case cloudapi.OpPublish:
 		var in cloudapi.PublishIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
+		if in.WithTemplates && s.beforeTemplates {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed") // a field it doesn't know
+			return
+		}
 		s.base = in.Base
 		if s.race != nil {
 			s.publishLocked("bob@example.com", s.race)
@@ -233,14 +240,17 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.forget {
 			s.blobs, s.forget = map[string][]byte{}, false
 		}
-		if !in.WithConfig {
-			// As anfra-cloud: the settings file only with with_config, and the
-			// published one kept without it.
-			if slices.ContainsFunc(in.Files, func(f cloudapi.File) bool { return f.Path == repoformat.ConfigFile }) {
+		// As anfra-cloud: the settings file only with with_config, the install
+		// record only with with_templates, and the published one kept without.
+		for path, sent := range map[string]bool{repoformat.ConfigFile: in.WithConfig, repoformat.TemplatesFile: in.WithTemplates} {
+			if sent {
+				continue
+			}
+			if slices.ContainsFunc(in.Files, func(f cloudapi.File) bool { return f.Path == path }) {
 				refuse(w, http.StatusUnprocessableEntity, "validation_failed")
 				return
 			}
-			if i := slices.IndexFunc(s.deployed, func(f cloudapi.File) bool { return f.Path == repoformat.ConfigFile }); i >= 0 {
+			if i := slices.IndexFunc(s.deployed, func(f cloudapi.File) bool { return f.Path == path }); i >= 0 {
 				in.Files = append(in.Files, s.deployed[i])
 				slices.SortFunc(in.Files, func(a, b cloudapi.File) int { return strings.Compare(a.Path, b.Path) })
 			}
@@ -268,6 +278,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case cloudapi.OpListFiles:
 		var in cloudapi.ListFilesIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
+		if in.WithTemplates && s.beforeTemplates {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
 		files, ok := s.history[in.Revision]
 		if !ok {
 			refuse(w, http.StatusNotFound, "not_found")
@@ -275,7 +289,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		listed := []cloudapi.File{}
 		for _, f := range files {
-			if in.WithConfig || f.Path != repoformat.ConfigFile {
+			if (in.WithConfig || f.Path != repoformat.ConfigFile) && (in.WithTemplates || f.Path != repoformat.TemplatesFile) {
 				listed = append(listed, f)
 			}
 		}
