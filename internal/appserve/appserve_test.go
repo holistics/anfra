@@ -473,3 +473,14 @@ func TestLiveReloadWatchesOnlyWhileAStreamIsOpen(t *testing.T) {
 	s.Close()
 	eventually(false, "Close ended the streams, and the repo is still watched")
 }
+
+// Pages built into the binary have the declaration bundle beside them, since
+// one build makes both.
+func TestDeclarationBundleBesidePages(t *testing.T) {
+	if _, built := frontend(); !built {
+		t.Skip("built without the pages: pnpm build:web")
+	}
+	if b, ok := DeclarationBundle(); !ok || !strings.Contains(string(b), "__anfraDeclaration") {
+		t.Fatalf("the pages are built, but the declaration bundle isn't beside them (%s)", declarationBundlePath)
+	}
+}
