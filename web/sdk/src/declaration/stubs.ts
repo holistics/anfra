@@ -128,6 +128,8 @@ export function installPage (global: Record<string, unknown>, report: (error: un
   const documentOwn: Record<PropertyKey, unknown> = {
     readyState: 'loading',
     defaultView: global,
+    // Real promises, since a stand-in has no `then`: pages draw again once their fonts are ready.
+    fonts: Object.assign(anything() as object, { ready: Promise.resolve(), load: async () => [] }),
     ...eventTarget(documentListeners),
   };
   const document = new Proxy(documentOwn, {
