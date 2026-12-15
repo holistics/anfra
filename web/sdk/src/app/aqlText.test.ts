@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { bareNames, exploreFilters, preambleOf } from './aqlText';
+import {
+  bareNames, exploreDimensions, exploreFilters, preambleOf, withExploreDimensions,
+} from './aqlText';
 
 describe('preambleOf', () => {
   it('is what comes before the explore, and nothing when the explore comes first', () => {
@@ -50,5 +52,34 @@ describe('bareNames', () => {
   it('is the names that are neither a model, a field nor a function, outside strings', () => {
     expect([...bareNames("st == 'paid' and orders.status != \"x\" and sum(orders.amount) > n")]).toEqual(['st', 'and', 'n']);
     expect([...bareNames('orders.created_at matches @(last quarter)')]).toEqual(['matches']);
+  });
+});
+
+describe('exploreDimensions and withExploreDimensions', () => {
+  const aql = 'dimension users.tier = "gold";\nexplore {\n  dimensions { country: users.country, users.city, month: date_trunc(orders.created_at, "month") }\n  measures { total: sum(orders.amount) }\n}';
+
+  it('reads each entry, aliased or bare, and none from AQL with no explore', () => {
+    expect(exploreDimensions(aql)).toEqual([
+      { alias: 'country', expression: 'users.country' },
+      { expression: 'users.city' },
+      { alias: 'month', expression: 'date_trunc(orders.created_at, "month")' },
+    ]);
+    expect(exploreDimensions('explore { measures { n: count(orders.id) } }')).toEqual([]);
+    expect(exploreDimensions('orders | count()')).toBeUndefined();
+  });
+
+  it('rewrites the dimensions and keeps the rest as written', () => {
+    const next = withExploreDimensions(aql, [{ alias: 'country', expression: 'users.region' }])!;
+    expect(next).toContain('dimension users.tier = "gold";');
+    expect(next).toContain('measures { total: sum(orders.amount) }');
+    expect(exploreDimensions(next)).toEqual([{ alias: 'country', expression: 'users.region' }]);
+  });
+
+  it('adds a dimensions block to an explore with none, and takes it out when none are left', () => {
+    const measuresOnly = 'explore {\n  measures { n: count(orders.id) }\n}';
+    const added = withExploreDimensions(measuresOnly, [{ alias: 'status', expression: 'orders.status' }])!;
+    expect(exploreDimensions(added)).toEqual([{ alias: 'status', expression: 'orders.status' }]);
+    expect(exploreDimensions(withExploreDimensions(added, [])!)).toEqual([]);
+    expect(withExploreDimensions(added, [])).toContain('measures { n: count(orders.id) }');
   });
 });

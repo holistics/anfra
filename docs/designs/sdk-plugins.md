@@ -71,7 +71,7 @@ anfra's own features are plugins too, built with the same API a host uses. That 
 
 The kernel is the plumbing (the bridge, ids and cancelling, the sandbox, provisioning, the plugin runtime) and the app model (`App`, `Query`, controls, cross-filters, structure, `locate()`). No Data App exists without the app model, so it stays out of the plugins.
 
-Every call that crosses the bridge is a plugin's, including running a query. anfra ships six plugins:
+Every call that crosses the bridge is a plugin's, including running a query. anfra ships seven plugins:
 
 | Plugin | Calls | Events from the frame | Adds for the author |
 |---|---|---|---|
@@ -80,6 +80,7 @@ Every call that crosses the bridge is a plugin's, including running a query. anf
 | `lineage` | `lineage.trace` (frame may call); the panel's Lineage tab, a canvas of where the page's numbers come from, which pins the card a selection holds | | `Anfra.lineage()` |
 | `render` | `render.save` (frame may call): checks the bytes, rate-limited; `render.draw` (answered in the frame, for the host); `render.download` (host only): `render.draw`, one at a time, its commands disabled meanwhile | | `Anfra.render()`. The renderer is its body. Commands: Download as PNG, as PDF (`overflow`). |
 | `inspect` | none: the panel's Overview, Data, Queries, Structure and Declaration tabs, and the Inspect command (`Alt+Shift+I`); a middleware logs each mount's frame calls for them | | nothing |
+| `breakdown` | none of its own (frame-only, requires `core`; a proof of concept, off unless a repo turns it on): "Break down" on a point's and a block's menu, a popover where the reader changes the dimensions the query groups by, each change the query's own `update` and run ([breakdown.md](breakdown.md)). The popover is its body. | | `query.breakdown` |
 | `view-underlying-data` | none of its own (frame-only, requires `core`): "View underlying data" on a point's menu, a modal of the rows behind it, run as `core.submitQuery` and downloaded as `export.query` when `export` is installed. The modal is its body. | | nothing |
 
 `core` is required, and the host always names it: `corePlugin(coreApiBackend(api, { datasets }))`. The app model runs its queries by calling `core.submitQuery` through the pipeline like any other caller, so a host swaps or wraps queries the way it would any plugin's calls, with another `core` or with middleware. The SDK has no default `core` because it can't know where a host's core API is.
