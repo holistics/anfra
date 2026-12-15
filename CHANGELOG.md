@@ -1,3 +1,33 @@
+## [0.26.0-rc.1](https://github.com/holistics/anfra/compare/v0.25.1-rc.1...v0.26.0-rc.1) (2026-12-15)
+
+### ⚠ BREAKING CHANGES
+
+* make sql in output optional
+* **sdk:** build cross-filters using "or" filters instead for AQL expresssions
+* **engine:** make AppDeclarationReader.Read takes the datasets
+
+### Features
+
+* add --only-governed-queries flag to disable ungoverned SQL queries ([64a8258](https://github.com/holistics/anfra/commit/64a8258dc7073b866eed06d336bdefdf0e56ebec))
+* add mode --restrict-to=using-data-app-datasets ([ec2cee9](https://github.com/holistics/anfra/commit/ec2cee90d9b68d316478c8c856dade0e4b7716ee))
+* usage doc for enabling AML Rust engine ([7b2e7ab](https://github.com/holistics/anfra/commit/7b2e7ab5c2541a99d57f6e0803422aa9c7bca83c))
+* **engine:** make AppDeclarationReader.Read takes the datasets ([0cc8b8f](https://github.com/holistics/anfra/commit/0cc8b8f6971593ecd2bb1cd6c2d4fe84335ad5cf))
+* **sdk:** include permissions in dataset descriptor ([ad218b6](https://github.com/holistics/anfra/commit/ad218b6b8a577215e66ccc7dc57a8b545530eb68))
+* **sdk:** deprecate FilterDeclaration.options in favor of suggestedOptions ([c7ca13c](https://github.com/holistics/anfra/commit/c7ca13cd0422aae09398ddcca19798269462d522))
+* **skills:** how to build apps for readers who don't have permission to query datasets ([52bd675](https://github.com/holistics/anfra/commit/52bd67551233c6fcbf2b4e1b0a6112e2e62c04cd))
+
+### Bug Fixes
+
+* **skills:** give the data app example a white page ([f6cf9ce](https://github.com/holistics/anfra/commit/f6cf9cea453a1854fa9bc676070f559800d7e145))
+
+### Build
+
+* anfra-node v0.21.0 ([eb77285](https://github.com/holistics/anfra/commit/eb77285b5e0cc6866ba1ffe2c74fd1eb69a69789))
+
+### Miscellaneous Chores
+
+* make sql in output optional ([5e88de0](https://github.com/holistics/anfra/commit/5e88de027d24020cf1819784f7499304da9856c1))
+* **sdk:** build cross-filters using "or" filters instead for AQL expresssions ([3b656d1](https://github.com/holistics/anfra/commit/3b656d1ff8421585eb4b8994feeec3befa13baf8))
 ## [0.25.1](https://github.com/holistics/anfra/compare/v0.25.0...v0.25.1) (2026-12-09)
 
 ### Security
