@@ -71,7 +71,7 @@ CI also runs every job on `main` each hour that `main` changed, whatever the cha
 
 golangci-lint and sqlc run at the versions `tools/go.mod` pins, as CI's do. The Go tests run with `-race`, as CI's do. `GO_TEST_FLAGS=` turns it off, for a faster run that misses data races.
 
-Some Go tests run commands against real sidecars (`internal/app/sidecars_test.go`), and the dev warehouse (`docker compose -f docker-compose.dev.yml up -d postgres`). They skip themselves unless `ANFRA_NODE_BIN` and `ANFRA_CANAL_QUERY_BIN` are both set, and `make test` then says so. `make test-sidecars` runs the Go tests with them, against the pinned sidecars or your own; `make test` runs them too when `.env.local` names both, after checking their versions.
+Some Go tests run commands against real sidecars (`internal/app/sidecars_test.go`), and the dev warehouse (`docker compose -f docker-compose.dev.yml up -d postgres`). They skip themselves unless `ANFRA_NODE_BIN` and `ANFRA_CANAL_BIN` are both set, and `make test` then says so. `make ci-sidecars` starts the warehouse and runs those tests alone, as CI does, against the pinned sidecars or your own. `make test-sidecars` runs every Go test with them; `make test` runs them too when `.env.local` names both, after checking their versions.
 
 ### The skills
 

@@ -11,6 +11,7 @@ import (
 	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfracanal"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/sidecar/sidecartest"
 )
 
 var ctx = context.Background()
@@ -41,9 +42,7 @@ func TestStartExited(t *testing.T) {
 // again. It needs anfra-canal's binary, or both services', and is skipped
 // without them.
 func TestAgainstRealBinary(t *testing.T) {
-	if os.Getenv(anfracanal.BinEnv) == "" && (os.Getenv(anfracanal.Lake.BinEnv) == "" || os.Getenv(anfracanal.Query.BinEnv) == "") {
-		t.Skip("set ANFRA_CANAL_BIN to run against canal-lake")
-	}
+	sidecartest.NeedCanal(t, anfracanal.Query, anfracanal.Lake)
 	storage := filepath.Join(t.TempDir(), "lake")
 	cfg := sidecar.Config{StderrWriter: testWriter{t}}
 	lake, err := New(cfg, storage)

@@ -7,8 +7,8 @@
 #
 # Each job reads an area of the repo (scripts/ci-areas.sh says which files):
 #
-# - A job whose result depends on its files alone (lint, go, sdk-scripts, api, web, skills,
-#   manifest) records its pass as an artifact, passed-<area>-<hash>, and skips
+# - A job whose result depends on its files alone (lint, go, sdk-scripts, sidecars, api, web,
+#   skills, manifest) records its pass as an artifact, passed-<area>-<hash>, and skips
 #   when its area's hash already passed. So a pull request merged by rebase, the
 #   same files as a new commit, passes on main without running again, and a docs
 #   change runs none of them.
@@ -61,6 +61,8 @@ jobs:
       go_hash: ${{ steps.files.outputs.go_hash }}
       sdk-scripts: ${{ steps.files.outputs.sdk-scripts }}
       sdk-scripts_hash: ${{ steps.files.outputs.sdk-scripts_hash }}
+      sidecars: ${{ steps.files.outputs.sidecars }}
+      sidecars_hash: ${{ steps.files.outputs.sidecars_hash }}
       api: ${{ steps.files.outputs.api }}
       api_hash: ${{ steps.files.outputs.api_hash }}
       web: ${{ steps.files.outputs.web }}
@@ -119,6 +121,12 @@ jobs:
               echo "$area=true" >> "$GITHUB_OUTPUT"
             fi
           done
+      - name: Say that a fork's pull request skips the sidecars job
+        if: >-
+          steps.files.outputs.sidecars == 'true' && github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::notice title=The sidecars job is skipped::A fork's pull request can't download the sidecars, so the tests against them don't run here. To run them before merging, a maintainer can review this branch and push it to $GITHUB_REPOSITORY."
       - id: base
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -209,6 +217,34 @@ jobs:
         with:
           area: sdk-scripts
           hash: ${{ needs.changes.outputs.sdk-scripts_hash }}
+
+  # The Go tests against the real sidecars, at the releases manifest.yml pins, and a seeded
+  # Postgres: anfra-node and anfra-canal do what anfra expects of them.
+  #
+  # Not on a fork's pull request, which gets no secrets, so can't download the sidecars. Its
+  # change is checked on main once merged (docs/designs/ci.md).
+  sidecars:
+    needs: changes
+    if: >-
+      needs.changes.outputs.sidecars == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Download the pinned sidecars
+        env:
+          # It reads holistics-core and canal, their private source included, so the step that
+          # runs the tests doesn't get it. build_release.yml says what it is.
+          GH_TOKEN: ${{ secrets.ANFRA_DIST_TOKEN }}
+        run: scripts/sidecars.sh fetch
+      - run: make ci-sidecars
+      - uses: ./.github/actions/record-pass
+        with:
+          area: sidecars
+          hash: ${{ needs.changes.outputs.sidecars_hash }}
 
   # The core API's contract: the committed api/openapi.yaml is what the registry
   # publishes. See scripts/openapi.sh.
@@ -402,7 +438,7 @@ jobs:
   # Single required status check: green only when every needed job succeeded.
   # Handles skipped-but-required jobs (re-actors/alls-green).
   ci_passed:
-    needs: [changes, commitlint, lint, go, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review]
+    needs: [changes, commitlint, lint, go, sdk-scripts, sidecars, api, api-breaking, web, manifest, release, skills, dependency-review]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -412,7 +448,7 @@ jobs:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: commitlint, lint, go, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review
+          allowed-skips: commitlint, lint, go, sdk-scripts, sidecars, api, api-breaking, web, manifest, release, skills, dependency-review
 
   # On a push to main, once every check passed on the pushed commit: tag the rc or release when
   # the push changed manifest.yml's version (tag_and_release.yml). So an rc is tagged only on a

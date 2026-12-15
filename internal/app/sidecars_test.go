@@ -20,8 +20,10 @@ import (
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/sidecar/anfracanal"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/sidecar/sidecartest"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -36,13 +38,12 @@ import (
 //	docker compose -f docker-compose.dev.yml up -d postgres
 //	ANFRA_NODE_BIN=… ANFRA_CANAL_BIN=… go test ./internal/app -run TestCommandsAgainstRealSidecars
 //
-// or make test-sidecars, against the sidecars manifest.yml pins.
+// or make ci-sidecars, against the sidecars manifest.yml pins.
 //
 // Without the binaries it is skipped.
 func TestCommandsAgainstRealSidecars(t *testing.T) {
-	if os.Getenv("ANFRA_NODE_BIN") == "" || os.Getenv("ANFRA_CANAL_BIN") == "" && os.Getenv("ANFRA_CANAL_QUERY_BIN") == "" {
-		t.Skip("set ANFRA_NODE_BIN and ANFRA_CANAL_BIN to run commands against real sidecars")
-	}
+	sidecartest.NeedNode(t)
+	sidecartest.NeedCanal(t, anfracanal.Query)
 	t.Setenv("HOME", t.TempDir()) // the repo's state, the catalog among it, goes under HOME
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -259,6 +260,50 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		}
 	})
 
+	// What checking a Data App's cross-filters relies on: a column that truncates a date says so.
+	// Without it, the column would pass for one that shows each date itself.
+	t.Run("query, a column by month", func(t *testing.T) {
+		cc := command.CommandContext{Clients: clients, TenantID: "local", Repo: repo.Resolve(datedCopy(t, fixture)).Repo(), AllowLocalRepo: true, DataPerms: dataperm.Ungoverned()}
+		res, err := Dispatch(ctx, cc, Request{Command: "query", Args: map[string]any{"dataset": "ecommerce",
+			"query": "explore { dimensions { day: products.made_at, month: products.made_at | month() } }"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		columns := res.Data.(querycmd.QueryResult).Columns
+		if len(columns) != 2 {
+			t.Fatalf("columns: %+v", columns)
+		}
+		if day := columns[0]; day.FieldName != "made_at" || day.Transform != nil {
+			t.Errorf("day: field %q, transform %+v; want made_at, and none", day.FieldName, day.Transform)
+		}
+		want := &anfranode.ColumnTransform{Kind: "date_trunc", Grain: "month"}
+		if month := columns[1]; month.FieldName != "made_at" || !reflect.DeepEqual(month.Transform, want) {
+			t.Errorf("month: field %q, transform %+v; want made_at, %+v", month.FieldName, month.Transform, want)
+		}
+	})
+
+	// An or filter keeps the rows one of its groups matches whole. Filters on each field apart
+	// would keep all three products.
+	t.Run("query, an or filter", func(t *testing.T) {
+		cc := command.CommandContext{Clients: clients, TenantID: "local", Repo: valid, AllowLocalRepo: true, DataPerms: dataperm.Ungoverned()}
+		group := func(id, name string) map[string]any {
+			return map[string]any{"filters": []any{
+				map[string]any{"field": "products.id", "operator": "is", "values": []any{id}},
+				map[string]any{"field": "products.name", "operator": "is", "values": []any{name}},
+			}}
+		}
+		res, err := Dispatch(ctx, cc, Request{Command: "query", Args: map[string]any{"dataset": "ecommerce",
+			"query": "explore { dimensions { name: products.name } }",
+			"input": map[string]any{"filters": []any{map[string]any{"or": []any{group("1", "Gadget"), group("2", "Widget"), group("3", "Gizmo")}}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := jsonkit.Marshal(res.Data.(querycmd.QueryResult).Result.Records)
+		if want := `[["Gizmo"]]`; string(b) != want {
+			t.Errorf("records = %s, want %s", b, want)
+		}
+	})
+
 	// Every number is a string, with every digit, under columns that say what
 	// it is; and a number filter value is a string, kept as it is.
 	t.Run("query, numbers", func(t *testing.T) {
@@ -419,6 +464,31 @@ func brokenCopy(t *testing.T, fixture string) string {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "broken.model.aml"), []byte("Model broken { type: \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// datedCopy is the fixture with a date on each product, which the warehouse's table has none of.
+func datedCopy(t *testing.T, fixture string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "dated")
+	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "products.model.aml")
+	model, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dated := strings.Replace(string(model), "  table_name:", `  dimension made_at {
+    label: 'Made at'
+    type: 'datetime'
+    definition: @sql timestamp '2026-01-15 10:00:00' + {{ #SOURCE.id }} * interval '1 day';;
+  }
+
+  table_name:`, 1)
+	if err := os.WriteFile(file, []byte(dated), 0o600); err != nil { //nolint:gosec // G703: a copy under the test's TempDir
 		t.Fatal(err)
 	}
 	return dir

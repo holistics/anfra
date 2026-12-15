@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json/jsontext"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,9 +15,11 @@ import (
 	localquerycache "github.com/holistics/anfra/internal/querycache/local"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/sidecar/anfracanal"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canallake"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/sidecar/sidecartest"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -32,9 +33,8 @@ import (
 // It needs the sidecars' binaries and the dev warehouse, as
 // TestCommandsAgainstRealSidecars does, and is skipped without them.
 func TestPagesAgainstRealSidecars(t *testing.T) {
-	if os.Getenv("ANFRA_NODE_BIN") == "" || os.Getenv("ANFRA_CANAL_BIN") == "" {
-		t.Skip("set ANFRA_NODE_BIN and ANFRA_CANAL_BIN to page against real sidecars")
-	}
+	sidecartest.NeedNode(t)
+	sidecartest.NeedCanal(t, anfracanal.Query, anfracanal.Lake)
 	t.Setenv("HOME", t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

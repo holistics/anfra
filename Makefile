@@ -29,12 +29,12 @@ JS_DEPS := pnpm install
 # dev server reads it from web/sdk/dist/, which the SDK's watcher only fills once it has built.
 SDK_ONCE := @test -f web/sdk/dist/api.js || pnpm build:sdk
 
-# The sidecars make dev and make test-sidecars run, and make build embeds, unless .env.local names
-# your own: the releases manifest.yml pins, which scripts/sidecars.sh downloads into .sidecars/. It
-# also checks, before any of them starts, that each sidecar is the pinned version.
+# The sidecars make dev, make test-sidecars and make ci-sidecars run, and make build embeds, unless
+# .env.local names your own: the releases manifest.yml pins, which scripts/sidecars.sh downloads into
+# .sidecars/. It also checks, before any of them starts, that each sidecar is the pinned version.
 SIDECARS := $(CURDIR)/.sidecars
-dev dev-tmux test-sidecars build: ANFRA_NODE_BIN := $(or $(ANFRA_NODE_BIN),$(SIDECARS)/anfra-node)
-dev dev-tmux test-sidecars build: ANFRA_CANAL_BIN := $(or $(ANFRA_CANAL_BIN),$(SIDECARS)/anfra-canal)
+dev dev-tmux test-sidecars ci-sidecars build: ANFRA_NODE_BIN := $(or $(ANFRA_NODE_BIN),$(SIDECARS)/anfra-node)
+dev dev-tmux test-sidecars ci-sidecars build: ANFRA_CANAL_BIN := $(or $(ANFRA_CANAL_BIN),$(SIDECARS)/anfra-canal)
 
 # Where make dev's Vite dev server serves the Data App frontend from source; anfra serve redirects
 # its pages there. Override it in .env.local.
@@ -91,7 +91,7 @@ REAL_SIDECARS = $(and $(ANFRA_NODE_BIN),$(or $(ANFRA_CANAL_BIN),$(ANFRA_CANAL_QU
 test-sidecars: ## Run the Go tests, those against real sidecars too (needs the dev warehouse: DEVELOPMENT.md)
 	scripts/sidecars.sh check
 	pnpm --filter @holistics/anfra-sdk build:declaration >/dev/null
-	go test ./...
+	ANFRA_TEST_REQUIRE_SIDECARS=1 go test ./...
 
 # What CI checks (docs/designs/ci.md), by CI job: make ci-<area> runs what that job runs, and CI's
 # job runs it too, so the two can't drift. Each area's checks are in two halves: <area>-static
@@ -101,10 +101,10 @@ test-sidecars: ## Run the Go tests, those against real sidecars too (needs the d
 # ci-api-breaking judges the change against the branch it lands on (CI_BASE) rather than its files
 # alone. What only CI can check stays in the workflow: commitlint, the dependency review, and
 # whether a release PR is the bot's.
-.PHONY: ci ci-lint ci-go ci-sdk-scripts ci-api ci-api-breaking ci-web ci-skills ci-manifest
-.PHONY: lint-static go-static go-runtime sdk-scripts-runtime api-static web-static web-runtime skills-runtime manifest-static manifest-runtime
+.PHONY: ci ci-lint ci-go ci-sdk-scripts ci-sidecars ci-api ci-api-breaking ci-web ci-skills ci-manifest
+.PHONY: lint-static go-static go-runtime sdk-scripts-runtime sidecars-runtime api-static web-static web-runtime skills-runtime manifest-static manifest-runtime
 
-CI_AREAS := lint go sdk-scripts api api-breaking web skills manifest
+CI_AREAS := lint go sdk-scripts sidecars api api-breaking web skills manifest
 
 # The branch a change lands on, which make ci and the API's breaking-change check compare with.
 CI_BASE ?= origin/main
@@ -128,6 +128,7 @@ ci: ## Run the checks CI would for your branch: the areas it changed since origi
 ci-lint: lint-static ## Run CI's lint job: golangci-lint
 ci-go: go-static go-runtime ## Run CI's go job: tidy, generated SQL code, vet, build, the Go tests but those that run the SDK's scripts
 ci-sdk-scripts: sdk-scripts-runtime ## Run CI's sdk-scripts job: the Go tests that run the SDK's scripts, with the scripts built
+ci-sidecars: sidecars-runtime ## Run CI's sidecars job: the Go tests against the real sidecars, with the dev warehouse (needs Docker)
 ci-api: api-static ## Run CI's api job: the API contract is fresh
 ci-api-breaking: ## Run CI's api-breaking job: a breaking change to the contract, against CI_BASE's, is declared by a commit
 	scripts/openapi.sh declared "$$(git merge-base $(CI_BASE) HEAD)"
@@ -138,7 +139,7 @@ ci-manifest: manifest-static manifest-runtime ## Run CI's manifest job: the vers
 check: lint-static go-static api-static ci-api-breaking web-static manifest-static ## Run every static check CI runs: lint, vet, type-checks, generated files fresh, breaking changes declared, versions agree
 
 test: go-runtime sdk-scripts-runtime web-runtime skills-runtime manifest-runtime ## Run every build and test CI runs: Go, the SDK's scripts in Go, SDK, frontend, skills
-	$(if $(REAL_SIDECARS),,@echo "WARNING: the real-sidecar tests were skipped: ANFRA_NODE_BIN and ANFRA_CANAL_BIN are not both set. make test-sidecars runs them.")
+	$(if $(REAL_SIDECARS),,@echo "WARNING: the real-sidecar tests were skipped: ANFRA_NODE_BIN and ANFRA_CANAL_BIN are not both set. make ci-sidecars runs them.")
 
 lint-static:
 	$(TOOL) golangci-lint run ./...
@@ -168,6 +169,23 @@ sdk-scripts-runtime:
 		if [ -z "$$pkgs" ]; then echo "no Go test imports $(SDKSCRIPTTEST), so none runs the SDK's scripts" >&2; exit 1; fi && \
 		echo go test $(GO_TEST_FLAGS) $$pkgs && \
 		go test $(GO_TEST_FLAGS) $$pkgs
+
+# The Go tests against the real sidecars: the packages whose tests import sidecartest, found as
+# sdk-scripts-runtime finds its own. They query the dev warehouse, which takes connections over TCP
+# only once its seed is in. -count=1, since Go would reuse a pass from before a sidecar was replaced.
+SIDECARTEST := github.com/holistics/anfra/internal/sidecar/sidecartest
+WAREHOUSE := docker compose -f docker-compose.dev.yml
+
+sidecars-runtime:
+	scripts/sidecars.sh check
+	$(WAREHOUSE) up -d postgres
+	@for i in $$(seq 60); do $(WAREHOUSE) exec -T postgres pg_isready -q -h localhost && exit 0; sleep 1; done; \
+		echo "The dev warehouse didn't start within a minute. See: $(WAREHOUSE) logs postgres" >&2; exit 1
+	@pkgs="$$(go list -f '{{.ImportPath}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}' ./... \
+		| awk '{ for (i = 2; i <= NF; i++) if ($$i == "$(SIDECARTEST)") { print $$1; break } }')" && \
+		if [ -z "$$pkgs" ]; then echo "no Go test imports $(SIDECARTEST), so none runs against the sidecars" >&2; exit 1; fi && \
+		echo go test $(GO_TEST_FLAGS) -count=1 $$pkgs && \
+		ANFRA_TEST_REQUIRE_SIDECARS=1 ANFRA_TEST_SKIP_SDK_SCRIPTS=1 go test $(GO_TEST_FLAGS) -count=1 $$pkgs
 
 api-static:
 	scripts/openapi.sh diff

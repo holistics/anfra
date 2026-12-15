@@ -9,8 +9,8 @@
 #
 # Two kinds of area:
 #
-# - A file area is what a job's result depends on alone: lint, go, sdk-scripts, api, web,
-#   skills, manifest. CI skips the job when the area's hash already passed (an artifact,
+# - A file area is what a job's result depends on alone: lint, go, sdk-scripts, sidecars,
+#   api, web, skills, manifest. CI skips the job when the area's hash already passed (an artifact,
 #   passed-<area>-<hash>).
 # - A base area is what a check judges against the branch the change lands on: api-breaking,
 #   release, dependencies. CI runs it on pull requests, when the area changed from the PR's base.
@@ -21,12 +21,12 @@
 #
 # - CI's own files (the workflow, its actions, the Makefile, this script) are in every area.
 # - A file in no area and not one no job reads (no_job_reads) is in every area.
-# - A package.json whose only change is its `version` (a release's bump) counts for manifest
-#   alone: elsewhere its hash is taken without the version.
+# - A package.json or manifest.yml whose only change is its `version` (a release's bump) counts for
+#   manifest alone: elsewhere its hash is taken without the version.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-file_areas=(lint go sdk-scripts api web skills manifest)
+file_areas=(lint go sdk-scripts sidecars api web skills manifest)
 base_areas=(api-breaking release dependencies)
 
 # CI's own files: how every job runs.
@@ -42,10 +42,10 @@ is_ci() {
 no_job_reads() {
   case "$1" in
   *.md | docs/* | LICENSE | NOTICE | .gitignore | .husky/* | .github/CODEOWNERS) return 0 ;;
-  Procfile.dev | .air.toml | .env.local.example | docker-compose.dev.yml | dev/*) return 0 ;;
+  Procfile.dev | .air.toml | .env.local.example | dev/*) return 0 ;;
   Dockerfile | install.sh | commitlint.config.mjs) return 0 ;; # the release build; commitlint always runs
   .github/workflows/* | .github/dependency-review-config.yml) return 0 ;; # other workflows; dependencies reads these
-  scripts/release-pr.sh | scripts/release-notes.sh | scripts/dev-serve.sh | scripts/cloudapi.sh | scripts/sidecars.sh) return 0 ;;
+  scripts/release-pr.sh | scripts/release-notes.sh | scripts/dev-serve.sh | scripts/cloudapi.sh) return 0 ;;
   esac
   return 1
 }
@@ -74,6 +74,13 @@ in_area() {
     go.mod | go.sum) return 0 ;;
     # The scripts' build reads the SDK's sources and its dependencies.
     web/sdk/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc) return 0 ;;
+    esac
+    ;;
+  sidecars) # the Go tests against the real sidecars, at the pinned releases, and the dev warehouse
+    case "$file" in
+    # The Go folders whole, as for go.
+    cmd/* | internal/* | engine/* | shared/*) return 0 ;;
+    go.mod | go.sum | manifest.yml | scripts/sidecars.sh | docker-compose.dev.yml | dev/seed.sql) return 0 ;;
     esac
     ;;
   api) # the contract is fresh: what the commands publish
@@ -131,18 +138,27 @@ counts_for() {
   return 0 # in no area: every area
 }
 
+# Whether a release's bump changes this file's `version`.
+has_version() { [[ "$1" == *package.json || "$1" == manifest.yml ]]; }
+
+# The file named $1, read from stdin, without its `version`.
+without_version() {
+  if [ "$1" = manifest.yml ]; then sed '/^version:/d'; else jq -S 'del(.version)'; fi
+}
+
 # Each file area's hash at a commit: the paths and content hashes of the files that count for it.
 hashes() {
-  local commit="$1" area mode type blob path
+  local commit="$1" area mode type blob path content
   declare -A lines=()
   while read -r mode type blob path; do
     for area in "${file_areas[@]}"; do
       counts_for "$area" "$path" || continue
-      if [[ "$path" == *package.json && "$area" != manifest ]]; then
+      content="$blob"
+      if has_version "$path" && [ "$area" != manifest ]; then
         # Without its version: a release's bump changes no area but manifest.
-        blob="$(git show "$commit:$path" | jq -S 'del(.version)' | git hash-object --stdin)"
+        content="$(git show "$commit:$path" | without_version "$path" | git hash-object --stdin)"
       fi
-      lines[$area]+="$blob $path"$'\n'
+      lines[$area]+="$content $path"$'\n'
     done
   done < <(git ls-tree -r "$commit")
   for area in "${file_areas[@]}"; do
@@ -150,14 +166,15 @@ hashes() {
   done
 }
 
-# Whether a package.json changed only in its `version`, from base to head (or the working tree).
+# Whether a file that has_version changed only in it, from base to head (or the working tree).
 version_only() {
   local base="$1" head="$2" file="$3" before after
-  before="$(git show "$base:$file" 2>/dev/null | jq -S 'del(.version)')" || return 1
+  before="$(git show "$base:$file" 2>/dev/null | without_version "$file")" || return 1
   if [ -n "$head" ]; then
-    after="$(git show "$head:$file" 2>/dev/null | jq -S 'del(.version)')" || return 1
+    after="$(git show "$head:$file" 2>/dev/null | without_version "$file")" || return 1
   else
-    after="$(jq -S 'del(.version)' "$file" 2>/dev/null)" || return 1
+    [ -f "$file" ] || return 1
+    after="$(without_version "$file" <"$file" 2>/dev/null)" || return 1
   fi
   [ -n "$before" ] && [ "$before" = "$after" ]
 }
@@ -170,7 +187,7 @@ changed() {
     for area in "${file_areas[@]}" "${base_areas[@]}"; do
       [ -n "${touched[$area]:-}" ] && continue
       counts_for "$area" "$file" || continue
-      if [[ "$file" == *package.json && "$area" != manifest && "$area" != release ]] && version_only "$base" "$head" "$file"; then
+      if has_version "$file" && [[ "$area" != manifest && "$area" != release ]] && version_only "$base" "$head" "$file"; then
         continue
       fi
       touched[$area]=true

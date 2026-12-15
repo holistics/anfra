@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,6 +18,7 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/anfracanal"
 	"github.com/holistics/anfra/internal/sidecar/canallake"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/sidecar/sidecartest"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -37,9 +37,7 @@ import (
 //
 //	ANFRA_CANAL_BIN=… go test ./internal/command/query -run TestCacheParity
 func TestCacheParity(t *testing.T) {
-	if os.Getenv(anfracanal.BinEnv) == "" && (os.Getenv(anfracanal.Lake.BinEnv) == "" || os.Getenv(anfracanal.Query.BinEnv) == "") {
-		t.Skip("set ANFRA_CANAL_BIN to run against canal-query and canal-lake")
-	}
+	sidecartest.NeedCanal(t, anfracanal.Query, anfracanal.Lake)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	canal := startCanal(ctx, t)
