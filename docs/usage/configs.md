@@ -91,7 +91,27 @@ aql:
 | `--no-mcp` | Without the MCP endpoint (`/mcp`). |
 | `--no-apps` | Without the Data Apps (`/`, `/apps/…`). |
 | `--no-watch` | The Data Apps without live reload. |
-| `--restrict-to <level>` | Limit what callers can do, for a server other people reach. At either level, callers can only look at and query datasets, in AQL: SQL queries and SQL passthrough functions (`sql_text`, `agg_number`, …) written in a query are refused, and nothing they do deletes or overwrites anything on the server. `using-datasets`: any dataset. `using-data-app-datasets`: only the datasets the repo's Data Apps use, read from their declarations at startup, so a change to them takes a restart. It can't be used with `--no-apps`. `serve` knows nothing of its callers, so they have no user attributes: a query that a data rule reading one applies to is refused. The CLI in the repo then runs its commands itself rather than on the server, so its own SQL still runs. Also `ANFRA_RESTRICT_TO`; the flag wins over it, and `--restrict-to=` (empty) turns it off. See [security](../designs/security.md#the-server-has-no-authentication). |
+| `--restrict-to <level>` | Limit what callers can do, for a server other people reach: `using-datasets` or `using-data-app-datasets` ([below](#restricting-callers)). Default: no restriction. |
+
+### Restricting callers
+
+`--restrict-to` takes one of two levels, which differ in the datasets callers can use:
+
+| Level | Datasets callers can use |
+|---|---|
+| `using-datasets` | Any dataset. |
+| `using-data-app-datasets` | Only the datasets the repo's Data Apps use. They are read from the Data Apps' declarations at startup, so a change to them takes a restart. Can't be used with `--no-apps`. |
+
+At either level:
+
+- Callers can only look at and query datasets, in AQL. SQL queries are refused, and so are SQL passthrough functions (`sql_text`, `agg_number`, …) written in a query.
+- Nothing callers do deletes or overwrites anything on the server.
+- Callers have no user attributes, since `serve` knows nothing of them. A query is refused when a data rule that reads a user attribute applies to it.
+- The CLI in the repo runs its commands itself rather than on the server, so its own SQL still runs.
+
+`ANFRA_RESTRICT_TO` sets the level too. The flag wins over it, and `--restrict-to=` (empty) turns the restriction off.
+
+See [security](../designs/security.md#the-server-has-no-authentication) for the design.
 
 ## Environment
 
@@ -178,7 +198,7 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 
 | Variable | Effect |
 |---|---|
-| `ANFRA_RESTRICT_TO` | `using-datasets` or `using-data-app-datasets`: what `anfra serve` limits its callers to, as `--restrict-to` does ([above](#anfra-serve)). The flag, when given, wins over it. Default: unset, no restriction. |
+| `ANFRA_RESTRICT_TO` | `using-datasets` or `using-data-app-datasets`: what `anfra serve` limits its callers to, as `--restrict-to` does ([above](#restricting-callers)). The flag, when given, wins over it. Default: unset, no restriction. |
 
 ### Errors
 
