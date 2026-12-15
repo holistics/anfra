@@ -51,11 +51,11 @@ Unlike a CLI-only command, it is a core command: the same op, input and answer o
 
 The list is explicit, in `cmd/anfra` beside `invoke` (`cliLocal`), for the same reason `noNotifyCommands` is (`cmd/anfra/update.go`): where a command runs is the CLI's behaviour, not the command's.
 
-### Beside a server that runs only governed queries
+### Beside a restricted server
 
-A server started with `--only-governed-queries` serves people who may reach the data only through its datasets, and refuses their SQL ([security.md](security.md#the-server-has-no-authentication)). The CLI's user owns the repo, and their own runs allow SQL. Forwarded, their `anfra query --lang sql` would be refused. So beside such a server, the CLI forwards nothing and runs every command itself, with its own sidecars, cold. The server records the flag in its runtime file (`only_governed_queries`), which is how the CLI knows.
+A server started with `--restrict-to` serves people who may only look at and query datasets: it refuses their SQL, and some commands ([security.md](security.md#the-server-has-no-authentication)). The CLI's user owns the repo, and their own runs allow all of it. Forwarded, their `anfra query --lang sql` or `anfra validate` would be refused. So beside such a server, the CLI forwards nothing and runs every command itself, with its own sidecars, cold. The server records its restriction in its runtime file (`restrict_to`), which is how the CLI knows.
 
-The console starts its own server for its user, so it starts it ungoverned (`--only-governed-queries=false`), whatever `ANFRA_ONLY_GOVERNED_QUERIES` says.
+The console starts its own server for its user, so it starts it unrestricted (`--restrict-to=`), whatever `ANFRA_RESTRICT_TO` says.
 
 ## Guidelines
 

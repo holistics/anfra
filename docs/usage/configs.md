@@ -91,7 +91,7 @@ aql:
 | `--no-mcp` | Without the MCP endpoint (`/mcp`). |
 | `--no-apps` | Without the Data Apps (`/`, `/apps/…`). |
 | `--no-watch` | The Data Apps without live reload. |
-| `--only-governed-queries` | Only governed queries: queries through the repo's datasets. SQL queries are refused, and so is a SQL passthrough function (`sql_text`, `agg_number`, …) written in a query; those in the repo's models and datasets still run. `serve` knows nothing of its callers, so they have no user attributes: a query that a data rule reading one applies to is refused. For serving people who may query the datasets but not the data sources directly. The CLI in the repo then runs its commands itself rather than on the server, so its own SQL still runs. Also `ANFRA_ONLY_GOVERNED_QUERIES=1`; the flag wins over it. |
+| `--restrict-to <level>` | Limit what callers can do, for a server other people reach. At either level, callers can only look at and query datasets, in AQL: SQL queries and SQL passthrough functions (`sql_text`, `agg_number`, …) written in a query are refused, and nothing they do deletes or overwrites anything on the server. `using-datasets`: any dataset. `using-data-app-datasets`: only the datasets the repo's Data Apps use, read from their declarations at startup, so a change to them takes a restart. It can't be used with `--no-apps`. `serve` knows nothing of its callers, so they have no user attributes: a query that a data rule reading one applies to is refused. The CLI in the repo then runs its commands itself rather than on the server, so its own SQL still runs. Also `ANFRA_RESTRICT_TO`; the flag wins over it, and `--restrict-to=` (empty) turns it off. See [security](../designs/security.md#the-server-has-no-authentication). |
 
 ## Environment
 
@@ -177,7 +177,7 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 
 | Variable | Effect |
 |---|---|
-| `ANFRA_ONLY_GOVERNED_QUERIES` | `1`: `anfra serve` runs only governed queries, as `--only-governed-queries` does ([above](#anfra-serve)). The flag, given either way, wins over it. Default: off. |
+| `ANFRA_RESTRICT_TO` | `using-datasets` or `using-data-app-datasets`: what `anfra serve` limits its callers to, as `--restrict-to` does ([above](#anfra-serve)). The flag, when given, wins over it. Default: unset, no restriction. |
 
 ### Errors
 

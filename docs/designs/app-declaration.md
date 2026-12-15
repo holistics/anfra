@@ -2,7 +2,7 @@
 
 > Status: built. `engine.AppDeclarationReader`, the `internal/appdeclaration` package that runs a definition with the SDK's declaration bundle, which the host provides, and `internal/sdkscript`, the wasm sandbox it runs in.
 
-A Data App's **declaration** is what it declares when its definition runs: its title and settings, its queries, controls and mappings. It is exactly what `App.toJSON()` returns in a running page, as plain data, with no state and no results. A platform needs it to decide things about an app before anyone opens it. Its first use is permissions: which datasets an app queries, and with what AQL. Nothing in anfra serves it: it is a call a platform makes in Go, not a command, so the CLI, `anfra serve` and the MCP server have none.
+A Data App's **declaration** is what it declares when its definition runs: its title and settings, its queries, controls and mappings. It is exactly what `App.toJSON()` returns in a running page, as plain data, with no state and no results. A platform needs it to decide things about an app before anyone opens it. Its first use is permissions: which datasets an app queries, and with what AQL. Nothing in anfra serves it: it is a call a platform makes in Go, not a command, so the CLI, `anfra serve` and the MCP server have none. `anfra serve` reads it for itself when restricted to the Data Apps' datasets (`--restrict-to=using-data-app-datasets`, [security.md](security.md#the-server-has-no-authentication)).
 
 Listing apps doesn't need the declaration. `Catalog` keeps reading a definition's path and `<title>` only, and a caller asks for the declaration when it needs one.
 
@@ -21,7 +21,7 @@ Of the JavaScript engines a Go program can embed, these don't fit either:
 - **goja** (pure Go) runs scripts on the Go heap and has no memory limit, so a definition that allocates in a loop can exhaust the host process. It also lacks ES modules and some newer language features.
 - **v8go** and other V8 bindings need cgo. A platform may build a static binary with `CGO_ENABLED=0`, as anfra-cloud does, and cgo would also break anfra's pure-Go cross builds.
 
-So anfra runs the definition in **QuickJS-NG compiled to WebAssembly, inside the Go binary, through wazero**. QuickJS-NG covers modern JavaScript (ES2023, Proxy, modules) and caps its own allocations. Compiled to WebAssembly, it runs in memory of its own, and reaches only the host functions it is given. wazero is the WebAssembly runtime written in pure Go, so no cgo, unlike wasmtime-go and wasmer-go; it caps the instance's whole memory and stops a run when its context is done. The script reaches only what anfra gives it, so it has no network or filesystem by construction. Memory and run time are capped, and so is the stack, though not cleanly (see [Limits](#limits)). The SDK code it runs is the SDK package's own declaration bundle, which the host passes in, so a declaration is read by the SDK version the host's Data Apps run. anfra embeds no SDK.
+So anfra runs the definition in **QuickJS-NG compiled to WebAssembly, inside the Go binary, through wazero**. QuickJS-NG covers modern JavaScript (ES2023, Proxy, modules) and caps its own allocations. Compiled to WebAssembly, it runs in memory of its own, and reaches only the host functions it is given. wazero is the WebAssembly runtime written in pure Go, so no cgo, unlike wasmtime-go and wasmer-go; it caps the instance's whole memory and stops a run when its context is done. The script reaches only what anfra gives it, so it has no network or filesystem by construction. Memory and run time are capped, and so is the stack, though not cleanly (see [Limits](#limits)). The SDK code it runs is the SDK package's own declaration bundle, which the host passes in, so a declaration is read by the SDK version the host's Data Apps run. The engine embeds no SDK. `anfra serve` is a host too: appserve's build puts the bundle beside the Data App pages it embeds, from the same SDK build, and a release doesn't compile without it.
 
 ## What the run sees
 
@@ -116,6 +116,8 @@ internal/sdkscript/           The wasm sandbox an SDK script runs in: Compile, S
 internal/sdkscript/sdkscripttest/  Loads the SDK's scripts from web/sdk/dist, for tests.
 web/sdk/src/declaration/      The bundle's source: the protocol, the descriptors (toDescriptor), createSdk, the no-op backend, the stubs, the read.
 web/sdk/dist/declaration.js   The bundle, built with the SDK and shipped in its package as @holistics/anfra-sdk/declaration.js. Not committed.
+internal/appserve/            anfra serve's copy of the bundle: dist/sdk/declaration.js, put there by appserve's build (DeclarationBundle). Not served.
+cmd/anfra/appdatasets.go      anfra serve's use: the datasets the Data Apps use, for --restrict-to=using-data-app-datasets.
 ```
 
 A platform calls the engine:
