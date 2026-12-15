@@ -736,6 +736,17 @@ export interface AppJson {
   mappings: MappingJson[];
 }
 
+/**
+ * What a Data App declares, as a server reads it from the definition: by running the definition with
+ * no data, no timers and no user (docs/designs/app-declaration.md).
+ */
+export interface DeclarationJson {
+  /** Each app the definition creates, in creation order. */
+  apps: AppJson[];
+  /** What may have kept the declaration from being complete. `line` is in the definition. */
+  problems: { kind: string, message: string, line?: number }[];
+}
+
 /* ----------------------------------------------------------------
 Inspection
 ---------------------------------------------------------------- */

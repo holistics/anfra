@@ -1,11 +1,13 @@
 package appserve
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/holistics/anfra/shared/httpkit"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
@@ -99,4 +101,24 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request, rel string) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeFile(w, r, file)
+}
+
+// declaration answers what the Data App definition at rel declares.
+func (s *Server) declaration(w http.ResponseWriter, r *http.Request, rel string) {
+	file := appFile(s.opts.RepoDir, rel)
+	if file == "" || !strings.HasSuffix(strings.ToLower(file), ".html") {
+		http.NotFound(w, r)
+		return
+	}
+	definition, err := os.ReadFile(file) //nolint:gosec // G304: appFile confines it to apps/
+	if err != nil {
+		httpkit.WriteError(w, r, fmt.Errorf("read apps/%s: %w", rel, err))
+		return
+	}
+	res, err := s.opts.Declaration(r.Context(), definition)
+	if err != nil {
+		httpkit.WriteError(w, r, fmt.Errorf("read the declaration of apps/%s: %w", rel, err))
+		return
+	}
+	writeJSON(w, res)
 }

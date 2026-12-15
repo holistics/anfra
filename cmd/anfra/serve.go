@@ -198,11 +198,17 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		})
 		var apps *appserve.Server
 		if !opts.noApps {
-			apps = appserve.New(appserve.Options{
+			appOptions := appserve.Options{
 				RepoDir: h.repo.Dir, Watch: !opts.noWatch, Logger: h.cfg.Logger, AppLogger: appLogger(h.appLogger),
 				// make dev's Vite dev server, which serves the frontend from source.
 				DevFrontendURL: os.Getenv("ANFRA_APPSERVE_DEV_URL"),
-			})
+			}
+			// The page's warnings from a declaration are for a Data App's author, and a
+			// restricted server is for its readers.
+			if bundle, ok := appserve.DeclarationBundle(); ok && opts.restrictTo == "" {
+				appOptions.Declaration = declarationReader(cc, bundle) //nolint:contextcheck // it compiles the bundle, which takes no context
+			}
+			apps = appserve.New(appOptions)
 			if !apps.FrontendBuilt() {
 				h.cfg.Logger.Warn("Built without Data App pages", logkit.EventKey, eventServeNoAppPages, "hint", "this anfra was built without its Data App pages; /apps/ says how to build them")
 			}

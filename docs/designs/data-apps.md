@@ -174,6 +174,7 @@ appserve is also the layer to replace. A team building its own platform, or brin
 | `/appserve/apps` | The tree of Data App definitions, with their titles. |
 | `/appserve/context` | The repo's name, the reader, whether live reload is on. |
 | `/appserve/files/<path>` | Any file under `apps/`, as written: confined to `apps/` (through symlinks too), no dot-files. Served with `Content-Security-Policy: sandbox allow-scripts` and `nosniff`, so opening a definition's URL directly never runs it at the API's origin. |
+| `/appserve/declarations/<path>` | What a Data App under `apps/` declares ([app-declaration.md](app-declaration.md)), for the page to warn its author. Not on a server started with `--restrict-to`, or built without the declaration bundle: `/appserve/context` says whether it's there. |
 | `/appserve/events` | Live reload's event stream (SSE), when it is on. |
 | `POST /appserve/log` | A Data App's runtime error, console line or mount, written to the repo's `anfra.log` as `"service":"app"`, so an agent reads them without a browser. Same origin and JSON only, capped, rate-limited per Data App; off with `ANFRA_NO_APP_LOGS`. See [errors/data-apps.md](errors/data-apps.md#where-they-go-per-host). |
 

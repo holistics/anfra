@@ -10,7 +10,9 @@ import { resolveDatasets } from '../common/datasets';
 import {
   checkConsoleEvent, checkErrorEvent, createBudget, describeError, type AppErrorEvent,
 } from '../common/runtimeErrors';
-import type { DatasetDescriptor, QueryStamp, User } from '../common/types';
+import type {
+  DatasetDescriptor, DeclarationJson, QueryStamp, User,
+} from '../common/types';
 import type {
   CallContext, CallDefinition, Caller, CallOptions, EventCheck, HandlerCallOptions, HandlerContext, Middleware, MountContext, Plugin,
 } from './plugin';
@@ -106,6 +108,12 @@ export interface MountOptions {
   datasets: Record<string, DatasetDescriptor>;
   user: User;
   title?: string;
+  /**
+   * The definition's declaration, as the server reads it. Given, the frame warns in its console of
+   * what the Data App creates beyond it, which users who don't have permission to query datasets
+   * can't use. The Data App doesn't wait for it, and one that fails to load gives no warnings.
+   */
+  declaration?: Promise<DeclarationJson>;
 }
 
 export interface MountedDataApp {
@@ -554,6 +562,10 @@ export function createHost (options: HostOptions): Host {
           context.emit('anfra.theme', theme);
           if (menuKinds.length) context.emit('anfra.menu', { kinds: menuKinds });
           if (byShortcut.size) context.emit('anfra.shortcuts', [...byShortcut.keys()]);
+          mountOptions.declaration?.then(
+            (declaration) => context.emit('anfra.declaration', declaration),
+            () => { /* no warnings: the host knows why it failed to load */ },
+          );
           panelState.ready();
           readyListeners.forEach((listener) => listener());
           return;

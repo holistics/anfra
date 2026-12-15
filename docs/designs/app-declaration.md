@@ -121,6 +121,20 @@ none of how anything is defined. It's marked in the dataset's `permissions` (`re
 name none of its fields, it comes with no models, and the SDK's `loadDatasets` keeps it by its mark:
 a dataset without models and without the mark is one shown only in outline, which it leaves out.
 
+## Warning the author
+
+A query or control the page creates late works for its author, who may query datasets, and fails for a reader who may not. So `anfra serve` warns the author:
+
+1. When a Data App opens, `anfra serve`'s page asks its server for the declaration (`/appserve/declarations/<path>`), which the server reads with the same reader a platform uses. The Data App doesn't wait for it.
+2. The page passes it to the Data App's frame (`mount`'s `declaration`).
+3. Once the Data App has loaded, and after each later change to its apps, the SDK (in the frame) compares each app's `toJSON()` with the declaration. It warns in the console of what the declaration doesn't have, once per name:
+
+> Users who don't have permission to query datasets can't use `kpis`, because the page doesn't create it as it loads.
+
+It also warns of a query whose dataset or AQL changed, and of a declaration with problems, which a platform trusts nothing of. The warnings are console lines, so they reach the Inspect panel and `anfra logs` as any other.
+
+The frame compares with the server's reading, and doesn't guess from when things are created, because the two runs differ: in a browser, timers fire, results arrive before or after `load`, and the user is someone.
+
 ## Where it lives
 
 ```txt
@@ -131,7 +145,8 @@ internal/sdkscript/sdkscripttest/  Loads the SDK's scripts from web/sdk/dist, fo
 web/sdk/src/declaration/      The bundle's source: the protocol, the descriptors (toDescriptor), createSdk, the no-op backend, the stubs, the read.
 web/sdk/dist/declaration.js   The bundle, built with the SDK and shipped in its package as @holistics/anfra-sdk/declaration.js. Not committed.
 internal/appserve/            anfra serve's copy of the bundle: dist/sdk/declaration.js, put there by appserve's build (DeclarationBundle). Not served.
-cmd/anfra/appdatasets.go      anfra serve's use: the datasets the Data Apps use, for --restrict-to=using-data-app-datasets.
+web/sdk/src/app/declarationCheck.ts  The frame's warnings of what isn't declared.
+cmd/anfra/appdatasets.go      anfra serve's uses: the datasets the Data Apps use, for --restrict-to=using-data-app-datasets, and a Data App's declaration, for its page.
 ```
 
 A platform calls the engine:

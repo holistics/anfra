@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/holistics/anfra/internal/app"
 	"github.com/holistics/anfra/internal/appdeclaration"
@@ -83,6 +84,24 @@ func readDataAppDatasets(ctx context.Context, cc command.CommandContext, repoDir
 		names = append(names, used)
 	}
 	return newDataAppDatasets(full, index, names), nil
+}
+
+// declarationReader reads a definition's declaration with the SDK's declaration
+// bundle, against the repo's datasets as they are at each call. The bundle is
+// compiled at the first one.
+func declarationReader(cc command.CommandContext, bundle []byte) func(context.Context, []byte) (appdeclaration.Result, error) {
+	reader := sync.OnceValues(func() (*appdeclaration.Reader, error) { return appdeclaration.NewReader(bundle) })
+	return func(ctx context.Context, definition []byte) (appdeclaration.Result, error) {
+		r, err := reader()
+		if err != nil {
+			return appdeclaration.Result{}, fmt.Errorf("load the SDK's declaration bundle: %w", err)
+		}
+		repo, err := showRepo(ctx, cc, `{}`)
+		if err != nil {
+			return appdeclaration.Result{}, err
+		}
+		return r.Read(ctx, definition, repo.Datasets)
+	}
 }
 
 // showRepo is show's answer for the whole repo, at the detail input asks for.

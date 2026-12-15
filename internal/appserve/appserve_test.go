@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -482,5 +483,39 @@ func TestDeclarationBundleBesidePages(t *testing.T) {
 	}
 	if b, ok := DeclarationBundle(); !ok || !strings.Contains(string(b), "__anfraDeclaration") {
 		t.Fatalf("the pages are built, but the declaration bundle isn't beside them (%s)", declarationBundlePath)
+	}
+}
+
+// A definition's declaration is read from the file as it is now. Only a definition under apps/ has
+// one, and a server that reads none says so.
+func TestDeclaration(t *testing.T) {
+	dir := repo(t)
+	var read string
+	s := New(Options{RepoDir: dir, Declaration: func(_ context.Context, definition []byte) (appdeclaration.Result, error) {
+		read = string(definition)
+		return appdeclaration.Result{Apps: []map[string]any{{"title": "Team"}}, Problems: []appdeclaration.Problem{}}, nil
+	}})
+	w := get(s, "/appserve/declarations/team/overview.html")
+	if want := `{"apps":[{"title":"Team"}],"problems":[]}`; w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
+		t.Errorf("declaration: %d %s, want %s", w.Code, w.Body, want)
+	}
+	if read != "<title>Team</title>" {
+		t.Errorf("read %q, want the definition", read)
+	}
+	for _, path := range []string{"team/logo.png", ".hidden/private.html", "none.html"} {
+		if w := get(s, "/appserve/declarations/"+path); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", path, w.Code)
+		}
+	}
+	if w := get(s, "/appserve/context"); !strings.Contains(w.Body.String(), `"declarations":true`) {
+		t.Errorf("context doesn't say declarations are read: %s", w.Body)
+	}
+
+	without := New(Options{RepoDir: dir})
+	if w := get(without, "/appserve/declarations/team/overview.html"); w.Code != http.StatusNotFound {
+		t.Errorf("without a reader: %d, want 404", w.Code)
+	}
+	if w := get(without, "/appserve/context"); !strings.Contains(w.Body.String(), `"declarations":false`) {
+		t.Errorf("context says declarations are read: %s", w.Body)
 	}
 }

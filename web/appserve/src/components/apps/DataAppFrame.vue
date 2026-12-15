@@ -6,7 +6,9 @@ import type {
 } from '@holistics/anfra-sdk/common';
 import { createHost, type Host, type MountedDataApp } from '@holistics/anfra-sdk/host';
 import { installedPlugins } from '@/lib/plugins';
-import { api, definition, report } from '@/lib/server';
+import {
+  api, declaration, definition, report,
+} from '@/lib/server';
 
 const props = defineProps<{
   path: string,
@@ -17,6 +19,8 @@ const props = defineProps<{
   plugins: string[],
   // Whether to send this Data App's reports to anfra.log (not with ANFRA_NO_APP_LOGS).
   appLogs: boolean,
+  // Whether the server reads Data Apps' declarations, to warn the author of what isn't declared.
+  declarations: boolean,
   theme: ThemeInput,
 }>();
 const emit = defineEmits<{
@@ -73,6 +77,7 @@ onMounted(async () => {
       datasets: props.datasets,
       user: props.reader,
       title: 'Data App',
+      ...(props.declarations ? { declaration: declaration(props.path) } : {}),
     });
     mounted.frame.dataset.testid = 'data-app-frame';
     mounted.frame.addEventListener('load', () => emit('load'));

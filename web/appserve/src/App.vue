@@ -51,6 +51,7 @@ const watching = ref(false);
 const allowOrigins = ref<string[]>([]);
 const plugins = ref<string[]>([]);
 const appLogs = ref(true);
+const declarations = ref(false);
 // What each Data App is provisioned with; reloaded when the AML changes.
 const datasets = ref<Record<string, DatasetDescriptor>>();
 const frameError = ref<string>();
@@ -97,6 +98,7 @@ async function loadContext (): Promise<void> {
     allowOrigins.value = ctx.allowOrigins;
     plugins.value = ctx.plugins;
     appLogs.value = ctx.appLogs;
+    declarations.value = ctx.declarations;
     contextProblems.value = ctx.problems;
   } catch { /* the status says why */ }
 }
@@ -500,6 +502,7 @@ onBeforeUnmount(() => {
             :allow-origins="allowOrigins"
             :plugins="plugins"
             :app-logs="appLogs"
+            :declarations="declarations"
             :theme="pluginTheme"
             @load="loading = false"
             @mounted="onAppMounted"
