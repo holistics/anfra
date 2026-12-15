@@ -134,6 +134,7 @@ A platform that runs **anfra-node** as a service, rather than letting anfra spaw
 | `ANFRA_HOST` | The address to listen on, with `--port` or `ANFRA_PORT`. Default: `0.0.0.0`. |
 | `ANFRA_COMPILE_CACHE_PATH` | Where compiled programs are cached on disk. Default: `~/.anfra/compile-cache`. anfra sets it per repo for the anfra-node it spawns. |
 | `ANFRA_PROGRAM_MEMORY_SIZE` | How many repos' compiled programs to keep in memory between requests: a whole number. Default: `0`, none. Size it to the repos one process serves and the memory it has; anfra sets `1` for the anfra-node it spawns, which serves one repo; `ANFRA_NODE_ENV_ANFRA_PROGRAM_MEMORY_SIZE=0` turns that off. |
+| `ANFRA_AML_ENGINE` | Which engine compiles the repo's AML: `ts` or `rust`. The Rust engine is opt-in, and is faster and uses less memory. It unpacks a native library into the temp folder, so where `/tmp` is read-only or mounted `noexec`, set `TMPDIR` to a folder that is writable and allows executing files. Default: `ts`. For the anfra-node that anfra spawns, set `ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust`, and `ANFRA_NODE_ENV_TMPDIR` to move only anfra-node's temp folder. Needs anfra-node 0.21.0 or later. Earlier versions ignore it. |
 | `LOG_LEVEL` | As below. |
 
 #### Running canal-query and canal-lake yourself
