@@ -68,7 +68,11 @@ func TestAPartialDatasetKeepsWhatTheAppsName(t *testing.T) {
 		t.Errorf("permissions: %+v", p)
 	}
 
-	if _, ok := appdeclaration.PartialDataset([]appdeclaration.App{app}, anfranode.ShowDataset{Fqn: "hr"}); ok {
+	failed := anfranode.ShowDataset{Kind: "dataset", Fqn: "sales", Name: "sales", Label: "Sales"}
+	if _, ok := appdeclaration.PartialDataset([]appdeclaration.App{app}, failed); ok {
+		t.Error("shown a dataset that failed to compile, which core answers without models")
+	}
+	if _, ok := appdeclaration.PartialDataset([]appdeclaration.App{app}, anfranode.ShowDataset{Fqn: "hr", Models: sales.Models}); ok {
 		t.Error("shown a dataset no query or filter of the app uses")
 	}
 }

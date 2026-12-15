@@ -11,13 +11,18 @@ import (
 // apps' filters and control mappings name, each with its label, role, type and format. Nothing
 // else is kept: no description, definition, tag or relationship. It's marked partial, and not for
 // queries of the reader's own. ok is false when none of the apps' queries or filters uses d, so the
-// reader gets none of it.
+// reader gets none of it, or when d failed to compile.
 //
 // A page looks up each filter's field in its dataset's descriptor as it declares the filter, to
 // check the field exists and to infer the filter's type, and again to ask for its suggestions; so
 // those are kept. A field the apps use only in a query's AQL isn't kept: the page sends the AQL as
 // written, and the result's columns carry their own labels and types.
 func PartialDataset(apps []App, d anfranode.ShowDataset) (cut anfranode.ShowDataset, ok bool) {
+	// A dataset without models means it failed to compile. Don't mark it partial, so the SDK can
+	// tell missing models from a failed compile apart from missing models in a partial dataset.
+	if d.Models == nil {
+		return anfranode.ShowDataset{}, false
+	}
 	named := map[string]bool{}
 	for _, a := range apps {
 		for _, q := range a.Queries {

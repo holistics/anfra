@@ -58,16 +58,37 @@ export interface LoadedDatasets {
   diagnostics: CompileError[];
 }
 
+/** What `loadDatasets` may say about the page it loads for. */
+export interface LoadDatasetsOptions {
+  /**
+   * The Data App whose page asks, by its id, as the backend's `dataApp` names it. It's sent as
+   * `call_origin.data_app`: where the call started, which never changes what core answers. A host
+   * may answer more for it, such as a dataset the reader can't query but the page uses, partial.
+   */
+  dataApp?: { id: string };
+}
+
 /**
  * What a Data App is provisioned with: `core.show` of the repo, which answers every dataset in
  * full. A dataset that cannot be shown in full comes in outline, with a diagnostic saying why: it
- * is left out, rather than failing the rest, as a Data App that does not use it still runs.
+ * is left out, rather than failing the rest, as a Data App that does not use it still runs. A
+ * dataset a host marks partial is kept even with no models, since the page's queries name it: it
+ * has none when the page's filters name none of its fields.
  */
-export async function loadDatasets (client: CoreClient, signal?: AbortSignal): Promise<LoadedDatasets> {
-  const { data, error, response } = await client.POST('/core.show', { body: {}, signal });
+export async function loadDatasets (client: CoreClient, signal?: AbortSignal, options: LoadDatasetsOptions = {}): Promise<LoadedDatasets> {
+  const body = options.dataApp ? { call_origin: { data_app: { id: options.dataApp.id } } } : {};
+  const { data, error, response } = await client.POST('/core.show', { body, signal });
   if (!data) throw toSdkError(response.status, (error as { error?: ApiErrorBody } | undefined)?.error);
   if (data.object.kind !== 'repo') throw new DataAppError({ code: 'internal_server_error', scope: 'server', message: `core.show answered a ${data.object.kind}, not the repo.` });
   const datasets: Record<string, DatasetDescriptor> = {};
-  data.object.datasets.filter((d) => d.models).forEach((d) => { datasets[d.fqn] = toDescriptor(d); });
+  // A dataset without models is one of two things:
+  // 1. A partial dataset (`permissions.read`), as a host shows it to a reader: kept.
+  // 2. One that failed to compile, answered with a diagnostic saying why: left out. A host never
+  //    marks one partial (`PartialDataset` leaves it out).
+  // TODO: core flags failed-to-compile datasets explicitly (e.g. `compile_failed: true`), then
+  // check for that flag rather than for missing models.
+  data.object.datasets
+    .filter((d) => d.models || d.permissions?.read === 'partial')
+    .forEach((d) => { datasets[d.fqn] = toDescriptor(d); });
   return { datasets, diagnostics: data.diagnostics };
 }

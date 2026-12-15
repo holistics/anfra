@@ -105,7 +105,9 @@ fails the Go test until the check takes it.
 who may run an app's queries without querying a dataset, a host shows that dataset as the apps name
 it: the fields and metrics their filters and control mappings name, with their labels and types, and
 none of how anything is defined. It's marked in the dataset's `permissions` (`read: partial`,
-`can_query: false`), so the page's plugins offer nothing the reader can't run.
+`can_query: false`), so the page's plugins offer nothing the reader can't run. When the filters
+name none of its fields, it comes with no models, and the SDK's `loadDatasets` keeps it by its mark:
+a dataset without models and without the mark is one shown only in outline, which it leaves out.
 
 ## Where it lives
 
