@@ -68,7 +68,7 @@ type Exactly<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 // Compiles only while the SDK's semantic types are exactly the ones the API answers: one the API
 // adds, or one it no longer answers, fails the typecheck here.
-const semanticTypesAreTheApis: Exactly<SemanticType, NonNullable<components['schemas']['Column']['semantic_type']>> = true;
+const semanticTypesAreTheApis: Exactly<SemanticType, NonNullable<components['schemas']['QueryResultColumn']['semantic_type']>> = true;
 
 it("names exactly the semantic types the API answers", () => {
   expect(semanticTypesAreTheApis).toBe(true);

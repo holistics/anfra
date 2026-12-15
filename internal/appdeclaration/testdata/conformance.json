@@ -204,5 +204,364 @@
         }
       }
     }
-  ]
+  ],
+  "picks": {
+    "app": {
+      "title": "Picks",
+      "weekStartDay": "sunday",
+      "queries": {
+        "source": {
+          "dataset": "sales",
+          "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month(), size: case(when: orders.amount > 100, then: 'big', else: 'small') }\n    measures { total: orders | sum(orders.amount) }\n  }\n"
+        },
+        "drilled": {
+          "dataset": "sales",
+          "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month(), size: case(when: orders.amount > 100, then: 'big', else: 'small') }\n    measures { total: orders | sum(orders.amount) }\n  }\n"
+        },
+        "target": {
+          "dataset": "sales",
+          "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n"
+        }
+      },
+      "filters": {},
+      "dateDrills": {
+        "grain": {
+          "default": "week"
+        }
+      },
+      "mappings": [
+        {
+          "kind": "control",
+          "id": "grain.drilled.orders.created_at",
+          "from": {
+            "kind": "dateDrill",
+            "name": "grain"
+          },
+          "to": {
+            "kind": "query",
+            "name": "drilled"
+          },
+          "field": "orders.created_at"
+        },
+        {
+          "kind": "crossFilter",
+          "id": "source.target",
+          "from": {
+            "kind": "query",
+            "name": "source"
+          },
+          "to": {
+            "kind": "query",
+            "name": "target"
+          }
+        },
+        {
+          "kind": "crossFilter",
+          "id": "drilled.target",
+          "from": {
+            "kind": "query",
+            "name": "drilled"
+          },
+          "to": {
+            "kind": "query",
+            "name": "target"
+          }
+        }
+      ]
+    },
+    "columns": {
+      "source": [
+        {
+          "name": "region",
+          "fieldName": "region",
+          "modelId": "users",
+          "label": "Region",
+          "adhoc": false,
+          "isMeasure": false,
+          "semantic_type": "text",
+          "arrow_type": {
+            "type": "utf8",
+            "label": "utf8"
+          },
+          "db_type": "text"
+        },
+        {
+          "name": "month",
+          "fieldName": "created_at",
+          "modelId": "orders",
+          "label": "Month",
+          "adhoc": false,
+          "isMeasure": false,
+          "transform": {
+            "kind": "date_trunc",
+            "grain": "month"
+          },
+          "semantic_type": "text",
+          "arrow_type": {
+            "type": "utf8",
+            "label": "utf8"
+          },
+          "db_type": "text"
+        },
+        {
+          "name": "size",
+          "fieldName": "size",
+          "label": "Size",
+          "adhoc": true,
+          "isMeasure": false,
+          "semantic_type": "text",
+          "arrow_type": {
+            "type": "utf8",
+            "label": "utf8"
+          },
+          "db_type": "text"
+        },
+        {
+          "name": "total",
+          "fieldName": "amount",
+          "label": "Sum of Amount",
+          "adhoc": false,
+          "isMeasure": true,
+          "aggregation": "sum",
+          "semantic_type": "number",
+          "arrow_type": {
+            "type": "decimal",
+            "precision": 38,
+            "scale": 2,
+            "bit_width": 128,
+            "label": "decimal(38, 2)"
+          },
+          "db_type": "numeric"
+        }
+      ],
+      "drilled": [
+        {
+          "name": "region",
+          "fieldName": "region",
+          "modelId": "users",
+          "label": "Region",
+          "adhoc": false,
+          "isMeasure": false,
+          "semantic_type": "text",
+          "arrow_type": {
+            "type": "utf8",
+            "label": "utf8"
+          },
+          "db_type": "text"
+        },
+        {
+          "name": "month",
+          "fieldName": "created_at",
+          "modelId": "orders",
+          "label": "Month",
+          "adhoc": false,
+          "isMeasure": false,
+          "transform": {
+            "kind": "date_trunc",
+            "grain": "month"
+          },
+          "semantic_type": "text",
+          "arrow_type": {
+            "type": "utf8",
+            "label": "utf8"
+          },
+          "db_type": "text"
+        },
+        {
+          "name": "size",
+          "fieldName": "size",
+          "label": "Size",
+          "adhoc": true,
+          "isMeasure": false,
+          "semantic_type": "text",
+          "arrow_type": {
+            "type": "utf8",
+            "label": "utf8"
+          },
+          "db_type": "text"
+        },
+        {
+          "name": "total",
+          "fieldName": "amount",
+          "label": "Sum of Amount",
+          "adhoc": false,
+          "isMeasure": true,
+          "aggregation": "sum",
+          "semantic_type": "number",
+          "arrow_type": {
+            "type": "decimal",
+            "precision": 38,
+            "scale": 2,
+            "bit_width": 128,
+            "label": "decimal(38, 2)"
+          },
+          "db_type": "numeric"
+        }
+      ]
+    },
+    "calls": [
+      {
+        "query": "target",
+        "dataset": "sales",
+        "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+        "input": {
+          "filters": [],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [],
+          "weekStartDay": "sunday"
+        }
+      },
+      {
+        "query": "target",
+        "dataset": "sales",
+        "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+        "input": {
+          "filters": [
+            {
+              "field": "users.region",
+              "operator": "is",
+              "values": [
+                "APAC",
+                "EMEA"
+              ]
+            }
+          ],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [],
+          "weekStartDay": "sunday"
+        }
+      },
+      {
+        "query": "target",
+        "dataset": "sales",
+        "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+        "input": {
+          "filters": [
+            {
+              "field": "users.region",
+              "operator": "is_null",
+              "values": []
+            }
+          ],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [],
+          "weekStartDay": "sunday"
+        }
+      },
+      {
+        "query": "target",
+        "dataset": "sales",
+        "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+        "input": {
+          "filters": [
+            {
+              "field": "orders.created_at",
+              "operator": "matches",
+              "values": [
+                "2026-01-01 until 2026-03-01"
+              ]
+            }
+          ],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [],
+          "weekStartDay": "sunday"
+        }
+      },
+      {
+        "query": "target",
+        "dataset": "sales",
+        "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+        "input": {
+          "filters": [
+            {
+              "field": "orders.created_at",
+              "operator": "matches",
+              "values": [
+                "2026-01-01 00:00:00 until 2026-02-01 00:00:00"
+              ]
+            }
+          ],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [],
+          "weekStartDay": "sunday"
+        }
+      },
+      {
+        "query": "target",
+        "dataset": "sales",
+        "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+        "input": {
+          "filters": [
+            {
+              "or": [
+                {
+                  "filters": [
+                    {
+                      "field": "orders.created_at",
+                      "operator": "matches",
+                      "values": [
+                        "2026-01-01 until 2026-02-01"
+                      ]
+                    },
+                    {
+                      "field": "users.region",
+                      "operator": "is",
+                      "values": [
+                        "APAC"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "filters": [
+                    {
+                      "field": "orders.created_at",
+                      "operator": "matches",
+                      "values": [
+                        "2026-03-01 until 2026-04-01"
+                      ]
+                    },
+                    {
+                      "field": "users.region",
+                      "operator": "is_null",
+                      "values": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [],
+          "weekStartDay": "sunday"
+        }
+      },
+      {
+        "query": "target",
+        "dataset": "sales",
+        "aql": "\n  explore {\n    dimensions { region: users.region, month: orders.created_at | month() }\n    measures { total: orders | sum(orders.amount) }\n  }\n",
+        "input": {
+          "filters": [
+            {
+              "field": "orders.created_at",
+              "operator": "matches",
+              "values": [
+                "2026-01-04 until 2026-01-11"
+              ]
+            }
+          ],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [],
+          "weekStartDay": "sunday"
+        }
+      }
+    ]
+  }
 }

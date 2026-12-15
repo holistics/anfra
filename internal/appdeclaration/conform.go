@@ -34,16 +34,10 @@ const (
 	// AQLConditionAdded: the input adds an AQL condition (conditions), which no control makes. A
 	// condition on a field, written as a filter, is checked as a filter.
 	AQLConditionAdded DepartureKind = "aql_condition_added"
-	// FilterNotMapped: a filter whose field, with its aggregation or without one, matches no
-	// mapping from a filter control into the query.
+	// FilterNotMapped: a filter that no filter control mapped into the query makes, as none is
+	// mapped to its field with its aggregation, and that picking rows of a query that cross-filters
+	// it doesn't make either. Each filter in an or filter is one.
 	FilterNotMapped DepartureKind = "filter_not_mapped"
-	// OrFilterAdded: the input adds an or filter. Only a cross-filter makes one, and the check
-	// doesn't yet match them against the app's cross-filter edges, so every one is reported.
-	//
-	// TODO: goes away once the check matches a selection against the app's cross-filter edges,
-	// from the source query's compiled columns (A3): a filter in a selection that fits no edge then
-	// departs on its own, with its field, as FilterNotMapped does.
-	OrFilterAdded DepartureKind = "or_filter_added"
 	// DateDrillNotMapped: a date drill whose field matches no mapping from a date drill control into
 	// the query. Its grain is free.
 	DateDrillNotMapped DepartureKind = "date_drill_not_mapped"
@@ -72,7 +66,13 @@ type Departure struct {
 // Sorts and pages are never departures: a page sorts by any result column and turns any page. A
 // filter control or date drill takes any operator, value or grain, so only the field it's on, and
 // a filter's aggregation, are checked.
-func (a App) Check(c QueryCall) []Departure {
+//
+// A filter no control makes may come from picking rows of a query that cross-filters this one. It's
+// held to what those rows could say: a field of one of the source query's columns, its values when
+// the column shows the field itself, and whole buckets of the grain it shows when it shows dates
+// truncated to one. columns has the sources' columns (CrossFilterSources, CrossFilterColumnsOf). Rows of a
+// source it has none for make no filter.
+func (a App) Check(c QueryCall, columns CrossFilterColumns) []Departure {
 	q, ok := a.Queries[c.Query]
 	if !ok {
 		return []Departure{{Kind: QueryNotDeclared}}
@@ -86,10 +86,16 @@ func (a App) Check(c QueryCall) []Departure {
 	}
 
 	in := c.Input
+	weekStartDay := in.WeekStartDay
+	if weekStartDay == "" {
+		_, weekStartDay = a.Defaults()
+	}
+	picked := func(f *anfranode.QueryFieldFilter) bool { return a.picks(c.Query, columns, f, weekStartDay) }
 	return a.checkInput(out, in,
 		func(f *anfranode.QueryFieldFilter) bool {
-			return a.maps(FilterEndpoint, c.Query, f.Field, f.Aggregation)
+			return a.maps(FilterEndpoint, c.Query, f.Field, f.Aggregation) || picked(f)
 		},
+		picked,
 		func(field string) bool { return a.maps(DateDrillEndpoint, c.Query, field, "") })
 }
 
@@ -133,26 +139,34 @@ func (a App) CheckSuggestion(c SuggestionCall) []Departure {
 			typed++
 			return typed == 1 && g.Field == f.Field && g.Operator == "contains" && len(g.Values) == 1 && g.Aggregation == ""
 		},
+		func(*anfranode.QueryFieldFilter) bool { return false },
 		func(string) bool { return false })
 }
 
 // checkInput appends to out how in departs from what the page's controls make: filters on fields
-// that filter allows, date drills on fields that dateDrill allows, and no conditions, or filter,
-// or seeds; a time zone and week start other than a's.
-func (a App) checkInput(out []Departure, in querycmd.QueryInput, filter func(*anfranode.QueryFieldFilter) bool, dateDrill func(field string) bool) []Departure {
+// that allowedFilter takes, or filters whose groups hold only filters that allowedInOr takes, date
+// drills on fields that allowedDateDrill takes, and no conditions or seeds; a time zone and week
+// start other than a's.
+func (a App) checkInput(out []Departure, in querycmd.QueryInput, allowedFilter, allowedInOr func(*anfranode.QueryFieldFilter) bool, allowedDateDrill func(field string) bool) []Departure {
 	if len(in.Conditions) > 0 {
 		out = append(out, Departure{Kind: AQLConditionAdded})
 	}
 	for _, f := range in.Filters {
 		switch {
 		case f.Or != nil:
-			out = append(out, Departure{Kind: OrFilterAdded})
-		case f.OnField != nil && !filter(f.OnField):
+			for _, group := range f.Or.Groups {
+				for i := range group.Filters {
+					if inner := &group.Filters[i]; !allowedInOr(inner) {
+						out = append(out, Departure{Kind: FilterNotMapped, Field: inner.Field, Aggregation: inner.Aggregation})
+					}
+				}
+			}
+		case f.OnField != nil && !allowedFilter(f.OnField):
 			out = append(out, Departure{Kind: FilterNotMapped, Field: f.OnField.Field, Aggregation: f.OnField.Aggregation})
 		}
 	}
 	for _, d := range in.DateDrills {
-		if !dateDrill(d.Field) {
+		if !allowedDateDrill(d.Field) {
 			out = append(out, Departure{Kind: DateDrillNotMapped, Field: d.Field})
 		}
 	}

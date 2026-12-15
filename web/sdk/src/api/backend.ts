@@ -9,7 +9,7 @@ import { toSdkError, type ApiErrorBody } from './errors';
 import { readEvents } from './stream';
 
 type QueryRequestParams = components['schemas']['QueryRequestParams'];
-type Column = components['schemas']['Column'];
+type QueryResultColumn = components['schemas']['QueryResultColumn'];
 type QueryExportRequestParams = components['schemas']['QueryExportRequestParams'];
 type CallOrigin = components['schemas']['CallOrigin'];
 type QueryResult = components['schemas']['QueryResult'];
@@ -105,7 +105,7 @@ export function toExportRequestParams (request: BackendExportRequest, origin?: C
  * explore that ran, whose every column has them: one without is a server older than this SDK, and
  * a Data App deciding by `typeof` instead would be wrong in silence.
  */
-function toColumns (columns: Column[]): ColumnMeta[] {
+function toColumns (columns: QueryResultColumn[]): ColumnMeta[] {
   return columns.map((column) => {
     const { semantic_type: semanticType, arrow_type: arrowType, db_type: dbType } = column;
     if (semanticType === undefined || arrowType === undefined || dbType === undefined) {

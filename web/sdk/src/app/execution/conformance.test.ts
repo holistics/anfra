@@ -36,6 +36,62 @@ const AQL = `
   }
 `;
 
+/**
+ * The columns of a query that cross-filters others, as the server answers them: a field, a month of
+ * one, a field a date drill is mapped to, a column of the query's own, and a measure.
+ */
+const sourceColumns: BackendQueryResult['columns'] = [
+  ...rows.columns.slice(0, 1),
+  {
+    name: 'month', fieldName: 'created_at', modelId: 'orders', label: 'Month', adhoc: false, isMeasure: false,
+    transform: { kind: 'date_trunc', grain: 'month' }, ...textTypes,
+  },
+  { name: 'size', fieldName: 'size', label: 'Size', adhoc: true, isMeasure: false, ...textTypes },
+  ...rows.columns.slice(1),
+];
+
+const SOURCE_AQL = `
+  explore {
+    dimensions { region: users.region, month: orders.created_at | month(), size: case(when: orders.amount > 100, then: 'big', else: 'small') }
+    measures { total: orders | sum(orders.amount) }
+  }
+`;
+
+/** The calls picking rows of one query makes on another, for each shape of selection. */
+async function recordPicks () {
+  const stub = stubBackend({ submitQuery: { ...rows, values: [['APAC', '2026-01-01', 'big', '181']], columns: sourceColumns } });
+  const sdk = createSdk({ datasets: { sales: salesDataset }, user: testUser, backend: stub.backend });
+  const app = sdk.createApp({ title: 'Picks', weekStartDay: 'sunday' });
+  const source = app.createQuery('source', { dataset: 'sales', aql: SOURCE_AQL });
+  const drilled = app.createQuery('drilled', { dataset: 'sales', aql: SOURCE_AQL });
+  const target = app.createQuery('target', { dataset: 'sales', aql: AQL });
+  const grain = app.createDateDrill('grain', { default: 'week' });
+  app.mapControl(grain, drilled, { field: 'orders.created_at' });
+  app.mapCrossFilter(source, target);
+  app.mapCrossFilter(drilled, target);
+  await app.execute();
+
+  const picks: [typeof source, Record<string, string | null>[], string[]][] = [
+    [source, [{ region: 'APAC' }, { region: 'EMEA' }], ['region']],
+    [source, [{ region: null }], ['region']],
+    [source, [{ month: '2026-01-01' }, { month: '2026-02-01' }], ['month']],
+    [source, [{ month: '2026-01-01 00:00:00' }], ['month']],
+    [source, [{ region: 'APAC', month: '2026-01-01' }, { region: null, month: '2026-03-01' }], ['region', 'month']],
+    [drilled, [{ month: '2026-01-04' }], ['month']],
+  ];
+  for (const [query, picked, fields] of picks) {
+    query.select(picked, { fields });
+    await app.execute();
+  }
+  return {
+    app: app.toJSON(),
+    columns: { source: sourceColumns, drilled: sourceColumns },
+    calls: stub.queries.map((request) => ({
+      query: request.aql === AQL ? 'target' : 'source', dataset: request.dataset, aql: request.aql, input: request.input,
+    })).filter((call) => call.query === 'target'),
+  };
+}
+
 /** The calls an app with one control of each kind makes as a reader uses them. */
 async function record () {
   const stub = stubBackend({ submitQuery: rows, fieldSuggestions: [] });
@@ -89,7 +145,7 @@ async function sent (request: FieldSuggestionsRequest) {
 
 describe('what a page sends from its controls', () => {
   it('is what the engine checks calls from an app against', async () => {
-    const recorded = `${JSON.stringify(await record(), null, 2)}\n`;
+    const recorded = `${JSON.stringify({ ...await record(), picks: await recordPicks() }, null, 2)}\n`;
     if (process.env.UPDATE_CONFORMANCE || !existsSync(FIXTURE)) {
       writeFileSync(FIXTURE, recorded);
     }

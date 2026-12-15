@@ -50,9 +50,9 @@ type QueryWarehouse struct {
 // QueryHeader is what each column of the result is, once the result's shape is
 // known: before its rows.
 type QueryHeader struct {
-	Type    string   `json:"type" enum:"header"`
-	Columns []Column `json:"columns" doc:"one per field, in order"`
-	Fields  []string `json:"fields"`
+	Type    string              `json:"type" enum:"header"`
+	Columns []QueryResultColumn `json:"columns" doc:"one per field, in order"`
+	Fields  []string            `json:"fields"`
 }
 
 // QueryRecords is a batch of the result's rows, as a page's records are.
@@ -145,7 +145,7 @@ type sink struct {
 	compiled  func(sql, aql string, input *QueryInput) error
 	warehouse func(id string) error
 	scanned   func(bytes int64)
-	header    func(columns []Column, fields []string) error
+	header    func(columns []QueryResultColumn, fields []string) error
 	row       func(canalquery.Row) error
 }
 
@@ -409,7 +409,7 @@ func (r queryRun) page(ctx context.Context) (QueryResult, error) {
 			result.SQL, result.AQL, result.Input = sql, aql, input
 			return nil
 		},
-		header: func(columns []Column, fields []string) error {
+		header: func(columns []QueryResultColumn, fields []string) error {
 			result.Columns, result.Result.Fields = columns, fields
 			return nil
 		},
@@ -458,7 +458,7 @@ func (r queryRun) stream(ctx context.Context, events apikit.Events[QueryEvent]) 
 			return events.Emit(QueryWarehouse{Type: "warehouse_query", ID: id})
 		},
 		scanned: func(bytes int64) { scanned = &bytes },
-		header: func(columns []Column, fields []string) error {
+		header: func(columns []QueryResultColumn, fields []string) error {
 			return events.Emit(QueryHeader{Type: "header", Columns: columns, Fields: fields})
 		},
 		row: func(row canalquery.Row) error {

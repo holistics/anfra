@@ -57,7 +57,7 @@ const FIELDS: Record<string, ColumnMeta[]> = {
   regionStatus: [dim('region', 'users'), dim('status', 'orders'), measureCol('total')],
   // What the AQL compiler really returns for `month: date_trunc(orders.created_at, "month")`: the
   // alias is the row key, but the column still points at the real field with a transformation on it.
-  monthly: [{ ...dim('month', 'orders'), fieldName: 'created_at' }, measureCol('total')],
+  monthly: [{ ...dim('month', 'orders'), fieldName: 'created_at', transform: { kind: 'date_trunc', grain: 'month' } }, measureCol('total')],
   ids: [dim('id', 'orders')],
   idStatus: [{ ...dim('id', 'orders'), ...numberTypes }, dim('status', 'orders')],
   elsewhere: [dim('region', 'users')],
@@ -361,9 +361,8 @@ describe('deriving conditions from selected rows', () => {
 });
 
 describe('date-drilled dimensions', () => {
-  // A query is a raw AQL body now, so there is no declared "starting grain" for a date column —
-  // only a mapped, applied date drill can size a range. Every scenario here needs one, defaulting
-  // to month; tests that drill further just re-apply a different grain. See docs/adr/0001.
+  // A mapped, applied date drill sizes these ranges, month by default. Tests that drill further
+  // re-apply another grain.
   async function monthly () {
     const app = build().sdk.createApp();
     const source = app.createQuery('source', { dataset: 'sales', aql: AQL.monthly });
@@ -395,9 +394,20 @@ describe('date-drilled dimensions', () => {
     expect(app.selection?.lossy).toBe(false);
   });
 
-  it('sizes the range by the drilled grain — the column carries none of its own now', async () => {
-    // A query is a raw AQL body, so there is no declared "starting grain" to fall back to; only a
-    // mapped date drill can supply one. See docs/adr/0001.
+  it("sizes the range by its query's own grain when no date drill is mapped", async () => {
+    const app = build().sdk.createApp();
+    const source = app.createQuery('source', { dataset: 'sales', aql: AQL.monthly });
+    app.mapCrossFilter(source, detail(app));
+    await app.execute();
+
+    source.select({ month: '2026-01-01' });
+
+    expect(app.selection?.conditions).toEqual([
+      { field: 'orders.created_at', operator: 'matches', values: ['2026-01-01 until 2026-02-01'] },
+    ]);
+  });
+
+  it("sizes the range by the drilled grain, over the query's own", async () => {
     const { app, source, grain } = await monthly();
 
     grain.setGrain('quarter');

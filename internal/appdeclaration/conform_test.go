@@ -30,6 +30,27 @@ type conformance struct {
 		AQL     string              `json:"aql"`
 		Input   querycmd.QueryInput `json:"input"`
 	} `json:"suggestions"`
+	// Picks is another app's calls to its query target, as rows of its queries source and drilled
+	// are picked, and those two queries' columns.
+	Picks struct {
+		App     appdeclaration.App                      `json:"app"`
+		Columns map[string][]querycmd.QueryResultColumn `json:"columns"`
+		Calls   []struct {
+			Query   string              `json:"query"`
+			Dataset string              `json:"dataset"`
+			AQL     string              `json:"aql"`
+			Input   querycmd.QueryInput `json:"input"`
+		} `json:"calls"`
+	} `json:"picks"`
+}
+
+// crossFilterColumns is the columns of the picks' source queries, as a host keeps them.
+func (c conformance) crossFilterColumns() appdeclaration.CrossFilterColumns {
+	out := appdeclaration.CrossFilterColumns{}
+	for query, columns := range c.Picks.Columns {
+		out[query] = appdeclaration.CrossFilterColumnsOf(columns)
+	}
+	return out
 }
 
 func recorded(t *testing.T) conformance {
@@ -53,7 +74,7 @@ func recorded(t *testing.T) conformance {
 func TestCallsThePageMakesConform(t *testing.T) {
 	c := recorded(t)
 	for i, call := range c.Calls {
-		got := c.App.Check(appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: call.Input})
+		got := c.App.Check(appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: call.Input}, nil)
 		if len(got) != 0 {
 			t.Errorf("call %d departs: %+v", i, got)
 		}
@@ -108,7 +129,7 @@ func TestCheckListsEachDeparture(t *testing.T) {
 			c.Input.Filters = append(c.Input.Filters, anfranode.QueryFilter{Or: &anfranode.QueryOrFilter{Groups: []anfranode.QueryFilterGroup{
 				{Filters: []anfranode.QueryFieldFilter{{Field: "users.region", Operator: "is", Values: []any{"APAC"}}}},
 			}}})
-		}, []appdeclaration.Departure{{Kind: appdeclaration.OrFilterAdded}}},
+		}, []appdeclaration.Departure{{Kind: appdeclaration.FilterNotMapped, Field: "users.region"}}},
 		{"another time zone and week start", func(c *appdeclaration.QueryCall) {
 			c.Input.Timezone, c.Input.WeekStartDay = "UTC", "monday"
 		}, []appdeclaration.Departure{{Kind: appdeclaration.TimezoneDiffers}, {Kind: appdeclaration.WeekStartDayDiffers}}},
@@ -122,7 +143,7 @@ func TestCheckListsEachDeparture(t *testing.T) {
 		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := c.App.Check(call(tc.edit)); !reflect.DeepEqual(got, tc.want) {
+			if got := c.App.Check(call(tc.edit), nil); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("departures = %+v, want %+v", got, tc.want)
 			}
 		})
@@ -148,15 +169,17 @@ func TestCheckNamesEveryPartOfTheInput(t *testing.T) {
 	decided := map[string][]string{
 		// sorts, pagination: never a departure. The rest: checked.
 		"QueryInput":       {"filters", "conditions", "sorts", "dateDrills", "pagination", "timezone", "weekStartDay", "seeds"},
-		"QueryFieldFilter": {"field", "operator", "values", "modifier", "aggregation"}, // field and aggregation checked; the rest free
-		"QueryOrFilter":    {"or"},                                                     // a departure
-		"QueryDateDrill":   {"field", "grain"},                                         // field checked; grain free
-		"Seeds":            {"referenceTime"},                                          // any seed is a departure
+		"QueryFieldFilter": {"field", "operator", "values", "modifier", "aggregation"}, // a control's: field and aggregation checked, the rest free. A pick's: all checked
+		"QueryOrFilter":    {"or"},                                                     // each filter in its groups checked as a pick's
+		"QueryFilterGroup": {"filters"},
+		"QueryDateDrill":   {"field", "grain"}, // field checked; grain free
+		"Seeds":            {"referenceTime"},  // any seed is a departure
 	}
 	for _, typ := range []reflect.Type{
 		reflect.TypeFor[querycmd.QueryInput](),
 		reflect.TypeFor[anfranode.QueryFieldFilter](),
 		reflect.TypeFor[anfranode.QueryOrFilter](),
+		reflect.TypeFor[anfranode.QueryFilterGroup](),
 		reflect.TypeFor[anfranode.QueryDateDrill](),
 		reflect.TypeFor[querycmd.Seeds](),
 	} {

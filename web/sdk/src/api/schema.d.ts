@@ -338,42 +338,6 @@ export interface components {
             /** @description the Data App the call started in, and which of its queries or filter controls it is for, as its page says it: none of them for a call for its page as a whole */
             data_app?: components["schemas"]["DataAppCall"];
         };
-        Column: {
-            /** @description a query-local expression, not a field the dataset defines */
-            adhoc: boolean;
-            /** @description an aggregated field's aggregation, such as sum or count distinct */
-            aggregation?: string;
-            /** @description the column's Arrow type, which says how its values are written. Absent before the query runs. */
-            arrow_type?: {
-                /** @description the type as arrow-go spells it, such as decimal(38, 2): for people, not to decide on */
-                label: string;
-                /** @description the type's name, as Schema.fbs's Type union names it, in snake_case: int, floating_point, decimal, utf8, bool, date, timestamp, list, struct, ... */
-                type: string;
-            } & {
-                [key: string]: unknown;
-            };
-            /** @description the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs. */
-            db_type?: string;
-            /** @description a measure's AQL, as the query wrote it. Absent for a dimension. */
-            expression?: string;
-            /** @description the field it draws, or for an adhoc column, its name */
-            fieldName: string;
-            isMeasure: boolean;
-            label: string;
-            /** @description the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column. */
-            modelId?: string;
-            /** @description the models a measure aggregates. Absent for a dimension. */
-            models?: string[];
-            /** @description the column's key, as in fields */
-            name: string;
-            /**
-             * @description the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. "bit" is a true or false stored as a bit, written as true and false or as "1" and "0", depending on how the database produced it. "unknown" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead.
-             * @enum {string}
-             */
-            semantic_type?: "bit" | "date" | "datetime" | "json" | "number" | "text" | "truefalse" | "unknown";
-            /** @description the function of its field a dimension shows. Absent when it shows the field itself. */
-            transform?: components["schemas"]["ColumnTransform"];
-        };
         ColumnPage: {
             /**
              * Format: int64
@@ -407,7 +371,7 @@ export interface components {
             /** @description the final AQL (with the Query Input applied). Absent for a SQL query. */
             aql?: string;
             /** @description what each column of an explore query's result will be, with its semantic type. Absent for other queries. */
-            columns?: components["schemas"]["Column"][];
+            columns?: components["schemas"]["QueryResultColumn"][];
             /** @description the query's input as it compiled, every default filled in, its seeds included. Send it back with the same query to compile it the same way again. Absent for a SQL query. */
             input?: components["schemas"]["QueryInput"];
             /** @description the SQL the query compiles to. Absent when the server leaves it out for a caller who may not see it. */
@@ -1014,7 +978,7 @@ export interface components {
         };
         QueryHeader: {
             /** @description one per field, in order */
-            columns: components["schemas"]["Column"][];
+            columns: components["schemas"]["QueryResultColumn"][];
             fields: string[];
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -1099,7 +1063,7 @@ export interface components {
             /** @description what the query cache did for this query. Absent when the query doesn't use the cache: it sets no cache.duration and the repo no default, or 0s. */
             cache?: components["schemas"]["CacheResult"];
             /** @description one per field of result, in order */
-            columns: components["schemas"]["Column"][];
+            columns: components["schemas"]["QueryResultColumn"][];
             /** @description whether there are rows after this page; for a pivot, rows of its grid. To get them, ask for the next page, or export the query. */
             has_more: boolean;
             /** @description the query's input as it ran, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query. */
@@ -1111,6 +1075,42 @@ export interface components {
             sql?: string;
             /** @description the query's steps, and when each started. The steps are compiling_query (for AQL only), connecting_to_dw, executing_query, fetching_query_result, and retrying_query, which is a wait before the query is tried again. connecting_to_dw, executing_query, and fetching_query_result may have child steps. */
             timings: components["schemas"]["Timings"];
+        };
+        QueryResultColumn: {
+            /** @description a query-local expression, not a field the dataset defines */
+            adhoc: boolean;
+            /** @description an aggregated field's aggregation, such as sum or count distinct */
+            aggregation?: string;
+            /** @description the column's Arrow type, which says how its values are written. Absent before the query runs. */
+            arrow_type?: {
+                /** @description the type as arrow-go spells it, such as decimal(38, 2): for people, not to decide on */
+                label: string;
+                /** @description the type's name, as Schema.fbs's Type union names it, in snake_case: int, floating_point, decimal, utf8, bool, date, timestamp, list, struct, ... */
+                type: string;
+            } & {
+                [key: string]: unknown;
+            };
+            /** @description the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs. */
+            db_type?: string;
+            /** @description a measure's AQL, as the query wrote it. Absent for a dimension. */
+            expression?: string;
+            /** @description the field it draws, or for an adhoc column, its name */
+            fieldName: string;
+            isMeasure: boolean;
+            label: string;
+            /** @description the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column. */
+            modelId?: string;
+            /** @description the models a measure aggregates. Absent for a dimension. */
+            models?: string[];
+            /** @description the column's key, as in fields */
+            name: string;
+            /**
+             * @description the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. "bit" is a true or false stored as a bit, written as true and false or as "1" and "0", depending on how the database produced it. "unknown" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead.
+             * @enum {string}
+             */
+            semantic_type?: "bit" | "date" | "datetime" | "json" | "number" | "text" | "truefalse" | "unknown";
+            /** @description the function of its field a dimension shows. Absent when it shows the field itself. */
+            transform?: components["schemas"]["ColumnTransform"];
         };
         QueryRows: {
             fields: string[];

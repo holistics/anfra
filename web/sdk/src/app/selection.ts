@@ -101,6 +101,17 @@ function grainOf (transformation?: string): DateGrain | undefined {
   return transformation.slice('datetrunc '.length) as DateGrain;
 }
 
+/**
+ * The grain a column's dates are truncated to: a mapped date drill's, else the one its query's AQL
+ * truncates them to. Undefined when it shows its field as it is.
+ */
+function shownGrain (column: ColumnMeta, transformation?: string): DateGrain | undefined {
+  const drilled = grainOf(transformation);
+  if (drilled) return drilled;
+  const { transform } = column;
+  return transform?.kind === 'date_trunc' ? transform.grain as DateGrain | undefined : undefined;
+}
+
 function distinct (values: ConditionValue[]): ConditionValue[] {
   const seen = new Set<string>();
   return values.filter((value) => {
@@ -153,7 +164,7 @@ function dateRange (field: string, values: ConditionValue[], grain: DateGrain): 
   };
 }
 
-function deriveOne (field: string, transformation: string | undefined, raw: unknown[]): Derived {
+function deriveOne (field: string, grain: DateGrain | undefined, raw: unknown[]): Derived {
   const present = raw.filter((value) => value !== null && value !== undefined) as ConditionValue[];
   const values = distinct(present);
 
@@ -164,7 +175,6 @@ function deriveOne (field: string, transformation: string | undefined, raw: unkn
   // A mix of nulls and values wants `X, Y or null`, which the wire's single operator cannot say.
   const droppedNulls = present.length !== raw.length;
 
-  const grain = grainOf(transformation);
   if (grain) {
     const range = dateRange(field, values, grain);
     if (range) return { ...range, lossy: range.lossy || droppedNulls };
@@ -188,9 +198,9 @@ function fieldReferenceOf (column: ColumnMeta): string {
  * `fields` names result column names — the space the author's rendering code is already in — and
  * narrows which of them take part.
  *
- * @param transformations The grain each date column is *currently drawn at*, keyed by field
- *   reference. Only a mapped date drill can supply one: a query is a raw AQL body now, so there is
- *   no declared "starting grain" to fall back to. Anything not named here is not date-bucketed.
+ * @param transformations The grain a mapped date drill draws each date column at, keyed by field
+ *   reference. A column not named here is drawn at the grain its query's AQL truncates it to
+ *   (`transform`), if any.
  */
 /**
  * The rows, exactly, as one `or` condition: a group per distinct row, of a condition per field.
@@ -209,7 +219,8 @@ function selectionOr (
   for (const row of rows) {
     const filters: SelectionCondition[] = [];
     for (const alias of aliases) {
-      const field = fieldReferenceOf(columnsByAlias.get(alias)!);
+      const column = columnsByAlias.get(alias)!;
+      const field = fieldReferenceOf(column);
       const raw = row[alias] ?? null;
 
       if (raw === null) {
@@ -220,7 +231,7 @@ function selectionOr (
 
       // A drilled bucket is a range, not an instant: the same end-exclusive span the conditions
       // field by field send, one per row instead of one widened to cover them all.
-      const grain = grainOf(transformations[field]);
+      const grain = shownGrain(column, transformations[field]);
       const start = grain && typeof raw === 'string' ? normalise(raw) : undefined;
       const end = grain && start ? addGrain(raw, grain) : undefined;
       filters.push(start && end
@@ -299,7 +310,7 @@ export function deriveSelection (
     const field = fieldReferenceOf(column);
     // Drilled grain first: sizing a range by a grain that is no longer on screen picks a span the
     // reader never selected — a third of a quarter, or thirty times a day.
-    const derived = deriveOne(field, transformations[field], rows.map((row) => row[alias]));
+    const derived = deriveOne(field, shownGrain(column, transformations[field]), rows.map((row) => row[alias]));
     conditions.push(derived.condition);
     admitted *= derived.admits;
     collapseLossy = collapseLossy || derived.lossy;

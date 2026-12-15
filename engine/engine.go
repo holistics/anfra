@@ -388,6 +388,11 @@ type (
 	// QueryCompileResult is core.query.compile's answer, with the SQL the
 	// query compiles to: what a host narrows (apikit.AnswerWith).
 	QueryCompileResult = querycmd.CompiledQuery
+	// QueryResultColumn is a column of a query's result: QueryResult's, or as QueryCompileResult
+	// describes it before the query runs.
+	QueryResultColumn = querycmd.QueryResultColumn
+	// ColumnTransform is the function of its field a QueryResultColumn shows.
+	ColumnTransform = anfranode.ColumnTransform
 	// QueryCompiled is core.query's compiled event, with the SQL that runs:
 	// what a host narrows when it streams the run (apikit.AnswerRunWith).
 	QueryCompiled = querycmd.QueryCompiled
@@ -540,6 +545,19 @@ type (
 	DeclaredMapping   = appdeclaration.Mapping
 )
 
+// CrossFilterColumn is a column of a query that picking its rows can filter other queries by.
+type CrossFilterColumn = appdeclaration.CrossFilterColumn
+
+// CrossFilterColumns lists each query's columns that can cross-filter others, by the query's name.
+// DeclaredApp.Check takes those of the app's DeclaredApp.CrossFilterSources.
+type CrossFilterColumns = appdeclaration.CrossFilterColumns
+
+// CrossFilterColumnsOf is which of a compiled query's columns (QueryCompileResult) can cross-filter
+// others.
+func CrossFilterColumnsOf(columns []QueryResultColumn) []CrossFilterColumn {
+	return appdeclaration.CrossFilterColumnsOf(columns)
+}
+
 // AppQueryCall is a query a page sends from one of its apps, checked against the app's declaration.
 type AppQueryCall = appdeclaration.QueryCall
 
@@ -557,7 +575,6 @@ const (
 	AppQueryAQLDiffers          = appdeclaration.AQLDiffers
 	AppQueryAQLConditionAdded   = appdeclaration.AQLConditionAdded
 	AppQueryFilterNotMapped     = appdeclaration.FilterNotMapped
-	AppQueryOrFilterAdded       = appdeclaration.OrFilterAdded
 	AppQueryDateDrillNotMapped  = appdeclaration.DateDrillNotMapped
 	AppQueryTimezoneDiffers     = appdeclaration.TimezoneDiffers
 	AppQueryWeekStartDayDiffers = appdeclaration.WeekStartDayDiffers

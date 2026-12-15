@@ -119,75 +119,6 @@ components:
           $ref: "#/components/schemas/DataAppCall"
           description: "the Data App the call started in, and which of its queries or filter controls it is for, as its page says it: none of them for a call for its page as a whole"
       type: object
-    Column:
-      additionalProperties: false
-      properties:
-        adhoc:
-          description: a query-local expression, not a field the dataset defines
-          type: boolean
-        aggregation:
-          description: an aggregated field's aggregation, such as sum or count distinct
-          type: string
-        arrow_type:
-          additionalProperties: true
-          description: the column's Arrow type, which says how its values are written. Absent before the query runs.
-          properties:
-            label:
-              description: "the type as arrow-go spells it, such as decimal(38, 2): for people, not to decide on"
-              type: string
-            type:
-              description: "the type's name, as Schema.fbs's Type union names it, in snake_case: int, floating_point, decimal, utf8, bool, date, timestamp, list, struct, ..."
-              type: string
-          required:
-            - type
-            - label
-          type: object
-        db_type:
-          description: the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs.
-          type: string
-        expression:
-          description: a measure's AQL, as the query wrote it. Absent for a dimension.
-          type: string
-        fieldName:
-          description: the field it draws, or for an adhoc column, its name
-          type: string
-        isMeasure:
-          type: boolean
-        label:
-          type: string
-        modelId:
-          description: the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column.
-          type: string
-        models:
-          description: the models a measure aggregates. Absent for a dimension.
-          items:
-            type: string
-          type: array
-        name:
-          description: the column's key, as in fields
-          type: string
-        semantic_type:
-          description: the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. "bit" is a true or false stored as a bit, written as true and false or as "1" and "0", depending on how the database produced it. "unknown" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead.
-          enum:
-            - bit
-            - date
-            - datetime
-            - json
-            - number
-            - text
-            - truefalse
-            - unknown
-          type: string
-        transform:
-          $ref: "#/components/schemas/ColumnTransform"
-          description: the function of its field a dimension shows. Absent when it shows the field itself.
-      required:
-        - name
-        - fieldName
-        - label
-        - adhoc
-        - isMeasure
-      type: object
     ColumnPage:
       additionalProperties: false
       properties:
@@ -244,7 +175,7 @@ components:
         columns:
           description: what each column of an explore query's result will be, with its semantic type. Absent for other queries.
           items:
-            $ref: "#/components/schemas/Column"
+            $ref: "#/components/schemas/QueryResultColumn"
           type: array
         input:
           $ref: "#/components/schemas/QueryInput"
@@ -1360,7 +1291,7 @@ components:
         columns:
           description: one per field, in order
           items:
-            $ref: "#/components/schemas/Column"
+            $ref: "#/components/schemas/QueryResultColumn"
           type: array
         fields:
           items:
@@ -1512,7 +1443,7 @@ components:
         columns:
           description: one per field of result, in order
           items:
-            $ref: "#/components/schemas/Column"
+            $ref: "#/components/schemas/QueryResultColumn"
           type: array
         has_more:
           description: whether there are rows after this page; for a pivot, rows of its grid. To get them, ask for the next page, or export the query.
@@ -1536,6 +1467,75 @@ components:
         - result
         - has_more
         - timings
+      type: object
+    QueryResultColumn:
+      additionalProperties: false
+      properties:
+        adhoc:
+          description: a query-local expression, not a field the dataset defines
+          type: boolean
+        aggregation:
+          description: an aggregated field's aggregation, such as sum or count distinct
+          type: string
+        arrow_type:
+          additionalProperties: true
+          description: the column's Arrow type, which says how its values are written. Absent before the query runs.
+          properties:
+            label:
+              description: "the type as arrow-go spells it, such as decimal(38, 2): for people, not to decide on"
+              type: string
+            type:
+              description: "the type's name, as Schema.fbs's Type union names it, in snake_case: int, floating_point, decimal, utf8, bool, date, timestamp, list, struct, ..."
+              type: string
+          required:
+            - type
+            - label
+          type: object
+        db_type:
+          description: the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs.
+          type: string
+        expression:
+          description: a measure's AQL, as the query wrote it. Absent for a dimension.
+          type: string
+        fieldName:
+          description: the field it draws, or for an adhoc column, its name
+          type: string
+        isMeasure:
+          type: boolean
+        label:
+          type: string
+        modelId:
+          description: the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column.
+          type: string
+        models:
+          description: the models a measure aggregates. Absent for a dimension.
+          items:
+            type: string
+          type: array
+        name:
+          description: the column's key, as in fields
+          type: string
+        semantic_type:
+          description: the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. "bit" is a true or false stored as a bit, written as true and false or as "1" and "0", depending on how the database produced it. "unknown" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead.
+          enum:
+            - bit
+            - date
+            - datetime
+            - json
+            - number
+            - text
+            - truefalse
+            - unknown
+          type: string
+        transform:
+          $ref: "#/components/schemas/ColumnTransform"
+          description: the function of its field a dimension shows. Absent when it shows the field itself.
+      required:
+        - name
+        - fieldName
+        - label
+        - adhoc
+        - isMeasure
       type: object
     QueryRows:
       additionalProperties: false

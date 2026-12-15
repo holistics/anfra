@@ -83,8 +83,7 @@ A host that lets a reader run an app's queries without running any query they li
 | `query_not_declared` | The app declares no query of that name. The check stops there |
 | `dataset_differs`, `aql_differs` | The dataset or AQL isn't the declared query's, compared exactly |
 | `aql_condition_added` | The input adds an AQL condition (`conditions`). No control makes one. A condition on a field, written as a filter, is checked as a filter |
-| `filter_not_mapped` | A filter whose field, with its aggregation or without one, matches no mapping from a filter control into the query. Its operator, values and modifier are free, since a control takes any |
-| `or_filter_added` | The input adds an `or` filter. Only a cross-filter makes one, and the check doesn't yet match them against the app's cross-filter edges, so every one is reported |
+| `filter_not_mapped` | A filter that neither a filter control nor picked rows make. A control makes one on a field it's mapped to in the query, with its aggregation or without one, and takes any operator, values and modifier. Picked rows make the ones [below](#filters-from-picked-rows). Each filter in an `or` filter is checked on its own, as a picked row's |
 | `date_drill_not_mapped` | A date drill whose field matches no mapping from a date drill control into the query. Any grain |
 | `timezone_differs`, `week_start_day_differs` | One other than the app's (`query.default.input`'s, else its own), or one where the app sets none |
 | `seeds_given` | Any seed. A page sends seeds only to continue a result, with what the server answered |
@@ -94,6 +93,19 @@ Sorts and pages are never departures: a page sorts by any result column and turn
 **The check reports, and the host decides.** The engine knows nothing of who may call, so it doesn't refuse. A host may let some departures through, such as a time zone an app lets the reader pick, or seeds from a recent result.
 
 **It's kept in step with what the SDK sends.** The SDK's test `web/sdk/src/app/execution/conformance.test.ts` records the calls a page with one control of each kind makes, with its declaration, in `internal/appdeclaration/testdata/conformance.json`, and fails when what it sends changes until the file is written again (`UPDATE_CONFORMANCE=1`). The Go test requires every recorded call to conform. Another Go test lists each part of the Query Input, a filter, a date drill and the seeds, and fails when anfra adds one, so the check decides about it before a host lets it through.
+
+### Filters from picked rows
+
+When a query cross-filters another, rows a reader picks in the first filter the second. The app's declaration says which queries are joined so, but not which fields a pick filters on: that depends on the columns of the source query. So a host compiles each source query (`CrossFilterSources`), keeps the columns that can cross-filter (`CrossFilterColumnsOf`), and passes them to Check. Compiling runs nothing in the warehouse. A filter on a column's field is then allowed by what the column shows:
+
+| The source's column shows | Filters allowed |
+|---|---|
+| The field itself | `is` with any values, and `is_null` |
+| The field truncated to a date grain (`transform`) | `is_null`, and one range of whole buckets of that grain, written `start until end` as the SDK writes it |
+| Either, with a date drill mapped to the field in the source | Also a range between any two minutes, since the drill can show any grain |
+| A measure, an expression of the query's own, or a function of the field the check doesn't know | None |
+
+A source the host has no columns for, such as one that doesn't compile, makes no filter. A week starts on the call's `weekStartDay`, else the app's. When neither sets one, the repo's applies, which the check doesn't know, so it takes whole weeks from any day.
 
 **A filter's suggestions** are checked the same way (`CheckSuggestion`). The page sends them as a
 query on the filter's dataset, whose AQL is the field's distinct values (`SuggestionAQL`), with at

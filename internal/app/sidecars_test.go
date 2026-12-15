@@ -201,7 +201,7 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		if !strings.Contains(r.AQL, "Widget") || len(r.Result.Records) != 1 {
 			t.Errorf("the input was not applied: aql %q, %d rows", r.AQL, len(r.Result.Records))
 		}
-		want := []querycmd.Column{
+		want := []querycmd.QueryResultColumn{
 			{Name: "name", FieldName: "name", ModelID: "products", Label: r.Columns[0].Label, SemanticType: "text",
 				ArrowType: r.Columns[0].ArrowType, DBType: r.Columns[0].DBType},
 			{Name: "n", FieldName: "id", ModelID: "products", Label: r.Columns[1].Label, IsMeasure: true, Aggregation: "count",
