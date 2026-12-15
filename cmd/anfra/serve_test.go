@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,12 +18,14 @@ import (
 
 	"github.com/holistics/anfra/internal/app"
 	"github.com/holistics/anfra/internal/appserve"
+	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/command/status"
 	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
 	"github.com/holistics/anfra/shared/routine"
@@ -404,9 +407,10 @@ func TestRestrictTo(t *testing.T) {
 		{"", nil, "", ""},
 		{"using-datasets", nil, usingDatasets, ""},
 		{"", []string{"--restrict-to=using-datasets"}, usingDatasets, ""},
+		{"", []string{"--restrict-to=using-data-app-datasets"}, usingDataAppDatasets, ""},
 		{"using-datasets", []string{"--restrict-to="}, "", ""},
-		{"datasets", nil, "", `ANFRA_RESTRICT_TO must be using-datasets, not "datasets".`},
-		{"", []string{"--restrict-to=datasets"}, "", `--restrict-to must be using-datasets, not "datasets".`},
+		{"datasets", nil, "", `ANFRA_RESTRICT_TO must be using-datasets or using-data-app-datasets, not "datasets".`},
+		{"", []string{"--restrict-to=datasets"}, "", `--restrict-to must be using-datasets or using-data-app-datasets, not "datasets".`},
 	} {
 		t.Setenv(restrictToEnv, c.env)
 		cmd := newServeCmd()
@@ -431,32 +435,138 @@ func errMessage(err error) string {
 	return ""
 }
 
-// A restricted server serves the ops its list names, and those exist: the
-// unrestricted one serves them all.
+// A restricted server serves the ops its level's list names, those that
+// exist, and none that deletes or overwrites: the unrestricted one serves them
+// all.
 func TestRestrictedOps(t *testing.T) {
 	all := app.NewRegistry()
-	for _, name := range usingDatasetsOps {
-		if _, ok := all.Lookup(command.OpName(name)); !ok {
-			t.Errorf("usingDatasetsOps lists %s, which isn't an op", name)
+	served := &dataAppDatasets{models: map[string]bool{}, files: map[string]bool{}}
+	for _, c := range []struct {
+		to     restriction
+		served *dataAppDatasets
+		ops    []string
+	}{
+		{usingDatasets, nil, usingDatasetsOps},
+		{usingDataAppDatasets, served, usingDataAppDatasetsOps},
+	} {
+		var want []string
+		for _, name := range c.ops {
+			o, ok := all.Lookup(command.OpName(name))
+			if !ok {
+				t.Errorf("%s lists %s, which isn't an op", c.to, name)
+				continue
+			}
+			if o.Meta().Destructive {
+				t.Errorf("%s lists %s, which may delete or overwrite", c.to, name)
+				continue
+			}
+			want = append(want, command.OpName(name))
+		}
+		var got []string
+		for _, o := range restrictedRegistry(all, c.to, c.served).Ops() {
+			got = append(got, o.Meta().Name)
+		}
+		slices.Sort(want)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s serves %v, want %v", c.to, got, want)
 		}
 	}
-	served := map[string]bool{}
-	for _, o := range (restrictedOps{all: all, to: usingDatasets}).Ops() {
-		served[o.Meta().Name] = true
+	if slices.Contains(usingDataAppDatasetsOps, "validate") {
+		t.Error("using-data-app-datasets serves validate, which shows problems in every file")
 	}
-	for _, name := range []string{"core.cache.clean", "core.ingest"} {
-		if served[name] {
-			t.Errorf("%s: served restricted", name)
+}
+
+// A server restricted to the Data Apps' datasets refuses a call naming another
+// before the op runs, and lets one naming theirs through to the op.
+func TestRestrictedToDataAppDatasets(t *testing.T) {
+	served := newDataAppDatasets(anfranode.ShowRepo{Datasets: []anfranode.ShowDataset{
+		{Fqn: "sales", Name: "sales", Models: []anfranode.ShowModel{{Fqn: "orders"}}},
+		{Fqn: "finance", Name: "finance"},
+	}}, anfranode.ShowRepo{}, [][]string{{"sales"}})
+	reg := restrictedRegistry(app.NewRegistry(), usingDataAppDatasets, served)
+	rt := app.NewRuntime()
+	cc := command.CommandContext{DataPerms: dataperm.Governed(nil), AllowLocalRepo: true}
+	for _, c := range []struct {
+		op, input string
+		refused   bool
+	}{
+		{"core.query", `{"query": "finance | count()", "dataset": "finance"}`, true},
+		{"core.query", `{"query": "orders | count()", "dataset": "sales"}`, false},
+		{"core.query.compile", `{"query": "x", "dataset": "finance"}`, true},
+		{"core.query.export", `{"query": "x", "dataset": "finance"}`, true},
+		{"core.query.validate", `{"query": "x", "dataset": "finance"}`, true},
+		{"core.query.validate", `{"query": "select 1", "lang": "sql", "data_source": "db"}`, false},
+		{"core.show", `{"fqn": "finance"}`, true},
+		{"core.show", `{"fqn": "sales"}`, false},
+		{"core.lineage", `{"targets": [{"parent": "finance"}]}`, true},
+		{"core.lineage", `{"targets": [{"parent": "orders", "child": "amount"}]}`, false},
+	} {
+		o, ok := reg.Lookup(c.op)
+		if !ok {
+			t.Fatalf("%s: not served", c.op)
 		}
-		if _, ok := (restrictedOps{all: all, to: usingDatasets}).Lookup(name); ok {
-			t.Errorf("%s: found restricted", name)
+		_, err := o.Invoke(context.Background(), rt, cc, []byte(c.input))
+		if got := errors.Is(err, clierr.DatasetNotServed); got != c.refused {
+			t.Errorf("%s %s: refused %v (%v), want %v", c.op, c.input, got, err, c.refused)
 		}
 	}
-	if len(served) != len(usingDatasetsOps) {
-		t.Errorf("served restricted: %v, want %v", served, usingDatasetsOps)
+}
+
+// show answers only the Data Apps' datasets, their models, and the problems in
+// the files that define them.
+func TestDataAppDatasetsTrim(t *testing.T) {
+	full := anfranode.ShowRepo{Datasets: []anfranode.ShowDataset{
+		{Fqn: "sales", Name: "sales", Location: &anfranode.ShowLocation{File: "datasets/sales.dataset.aml"},
+			Models: []anfranode.ShowModel{{Fqn: "orders"}}},
+		{Fqn: "finance", Name: "finance", Location: &anfranode.ShowLocation{File: "datasets/finance.dataset.aml"},
+			Models: []anfranode.ShowModel{{Fqn: "ledger"}}},
+	}}
+	index := anfranode.ShowRepo{Models: []anfranode.ShowIndexEntry{
+		{Fqn: "orders", Location: anfranode.ShowLocation{File: "models/orders.model.aml"}},
+		{Fqn: "ledger", Location: anfranode.ShowLocation{File: "models/ledger.model.aml"}},
+	}}
+	d := newDataAppDatasets(full, index, [][]string{{"sales"}, {"nowhere"}})
+	if d.apps != 1 || d.summary() != "sales (the datasets 1 Data App uses)" {
+		t.Errorf("apps %d, summary %q", d.apps, d.summary())
 	}
-	if got := len((restrictedOps{all: all}).Ops()); got != len(all.Ops()) {
-		t.Errorf("served unrestricted: %d ops, want %d", got, len(all.Ops()))
+	got := d.trim(anfranode.ShowResult{
+		Object: anfranode.ShowObject{Repo: &anfranode.ShowRepo{Datasets: full.Datasets, Models: index.Models}},
+		Diagnostics: []anfranode.CompileError{
+			{FilePath: "models/orders.model.aml", Message: "kept"},
+			{FilePath: "models/ledger.model.aml", Message: "dropped"},
+			{Message: "dropped too"},
+		},
+	})
+	if r := got.Object.Repo; len(r.Datasets) != 1 || r.Datasets[0].Fqn != "sales" || len(r.Models) != 1 || r.Models[0].Fqn != "orders" {
+		t.Errorf("trimmed repo: %+v", r)
+	}
+	if len(got.Diagnostics) != 1 || got.Diagnostics[0].Message != "kept" {
+		t.Errorf("trimmed diagnostics: %+v", got.Diagnostics)
+	}
+}
+
+// A declaration's queries and filter controls name the datasets its apps use.
+func TestDatasetsDeclared(t *testing.T) {
+	got, err := datasetsDeclared([]map[string]any{{
+		"queries": map[string]any{"a": map[string]any{"dataset": "sales", "aql": "x"}},
+		"filters": map[string]any{"f": map[string]any{"dataset": "regions", "field": "r.name"}, "g": map[string]any{}},
+	}})
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, []string{"regions", "sales"}) {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+// Restricting to the Data Apps' datasets needs them served.
+func TestCheckRestriction(t *testing.T) {
+	err := serveOptions{restrictTo: usingDataAppDatasets, noApps: true}.checkRestriction()
+	if want := "--restrict-to=using-data-app-datasets and --no-apps can't be used together, because with no Data Apps " +
+		"served, the server would serve no datasets either."; errMessage(err) != want {
+		t.Errorf("got %q", errMessage(err))
+	}
+	if err := (serveOptions{restrictTo: usingDatasets, noApps: true}).checkRestriction(); err != nil {
+		t.Errorf("using-datasets with --no-apps: %v", err)
 	}
 }
 

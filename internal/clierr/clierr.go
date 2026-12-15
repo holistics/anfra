@@ -67,6 +67,12 @@ var (
 	// A program runs anfra pull, resolves any conflicts, then publishes again.
 	PullRequired = apperr.DefinePublicCodeWith[Published](NS, "pull_required", apperr.User, "Pull the org's changes before publishing.")
 
+	// DatasetNotServed: a call to anfra serve restricted to the Data Apps'
+	// datasets (--restrict-to=using-data-app-datasets) named a dataset no Data
+	// App uses, or a model or field outside those. The one code of the CLI's
+	// that an op answers with: serve imports it.
+	DatasetNotServed = apperr.DefinePublicCode(NS, "dataset_not_served", apperr.User, "No Data App on this server uses that dataset.")
+
 	// PullInterrupted: a pull stopped partway through writing files. A program
 	// runs anfra pull --abort, which puts them back, then pulls again.
 	PullInterrupted = apperr.DefinePublicCode(NS, "pull_interrupted", apperr.User, "The last pull stopped partway.")
