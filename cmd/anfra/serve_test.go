@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -19,10 +20,10 @@ import (
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/command/status"
 	"github.com/holistics/anfra/internal/dataperm"
-	"github.com/holistics/anfra/internal/envflag"
 	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
 	"github.com/holistics/anfra/shared/routine"
 )
@@ -251,7 +252,7 @@ func TestInvokeRunsHereBesideAGovernedServer(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := runtimeFile{URL: srv.URL, RepoID: r.ID, RepoDir: r.Dir, InstanceID: "i-1", Version: meta.Version,
-		Config: runtimeConfig{OnlyGovernedQueries: true}}
+		Config: runtimeConfig{RestrictTo: usingDatasets}}
 	if err := writeRuntime(r, f); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +370,7 @@ func TestServeFlags(t *testing.T) {
 	}{
 		{nil, serveOptions{}},
 		{[]string{"--no-mcp", "--no-apps", "--no-watch"}, serveOptions{noMCP: true, noApps: true, noWatch: true}},
-		{[]string{"--only-governed-queries"}, serveOptions{onlyGovernedQueries: true}},
+		{[]string{"--restrict-to", "using-datasets"}, serveOptions{restrictTo: usingDatasets}},
 	}
 	for _, c := range cases {
 		cmd := newServeCmd()
@@ -380,36 +381,82 @@ func TestServeFlags(t *testing.T) {
 		got.noMCP, _ = cmd.Flags().GetBool("no-mcp")
 		got.noApps, _ = cmd.Flags().GetBool("no-apps")
 		got.noWatch, _ = cmd.Flags().GetBool("no-watch")
-		got.onlyGovernedQueries = onlyGovernedQueries(cmd.Flags())
+		var err error
+		if got.restrictTo, err = restrictTo(cmd.Flags()); err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
 		if got != c.want {
 			t.Errorf("%v: %+v, want %+v", c.args, got, c.want)
 		}
 	}
 }
 
-// --only-governed-queries, given true or false, wins over
-// ANFRA_ONLY_GOVERNED_QUERIES; without it, the variable decides.
-func TestOnlyGovernedQueries(t *testing.T) {
+// --restrict-to, given, wins over ANFRA_RESTRICT_TO, even empty; without it,
+// the variable decides. A value neither knows is refused, naming where it came
+// from.
+func TestRestrictTo(t *testing.T) {
 	for _, c := range []struct {
-		env  string
-		args []string
-		want bool
+		env     string
+		args    []string
+		want    restriction
+		refused string
 	}{
-		{"", nil, false},
-		{"1", nil, true},
-		{"0", nil, false},
-		{"", []string{"--only-governed-queries"}, true},
-		{"0", []string{"--only-governed-queries"}, true},
-		{"1", []string{"--only-governed-queries=false"}, false},
+		{"", nil, "", ""},
+		{"using-datasets", nil, usingDatasets, ""},
+		{"", []string{"--restrict-to=using-datasets"}, usingDatasets, ""},
+		{"using-datasets", []string{"--restrict-to="}, "", ""},
+		{"datasets", nil, "", `ANFRA_RESTRICT_TO must be using-datasets, not "datasets".`},
+		{"", []string{"--restrict-to=datasets"}, "", `--restrict-to must be using-datasets, not "datasets".`},
 	} {
-		t.Setenv(envflag.OnlyGovernedQueries, c.env)
+		t.Setenv(restrictToEnv, c.env)
 		cmd := newServeCmd()
 		if err := cmd.ParseFlags(c.args); err != nil {
 			t.Fatalf("%v: %v", c.args, err)
 		}
-		if got := onlyGovernedQueries(cmd.Flags()); got != c.want {
-			t.Errorf("%s=%q %v: %v, want %v", envflag.OnlyGovernedQueries, c.env, c.args, got, c.want)
+		got, err := restrictTo(cmd.Flags())
+		if msg := errMessage(err); got != c.want || msg != c.refused {
+			t.Errorf("%s=%q %v: %q, %q, want %q, %q", restrictToEnv, c.env, c.args, got, msg, c.want, c.refused)
 		}
+	}
+}
+
+// errMessage is err's message, as the reader sees it, "" for none.
+func errMessage(err error) string {
+	if e, ok := errors.AsType[*apperr.Error](err); ok {
+		return e.Message
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// A restricted server serves the ops its list names, and those exist: the
+// unrestricted one serves them all.
+func TestRestrictedOps(t *testing.T) {
+	all := app.NewRegistry()
+	for _, name := range usingDatasetsOps {
+		if _, ok := all.Lookup(command.OpName(name)); !ok {
+			t.Errorf("usingDatasetsOps lists %s, which isn't an op", name)
+		}
+	}
+	served := map[string]bool{}
+	for _, o := range (restrictedOps{all: all, to: usingDatasets}).Ops() {
+		served[o.Meta().Name] = true
+	}
+	for _, name := range []string{"core.cache.clean", "core.ingest"} {
+		if served[name] {
+			t.Errorf("%s: served restricted", name)
+		}
+		if _, ok := (restrictedOps{all: all, to: usingDatasets}).Lookup(name); ok {
+			t.Errorf("%s: found restricted", name)
+		}
+	}
+	if len(served) != len(usingDatasetsOps) {
+		t.Errorf("served restricted: %v, want %v", served, usingDatasetsOps)
+	}
+	if got := len((restrictedOps{all: all}).Ops()); got != len(all.Ops()) {
+		t.Errorf("served unrestricted: %d ops, want %d", got, len(all.Ops()))
 	}
 }
 

@@ -441,9 +441,9 @@ func invoke(ctx context.Context, c command.Command, args map[string]any) ([]byte
 		return nil, fmt.Errorf("encode args: %w", err)
 	}
 	if srv, ok := findServer(ctx, repo.Resolve(repoDir)); ok {
-		// A server that runs only governed queries would refuse this CLI's user,
-		// who owns the repo, the SQL their own runs allow: so they run here.
-		forward := !cliLocal[c.Name()] && !srv.Config.OnlyGovernedQueries
+		// A restricted server would refuse this CLI's user, who owns the repo,
+		// what their own runs allow, such as SQL: so they run here.
+		forward := !cliLocal[c.Name()] && srv.Config.RestrictTo == ""
 		warnIfOtherVersion(os.Stderr, srv, forward)
 		if forward {
 			return callServe(ctx, srv.URL, c.Name(), input)
