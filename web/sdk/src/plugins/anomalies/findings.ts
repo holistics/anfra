@@ -17,8 +17,6 @@ export interface Findings {
   /** How many buckets got a verdict, and how many didn't. */
   assessed: number;
   notAssessed: number;
-  /** The first bucket on the chart that was judged, when those before it had too little history. */
-  assessedFrom?: string;
   /** The last bucket, when it is still in progress and was left out. */
   inProgress?: string;
   /** Ranges are shown from zero. */

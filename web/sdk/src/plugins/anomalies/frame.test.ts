@@ -477,15 +477,15 @@ describe('query.anomalies', () => {
       expect(anomalies().selected).toBeUndefined();
     });
 
-    it('states the week before each unusual week, and the first week judged', async () => {
+    it('states the week before each unusual week, and leaves the weeks not judged for history to Limitations', async () => {
       const { anomalies } = await ready();
       await anomalies().showDetails();
       await flush();
-      // The first 3 weeks have no range, so the chart is judged from the 4th.
-      expect(panel()?.querySelector('.notes p')?.textContent).toBe('Checked Revenue from 16 Feb 2026 onward. The weeks before it had too little history behind them.');
+      // The weeks with too little history before them go unsaid in the list: Limitations names them.
+      expect(panel()?.querySelector('.notes')).toBeNull();
       await anomalies().showDetails({ at: weekAt(8) });
       await flush();
-      expect(panel()?.querySelector('.finding .sentence')?.textContent).toBe('Revenue increased from 101 to 180 between the week of 23 Feb 2026 and the week of 2 Mar 2026');
+      expect(panel()?.querySelector('.finding .sentence')?.textContent).toBe('Revenue increased from 101 to 180 between the week of 23 Feb 2026 and the week of 2 Mar 2026.');
     });
 
     it('explains a bucket in its Details tab, with the check\'s own numbers', async () => {

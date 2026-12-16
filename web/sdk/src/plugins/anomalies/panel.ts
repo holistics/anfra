@@ -94,20 +94,22 @@ button.metric > svg { transform: rotate(90deg); }
 .notes p { margin: 0; color: var(--anfra-color-muted); }
 .list-head { display: flex; align-items: center; gap: 8px; }
 .list-head h3 { margin: 0; font: var(--anfra-type-label); }
-.rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.bucket { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 10px; border-radius: var(--anfra-radius-lg); background: var(--subtle); }
-.bucket .when { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+/* One line per bucket: its date (and Rebound under it), the gauge, the value. The rows share the
+   columns, so every gauge starts and ends where the others do; they reach 8px past the text edge,
+   so the text lines up with the heading and the hover fill takes that room. */
+.rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; margin: 0 -8px; padding: 0; list-style: none; }
+.bucket { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: 12px; padding: 8px; border-radius: var(--anfra-radius-lg); }
+.bucket .when { display: flex; flex-direction: column; align-items: flex-start; font-weight: 500; white-space: nowrap; }
 .bucket .value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.bucket .swing { text-align: right; white-space: nowrap; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-variant-numeric: tabular-nums; }
 .gauge { position: relative; align-self: center; height: 12px; }
 .gauge .track { position: absolute; left: 0; right: 0; top: 5px; height: 2px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
 /* The expected range in the accent, as the chart's band is. */
 .gauge .range { position: absolute; top: 4px; height: 4px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-accent) 40%, transparent); }
 .gauge .expected { position: absolute; top: 1px; width: 1px; height: 10px; background: var(--anfra-color-fg-weak); }
-.gauge .actual { position: absolute; top: 2px; width: 8px; height: 8px; margin-left: -4px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-fg); }
-.bucket { cursor: pointer; border: 1px solid transparent; }
-.bucket:hover { border-color: var(--anfra-color-border-strong, var(--anfra-color-border)); }
-.bucket:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: 1px; }
+.gauge .actual { position: absolute; top: 2px; width: 8px; height: 8px; margin-left: -4px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-danger); }
+.bucket { cursor: pointer; }
+.bucket:hover { background: var(--anfra-color-hover); }
+.bucket:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: -2px; }
 .back { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--anfra-color-fg-weak); font-weight: 500; }
 .back:hover { color: var(--anfra-color-fg); }
 .week-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -119,11 +121,12 @@ button.metric > svg { transform: rotate(90deg); }
 .pager button:disabled { color: var(--anfra-color-muted); opacity: 1; cursor: default; }
 .pager .count { padding: 0 2px; border-radius: var(--anfra-radius-md); font-weight: 500; }
 .hero { margin: 0; font: var(--anfra-type-title); font-variant-numeric: tabular-nums; }
-.verdict { margin: 2px 0 0; color: var(--anfra-color-fg); }
-.verdict b { font-weight: 500; }
-.value-gauge { position: relative; height: 48px; margin: 4px 6px 0; }
+.verdict { margin: 2px 0 0; color: var(--anfra-color-fg); font-variant-numeric: tabular-nums; }
+.value-gauge { position: relative; height: 48px; margin: 16px 6px 0; }
 .value-gauge .track { position: absolute; left: 0; right: 0; top: 23px; height: 2px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
 .value-gauge .range { position: absolute; top: 20px; height: 8px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-accent) 30%, transparent); }
+/* The range's ends, where the numbers under them point. */
+.value-gauge .end { position: absolute; top: 18px; width: 1px; height: 12px; background: var(--anfra-color-border-strong, var(--anfra-color-border)); }
 .value-gauge .tick { position: absolute; top: 16px; width: 1px; height: 16px; background: var(--anfra-color-fg-weak); }
 .value-gauge .dot { position: absolute; top: 18px; width: 12px; height: 12px; margin-left: -6px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-danger); box-shadow: 0 0 0 2px var(--anfra-color-bg); }
 .value-gauge .edge { position: absolute; top: 34px; transform: translateX(-50%); font: var(--anfra-type-caption); color: var(--anfra-color-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -136,11 +139,11 @@ button.metric > svg { transform: rotate(90deg); }
 .bar-tip caption { padding-bottom: 4px; text-align: left; font-weight: 600; }
 .bar-tip tr.rule th, .bar-tip tr.rule td { padding-top: 4px; border-top: 1px solid var(--anfra-color-border); }
 .behind .prompt { margin: 0; color: var(--anfra-color-muted); }
-.start { display: flex; align-items: center; gap: 12px; }
+.start { display: grid; justify-items: start; gap: 8px; }
 .finding { display: grid; gap: 2px; padding: 2px 0 2px 12px; border-left: 2px solid var(--anfra-color-accent); }
 .finding p { margin: 0; }
-.finding .change { font-weight: 600; font-variant-numeric: tabular-nums; }
-.finding .sentence { color: var(--anfra-color-fg); }
+.finding .change { font-variant-numeric: tabular-nums; }
+.finding .sentence { color: var(--anfra-color-muted); }
 .key-finding { display: grid; gap: 4px; padding-left: 12px; border-left: 2px solid var(--anfra-color-accent); }
 .key-finding p { margin: 0; }
 .key-finding .key { font-weight: 500; }
@@ -211,11 +214,13 @@ function gauge (doc: Document, findings: Findings, bucket: FlaggedBucket, reach:
   h(doc, 'span', { class: 'range', style: `left: ${at(-findings.k, reach)}; right: calc(100% - ${at(findings.k, reach)})` }),
   h(doc, 'span', { class: 'expected', style: `left: ${at(0, reach)}` }),
   h(doc, 'span', { class: 'actual', style: `left: ${at(bucket.z, reach)}` })),
-  () => [`Expected range ${range}, around ${formatValue(bucket.expected)}`]);
+  () => [
+    h(doc, 'div', {}, `${bucket.z > 0 ? '↑' : '↓'} ${swingMultiple(bucket.z)}× usual swing`),
+    h(doc, 'div', {}, `Expected range ${range}, around ${formatValue(bucket.expected)}`),
+  ]);
 }
 
 function row (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: number, open: (at: string) => void): HTMLElement {
-  const arrow = bucket.z > 0 ? '↑' : '↓';
   return h(doc, 'li', {
     class: 'bucket',
     'data-key': `bucket:${bucket.at}`,
@@ -236,9 +241,8 @@ function row (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: n
       periodLabel(bucket.at, findings.grain),
       bucket.rebound && tip(h(doc, 'span', { class: 'rebound-tag', tabindex: 0 }, 'Rebound'),
         () => [`A swing back after the unusual ${grainWord(findings.grain)} before it. The method measures change, so the return looks like a jump too.`])),
-    h(doc, 'div', { class: 'value' }, formatValue(bucket.actual)),
     gauge(doc, findings, bucket, reach),
-    h(doc, 'div', { class: 'swing' }, `${arrow} ${swingMultiple(bucket.z)}× usual swing`));
+    h(doc, 'div', { class: 'value' }, formatValue(bucket.actual)));
 }
 
 /**
@@ -268,9 +272,6 @@ function filtersTip (doc: Document, filters: readonly string[]): Children {
 function notes (doc: Document, findings: Findings): Children {
   const many = grainWord(findings.grain, 2);
   const lines: string[] = [];
-  if (findings.assessedFrom) {
-    lines.push(`Checked ${findings.measureLabel} from ${periodLabel(findings.assessedFrom, findings.grain)} onward. The ${many} before it had too little history behind them.`);
-  }
   if (findings.inProgress) lines.push(`${periodLabel(findings.inProgress, findings.grain)} isn't over yet, so it's left out`);
   if (findings.missing === 1 && findings.firstMissing) {
     lines.push(`${periodLabel(findings.firstMissing, findings.grain)} has no data, so the change across it counts as one step`);
@@ -481,6 +482,8 @@ function valueGauge (doc: Document, findings: Findings, bucket: FlaggedBucket): 
   right - left > 24 && h(doc, 'span', { class: 'mid', style: `left: ${(left + right) / 2}%` }, `Expected ${formatValue(bucket.expected)}`),
   h(doc, 'span', { class: 'track' }),
   h(doc, 'span', { class: 'range', style: `left: ${left}%; width: ${right - left}%` }),
+  h(doc, 'span', { class: 'end', style: `left: ${left}%` }),
+  h(doc, 'span', { class: 'end', style: `left: ${right}%` }),
   h(doc, 'span', { class: 'tick', style: `left: ${along(bucket.expected, from, to)}%` }),
   h(doc, 'span', { class: 'dot', style: `left: ${along(bucket.actual, from, to)}%` }),
   h(doc, 'span', { class: 'edge', style: `left: ${left}%` }, formatValue(lower)),
@@ -639,13 +642,13 @@ function breakdownView (doc: Document, findings: Findings, bucket: FlaggedBucket
   const over = findings.grain ? OVER[findings.grain] : `from the ${one} before`;
   section.append(h(doc, 'div', { class: 'finding' },
     h(doc, 'p', { class: 'change' }, `${rising ? '↑' : '↓'} ${net.previous === 0 ? formatValue(Math.abs(net.delta)) : `${net.percent.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`} ${over}`),
-    h(doc, 'p', { class: 'sentence' }, `${findings.measureLabel} ${rising ? 'increased' : 'dropped'} from ${formatValue(net.previous)} to ${formatValue(net.current)} between ${before} and ${now}`)));
+    h(doc, 'p', { class: 'sentence' }, `${findings.measureLabel} ${rising ? 'increased' : 'dropped'} from ${formatValue(net.previous)} to ${formatValue(net.current)} between ${before} and ${now}.`)));
   if (!breakdown) {
     section.append(h(doc, 'div', { class: 'start' },
+      h(doc, 'p', { class: 'prompt' }, `Break down by fields to see what drove the change from the ${one} before`),
       h(doc, 'button', {
         type: 'button', class: 'a-button', 'data-variant': 'outline', 'data-size': 'sm', 'data-key': 'break-down', onclick: nav.breakDown,
-      }, 'Break down'),
-      h(doc, 'p', { class: 'prompt' }, `See which fields drove the change from the ${one} before`)));
+      }, 'Break down')));
     return section;
   }
   const contributions = contributionsOf(breakdown, net);
@@ -725,7 +728,7 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
           pagerButton(1, `Next unusual ${one}`, '›')))),
     h(doc, 'div', { class: 'finding-card' },
       h(doc, 'p', { class: 'hero' }, formatValue(bucket.actual)),
-      h(doc, 'p', { class: 'verdict' }, `${below ? '↓' : '↑'} `, h(doc, 'b', {}, formatValue(gap)), ` ${below ? 'below' : 'above'} the expected range`),
+      h(doc, 'p', { class: 'verdict' }, `${below ? '↓' : '↑'} ${formatValue(gap)} ${below ? 'below' : 'above'} the expected range`),
       valueGauge(doc, findings, bucket)),
     h(doc, 'div', { class: 'a-tabs bucket-tabs', 'data-size': 'sm', role: 'tablist', 'aria-label': `What to show for this ${one}` },
       BUCKET_TABS.map(([id, label]) => h(doc, 'button', {

@@ -22,7 +22,8 @@ export const EXPLAIN_STYLES = `
 .cd-item { position: relative; display: flex; gap: 8px; align-items: flex-start; width: 100%; padding: 8px 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 /* The line joining the steps' numbers. */
 .cd-item:not(:last-child)::before { content: ''; position: absolute; left: 9px; top: 28px; bottom: -12px; width: 2px; background: var(--anfra-color-border); }
-.num { position: relative; z-index: 1; flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-bg-sunken); color: var(--anfra-color-fg-weak); font: var(--anfra-type-caption); font-weight: 500; }
+/* A step's number on the line's colour, so the two read as one rail. */
+.num { position: relative; z-index: 1; flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-border); color: var(--anfra-color-fg-weak); font: var(--anfra-type-caption); font-weight: 500; }
 .cd-item-t { display: block; color: var(--anfra-color-muted); font: var(--anfra-type-label); }
 .cd-item-v { display: block; color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
 .cd-item:hover .cd-item-t { color: var(--anfra-color-fg); }

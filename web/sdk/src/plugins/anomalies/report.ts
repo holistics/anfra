@@ -85,7 +85,6 @@ export function annotationsFor (detection: Detection, period: string, measure: s
 export function findingsOf (detection: Detection, measure: { name: string, label: string }): Findings {
   const { buckets } = detection;
   const last = buckets[buckets.length - 1];
-  const assessedFrom = buckets.find((bucket) => bucket.verdict !== 'not-assessed');
   const flatValue = detection.unjudged === 'flat' ? buckets.find((bucket) => bucket.actual !== null)?.actual : undefined;
   return {
     measure: measure.name,
@@ -96,7 +95,6 @@ export function findingsOf (detection: Detection, measure: { name: string, label
     k: detection.k,
     assessed: detection.counts.assessed,
     notAssessed: buckets.length - detection.counts.assessed,
-    ...(buckets[0]?.reason === 'history' && assessedFrom ? { assessedFrom: assessedFrom.at } : {}),
     ...(last?.reason === 'in-progress' ? { inProgress: last.at } : {}),
     nonNegative: detection.nonNegative,
     unusual: detection.unusual,
