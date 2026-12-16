@@ -1,0 +1,82 @@
+# Checks and releases the templates in this repo, with anfra. Set up by
+# `anfra template init`.
+name: templates
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      template:
+        description: The template's folder, such as ecommerce-overview
+        required: true
+        type: string
+      bump:
+        description: The part of the version to raise
+        required: true
+        type: choice
+        options: [patch, minor, major]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install anfra
+        run: |
+          curl -fsSL https://anfra.ai/install.sh | bash
+          echo "$HOME/.anfra/bin" >> "$GITHUB_PATH"
+      - name: Check every template
+        run: |
+          git ls-files 'manifest.json' '*/manifest.json' | xargs -r -n1 dirname | xargs -r anfra template check
+
+  versions:
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Each version is its template's latest release
+        run: |
+          status=0
+          for manifest in $(git ls-files 'manifest.json' '*/manifest.json'); do
+            folder=$(dirname "$manifest")
+            prefix=$folder
+            if [ "$folder" = . ]; then prefix=${GITHUB_REPOSITORY#*/}; fi
+            version=$(jq -r .version "$manifest")
+            latest=$(git tag --list --merged HEAD --sort=-v:refname "$prefix@*" | head -n 1)
+            if [ -n "$latest" ] && [ "$latest" != "$prefix@$version" ]; then
+              echo "::error file=$manifest::$manifest has version $version, but the template's latest release is $latest. Set it back: anfra template release sets the version."
+              status=1
+            fi
+          done
+          exit $status
+
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    concurrency: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install anfra
+        run: |
+          curl -fsSL https://anfra.ai/install.sh | bash
+          echo "$HOME/.anfra/bin" >> "$GITHUB_PATH"
+      - name: Release
+        env:
+          TEMPLATE: ${{ inputs.template }}
+          BUMP: ${{ inputs.bump }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          anfra template release "$TEMPLATE" --bump "$BUMP" --yes
