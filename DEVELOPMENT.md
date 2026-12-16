@@ -73,6 +73,8 @@ golangci-lint and sqlc run at the versions `tools/go.mod` pins, as CI's do. The 
 
 Some Go tests run commands against real sidecars (`internal/app/sidecars_test.go`), and the dev warehouse (`docker compose -f docker-compose.dev.yml up -d postgres`). They skip themselves unless `ANFRA_NODE_BIN` and `ANFRA_CANAL_BIN` are both set, and `make test` then says so. `make ci-sidecars` starts the warehouse and runs those tests alone, as CI does, against the pinned sidecars or your own. `make test-sidecars` runs every Go test with them; `make test` runs them too when `.env.local` names both, after checking their versions.
 
+`ANFRA_TEST_LIVE_SAMPLE=1` also runs the test that downloads the e-commerce sample from GitHub and checks `anfra template new --example`'s strict dashboard against it (`TestTemplateNewExamplePassesCheckOnTheLiveSample`). Run it after the sample changes, since the dashboard is a copy that follows the sample by hand.
+
 ### The skills
 
 The anfra skills' source is in `skills/`: the `anfra` plugin, its marketplaces for each agent, and the README that people install from. `pnpm skills:check`, which `make test` runs, checks them: each skill's front matter, the links between them, the session hook's tests, and the facade's build and publish.
