@@ -50,11 +50,11 @@ const STYLES = `
    the popover's edges. Of the 20px, the scrolling body keeps 8px at the sides and 2px at the top and
    bottom, for what reaches past the text's edge: the field table's rows, focus rings. */
 .page, .side { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 12px; }
-.scroll { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 2px 8px; }
+.part-body { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 2px 8px; }
 .page { flex: 0 1 420px; width: 420px; }
 .page.bucket-page { flex-basis: 640px; width: 640px; }
 .side { flex: 0 1 420px; width: 420px; border-right: 1px solid var(--anfra-color-border); }
-.scroll > * { flex: none; }
+.part-body > * { flex: none; }
 .label-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .back-row { display: flex; align-items: center; gap: 8px; }
 /* At the list's foot: its last rows, or the bottom of the popover when the list is short. */
@@ -1001,7 +1001,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
   };
 
   /** A part's scrolling body, inside its fixed padding; `key` keeps its place across redraws while it is the same part. */
-  const scroll = (key: 'list' | 'bucket' | 'side', children: Children) => h(doc, 'div', { class: 'scroll', 'data-scroll': key }, children);
+  const scroll = (key: 'list' | 'bucket' | 'side', children: Children) => h(doc, 'div', { class: 'part-body', 'data-scroll': key }, children);
 
   const draw = (): Children => {
     const findings = input.findings();

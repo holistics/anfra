@@ -11,7 +11,8 @@ export const QUERY_STYLES = `
 .qd { display: grid; gap: 12px; }
 .qd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .qd-code { height: 240px; overflow: auto; border: 1px solid var(--anfra-color-border); border-radius: var(--anfra-radius-lg); background: var(--anfra-color-bg-sunken); }
-.qd-code pre { margin: 0; padding: 12px; font: var(--anfra-type-mono-label); line-height: 18px; white-space: pre; }
+/* The box is the one scroller: the shared code block's own height and scrolling are off in it. */
+.qd-code pre { max-height: none; margin: 0; overflow: visible; padding: 12px; background: none; font: var(--anfra-type-mono-label); line-height: 18px; white-space: pre; }
 .qd-code .empty { margin: 0; padding: 12px; color: var(--anfra-color-muted); }
 .qd-rows { max-height: 160px; margin-top: 4px; overflow: auto; contain: paint; border: 1px solid var(--anfra-color-border); border-radius: var(--anfra-radius-lg); }
 .qd-rows table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
