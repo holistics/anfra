@@ -248,12 +248,13 @@ func (d *dataAppDatasets) checkLineage(targets []anfranode.LineageTarget) error 
 }
 
 // trim is res with only d's datasets, their models, and the problems in the
-// files that define them.
+// files that define them. It has no digests, which cover the whole repo.
 func (d *dataAppDatasets) trim(res anfranode.ShowResult) anfranode.ShowResult {
 	if r := res.Object.Repo; r != nil {
 		cut := *r
 		cut.Datasets = slices.DeleteFunc(slices.Clone(r.Datasets), func(ds anfranode.ShowDataset) bool { return !d.has(ds.Fqn) })
 		cut.Models = slices.DeleteFunc(slices.Clone(r.Models), func(m anfranode.ShowIndexEntry) bool { return !d.models[m.Fqn] })
+		cut.Digests = nil
 		res.Object.Repo = &cut
 	}
 	res.Diagnostics = slices.DeleteFunc(slices.Clone(res.Diagnostics), func(e anfranode.CompileError) bool { return !d.files[e.FilePath] })

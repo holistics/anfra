@@ -27,6 +27,8 @@ func TestRefused(t *testing.T) {
 			&apperr.Violation{Field: "type", Code: "invalid", Message: "Showing a aml.model isn't supported yet; only aml.dataset."}},
 		{"a detail not known", refusal("detail", `detail is "full" or "index", not "outline".`),
 			&apperr.Violation{Field: "detail", Code: "invalid", Message: `detail is "full" or "index", not "outline".`}},
+		{"digests of one dataset", refusal("digests", "digests are only for the whole repo."),
+			&apperr.Violation{Field: "digests", Code: "invalid", Message: "digests are only for the whole repo."}},
 		{"another path", refusal("dataSources", "bad"), nil},
 		{"invalid params with no path", &anfranode.RPCError{Code: anfranode.RPCInvalidParams, Message: "bad"}, nil},
 		{"not an RPC error", errors.New("boom"), nil},
@@ -54,6 +56,10 @@ func TestShowObjectJSON(t *testing.T) {
 		`{"kind":"repo","datasets":[{"kind":"dataset","fqn":"sales","name":"sales","location":{"file":"datasets/sales.dataset.aml"}}],` +
 			`"models":[{"kind":"model","fqn":"orders","name":"orders","location":{"file":"models/orders.model.aml"}}]}`,
 		`{"kind":"dataset","fqn":"sales","name":"sales","location":{"file":"datasets/sales.dataset.aml"}}`,
+		// With digests: a resource with what it reads data from, and a file.
+		`{"kind":"repo","datasets":[],"digests":{"version":"1-9.12.2","resources":[` +
+			`{"kind":"dataset","id":"sales","path":"datasets/sales.dataset.aml","contents":{"rest":"a1"},"runtimeDeps":[{"kind":"data_source","id":"demo","usage":"c1"}]}],` +
+			`"files":[{"path":"lib/regions.aml","rest":"e1"}]}}`,
 	} {
 		var o anfranode.ShowObject
 		if err := jsonkit.Unmarshal([]byte(raw), &o); err != nil {

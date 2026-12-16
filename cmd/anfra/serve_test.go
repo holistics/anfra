@@ -531,7 +531,7 @@ func TestDataAppDatasetsTrim(t *testing.T) {
 		t.Errorf("apps %d, summary %q", d.apps, d.summary())
 	}
 	got := d.trim(anfranode.ShowResult{
-		Object: anfranode.ShowObject{Repo: &anfranode.ShowRepo{Datasets: full.Datasets, Models: index.Models}},
+		Object: anfranode.ShowObject{Repo: &anfranode.ShowRepo{Datasets: full.Datasets, Models: index.Models, Digests: &anfranode.ShowDigests{Version: "1"}}},
 		Diagnostics: []anfranode.CompileError{
 			{FilePath: "models/orders.model.aml", Message: "kept"},
 			{FilePath: "models/ledger.model.aml", Message: "dropped"},
@@ -540,6 +540,9 @@ func TestDataAppDatasetsTrim(t *testing.T) {
 	})
 	if r := got.Object.Repo; len(r.Datasets) != 1 || r.Datasets[0].Fqn != "sales" || len(r.Models) != 1 || r.Models[0].Fqn != "orders" {
 		t.Errorf("trimmed repo: %+v", r)
+	}
+	if got.Object.Repo.Digests != nil {
+		t.Errorf("trimmed digests: %+v, want none", got.Object.Repo.Digests)
 	}
 	if len(got.Diagnostics) != 1 || got.Diagnostics[0].Message != "kept" {
 		t.Errorf("trimmed diagnostics: %+v", got.Diagnostics)

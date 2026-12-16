@@ -1816,6 +1816,27 @@ components:
         - fqn
         - name
       type: object
+    ShowDigests:
+      additionalProperties: false
+      properties:
+        files:
+          description: each AML file that says anything besides its resources, such as a model or a constant, sorted by path
+          items:
+            $ref: "#/components/schemas/ShowFileDigest"
+          type: array
+        resources:
+          description: each resource's digests, sorted by id. For now, only datasets have their own.
+          items:
+            $ref: "#/components/schemas/ShowResourceDigests"
+          type: array
+        version:
+          description: how the digests were computed. Digests of different versions can't be compared.
+          type: string
+      required:
+        - version
+        - resources
+        - files
+      type: object
     ShowField:
       additionalProperties: false
       properties:
@@ -1859,6 +1880,19 @@ components:
         - type
         - hidden
       type: object
+    ShowFileDigest:
+      additionalProperties: false
+      properties:
+        path:
+          description: the file, relative to the repo's root
+          type: string
+        rest:
+          description: the digest of everything in the file outside its resources
+          type: string
+      required:
+        - path
+        - rest
+      type: object
     ShowIndexEntry:
       additionalProperties: false
       properties:
@@ -1892,6 +1926,9 @@ components:
             - full
             - index
           type: string
+        digests:
+          description: also give digests of what each dataset and file says, to tell what changed between two revisions of the repo. Only for the whole repo at the index detail.
+          type: boolean
         fqn:
           description: the fqn of the dataset to show, the whole repo by default
           type: string
@@ -1994,6 +2031,9 @@ components:
           items:
             $ref: "#/components/schemas/ShowDataset"
           type: array
+        digests:
+          $ref: "#/components/schemas/ShowDigests"
+          description: what tells two revisions of the repo apart. Present only when asked for, and a server that limits what its callers see leaves it out.
         kind:
           enum:
             - repo
@@ -2006,6 +2046,38 @@ components:
       required:
         - kind
         - datasets
+      type: object
+    ShowResourceDigests:
+      additionalProperties: false
+      properties:
+        compiled:
+          description: a digest of what it compiles to, with its models, constants, and functions filled in. It changes whenever the SQL of some query on it could, even when its parts don't. It leaves out labels, descriptions, and formats, and what no query uses, such as permission rules. Absent when what it compiles to can't be compared, which a client must take as a change.
+          type: string
+        id:
+          description: "its id within its kind: a dataset's fully qualified name"
+          type: string
+        kind:
+          description: what it is. For now, always dataset, but a client must accept a kind it does not know.
+          type: string
+        parts:
+          additionalProperties:
+            type: string
+          description: "a digest of each of its parts, by name. A dataset's are its own properties, as AML names them: label, description, ai_context, models, relationships, metric (all of its metrics), dimension (all of its dimensions, without their SQL), and data_source_name. Besides those, sql is the SQL written in its dimensions, and rest is everything no other part covers. A part it has nothing of is absent. A client must accept a part it does not know."
+          type: object
+        path:
+          description: the file that defines it, relative to the repo's root
+          type: string
+        uses:
+          description: what it refers to directly, by what each name resolves to. For now, only a dataset's data source. It can change while the parts don't, such as when a constant it names changes.
+          items:
+            $ref: "#/components/schemas/ShowUse"
+          type: array
+      required:
+        - kind
+        - id
+        - path
+        - parts
+        - uses
       type: object
     ShowResult:
       additionalProperties: false
@@ -2043,6 +2115,19 @@ components:
           type: string
       required:
         - name
+      type: object
+    ShowUse:
+      additionalProperties: false
+      properties:
+        id:
+          description: "its id within its kind: a data source's name, whether or not it's configured"
+          type: string
+        kind:
+          description: what it is, such as data_source
+          type: string
+      required:
+        - kind
+        - id
       type: object
     SidecarHealth:
       additionalProperties: false

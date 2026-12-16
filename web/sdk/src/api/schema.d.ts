@@ -1253,6 +1253,14 @@ export interface components {
             /** @description its @tags, in the order the AML writes them. Absent when it has none. */
             tags?: components["schemas"]["ShowTag"][];
         };
+        ShowDigests: {
+            /** @description each AML file that says anything besides its resources, such as a model or a constant, sorted by path */
+            files: components["schemas"]["ShowFileDigest"][];
+            /** @description each resource's digests, sorted by id. For now, only datasets have their own. */
+            resources: components["schemas"]["ShowResourceDigests"][];
+            /** @description how the digests were computed. Digests of different versions can't be compared. */
+            version: string;
+        };
         ShowField: {
             /** @description a measure's aggregation, such as sum or count distinct; custom for a custom one */
             aggregation?: string;
@@ -1274,6 +1282,12 @@ export interface components {
             /** @description the field's semantic type, such as number, text, date, datetime, or truefalse */
             type: string;
         };
+        ShowFileDigest: {
+            /** @description the file, relative to the repo's root */
+            path: string;
+            /** @description the digest of everything in the file outside its resources */
+            rest: string;
+        };
         ShowIndexEntry: {
             /** @description its fully qualified name */
             fqn: string;
@@ -1291,6 +1305,8 @@ export interface components {
              * @enum {string}
              */
             detail?: "full" | "index";
+            /** @description also give digests of what each dataset and file says, to tell what changed between two revisions of the repo. Only for the whole repo at the index detail. */
+            digests?: boolean;
             /** @description the fqn of the dataset to show, the whole repo by default */
             fqn?: string;
             /**
@@ -1346,6 +1362,8 @@ export interface components {
         ShowRepo: {
             /** @description the repo's datasets, each in full, or in outline (without its models and metrics) when the dataset can't be shown in full. A diagnostic then says why. At the index detail, each has only its kind, fqn, name and location. */
             datasets: components["schemas"]["ShowDataset"][];
+            /** @description what tells two revisions of the repo apart. Present only when asked for, and a server that limits what its callers see leaves it out. */
+            digests?: components["schemas"]["ShowDigests"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -1353,6 +1371,22 @@ export interface components {
             kind: "repo";
             /** @description the repo's models, each with its fqn, name and location, sorted by fqn. Only at the index detail. */
             models?: components["schemas"]["ShowIndexEntry"][];
+        };
+        ShowResourceDigests: {
+            /** @description a digest of what it compiles to, with its models, constants, and functions filled in. It changes whenever the SQL of some query on it could, even when its parts don't. It leaves out labels, descriptions, and formats, and what no query uses, such as permission rules. Absent when what it compiles to can't be compared, which a client must take as a change. */
+            compiled?: string;
+            /** @description its id within its kind: a dataset's fully qualified name */
+            id: string;
+            /** @description what it is. For now, always dataset, but a client must accept a kind it does not know. */
+            kind: string;
+            /** @description a digest of each of its parts, by name. A dataset's are its own properties, as AML names them: label, description, ai_context, models, relationships, metric (all of its metrics), dimension (all of its dimensions, without their SQL), and data_source_name. Besides those, sql is the SQL written in its dimensions, and rest is everything no other part covers. A part it has nothing of is absent. A client must accept a part it does not know. */
+            parts: {
+                [key: string]: string;
+            };
+            /** @description the file that defines it, relative to the repo's root */
+            path: string;
+            /** @description what it refers to directly, by what each name resolves to. For now, only a dataset's data source. It can change while the parts don't, such as when a constant it names changes. */
+            uses: components["schemas"]["ShowUse"][];
         };
         ShowResult: {
             /** @description the problems in the repo that affect what is shown, such as files that don't compile, a dataset's data source that isn't configured, or a dataset that can't be shown in full. Empty when what is shown is complete. */
@@ -1367,6 +1401,12 @@ export interface components {
             description?: string;
             /** @description the tag's name, as the AML writes it */
             name: string;
+        };
+        ShowUse: {
+            /** @description its id within its kind: a data source's name, whether or not it's configured */
+            id: string;
+            /** @description what it is, such as data_source */
+            kind: string;
         };
         SidecarHealth: {
             "canal-query": string;

@@ -400,6 +400,9 @@ type (
 	ShowResult = anfranode.ShowResult
 	// ShowDataset is a dataset in ShowResult: what AppDeclarationReader reads a definition against.
 	ShowDataset = anfranode.ShowDataset
+	// ShowDigests is what tells two revisions of a repo apart, in ShowResult. A host that shows a
+	// caller only part of the repo must leave it out.
+	ShowDigests = anfranode.ShowDigests
 	// ShowPermissions is what a caller may do with a ShowDataset, when a host shows it cut down.
 	ShowPermissions = anfranode.ShowPermissions
 )
