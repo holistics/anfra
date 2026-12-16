@@ -8,13 +8,37 @@ A repo's config is its `.anfra/` folder, committed with it (`anfra init` creates
 
 | File | What it is |
 |---|---|
-| `data_sources.yml` | The data sources the repo's models query, by name: a `type`, a `connection` passed to the database driver unchanged, and optional `settings` for the query engine (timeouts such as `statement_timeout_ms`, `require_ssl` and the like; see [sidecars](../designs/sidecars.md#what-canal-query-is-given)). It holds credentials, so it is git-ignored; `anfra init` also creates `data_sources.yml.example`, the same without them, to commit. Any value can instead be a reference to an environment variable, such as `password: ${PG_PASSWORD}`, read from anfra's environment or from `.env` at the repo's root ([design](../designs/data-sources-env.md)). Each type's connection keys, and how to write references, are in the anfra skills' [data source reference](https://github.com/holistics/anfra-skills/blob/main/plugins/anfra/skills/setup-repo/references/data-sources.md). |
+| `data_sources.yml` | The data sources the repo's models query, by name: a `type`, a `connection` passed to the database driver unchanged, and optional `settings` for the query engine (timeouts such as `statement_timeout_ms`, `require_ssl` and the like; see [sidecars](../designs/sidecars.md#what-canal-query-is-given)), and for [its connection pool](#a-data-sources-connection-pool). It holds credentials, so it is git-ignored; `anfra init` also creates `data_sources.yml.example`, the same without them, to commit. Any value can instead be a reference to an environment variable, such as `password: ${PG_PASSWORD}`, read from anfra's environment or from `.env` at the repo's root ([design](../designs/data-sources-env.md)). Each type's connection keys, and how to write references, are in the anfra skills' [data source reference](https://github.com/holistics/anfra-skills/blob/main/plugins/anfra/skills/setup-repo/references/data-sources.md). |
 | `../.env` | Not in `.anfra/`, but at the repo's root: values for the references in `data_sources.yml`, one `NAME=value` per line. A variable set in anfra's environment wins. Read on every command, and only for those references. `anfra init` adds it to `.gitignore`. |
 | `context_sources.yml` | What `anfra ingest` reads into the local catalog that `anfra search` searches and `anfra lineage` traces through; by default, the repo's own semantic layer. |
 | `config.yml` | The repo's settings, written by hand and committed ([below](#configyml)). `anfra init` creates it with every setting at its default. `anfra publish` publishes it with the repo. |
 | `config.local.yml` | Your own settings on this machine, laid over `config.yml` ([below](#configlocalyml)). Never committed or published: `anfra init` adds it to `.gitignore`. |
 
 anfra reads them on every command, so an edit needs no restart, except `config.yml`'s `query` settings, which `anfra serve` reads when it starts.
+
+### A data source's connection pool
+
+`anfra serve` keeps warehouse connections open between queries, because opening one can take longer than the query. If idle connections use up the warehouse's connection limit, close them sooner in the data source's `settings`:
+
+```yaml
+data_sources:
+  warehouse:
+    type: postgresql
+    connection:
+      # ...
+    settings:
+      pool_idle_timeout_s: 600       # 10 minutes
+      pool_eviction_interval_s: 120  # 2 minutes
+```
+
+| Setting | Effect |
+|---|---|
+| `pool_idle_timeout_s` | How long a connection may stay unused before it's closed. Default: `3600` (1 hour). |
+| `pool_eviction_interval_s` | How often to look for connections past that timeout, so a connection may stay open for up to this much longer. Each time, the idle connections that are kept are also tested. Default: `900` (15 minutes). |
+
+Each is a whole number of seconds, at least `1`. Restart `anfra serve` after changing them, because a pool keeps the durations it was created with. If you run canal-query yourself (`ANFRA_CANAL_QUERY_URL`), restart that instead.
+
+To change the defaults for every data source, set `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT` and `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` ([below](#anfra-serve)).
 
 ### `config.yml`
 
@@ -252,6 +276,7 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 |---|---|
 | `ANFRA_SITE_URL` | The URL callers reach the server at, when it is not the one their requests name: behind a proxy that terminates TLS or serves it under a path, say `https://data.example.com/anfra`. Links the server makes (an export's) start with it. Default: unset, and a link starts with the scheme and host the caller used. |
 | `TMPDIR` | Where exports' files go until their links expire (`anfra-exports-<uid>/` in it). Default: the system's temp directory, `/tmp` on Linux. Where `/tmp` is held in memory (`tmpfs`), point it at a disk for large exports. |
+| `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT`, `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` | `pool_idle_timeout_s` and `pool_eviction_interval_s` for every data source that doesn't set its own ([above](#a-data-sources-connection-pool)), but written as durations in whole seconds, such as `90s`, `10m` or `1h`. Defaults: `1h` and `15m`. |
 
 ### Logs
 

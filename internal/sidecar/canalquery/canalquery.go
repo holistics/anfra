@@ -42,7 +42,7 @@ func (c *Sidecar) Start(ctx context.Context) error {
 	// Before binary resolution: a build with no embedded sidecar must still be
 	// able to use a remote one.
 	if c.cfg.CanalQueryURL != "" {
-		c.client = NewClient(c.cfg.CanalQueryURL, c.cfg.EnablePooling)
+		c.client = NewClient(c.cfg.CanalQueryURL, c.cfg.EnablePooling).WithPoolEviction(c.cfg.PoolEviction)
 		if err := c.client.WaitReady(ctx); err != nil {
 			return err
 		}
@@ -86,7 +86,7 @@ func (c *Sidecar) Start(ctx context.Context) error {
 		return err
 	}
 	c.proc = proc
-	c.client = NewClientUnix(c.socketPath, c.cfg.EnablePooling)
+	c.client = NewClientUnix(c.socketPath, c.cfg.EnablePooling).WithPoolEviction(c.cfg.PoolEviction)
 
 	if err := c.client.WaitReady(ctx); err != nil {
 		c.Close(ctx)

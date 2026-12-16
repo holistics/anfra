@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/holistics/anfra/engine"
 )
@@ -73,6 +75,16 @@ func TestConnectWithoutOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = closer.Close()
+}
+
+// A duration canal-query can't be given is refused before anything is dialed.
+func TestWithPoolEvictionRefusesBadDurations(t *testing.T) {
+	for _, bad := range []engine.PoolEviction{{IdleTimeout: -time.Minute}, {Interval: 500 * time.Millisecond}} {
+		_, _, err := engine.Connect(context.Background(), "http://127.0.0.1:1", "http://127.0.0.1:1", engine.WithPoolEviction(bad))
+		if err == nil || !strings.Contains(err.Error(), "PoolEviction.") {
+			t.Errorf("%+v: error %v, want the field refused", bad, err)
+		}
+	}
 }
 
 type roundTripper func(*http.Request) (*http.Response, error)

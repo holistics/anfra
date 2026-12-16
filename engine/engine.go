@@ -467,6 +467,10 @@ func Connect(ctx context.Context, nodeURL, canalQueryURL string, opts ...Connect
 		o(&opt)
 	}
 	cfg.WrapTransport = opt.wrap
+	if err := opt.poolEviction.Check(); err != nil {
+		return Clients{}, nil, fmt.Errorf("engine.Connect: %w", err)
+	}
+	cfg.PoolEviction = opt.poolEviction
 
 	node := anfranode.New(cfg)
 	if err := node.Start(ctx); err != nil {
@@ -491,7 +495,23 @@ func Connect(ctx context.Context, nodeURL, canalQueryURL string, opts ...Connect
 type ConnectOption func(*connectConfig)
 
 type connectConfig struct {
-	wrap func(sidecar string, rt http.RoundTripper) http.RoundTripper
+	wrap         func(sidecar string, rt http.RoundTripper) http.RoundTripper
+	poolEviction PoolEviction
+}
+
+// PoolEviction is when canal-query closes the idle warehouse connections in
+// its pools: those unused for IdleTimeout (default 1 hour), which it looks for
+// every Interval (default 15 minutes). Both are whole seconds. WithPoolEviction
+// sets it for every data source, and a data source's Settings for one
+// (pool_idle_timeout_s and pool_eviction_interval_s).
+type PoolEviction = sidecar.PoolEviction
+
+// WithPoolEviction sets when canal-query closes idle warehouse connections, for
+// data sources that don't set it. A duration left at zero keeps its default. canal-query applies it to the pools
+// it creates from then on: one it already has keeps the durations it was
+// created with until canal-query restarts.
+func WithPoolEviction(eviction PoolEviction) ConnectOption {
+	return func(c *connectConfig) { c.poolEviction = eviction }
 }
 
 // WithTransport wraps each sidecar client's HTTP transport, e.g. with
