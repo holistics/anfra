@@ -60,6 +60,7 @@
          that isn't the message. */
       --chart-text: #6b6570;
       --chart-grid: #ebe8e4;
+      --chart-card: #ffffff;                         /* --card as hex, for segment gaps */
       --chart-cat-1: #8a51d4; --chart-cat-2: #3ea0a3; --chart-cat-3: #dd555b; --chart-cat-4: #bf890e; --chart-cat-5: #5294f6;
       --chart-cat-6: #214487; --chart-cat-7: #02906d; --chart-cat-8: #de6ea3; --chart-cat-9: #7c4a72; --chart-cat-10: #807702;
       --chart-context: #8f8994;                      /* 3.4:1 on white: a mark still meets 3:1 */
@@ -94,6 +95,7 @@
       --shadow-e2: 0 0 0 1px oklch(1 0 0 / 0.14);
       --chart-text: #a8a2ae;
       --chart-grid: #2f2b34;
+      --chart-card: #1b1820;
       --chart-cat-1: #a274f0; --chart-cat-2: #40c1c7; --chart-cat-3: #e26b6a; --chart-cat-4: #d7a94f; --chart-cat-5: #7e9fed;
       --chart-cat-6: #c1d2ef; --chart-cat-7: #1ea47e; --chart-cat-8: #fe8dc1; --chart-cat-9: #9672a1; --chart-cat-10: #9b980b;
       --chart-context: #7a7480;
@@ -338,6 +340,7 @@
       const css = getComputedStyle(document.documentElement);
       const get = (name) => css.getPropertyValue(name).trim();
       return {
+        card: get('--chart-card'),
         text: get('--chart-text'),
         grid: get('--chart-grid'),
         context: get('--chart-context'),

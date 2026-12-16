@@ -83,8 +83,8 @@ What does the block answer?
 - Up to 5 series can rely on color. From the 6th, name each series on the chart (an end label, a
   data label, a marker), and past 10 group the rest as "Other" in `chartTheme().context`.
 - Touching segments (a stacked bar, a pie) get a 1px gap in the card color:
-  `itemStyle: { borderColor: <the --card color>, borderWidth: 1 }`, so two neighbor colors never
-  meet without an edge.
+  `itemStyle: { borderColor: chartTheme().card, borderWidth: 1 }`, so two neighbor colors never
+  meet without an edge. Use the hex `card`, never `--card`: ECharts can't parse its `oklch`.
 - A selection dims the other marks rather than recoloring them. Red and green never mean good and
   bad in a chart, and status colors never color a series.
 - A period still filling is labeled "to date" (the example's `isPartial()`), or the trend ends at
