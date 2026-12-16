@@ -123,10 +123,7 @@ func buildIndex(ctx context.Context, repo, id, tarballs string) (templates.Index
 			res.Unreleased = append(res.Unreleased, dir)
 			continue
 		}
-		tid := id
-		if dir != "." {
-			tid = id + "/" + dir
-		}
+		tid := templateIDOf(id, dir)
 		latest := releases[len(releases)-1]
 		var entry templates.IndexEntry
 		t, err := releasedTemplate(repo, dir, latest.Commit)
@@ -151,25 +148,14 @@ func buildIndex(ctx context.Context, repo, id, tarballs string) (templates.Index
 // oldest first, each a release asset on GitHub of the repo id. Each tarball
 // is written into tarballs, unless it is "".
 func templateReleases(repo, dir, id string, tags []string, tarballs string) ([]templates.Release, error) {
-	prefix := dir + "@"
-	if dir == "." {
-		prefix = path.Base(id) + "@"
-	}
+	prefix := releaseTagPrefix(dir, id)
 	var releases []templates.Release
 	for _, tag := range tags {
 		version, ok := strings.CutPrefix(tag, prefix)
 		if !ok || !semver.IsValid("v"+version) {
 			continue
 		}
-		asset, err := releaseAsset(tag)
-		if err != nil {
-			return nil, err
-		}
-		commit, err := git(repo, "rev-list", "-n", "1", tag)
-		if err != nil {
-			return nil, err
-		}
-		tarball, err := archive(repo, dir, path.Base(id)+"-"+version, commit)
+		release, asset, tarball, err := buildRelease(repo, dir, id, tag)
 		if err != nil {
 			return nil, err
 		}
@@ -181,14 +167,43 @@ func templateReleases(repo, dir, id string, tags []string, tarballs string) ([]t
 				return nil, err
 			}
 		}
-		sum := sha256.Sum256(tarball)
-		releases = append(releases, templates.Release{
-			Version: version, Commit: commit, SHA256: hex.EncodeToString(sum[:]),
-			Tarball: "https://github.com/" + id + "/releases/download/" + url.PathEscape(tag) + "/" + asset,
-		})
+		releases = append(releases, release)
 	}
 	slices.SortFunc(releases, func(a, b templates.Release) int { return semver.Compare("v"+a.Version, "v"+b.Version) })
 	return releases, nil
+}
+
+// releaseTagPrefix is what the tags that release the template in dir of the
+// repo id start with: its folder, or the repo's name for a template at the
+// root, and @.
+func releaseTagPrefix(dir, id string) string {
+	if dir == "." {
+		return path.Base(id) + "@"
+	}
+	return dir + "@"
+}
+
+// buildRelease is the release tag makes of the template in dir, with its
+// tarball and the tarball's name as a GitHub Release asset.
+func buildRelease(repo, dir, id, tag string) (templates.Release, string, []byte, error) {
+	version := strings.TrimPrefix(tag, releaseTagPrefix(dir, id))
+	asset, err := releaseAsset(tag)
+	if err != nil {
+		return templates.Release{}, "", nil, err
+	}
+	commit, err := git(repo, "rev-list", "-n", "1", tag)
+	if err != nil {
+		return templates.Release{}, "", nil, err
+	}
+	tarball, err := archive(repo, dir, path.Base(id)+"-"+version, commit)
+	if err != nil {
+		return templates.Release{}, "", nil, err
+	}
+	sum := sha256.Sum256(tarball)
+	return templates.Release{
+		Version: version, Commit: commit, SHA256: hex.EncodeToString(sum[:]),
+		Tarball: "https://github.com/" + id + "/releases/download/" + url.PathEscape(tag) + "/" + asset,
+	}, asset, tarball, nil
 }
 
 // assetName is what GitHub keeps of a release asset's name as it is:

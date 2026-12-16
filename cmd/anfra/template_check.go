@@ -56,44 +56,54 @@ func newTemplateCheckCmd() *cobra.Command {
 			"running each app as anfra serve does, against the template's modeling, in a sandbox.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			res := templateCheckResult{Templates: []string{}}
-			var failed []string
-			var findings []templates.Finding
-			for _, arg := range args {
-				repo, dir, err := templatesRepoOf(arg)
-				if err != nil {
-					return err
-				}
-				t, err := templates.ReadTemplate(os.DirFS(repo), dir)
-				if err != nil {
-					return templateFailed(err)
-				}
-				var found []templates.Finding
-				err = withTemplateChecker(cmd.Context(), filepath.Join(repo, filepath.FromSlash(dir)), t, func(ctx context.Context, c templates.Checker) error {
-					var err error
-					found, err = c.Check(ctx, os.DirFS(repo), dir)
-					return err
-				})
-				if err != nil {
-					return templateFailed(err)
-				}
-				res.Templates = append(res.Templates, dir)
-				for _, f := range found {
-					f.File = filepath.ToSlash(filepath.Join(dir, f.File))
-					findings = append(findings, f)
-					failed = append(failed, f.String())
-				}
+			res, err := checkTemplates(cmd.Context(), args)
+			if err != nil {
+				return err
 			}
-			if len(findings) > 0 {
-				return commandFailedWith(fmt.Sprintf("The templates can't be published: %s.", count(len(findings), "problem")+"\n  - "+strings.Join(failed, "\n  - ")), map[string]any{"problems": findings})
-			}
-			res.Message = fmt.Sprintf("Checked %s: no problem found.", count(len(res.Templates), "template"))
 			return writeResult(cmd, res)
 		},
 	}
 	markPrettyOutput(cmd)
 	resultIs[templateCheckResult](cmd)
 	return cmd
+}
+
+// checkTemplates checks the template folders dirs, and fails listing every
+// problem it finds.
+func checkTemplates(ctx context.Context, dirs []string) (templateCheckResult, error) {
+	res := templateCheckResult{Templates: []string{}}
+	var failed []string
+	var findings []templates.Finding
+	for _, arg := range dirs {
+		repo, dir, err := templatesRepoOf(arg)
+		if err != nil {
+			return res, err
+		}
+		t, err := templates.ReadTemplate(os.DirFS(repo), dir)
+		if err != nil {
+			return res, templateFailed(err)
+		}
+		var found []templates.Finding
+		err = withTemplateChecker(ctx, filepath.Join(repo, filepath.FromSlash(dir)), t, func(ctx context.Context, c templates.Checker) error {
+			var err error
+			found, err = c.Check(ctx, os.DirFS(repo), dir)
+			return err
+		})
+		if err != nil {
+			return res, templateFailed(err)
+		}
+		res.Templates = append(res.Templates, dir)
+		for _, f := range found {
+			f.File = filepath.ToSlash(filepath.Join(dir, f.File))
+			findings = append(findings, f)
+			failed = append(failed, f.String())
+		}
+	}
+	if len(findings) > 0 {
+		return res, commandFailedWith(fmt.Sprintf("The templates can't be published: %s.", count(len(findings), "problem")+"\n  - "+strings.Join(failed, "\n  - ")), map[string]any{"problems": findings})
+	}
+	res.Message = fmt.Sprintf("Checked %s: no problem found.", count(len(res.Templates), "template"))
+	return res, nil
 }
 
 // templatesRepoOf is the templates repo that holds the template folder arg,

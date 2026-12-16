@@ -1,0 +1,451 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/mod/semver"
+
+	"github.com/holistics/anfra/internal/clierr"
+	"github.com/holistics/anfra/internal/publish"
+	"github.com/holistics/anfra/shared/jsonkit"
+	"github.com/holistics/anfra/shared/templates"
+)
+
+// templateReleaseResult is template release's result.
+type templateReleaseResult struct {
+	Message  string `json:"message"`
+	Template string `json:"template" doc:"the template released, by folder"`
+	Version  string `json:"version" doc:"the version released"`
+	Tag      string `json:"tag" doc:"the release's git tag, <folder>@<version>"`
+	Release  string `json:"release" doc:"the GitHub Release's page"`
+	Tarball  string `json:"tarball" doc:"the release's tarball, a GitHub Release asset, as index.json lists it"`
+}
+
+// templateGitHubAPIURL is GitHub's REST API, which release creates GitHub
+// Releases through. Tests serve their own.
+var templateGitHubAPIURL = "https://api.github.com"
+
+func newTemplateReleaseCmd() *cobra.Command {
+	var bump, id string
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "release <folder> [<version>]",
+		Short: "Release a template: tag it, upload it to a GitHub Release, and index it",
+		Example: "  anfra template release ecommerce-overview --bump minor\n" +
+			"  anfra template release ecommerce-overview 2.0.0 --yes",
+		Long: "Release the template in <folder> as <version>, or as its latest release with --bump's part of the\n" +
+			"version raised (from 0.0.0 for a first release). Without either, release asks which part to raise.\n\n" +
+			"release runs from the templates repo's default branch, with no uncommitted change, and level with its\n" +
+			"origin remote. It prints what it will do and asks to go ahead (--yes skips the question), then:\n\n" +
+			"  1. checks the template, as `anfra template check` does\n" +
+			"  2. sets the version in its manifest.json, commits it, and tags the commit <folder>@<version>\n" +
+			"  3. pushes the commit and the tag to origin\n" +
+			"  4. creates the tag's GitHub Release, and uploads the template's tarball to it\n" +
+			"  5. builds index.json, as `anfra template index` does, commits it, and pushes it\n\n" +
+			"If a step fails, release stops and says which steps are done and which are left. The tarball is\n" +
+			"uploaded before index.json lists it, so `anfra template add` never reads a link that isn't there.\n\n" +
+			"release creates the GitHub Release with the token in GITHUB_TOKEN, or, without it, the one\n" +
+			"`gh auth token` prints. The templates workflow that `anfra template init` sets up runs release from\n" +
+			"a button in GitHub Actions.",
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			version := ""
+			if len(args) == 2 {
+				version = args[1]
+			}
+			res, err := releaseTemplate(cmd, args[0], version, bump, id, yes)
+			if err != nil {
+				return err
+			}
+			return writeResult(cmd, res)
+		},
+	}
+	cmd.Flags().StringVar(&bump, "bump", "", "the part of the latest release's version to raise: patch, minor, or major")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "release without asking to go ahead")
+	cmd.Flags().StringVar(&id, "id", "", "the repo as template IDs start, owner/repo (default: its origin remote's, on GitHub)")
+	markInteractable(cmd)
+	markPrettyOutput(cmd)
+	resultIs[templateReleaseResult](cmd)
+	return cmd
+}
+
+// templateRelease is a release about to be made: the template in dir of
+// repo, a checkout of branch, the default branch of the GitHub repo id.
+type templateRelease struct {
+	repo, dir, id, branch string
+	version, tag          string
+	token                 string
+}
+
+// releaseStep is one step of a release: what it does, as done or left.
+type releaseStep struct {
+	does string
+	run  func(context.Context) error
+}
+
+func releaseTemplate(cmd *cobra.Command, folder, version, bump, id string, yes bool) (templateReleaseResult, error) {
+	ctx := cmd.Context()
+	var res templateReleaseResult
+	repo, dir, err := templatesRepoOf(folder)
+	if err != nil {
+		return res, err
+	}
+	if id == "" {
+		if id, err = repoID(repo); err != nil {
+			return res, err
+		}
+	}
+	branch, err := releaseBranch(repo)
+	if err != nil {
+		return res, err
+	}
+	prompt, input := stdinQuestions(ctx, cmd.InOrStdin(), cmd.ErrOrStderr())
+	prefix := releaseTagPrefix(dir, id)
+	latest, err := latestRelease(repo, prefix)
+	if err != nil {
+		return res, err
+	}
+	if version, err = releaseVersion(version, bump, latest, input); err != nil {
+		return res, err
+	}
+	r := templateRelease{repo: repo, dir: dir, id: id, branch: branch, version: version, tag: prefix + version}
+	if _, err := git(repo, "rev-parse", "-q", "--verify", "refs/tags/"+r.tag); err == nil {
+		return res, clierr.Precondition("The tag %s exists, so %s is released already. Release a version above %s.", r.tag, version, latest)
+	}
+	if latest != "" && semver.Compare("v"+version, "v"+latest) <= 0 {
+		return res, clierr.Precondition("Release a version above %s, the latest release (%s%s), instead of %s.", latest, prefix, latest, version)
+	}
+	if r.token, err = githubToken(); err != nil {
+		return res, err
+	}
+
+	asset, err := releaseAsset(r.tag)
+	if err != nil {
+		return res, err
+	}
+	steps := r.steps(asset, &res)
+	from := "no release yet"
+	if latest != "" {
+		from = "the latest is " + latest
+	}
+	plan := fmt.Sprintf("Release %s %s (%s) from %s, as %s on GitHub:\n", dir, version, from, branch, id)
+	for i, s := range steps {
+		plan += fmt.Sprintf("  %d. %s\n", i+1, s.does)
+	}
+	fmt.Fprint(cmd.ErrOrStderr(), plan)
+	if !yes {
+		if output.nonInteractive {
+			return res, flagViolated("--yes", "release asks before it releases, and --non-interactive asks nothing. Pass --yes to release without asking.")
+		}
+		ok, answered := publish.Confirm(prompt, "Release "+r.tag+"?")
+		if !answered {
+			return res, flagViolated("--yes", "release asks before it releases, and there's no terminal to ask at. Pass --yes to release without asking.")
+		}
+		if !ok {
+			return res, clierr.Precondition("Nothing was released, because you answered no.")
+		}
+	}
+
+	for i, s := range steps {
+		if err := s.run(ctx); err != nil {
+			return res, releaseFailed(r, steps, i, err)
+		}
+	}
+	res.Template, res.Version, res.Tag = dir, version, r.tag
+	res.Message = fmt.Sprintf("Released %s. `anfra template add %s` installs it.", r.tag, templateIDOf(id, dir))
+	return res, nil
+}
+
+// templateIDOf is the ID of the template in dir of the repo id.
+func templateIDOf(id, dir string) string {
+	if dir == "." {
+		return id
+	}
+	return id + "/" + dir
+}
+
+// steps are r's steps, in order, each setting what it makes in res. The
+// tarball is uploaded as asset.
+func (r templateRelease) steps(asset string, res *templateReleaseResult) []releaseStep {
+	var tarball []byte
+	return []releaseStep{
+		{"check the template", func(ctx context.Context) error {
+			_, err := checkTemplates(ctx, []string{filepath.Join(r.repo, filepath.FromSlash(r.dir))})
+			return err
+		}},
+		{fmt.Sprintf("set version %s in %s, commit it, and tag the commit %s", r.version, filepath.ToSlash(filepath.Join(r.dir, "manifest.json")), r.tag), r.commitVersion},
+		{fmt.Sprintf("push the commit and the tag %s to origin", r.tag), func(context.Context) error {
+			var release templates.Release
+			var err error
+			if release, _, tarball, err = buildRelease(r.repo, r.dir, r.id, r.tag); err != nil {
+				return err
+			}
+			res.Tarball = release.Tarball
+			_, err = git(r.repo, "push", "--quiet", "--atomic", "origin", "HEAD:refs/heads/"+r.branch, "refs/tags/"+r.tag)
+			return err
+		}},
+		{fmt.Sprintf("create the GitHub Release %s, and upload %s to it", r.tag, asset), func(ctx context.Context) error {
+			page, err := r.publish(ctx, asset, tarball)
+			res.Release = page
+			return err
+		}},
+		{"build index.json, commit it, and push it", r.commitIndex},
+	}
+}
+
+// releaseFailed is the failure of steps[failed], saying which steps are
+// done and which are left.
+func releaseFailed(r templateRelease, steps []releaseStep, failed int, err error) error {
+	var done, left []string
+	for i, s := range steps {
+		if i < failed {
+			done = append(done, s.does)
+		} else {
+			left = append(left, s.does)
+		}
+	}
+	list := func(items []string) string {
+		if len(items) == 0 {
+			return "\n  (nothing)"
+		}
+		return "\n  - " + strings.Join(items, "\n  - ")
+	}
+	msg := fmt.Sprintf("Released %s only in part, because the step to %s failed: %s.\nDone:%s\nLeft:%s",
+		r.tag, steps[failed].does, strings.TrimSuffix(sentence(err), "."), list(done), list(left))
+	if failed >= 3 {
+		msg += "\nThe tag is pushed, so finish by hand: `anfra template index . --tarballs <dir>` writes the tarball to upload, and index.json to commit and push."
+	}
+	return commandFailedWith(msg, map[string]any{"done": done, "left": left})
+}
+
+// releaseBranch is the default branch of repo's origin, after a fetch,
+// which the checkout must be on, clean and level with origin's.
+func releaseBranch(repo string) (string, error) {
+	if status, err := git(repo, "status", "--porcelain"); err != nil {
+		return "", err
+	} else if status != "" {
+		return "", clierr.Precondition("The checkout has changes that aren't committed. Commit or stash them, then release again, so the release holds only what is committed.")
+	}
+	head, err := git(repo, "ls-remote", "--symref", "origin", "HEAD")
+	if err != nil {
+		return "", clierr.Precondition("Can't read the default branch of the origin remote, which release pushes to: %v.", err)
+	}
+	ref, _, _ := strings.Cut(strings.TrimPrefix(head, "ref: "), "\t")
+	branch, ok := strings.CutPrefix(ref, "refs/heads/")
+	if !ok {
+		return "", clierr.Precondition("The origin remote has no default branch, which release pushes to. Push a branch to origin first.")
+	}
+	if current, _ := git(repo, "symbolic-ref", "--short", "-q", "HEAD"); current != branch {
+		return "", clierr.Precondition("release runs on the default branch, %s, and the checkout is on %s. Run `git switch %s`, then release again.", branch, cmp.Or(current, "no branch"), branch)
+	}
+	if _, err := git(repo, "fetch", "--quiet", "--tags", "origin", branch); err != nil {
+		return "", err
+	}
+	local, err := git(repo, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	remote, err := git(repo, "rev-parse", "FETCH_HEAD")
+	if err != nil {
+		return "", err
+	}
+	if local != remote {
+		return "", clierr.Precondition("The checkout isn't at origin/%s, and release pushes only the release's own commits. Run `git pull`, or push your commits, then release again.", branch)
+	}
+	return branch, nil
+}
+
+// latestRelease is the highest version a tag prefix<version> releases, ""
+// when none does.
+func latestRelease(repo, prefix string) (string, error) {
+	tags, err := git(repo, "tag", "--list", prefix+"*")
+	if err != nil {
+		return "", err
+	}
+	latest := ""
+	for _, tag := range strings.Fields(tags) {
+		v, _ := strings.CutPrefix(tag, prefix)
+		if semver.IsValid("v"+v) && (latest == "" || semver.Compare("v"+v, "v"+latest) > 0) {
+			latest = v
+		}
+	}
+	return latest, nil
+}
+
+var releaseVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// releaseVersion is the version to release: version, or latest with bump's
+// part raised, asked for when neither is given and someone can answer.
+func releaseVersion(version, bump, latest string, input publish.Input) (string, error) {
+	if version != "" && bump != "" {
+		return "", flagViolated("--bump", "Pass a version or --bump, not both.")
+	}
+	if version != "" {
+		if !releaseVersionPattern.MatchString(version) {
+			return "", clierr.Precondition("%q isn't a release version. Write major.minor.patch, such as 1.2.0.", version)
+		}
+		return version, nil
+	}
+	if bump == "" {
+		if output.nonInteractive {
+			return "", flagViolated("--bump", "Pass the version to release, or --bump patch, minor, or major.")
+		}
+		answer, ok := input("Raise which part of the version: patch, minor, or major?")
+		if !ok {
+			return "", flagViolated("--bump", "There's no terminal to ask which version to release at. Pass the version, or --bump patch, minor, or major.")
+		}
+		bump = answer
+	}
+	parts := [3]int{}
+	if m := releaseVersionPattern.FindStringSubmatch(latest); m != nil {
+		for i := range parts {
+			parts[i], _ = strconv.Atoi(m[i+1])
+		}
+	}
+	switch bump {
+	case "major":
+		parts = [3]int{parts[0] + 1, 0, 0}
+	case "minor":
+		parts = [3]int{parts[0], parts[1] + 1, 0}
+	case "patch":
+		parts[2]++
+	default:
+		return "", flagViolated("--bump", fmt.Sprintf("--bump %q isn't patch, minor, or major.", bump))
+	}
+	return fmt.Sprintf("%d.%d.%d", parts[0], parts[1], parts[2]), nil
+}
+
+// githubToken is the token release creates GitHub Releases with:
+// GITHUB_TOKEN's, else the GitHub CLI's.
+func githubToken() (string, error) {
+	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
+		return token, nil
+	}
+	if _, err := exec.LookPath("gh"); err == nil {
+		if out, err := exec.Command("gh", "auth", "token").Output(); err == nil && len(bytes.TrimSpace(out)) > 0 {
+			return string(bytes.TrimSpace(out)), nil
+		}
+	}
+	return "", clierr.Precondition("release needs a GitHub token to create the GitHub Release. Set GITHUB_TOKEN to one that can write the repo's contents, or log in with `gh auth login`.")
+}
+
+var manifestVersion = regexp.MustCompile(`("version"\s*:\s*)"[^"]*"`)
+
+// commitVersion writes r's version into the template's manifest, commits it
+// unless the manifest has it already, and tags the commit.
+func (r templateRelease) commitVersion(context.Context) error {
+	manifest := filepath.Join(r.repo, filepath.FromSlash(r.dir), "manifest.json")
+	content, err := os.ReadFile(manifest) //nolint:gosec // G304: the template's own manifest
+	if err != nil {
+		return err
+	}
+	loc := manifestVersion.FindSubmatchIndex(content)
+	if loc == nil {
+		return fmt.Errorf("%s has no version", manifest)
+	}
+	updated := append(append(append([]byte{}, content[:loc[3]]...), `"`+r.version+`"`...), content[loc[1]:]...)
+	if !bytes.Equal(updated, content) {
+		if err := os.WriteFile(manifest, updated, 0o644); err != nil { //nolint:gosec // G306: a public manifest
+			return err
+		}
+		if _, err := git(r.repo, "commit", "--quiet", "-m", r.tag, "--", manifest); err != nil {
+			return err
+		}
+	}
+	_, err = git(r.repo, "tag", r.tag)
+	return err
+}
+
+// publish creates the GitHub Release of r's tag, and uploads the tarball to
+// it as asset, and is the release's page.
+func (r templateRelease) publish(ctx context.Context, asset string, tarball []byte) (string, error) {
+	body, err := jsonkit.Marshal(map[string]string{"tag_name": r.tag, "name": r.tag})
+	if err != nil {
+		return "", err
+	}
+	var created struct {
+		Page      string `json:"html_url"`
+		UploadURL string `json:"upload_url"`
+	}
+	if err := r.github(ctx, templateGitHubAPIURL+"/repos/"+r.id+"/releases", "application/json", body, &created); err != nil {
+		return "", fmt.Errorf("create the GitHub Release: %w", err)
+	}
+	upload, _, _ := strings.Cut(created.UploadURL, "{")
+	if err := r.github(ctx, upload+"?name="+url.QueryEscape(asset), "application/gzip", tarball, nil); err != nil {
+		return created.Page, fmt.Errorf("upload %s: %w", asset, err)
+	}
+	return created.Page, nil
+}
+
+// github POSTs body to GitHub's API at u, and decodes its answer into out,
+// unless it is nil.
+func (r templateRelease) github(ctx context.Context, u, contentType string, body []byte, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+r.token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("Content-Type", contentType)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return clierr.Unreachablef(clierr.GitHub, err, "GitHub didn't answer: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode/100 != 2 {
+		var e struct {
+			Message string `json:"message"`
+		}
+		_ = jsonkit.Unmarshal(answer, &e)
+		return fmt.Errorf("GitHub answered %s: %s", resp.Status, cmp.Or(e.Message, strings.TrimSpace(string(answer))))
+	}
+	if out == nil {
+		return nil
+	}
+	return jsonkit.Unmarshal(answer, out)
+}
+
+// commitIndex builds the repo's index.json, commits it, and pushes it.
+func (r templateRelease) commitIndex(ctx context.Context) error {
+	idx, _, err := buildIndex(ctx, r.repo, r.id, "")
+	if err != nil {
+		return err
+	}
+	body, err := jsonkit.MarshalIndent(idx)
+	if err != nil {
+		return err
+	}
+	index := filepath.Join(r.repo, "index.json")
+	if err := os.WriteFile(index, append(body, '\n'), 0o644); err != nil { //nolint:gosec // G306: a public index
+		return err
+	}
+	if _, err := git(r.repo, "add", "index.json"); err != nil {
+		return err
+	}
+	if _, err := git(r.repo, "commit", "--quiet", "-m", "index.json for "+r.tag); err != nil {
+		return err
+	}
+	_, err = git(r.repo, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)
+	return err
+}
