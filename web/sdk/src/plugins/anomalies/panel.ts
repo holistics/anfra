@@ -10,9 +10,9 @@
  * A row opens its bucket's page, wider than the list: a back link, the bucket with a pager through
  * the list (and ← →), its value against its expected range in a card, then three tabs:
  * - Breakdown: the change from the bucket before. Break down opens a picker of the dataset's fields
- *   (a modal the frame half opens), and each field picked compares the two buckets, one field per
- *   page: its values as bars of their change, ranked as the analyze-contribution skill ranks them,
- *   with the skill's notes.
+ *   (./fieldPicker.ts), a popover under the button, and each field picked compares the two buckets:
+ *   a row per field, its values as bars of their change, ranked as the analyze-contribution skill
+ *   ranks them, with the skill's notes.
  * - Details: how the bucket was flagged, step by step (./explainView.ts).
  * - Query & data: the check's AQL and SQL, and its rows (./queryView.ts).
  *
@@ -35,6 +35,7 @@ import {
 } from './findings';
 import { METHOD_STYLES, methodView } from './methodView';
 import { QUERY_STYLES, queryView, type QueryData } from './queryView';
+import { FIELD_PICKER_STYLES, fieldPicker, type FieldChoice } from './fieldPicker';
 import type {
   Breakdown, BucketTab, ListFilter, PanelState, Sort,
 } from './state';
@@ -45,11 +46,15 @@ const STYLES = `
    panel opens on the list's left, and the bucket's page is wider than the list: the kernel keeps
    the popover's right edge, so both widen it to the left. The 44px are the grip's 28 and the kernel's margins. */
 .anomalies { display: flex; align-items: stretch; height: min(520px, calc(100vh - 44px)); max-width: calc(100vw - 18px); font: var(--anfra-type-body); }
-.page, .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; overflow: auto; padding: 20px; }
+/* Each part is a fixed 20px frame around the content that scrolls, so scrolled content never runs to
+   the popover's edges. Of the 20px, the scrolling body keeps 8px at the sides and 2px at the top and
+   bottom, for what reaches past the text's edge: the field table's rows, focus rings. */
+.page, .side { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 12px; }
+.scroll { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 2px 8px; }
 .page { flex: 0 1 420px; width: 420px; }
 .page.bucket-page { flex-basis: 640px; width: 640px; }
 .side { flex: 0 1 420px; width: 420px; border-right: 1px solid var(--anfra-color-border); }
-.page > *, .side > * { flex: none; }
+.scroll > * { flex: none; }
 .label-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .back-row { display: flex; align-items: center; gap: 8px; }
 /* At the list's foot: its last rows, or the bottom of the popover when the list is short. */
@@ -491,7 +496,10 @@ function valueGauge (doc: Document, findings: Findings, bucket: FlaggedBucket): 
 }
 
 interface BreakdownNav {
-  breakDown: () => void;
+  /** Open the field picker under the button `key` names, or close it from there. */
+  pick: (key: string) => void;
+  /** The button the field picker is open under, if it is. */
+  picking: string | undefined;
   /** Open a field's row, or close it. */
   toggle: (field: string) => void;
   /** List every value of the field, or only the first again. */
@@ -647,7 +655,7 @@ function breakdownView (doc: Document, findings: Findings, bucket: FlaggedBucket
     section.append(h(doc, 'div', { class: 'start' },
       h(doc, 'p', { class: 'prompt' }, `Break down by fields to see what drove the change from the ${one} before`),
       h(doc, 'button', {
-        type: 'button', class: 'a-button', 'data-variant': 'outline', 'data-size': 'sm', 'data-key': 'break-down', onclick: nav.breakDown,
+        type: 'button', class: 'a-button', 'data-variant': 'outline', 'data-size': 'sm', 'data-key': 'break-down', 'aria-haspopup': 'dialog', 'aria-expanded': String(nav.picking === 'break-down'), onclick: () => nav.pick('break-down'),
       }, 'Break down')));
     return section;
   }
@@ -659,7 +667,7 @@ function breakdownView (doc: Document, findings: Findings, bucket: FlaggedBucket
     h(doc, 'div', { class: 'fields-head' },
       h(doc, 'span', {}, 'Break down by '),
       h(doc, 'button', {
-        type: 'button', class: 'fields-link', 'data-key': 'change-fields', 'aria-haspopup': 'dialog', 'data-tip': 'Pick other fields to break down by', onclick: nav.breakDown,
+        type: 'button', class: 'fields-link', 'data-key': 'change-fields', 'aria-haspopup': 'dialog', 'aria-expanded': String(nav.picking === 'change-fields'), 'data-tip': 'Pick other fields to break down by', onclick: () => nav.pick('change-fields'),
       }, `${fields.length} ${fields.length === 1 ? 'field' : 'fields'}`, icon(doc, 'chevron', 14)),
       approximate && tip(h(doc, 'span', { class: 'info', tabindex: 0, 'aria-label': 'Shares are approximate' }, icon(doc, 'info', 14)),
         () => [`${findings.measureLabel} isn't a sum, so its values add up to its total only approximately, and so do their shares`])),
@@ -765,8 +773,10 @@ export interface PanelInput {
   explanation: (at: string) => Explanation | undefined;
   /** The check's query and rows, for Query & data. */
   queryData: (at: string) => QueryData;
-  /** Pick fields in a modal, then break the bucket down by them. */
-  breakDown: (at: string) => void;
+  /** What the field picker offers: the dataset's fields by model, ticked as the reader last picked them. */
+  fields: () => Promise<FieldChoice>;
+  /** Break the bucket down by the fields the reader picked, and keep them as the reader's picks. */
+  breakDown: (at: string, fields: string[]) => void;
   /** Break the bucket down by these fields, afresh. */
   run: (at: string, fields: string[]) => void;
   /** The chart's measures checked, with their labels: more than one, and the title offers the others. */
@@ -782,10 +792,74 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
   const container = h(doc, 'div', { class: 'anomalies' });
   root.append(
     h(doc, 'style', {}, SHARED_STYLES),
-    h(doc, 'style', {}, withTokenFallbacks(STYLES + METHOD_STYLES + EXPLAIN_STYLES + QUERY_STYLES)),
+    h(doc, 'style', {}, withTokenFallbacks(STYLES + METHOD_STYLES + EXPLAIN_STYLES + QUERY_STYLES + FIELD_PICKER_STYLES)),
     container,
   );
   const tooltip = tooltips(root);
+
+  /**
+   * The field picker, while it is open: a popover under the button that opened it, outside the
+   * part a redraw replaces, so the reader's ticks and search outlast one. It follows its button
+   * every frame (the page scrolls, the reader drags the panel), and closes when the button goes.
+   */
+  let picker: { at: string, key: string, element: HTMLElement, frame: number } | undefined;
+  /** The last picker asked for, while its fields load: a newer ask, or a close, drops it. */
+  let asked: object | undefined;
+  const view = doc.defaultView ?? globalThis;
+  const closePicker = ({ refocus = false, draw = true } = {}) => {
+    asked = undefined;
+    if (!picker) return;
+    const { key, element, frame } = picker;
+    picker = undefined;
+    view.cancelAnimationFrame(frame);
+    element.remove();
+    if (draw) redraw();
+    if (refocus) container.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+  };
+  /** Under its button, left edges aligned, or above it when there is more room there; 8px inside the window. */
+  const placePicker = () => {
+    if (!picker) return;
+    const button = container.querySelector<HTMLElement>(`[data-key="${picker.key}"]`);
+    if (!button) {
+      closePicker();
+      return;
+    }
+    const { element } = picker;
+    const at = button.getBoundingClientRect();
+    const below = view.innerHeight - at.bottom - 12;
+    const above = at.top - 12;
+    const up = below < 360 && above > below;
+    Object.assign(element.style, {
+      maxHeight: `${Math.max(240, Math.min(560, up ? above : below))}px`,
+      left: `${Math.max(8, Math.min(at.left, view.innerWidth - element.offsetWidth - 8))}px`,
+      top: up ? 'auto' : `${at.bottom + 4}px`,
+      bottom: up ? `${view.innerHeight - at.top + 4}px` : 'auto',
+    });
+    picker.frame = view.requestAnimationFrame(placePicker);
+  };
+  const pick = (at: string, key: string) => {
+    const again = picker?.key === key;
+    closePicker();
+    if (again) return;
+    const mine = {};
+    asked = mine;
+    input.fields().then((choice) => {
+      if (asked !== mine || state.selected !== at) return;
+      asked = undefined;
+      const element = fieldPicker(doc, choice, (fields) => {
+        closePicker({ refocus: true });
+        if (fields.length > 0) input.breakDown(at, fields);
+      });
+      root.append(element);
+      picker = { at, key, element, frame: 0 };
+      redraw();
+      placePicker();
+      element.querySelector('input')?.focus({ preventScroll: true });
+    }, (err: unknown) => {
+      if (asked === mine) asked = undefined;
+      view.console?.warn('anfra: anomalies: the field picker did not open:', err);
+    });
+  };
 
   let current: { findings: Findings, bucket: FlaggedBucket } | undefined;
   let redraw = () => {};
@@ -818,7 +892,8 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
       breakdown = undefined;
     }
     return breakdownView(doc, findings, bucket, breakdown, state.opened, state.expanded, {
-      breakDown: () => input.breakDown(bucket.at),
+      pick: (key) => pick(bucket.at, key),
+      picking: picker?.key,
       toggle: (field) => {
         if (state.opened.has(field)) state.opened.delete(field);
         else state.opened.add(field);
@@ -925,6 +1000,9 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     };
   };
 
+  /** A part's scrolling body, inside its fixed padding; `key` keeps its place across redraws while it is the same part. */
+  const scroll = (key: 'list' | 'bucket' | 'side', children: Children) => h(doc, 'div', { class: 'scroll', 'data-scroll': key }, children);
+
   const draw = (): Children => {
     const findings = input.findings();
     // A bucket no longer unusual (a filter changed the check) goes back to the list.
@@ -933,11 +1011,11 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     current = findings && bucket ? { findings, bucket } : undefined;
     queueMicrotask(() => highlight(current ? current.bucket.at : null));
     if (!findings) {
-      return h(doc, 'div', { class: 'page', 'data-scroll': 'list' }, label(), h(doc, 'p', { class: 'line' }, 'Detection is off for this chart'));
+      return h(doc, 'div', { class: 'page' }, scroll('list', [label(), h(doc, 'p', { class: 'line' }, 'Detection is off for this chart')]));
     }
     const filters = filtersOf(input.app(), input.chart);
     if (bucket) {
-      return h(doc, 'div', { class: 'page bucket-page', 'data-scroll': 'bucket' }, bucketView(doc, filters, findings, bucket, ordered(findings, state.sort, state.filter, bucket.at), {
+      return h(doc, 'div', { class: 'page bucket-page' }, scroll('bucket', bucketView(doc, filters, findings, bucket, ordered(findings, state.sort, state.filter, bucket.at), {
         back,
         step,
         tab: state.tab,
@@ -946,22 +1024,25 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
           state.tab = tab;
           redraw();
         },
-      }));
+      })));
     }
     return [
-      state.method && h(doc, 'aside', { class: 'side', 'data-scroll': 'side', 'aria-label': 'Method & limitations' },
-        methodView(doc, findings, state.method, (tab) => {
+      state.method && h(doc, 'aside', { class: 'side', 'aria-label': 'Method & limitations' },
+        scroll('side', methodView(doc, findings, state.method, (tab) => {
           state.method = tab;
           redraw();
-        })),
-      h(doc, 'div', { class: 'page', 'data-scroll': 'list' },
+        }))),
+      h(doc, 'div', { class: 'page' }, scroll('list', [
         label(),
         listView(doc, filters, findings, listNav(findings)),
-        methodLink()),
+        methodLink(),
+      ])),
     ];
   };
 
   redraw = () => {
+    // The picker belongs to its bucket's Breakdown: another bucket or tab closes it.
+    if (picker && (picker.at !== state.selected || state.tab !== 'breakdown')) closePicker({ draw: false });
     // Each scrolling part keeps its place, as long as it is the same part: the list, the side panel, or a bucket's page.
     const scrolled = new Map([...container.querySelectorAll<HTMLElement>('[data-scroll]')].map((part) => [part.dataset.scroll, part.scrollTop]));
     const focused = (root.activeElement as HTMLElement | null)?.closest?.<HTMLElement>('[data-key]')?.dataset.key;
@@ -976,6 +1057,11 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
   // Escape inside the popover shuts the side panel first; the kernel closes the popover on the next.
   const onEscape = (event: Event) => {
     if ((event as KeyboardEvent).key !== 'Escape') return;
+    if (picker || asked) {
+      event.preventDefault();
+      closePicker({ refocus: true });
+      return;
+    }
     if (menu !== undefined) {
       event.preventDefault();
       const key = menu;
@@ -993,6 +1079,12 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
   root.addEventListener('keydown', onEscape);
   // A press outside the open menu shuts it, on the page as in the panel.
   const onPress = (event: Event) => {
+    // A press outside the picker shuts it too; one on its own button toggles it there.
+    if (picker) {
+      const path = event.composedPath();
+      const button = container.querySelector(`[data-key="${picker.key}"]`);
+      if (!path.includes(picker.element) && !(button && path.includes(button))) closePicker();
+    }
     if (menu === undefined || event.composedPath().some((target) => (target as Element).classList?.contains('menu-wrap'))) return;
     menu = undefined;
     redraw();
@@ -1006,12 +1098,14 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     const path = event.composedPath();
     if (!path.includes(surface)) return;
     if ((path[0] as Element | undefined)?.closest?.('input, textarea, select, [contenteditable], [role="tab"]')) return;
+    if (picker && path.includes(picker.element)) return;
     event.preventDefault();
     step(event.key === 'ArrowLeft' ? -1 : 1);
   };
   doc.addEventListener('keydown', onKey);
   return () => {
     stop();
+    closePicker({ draw: false });
     root.removeEventListener('keydown', onEscape);
     doc.removeEventListener('pointerdown', onPress, true);
     doc.removeEventListener('keydown', onKey);

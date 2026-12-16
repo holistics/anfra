@@ -19,7 +19,7 @@ This note records where the `anomalies` plugin differs from its design, what is 
 |---|---|---|---|
 | Chart controls | The plugin draws Detect anomalies, the count and Clear anomalies on each chart | Apps draw their own controls with `query.anomalies`, as they do a download button with `query.export()` | Decided: follow the Export plugin's pattern, so apps own their layout. The skill reference (`anfra-build-data-app/references/plugins/anomalies.md`) shows apps how to build the controls |
 | Where the panel lives | A floating card of its own | A popover anchored to the chart's block, which the SDK draws in the frame's plugin layer (`kernel.popover`), as anfra-host-example's Ask AI card is anchored. It has a grip bar (`grip: true`) the reader drags it by, with its close button | Decided 1 Dec 2026: not a tab in the host's side panel. The popover is the SDK's existing surface for UI about the page's content, so it works in every host. The grip, added 4 Dec 2026 after the prototype, is the kernel's, so any plugin's popover can have one. Its limits are in section 5 |
-| The panel's layout | One popover: a 420px list and a 640px week page. Method & limitations, and the field picker, open as a 420px panel on the popover's left. The week page has Breakdown, Details and Query & data as tabs under its card | The same, except the field picker, which stays a modal in the popover's place, and the panel opens again where it was when the picker closes | Decided 4 Dec 2026 |
+| The panel's layout | One popover: a 420px list and a 640px week page. Method & limitations, and the field picker, open as a 420px panel on the popover's left. The week page has Breakdown, Details and Query & data as tabs under its card | The same, except the field picker, a popover under the button that opens it (15 Dec 2026 testing feedback, after the prototype's 7 Dec change) | Decided 4 Dec 2026 |
 | Where detection runs | The skill's query | The skill's AQL, run on the server as a variant of the chart's query | Matches the skill. An earlier version computed in the browser from the chart's rows and was changed |
 | How much history a bucket needs | The skill: a bucket with fewer than 6 earlier buckets can't be decided | The same. The skill's query gives a verdict from the 4th bucket, and the plugin leaves the 4th to the 6th not assessed, for too little history | Matches the skill, since the review of 1 Dec 2026. Before, the plugin judged from the 4th |
 | Which history the check uses | The baseline reaches back to the start of the series. The page's dates set only what shows | The same. Filters on the chart's date field are dropped, matched by the exact field name. Every other filter is kept | Matches. See section 5 for the cases this can't handle |
@@ -46,14 +46,10 @@ The panel was compared with the prototype's code on 27 Nov 2026. These differenc
 | A failed check in the panel | "Couldn't detect anomalies: <message>" | The panel keeps the last findings. Only the app's count button says "Couldn't detect" | The same status as the row above |
 | Row hover | Hovering or focusing a row highlights its point on the chart | No link from a row to the chart | An annotation state the app draws, set from the panel (both are in the frame now) |
 | Filters (i) | "Dashboard filters applied", one row per filter with its name and value, "All" when not set, at most 3 values then "+N more", and "Not" for an exclusion | "Filters applied", a list of the filters that are set | A small change in `filtersTip` |
-| Picker modal head | A mono label, a larger title, and an icon-only close with no rule under the head | A plain title in a bordered head | A label option on `kernel.modal`, in the kernel's shared modal (`app/ui/body.ts`) |
-| Modal close | The backdrop, the close button or Escape closes a modal | The close button or Escape | A backdrop click in the kernel's shared modal |
-| Picker focus | The search box takes focus | The kernel focuses the modal's close button | A way for modal content to take focus, in the kernel |
 | The step charts in Details | ECharts minis with axes, gridlines and tooltips, in the app's chart colours | Plain SVG with no axes or hover | A chart library in the frame body, or richer SVG |
 | Step 1 legend | Two keys, the previous and this week, in two columns | A third key for the expected value's dashed line | A copy and layout decision |
 | Query & data columns | "Low", "High", "× off" | "Lower bound", "Upper bound", "Usual swings off" | Kept on purpose: these read more plainly |
 | A rate's change | "↑ 1.2 points week over week" | A % change of the value | The measure's format |
-| Picker head | A dataset badge beside the title, and a cube icon on each model | Neither | The same label option as the modal head |
 | Key finding extras | "The increase is spread across …: no single one dominates" | Not shown. "Also concentrated in …" is | The skill's "spread" rule has no threshold (section 4); the prototype's own is a guess for the logic owner to confirm |
 | The count button | Clicking it again closes the panel, with `aria-expanded` | It only opens the panel | A way for the app to know whether the panel is open |
 
@@ -67,7 +63,7 @@ Aligned in the same pass:
   - The rate caveat sits behind an (i), and the extra overview sentence is gone.
   - Four values show first, with Show all and Show top 4.
   - The hover table names the value.
-- **Picker:** the title reads "Choose fields to break down by". The footer has "N selected", a Clear that hides at 0, and a bordered Cancel beside a filled Break down. The count pills show only for ticked fields, and "No fields match" shows for an empty search.
+- **Picker:** a popover under the button that opens it (Break down, or the count of fields), or above it when there's more room there, as the prototype's since 7 Dec 2026. "Break down by" and the dataset's name, a search that takes focus, the models with a cube and a plain muted count of the fields ticked, then "N selected", a Clear that hides at 0, and Break down. A press outside, Escape (the panel stays), another bucket or tab, or its button again closes it. "No fields match" shows for an empty search.
 - **Apps:** the count button reads "Detecting…" while a check runs.
 - **The open week on the chart:** `query.anomalies.selected` names the week open in the panel, and its measure, and the skill's `drawSelected` shades its column, labels it with its period and value, and draws its dot larger. The panel clears it when the reader goes back to the list or closes the panel, and keeps it while the field picker is open.
 
@@ -153,12 +149,11 @@ Not taken from the expected screenshots:
 - **Which fields the picker offers.** Only text fields of the models the dataset's active relationships join to the chart's date field's model. A field of an unjoined model couldn't split the measure.
 - **ID fields.** The field picker offers every text field the reader can see. The dataset metadata has no flag for an ID, so IDs can't be left out.
 - **Picks live on the host.** The app's frame is sandboxed without storage, so the host half keeps the reader's picks in the host page's storage, by dataset (`anomalies.picks`).
-- **One popover or modal at a time.** Break down's field picker opens as a modal in the panel's place, and the panel opens again as it was, where the reader dropped it, when the modal closes. Another plugin's popover or menu opened over the page closes the panel.
-- **The panel's size and place.** The list is 420px wide and the week page 640px, both 520px tall (less in a short frame), scrolling inside. Method & limitations adds 420px on the list's left. It opens beside the chart's block, on the right or else the left, and follows it as the page scrolls; it keeps its right edge, so the week page and the side panel widen it to the left. Beside a chart as wide as the page there's no room, so it covers the chart's right side until the reader drags it away by its grip. Once dropped, it stays where it was dropped, even after the field picker, until the reader closes it; it then opens beside the chart again.
+- **One popover at a time.** Another plugin's popover or menu opened over the page closes the panel. The field picker is the panel's own, drawn in it, so it doesn't count.
+- **The panel's size and place.** The list is 420px wide and the week page 640px, both 520px tall (less in a short frame), scrolling inside. Method & limitations adds 420px on the list's left. It opens beside the chart's block, on the right or else the left, and follows it as the page scrolls; it keeps its right edge, so the week page and the side panel widen it to the left. Beside a chart as wide as the page there's no room, so it covers the chart's right side until the reader drags it away by its grip. Once dropped, it stays where it was dropped until the reader closes it; it then opens beside the chart again.
 - **Dragging by pointer only.** The grip has no keyboard way to move the panel.
 - **No outline.** Ask AI outlines its node while its card is open. The panel doesn't: the SDK's overlay tints the whole chart, which hides the highlighted bucket.
 - **No block, no anchor.** A chart in no block and with no `data-anfra-query` element gets the panel in the frame's top right corner.
-- **Console error on the picker.** Opening the field picker from the panel logs "focus-without-user-activation". The kernel's modal focuses its close button (`app/ui/body.ts`). This is not specific to this plugin.
 
 ## 6. Where to try it
 

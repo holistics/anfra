@@ -1,8 +1,8 @@
 /**
  * What the Anomalies panel keeps per measure of a chart while its detection is on: how the reader
  * sorts the list, the bucket open and what its page shows, Method & limitations beside the list,
- * and the breakdown run on it. The frame half holds it, so it outlives the popover, which closes
- * while the field picker is open and opens again after.
+ * and the breakdown run on it. The frame half holds it, so it outlives the popover: a bucket's page
+ * shows again as it was when the reader opens the panel again, or another measure's closes it.
  */
 import type { Comparison } from './breakdown';
 import type { Findings } from './findings';
