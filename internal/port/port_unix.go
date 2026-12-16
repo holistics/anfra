@@ -1,11 +1,11 @@
 //go:build !windows
 
-package main
+package port
 
 import (
 	"errors"
 	"syscall"
 )
 
-// isAddrInUse reports whether listening failed because the address is taken.
-func isAddrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
+// InUse reports whether listening failed because the address is taken.
+func InUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
