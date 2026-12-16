@@ -1,15 +1,11 @@
 //go:build !windows
 
-package main
+package proc
 
-import (
-	"os"
-	"syscall"
-)
+import "syscall"
 
-// restartConsole runs the console again on the anfra now at exe, the path
-// it was started from, in this process: the terminal, the folder and the
-// history carry on.
-func restartConsole(exe string) error {
-	return syscall.Exec(exe, os.Args, append(os.Environ(), consoleRestarted+"=1")) //nolint:gosec // our own binary, our own args
+// Exec runs the program at exe in this process's place, with args (its name
+// first, as os.Args has it) and env: the terminal and the folder carry on.
+func Exec(exe string, args, env []string) error {
+	return syscall.Exec(exe, args, env) //nolint:gosec // the caller's own binary and args
 }

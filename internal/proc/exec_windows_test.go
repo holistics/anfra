@@ -1,17 +1,21 @@
 //go:build windows
 
-package main
+package proc
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
-// The new anfra runs with the console's arguments and the restarted mark, and
-// its exit code is the console's.
-func TestRestartWith(t *testing.T) {
-	code, err := restartWith("cmd.exe", []string{"/c", "if defined " + consoleRestarted + " (exit 3) else (exit 4)"})
+// The program runs with the arguments and environment given, and its exit
+// code is answered.
+func TestRun(t *testing.T) {
+	env := append(os.Environ(), "ANFRA_TEST_MARK=1")
+	code, err := run("cmd.exe", []string{"/c", "if defined ANFRA_TEST_MARK (exit 3) else (exit 4)"}, env)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if code != 3 {
-		t.Errorf("exit code %d, want 3: the new anfra didn't see %s", code, consoleRestarted)
+		t.Errorf("exit code %d, want 3: the program didn't get the environment", code)
 	}
 }
