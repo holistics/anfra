@@ -46,7 +46,8 @@ template anywhere else.
 When the user is writing the template, `<template>` is its folder on disk instead: a path that
 starts with `.`, `/` or `~`, such as `../anfra-templates/ecommerce-overview`. anfra reads the
 folder as it is, so the user sees their latest edits without releasing anything. The install
-records the folder, and `map` reads it again from there.
+records the folder, and `map` reads it again from there. To write, check or release the template
+itself, use [](../anfra-author-template/).
 
 Its result:
 
@@ -162,4 +163,5 @@ resolve them as [](../anfra-publish/) describes.
 * [](../anfra-lookup-values/) — list the user's values for a field.
 * [](../anfra-validate-aql/) — check a proposed expression.
 * [](../anfra-build-data-app/) — change an installed app, once the user asks.
+* [](../anfra-author-template/) — make a template of the user's own, or release one.
 * `anfra template add --help` and `anfra template map --help` — every flag.
