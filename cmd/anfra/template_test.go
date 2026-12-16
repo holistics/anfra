@@ -137,7 +137,7 @@ func serveTemplates(t *testing.T, served map[string]map[string][]byte) {
 		if err := gz.Close(); err != nil {
 			t.Fatal(err)
 		}
-		tarball := "/" + repo + "/releases/download/" + folder + "@1.2.0/" + folder + "@1.2.0.tar.gz"
+		tarball := "/" + repo + "/releases/download/" + folder + "@1.2.0/" + folder + "_v1.2.0.tar.gz"
 		files[tarball] = b.Bytes()
 		sum := sha256.Sum256(b.Bytes())
 		if indexes[repo] == nil {

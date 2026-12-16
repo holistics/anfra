@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -166,8 +167,8 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	// Each release's tarball is an asset of its tag's GitHub Release, named
 	// without a slash.
 	for id, want := range map[string]string{
-		ecommerceID: "https://github.com/acme/anfra-templates/releases/download/ecommerce-overview@1.0.0/ecommerce-overview@1.0.0.tar.gz",
-		nestedID:    "https://github.com/acme/anfra-templates/releases/download/more%2Fmetric-catalog@0.1.0/more_-metric-catalog@0.1.0.tar.gz",
+		ecommerceID: "https://github.com/acme/anfra-templates/releases/download/ecommerce-overview@1.0.0/ecommerce-overview_v1.0.0.tar.gz",
+		nestedID:    "https://github.com/acme/anfra-templates/releases/download/more%2Fmetric-catalog@0.1.0/more_-metric-catalog_v0.1.0.tar.gz",
 	} {
 		rel := idx.Templates[id].Releases[0]
 		if rel.Tarball != want {
@@ -212,7 +213,7 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(data)
-	asset := filepath.Join(tarballs, "ecommerce-overview@1.0.0.tar.gz")
+	asset := filepath.Join(tarballs, "ecommerce-overview_v1.0.0.tar.gz")
 	good, err := os.ReadFile(asset) //nolint:gosec // G304: the test's own tarball
 	if err != nil {
 		t.Fatal(err)
@@ -254,4 +255,35 @@ func serveGitHub(t *testing.T, files func(path string) ([]byte, bool)) {
 	t.Cleanup(srv.Close)
 	templateGitHubURL = srv.URL
 	t.Cleanup(func() { templateGitHubURL = "" })
+}
+
+func TestReleaseAssetNamesAreSafeAndDistinct(t *testing.T) {
+	alphabet := []string{"a", "0", ".", "-", "_", "/", "@", "+"}
+	names := map[string]string{}
+	tags := []string{""}
+	for range 5 {
+		var longer []string
+		for _, tag := range tags {
+			for _, c := range alphabet {
+				longer = append(longer, tag+c)
+			}
+		}
+		tags = longer
+		for _, tag := range tags {
+			name, err := releaseAsset(tag)
+			if err != nil {
+				t.Fatalf("%s: %v", tag, err)
+			}
+			if !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(name) {
+				t.Fatalf("%s names the asset %s", tag, name)
+			}
+			if other, ok := names[name]; ok {
+				t.Fatalf("%s and %s both name the asset %s", other, tag, name)
+			}
+			names[name] = tag
+		}
+	}
+	if _, err := releaseAsset("café@1.0.0"); err == nil {
+		t.Error("a tag GitHub would rename names an asset")
+	}
 }

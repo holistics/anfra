@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -84,6 +86,9 @@ func newTemplate(ctx context.Context, folder string, example bool) (templateNewR
 		return res, err
 	}
 	res.folder, res.Template = filepath.ToSlash(rel), abs
+	if _, err := releaseAsset(res.folder + "@0.0.0"); err != nil {
+		return res, clierr.Precondition("%s can't be released, because a release's GitHub asset is named after the folder. Name the folder with letters, digits, and . - _ / only.", folder)
+	}
 	files, err := newTemplateFiles(ctx, path.Base(res.folder), example)
 	if err != nil {
 		return res, err
@@ -140,7 +145,7 @@ func newTemplateFiles(ctx context.Context, name string, example bool) (map[strin
 	manifest := []byte(`{
   "title": "",
   "description": "",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "category": "dashboard",
   "apps": [],
   "network": []
@@ -163,7 +168,8 @@ func newTemplateFiles(ctx context.Context, name string, example bool) (map[strin
 func templateTitle(name string) string {
 	words := strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' || r == ' ' })
 	for i, w := range words {
-		words[i] = strings.ToUpper(w[:1]) + w[1:]
+		r, n := utf8.DecodeRuneInString(w)
+		words[i] = string(unicode.ToUpper(r)) + w[n:]
 	}
 	return strings.Join(words, " ")
 }

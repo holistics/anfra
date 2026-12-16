@@ -130,7 +130,7 @@ func TestTemplateReleasePublishesInOrder(t *testing.T) {
 		t.Fatalf("release failed: %s", stderr)
 	}
 	const tag = overview + "@1.1.0"
-	asset := tag + ".tar.gz"
+	asset := overview + "_v1.1.0.tar.gz"
 	if strings.Join(api.calls, ", ") != "release "+tag+", upload "+asset {
 		t.Errorf("the GitHub API got %v", api.calls)
 	}
