@@ -131,10 +131,7 @@ func buildIndex(ctx context.Context, repo, id, tarballs string) (templates.Index
 		var entry templates.IndexEntry
 		t, err := releasedTemplate(repo, dir, latest.Commit)
 		if err == nil {
-			err = withTemplateChecker(ctx, filepath.Join(repo, filepath.FromSlash(dir)), t, func(ctx context.Context, c templates.Checker) error {
-				entry, err = c.Entry(ctx, t)
-				return err
-			})
+			entry, err = templateEntry(ctx, filepath.Join(repo, filepath.FromSlash(dir)), t)
 		}
 		if err != nil {
 			return idx, res, fmt.Errorf("index %s@%s: %w", dir, latest.Version, err)

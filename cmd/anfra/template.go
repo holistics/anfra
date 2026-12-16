@@ -199,6 +199,59 @@ func fetchTemplate(ctx context.Context, ref templates.Ref) (templates.Template, 
 	return t, nil
 }
 
+// isTemplatePath reports whether arg names a template's folder on disk, not
+// owner/repo[/path].
+func isTemplatePath(arg string) bool {
+	return strings.HasPrefix(arg, ".") || strings.HasPrefix(arg, "/") || strings.HasPrefix(arg, "~")
+}
+
+// readLocalTemplate reads the template in the folder at arg as it is on
+// disk, with the fields its apps use worked out as index works them out for
+// a release, refused when it needs a newer anfra. Its ID is the folder's
+// absolute path.
+func readLocalTemplate(ctx context.Context, arg string) (templates.Template, error) {
+	if rest, ok := strings.CutPrefix(arg, "~"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return templates.Template{}, err
+		}
+		arg = home + rest
+	}
+	dir, err := filepath.Abs(arg)
+	if err != nil {
+		return templates.Template{}, err
+	}
+	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil {
+		return templates.Template{}, clierr.Precondition("%s has no manifest.json, so it isn't a template's folder.", dir)
+	}
+	t, err := templates.ReadTemplate(os.DirFS(dir), ".")
+	if err != nil {
+		return templates.Template{}, templateFailed(err)
+	}
+	t.ID = dir
+	entry, err := templateEntry(ctx, dir, t)
+	if err != nil {
+		return templates.Template{}, templateFailed(fmt.Errorf("read the template in %s: %w", dir, err))
+	}
+	t.Fields = entry.Fields
+	if err := t.CheckAnfraVersion(meta.Version); err != nil {
+		return templates.Template{}, templateFailed(err)
+	}
+	return t, nil
+}
+
+// templateEntry is what the index says of t, the template in dir: its apps
+// read by anfra-node, against its own stack when it ships modeling.
+func templateEntry(ctx context.Context, dir string, t templates.Template) (templates.IndexEntry, error) {
+	var entry templates.IndexEntry
+	err := withTemplateChecker(ctx, dir, t, func(ctx context.Context, c templates.Checker) error {
+		var err error
+		entry, err = c.Entry(ctx, t)
+		return err
+	})
+	return entry, err
+}
+
 // templateFailed is err as the CLI tells it: one the templates package
 // formed, which says what the install can't do as things are, as such.
 func templateFailed(err error) error {
@@ -332,7 +385,7 @@ type templateInstallResult struct {
 	Install  string `json:"install" doc:"the install folder, by which map and remove name the install"`
 	Template string `json:"template"`
 	Version  string `json:"version,omitempty"`
-	Commit   string `json:"commit"`
+	Commit   string `json:"commit,omitempty"`
 	// Files are the files written, and Reused those the repo had already,
 	// each in order of path.
 	Files  []string `json:"files"`
@@ -351,6 +404,7 @@ func newTemplateAddCmd() *cobra.Command {
 		Example: "  anfra template add <owner>/anfra-templates/ecommerce-overview\n" +
 			"  anfra template add <owner>/anfra-templates/ecommerce-overview --modeling --data\n" +
 			"  anfra template add <owner>/anfra-templates/ecommerce-overview --plan --json\n" +
+			"  anfra template add ../anfra-templates/ecommerce-overview --modeling --data\n" +
 			"  anfra template add <owner>/anfra-templates/ecommerce-overview \\\n" +
 			"    --dataset ecommerce=sales \\\n" +
 			"    --field revenue=net_revenue \\\n" +
@@ -364,6 +418,10 @@ func newTemplateAddCmd() *cobra.Command {
 			"The repo is public on GitHub, with the index.json `anfra template index` writes committed at its root:\n" +
 			"add reads its releases, their checksums and the fields its apps use from there, at the repo's default\n" +
 			"branch, or at the <commit>. Each index is cached in anfra's folder for a day.\n\n" +
+			"A template you are writing is added from its folder on disk: a path that starts with ., / or ~. add\n" +
+			"reads the folder as it is, and works out the fields its apps use as `anfra template index` does for a\n" +
+			"release, running its apps against its own data. Its apps go into apps/<folder>/, and the install\n" +
+			"records the folder's absolute path as its template, with no version or commit.\n\n" +
 			"Parts: the apps, the modeling (models/ and datasets/) and the data (a DuckDB file under example-data/).\n" +
 			"--modeling --data installs the template's modeling and data at their paths in the template, and adds\n" +
 			"its data source to .anfra/data_sources.yml and its example, so the apps run on the template's data as\n" +
@@ -391,9 +449,13 @@ func newTemplateAddCmd() *cobra.Command {
 			"fields with no match, and the values to check after install.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ref, err := templates.ParseRef(args[0])
-			if err != nil {
-				return refused("template", "invalid", sentence(err))
+			local := isTemplatePath(args[0])
+			var ref templates.Ref
+			if !local {
+				var err error
+				if ref, err = templates.ParseRef(args[0]); err != nil {
+					return refused("template", "invalid", sentence(err))
+				}
 			}
 			dir, err := templateRepoDir()
 			if err != nil {
@@ -403,7 +465,12 @@ func newTemplateAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			t, err := fetchTemplate(cmd.Context(), ref)
+			var t templates.Template
+			if local {
+				t, err = readLocalTemplate(cmd.Context(), args[0])
+			} else {
+				t, err = fetchTemplate(cmd.Context(), ref)
+			}
 			if err != nil {
 				return err
 			}
@@ -424,7 +491,7 @@ func newTemplateAddCmd() *cobra.Command {
 			}
 			folder := ""
 			if !f.plan {
-				if folder, err = installFolder(dir, rec, into, t.ID); err != nil {
+				if folder, err = installFolder(dir, rec, into, t); err != nil {
 					return err
 				}
 			}
@@ -477,12 +544,16 @@ func newTemplateAddCmd() *cobra.Command {
 	return cmd
 }
 
-// templateName is t's ID with its version, or its commit.
+// templateName is t's ID with its version, or its commit, or the folder it
+// was read from.
 func templateName(t templates.Template) string {
-	if t.Version != "" {
+	switch {
+	case t.Version != "":
 		return t.ID + "@" + t.Version
+	case t.Commit != "":
+		return t.ID + "#" + t.Commit
 	}
-	return t.ID + "#" + t.Commit
+	return t.ID
 }
 
 // count is n of noun, a noun that takes an s for more than one.
@@ -490,11 +561,15 @@ func count(n int, noun string) string {
 	return fmt.Sprintf("%d %s", n, plural(n, noun, noun+"s"))
 }
 
-// installFolder is where the apps go, relative to the repo: into, or
-// apps/<id>. It must be under apps/, and be neither on disk nor an install
-// in rec yet: an install with no apps keeps its folder in rec alone.
-func installFolder(dir string, rec templates.Record, into, id string) (string, error) {
-	folder := "apps/" + id
+// installFolder is where the apps of t go, relative to the repo: into, or
+// apps/<id>, or apps/<folder> for a template read from a folder on disk. It
+// must be under apps/, and be neither on disk nor an install in rec yet: an
+// install with no apps keeps its folder in rec alone.
+func installFolder(dir string, rec templates.Record, into string, t templates.Template) (string, error) {
+	folder := "apps/" + t.ID
+	if filepath.IsAbs(t.ID) {
+		folder = "apps/" + filepath.Base(t.ID)
+	}
 	if into != "" {
 		folder = path.Clean(filepath.ToSlash(into))
 		if !strings.HasPrefix(folder, "apps/") || !filepath.IsLocal(filepath.FromSlash(folder)) {
