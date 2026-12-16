@@ -148,7 +148,7 @@ func TestTemplateAddReusesTheSampleProjectsStack(t *testing.T) {
 	for p, content := range files {
 		files[p] = bytes.ReplaceAll(content, []byte("data_source_name: 'ecommerce'"), []byte("data_source_name: 'ecommerce_duckdb'"))
 	}
-	files[".anfra/data_sources.yml.example"] = []byte("data_sources:\n" + sampleSource)
+	files[".anfra/data_sources.yml"] = []byte("data_sources:\n" + sampleSource)
 	dir := templateRepoServing(t, "", map[string]map[string][]byte{templateID: files})
 
 	sample := map[string][]byte{}

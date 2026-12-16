@@ -114,8 +114,9 @@ func (c Checker) Check(ctx context.Context, repo fs.FS, dir string) ([]Finding, 
 			findings = append(findings, r.dynamicFindings(p, html)...)
 		}
 	}
-	// Without data, the stack doesn't load: checkParts says so.
-	if shipped.Modeling && shipped.Data && c.Stack != nil {
+	// Without data and its data source, the stack doesn't load: checkParts
+	// says so.
+	if shipped.Modeling && shipped.Data && t.Files[dataSources] != nil && c.Stack != nil {
 		stack, err := c.checkStack(ctx, t, m, manifestRead, reads)
 		if err != nil {
 			return nil, err
@@ -133,18 +134,23 @@ func checkParts(t Template, shipped Parts) []Finding {
 	var out []Finding
 	switch {
 	case shipped.Modeling && !shipped.Data:
-		out = append(out, Finding{File: "models", Message: "the template ships modeling without data: its apps couldn't run on their own. Add the data under example-data/, with its data source in .anfra/data_sources.yml.example"})
+		out = append(out, Finding{File: "models", Message: "the template ships modeling without data: its apps couldn't run on their own. Add the data under example-data/, with its data source in .anfra/data_sources.yml"})
 	case shipped.Data && !shipped.Modeling:
 		out = append(out, Finding{File: "example-data", Message: "the template ships data without modeling: nothing would query it. Add the models and datasets, or remove the data"})
 	case len(shipped.Apps) == 0 && !shipped.Modeling:
 		out = append(out, Finding{File: "apps", Message: "the template ships nothing: no app under apps/, and no modeling"})
 	}
-	if !shipped.Data {
-		return out
+	if _, ok := t.Files[dataSourcesExample]; ok {
+		out = append(out, Finding{File: dataSourcesExample, Message: "rename it to data_sources.yml. A template's data source holds no credentials, so the template commits it as it is, and anfra serve and anfra query then run in the template's folder"})
 	}
 	content, ok := t.Files[dataSources]
-	if !ok {
-		return append(out, Finding{File: dataSources, Message: "the template ships data but no data source for it: add .anfra/data_sources.yml.example"})
+	switch {
+	case !shipped.Data:
+		return out
+	case !ok && t.Files[dataSourcesExample] != nil:
+		return out
+	case !ok:
+		return append(out, Finding{File: dataSources, Message: "the template ships data but no data source for it: add .anfra/data_sources.yml"})
 	}
 	sources, err := ParseDataSources(content)
 	if err != nil {
