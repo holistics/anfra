@@ -1,6 +1,6 @@
 # App templates
 
-> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Plan, Apply, Resolve and Remap, `anfra template add`, `map` and `remove` with every phase 1 selection of parts and from a folder on disk, `anfra template check` and `index`, and the `anfra-add-template` skill. To build: `check`'s version rules. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
+> Status: in progress. Built: the parser calls, the install record, and `shared/templates`' Fetch, Plan, Apply, Resolve and Remap, `anfra template add`, `map` and `remove` with every phase 1 selection of parts and from a folder on disk, `anfra template check`, `index`, `init`, `new` and `release`, and the `anfra-add-template` skill. Phase 1: templates of HTML Data Apps with their modeling and data, installed from the CLI, with apps installed alone mapped onto the user's datasets. This is core's side: the `shared/templates` package, the parser calls it needs from anfra-node, the install record and the `anfra template` commands. The gallery, the cloud Templates page and the templates repo's CI are designed elsewhere.
 
 A template is a set of ready-made Data Apps, shipped with the modeling and data they run on. A user installs the parts they want. With the modeling and data, the apps run on the template's own data as they are. With the apps alone, the user maps the fields the apps use to fields of their own datasets, and the installer rewrites the apps' AQL once, at install, into plain apps that query the user's data. Nothing is rewritten when a query runs.
 
@@ -13,7 +13,7 @@ The mapping is deterministic. A mapper recommends a target for each field, and t
 | Template | A folder with a `manifest.json`, a `preview.png` and its parts. |
 | Part | Apps (`apps/*.html`), modeling (`models/`, `datasets/`) or data (`example-data/*.duckdb` and its data source). Each depends on the one below it. A template whose apps reference fields ships all three; one whose apps reference none ships apps only. Parts are detected from the files, never declared. The user picks which to install ([parts](#parts)). |
 | Template ID | `<owner>/<repo>[/<path>]`, for example `<owner>/anfra-templates/ecommerce-overview`, or `<owner>/cohort-retention` for a template at a repo's root. |
-| Version | Set in `manifest.json`. Each release is a git tag, `<path>@<version>`, for example `ecommerce-overview@1.2.0`. |
+| Version | In `manifest.json`, set only by `anfra template release`. Each release is a git tag, `<path>@<version>`, for example `ecommerce-overview@1.2.0`. |
 | Interface | The references the installed parts make that no installed part satisfies. For apps installed alone, that is the datasets their handles name and the fields their AQL fragments use. It is computed from the code, never declared. |
 | Mapping | A target for each reference in the interface: a dataset for each template dataset, an AQL expression for each field, and a value for each mapped literal. |
 | Mapper | The deterministic code that recommends a mapping (`Plan`) and rewrites a template with one (`Apply`). |
@@ -24,7 +24,8 @@ The mapping is deterministic. A mapper recommends a target for each field, and t
 
 ```txt
 shared/templates/       Fetch, Plan, Apply, Resolve, Remap, the record, the app handler, Check and the index's Entry. No I/O but the default fetcher's.
-cmd/anfra/template*.go  anfra template add | map | remove | check | index
+cmd/anfra/template*.go  anfra template add | map | remove | check | index | init | new | release
+cmd/anfra/templaterepo/ what init and new write: the README, the workflow, and the e-commerce example's app and manifest
 internal/sidecar/anfranode/  AppExtract, AQLReferences and AQLFragmentReferences, the Go side of the parser calls
 ```
 
@@ -538,6 +539,9 @@ installs:
 | `anfra template remove <install>` | Delete unedited files no other install lists, and the entry. |
 | `anfra template check <dir>` | Check a template before it is published. |
 | `anfra template index <repo>` | Build `index.json` for a templates repo. |
+| `anfra template init [dir]` | Set up a templates repo. |
+| `anfra template new <folder> [--example]` | Add a template to a templates repo. |
+| `anfra template release <folder> [<version> \| --bump patch\|minor\|major] [--yes] [--id owner/repo]` | Check, tag, push, upload and index a release. |
 
 **add.** In a terminal, it first shows the parts as a checklist. All apps start ticked. Modeling and data start ticked when the repo has no datasets, since there's nothing to map onto. Data needs modeling: unticking modeling unticks data, and the checklist refuses data alone or modeling alone (phase 2). Without a terminal, the part flags pick, and refuse the same selections, naming the flag to change. Then, for apps alone, it asks for the dataset (ranked by coverage), then each field (top three, the best preselected, unmatched fields first, or an AQL expression typed in), then each value.
 
@@ -590,9 +594,46 @@ Its part flags pick the parts anew: once any of `--apps`, `--modeling` or `--dat
 - a startup query doesn't compile against the template's own modeling and data, or has an output column named after what it draws (no alias, or an alias that is a field's name). The startup queries come from running each app in the app declaration reader against the template's stack, staged as a repo of its own in anfra's folder, with the SDK the binary embeds; a script that throws there fails too. A column's name is read from the compiled SQL's last `SELECT` (AQL names an unaliased dimension `model->field` and an expression after its function and fields) and from the column descriptions (a bare metric keeps its own name);
 - a metric the apps use has no `description` in the manifest's `fields`, or `fields` describes a field no fragment uses.
 
-Not built: the version rules (in a pull request, files changed without a `version` bump, or a `version` not above the latest tag), which need the base branch and are the templates repo's CI's; validating startup queries under v1 as well as v2 (only the staged repo's compiler, v2 by default, compiles them); and the rule that no name a query defines reuses a field's name, which only the alias check covers.
+A template with no app and no modeling fails asking for an app under `apps/`, listed in the manifest's `apps`, which is how a template `new` just made fails. `check` has no version rule: `release` sets the version, on the default branch, so a pull request never changes it, and the templates workflow fails a push to the default branch whose manifest's `version` isn't its latest tag's ([init](#authoring-commands)).
+
+Not built: validating startup queries under v1 as well as v2 (only the staged repo's compiler, v2 by default, compiles them); and the rule that no name a query defines reuses a field's name, which only the alias check covers.
 
 **index** writes `index.json` at the repo's root, so the author runs `anfra template index .` there and commits it, and `add` reads it from there. Template IDs start with `--id`, or the origin remote's `owner/repo` on GitHub. A template is released by a tag `<folder>@<version>` on the history of the checked-out commit (`git tag --merged HEAD`), so a tag on a branch never merged never becomes `latest`. A template no such tag releases is left out with a warning. A release's tarball is `git archive` of the tag, the template's folder under one top folder with the commit in the global header, as GitHub archives a repo, gzipped with no name or time, so the same commit gives the same bytes. `index` rebuilds it from the tag each run, to work out its SHA-256, and writes it only into the folder `--tarballs` names, for `release` to upload: nothing under `releases/` is committed. The release lists its URL, commit and SHA-256. Its URL is the GitHub Release asset's, `https://github.com/<id>/releases/download/<tag>/<asset>`, with the tag URL-escaped. A GitHub asset's name can't hold `/`, and GitHub renames any character but letters, digits and `. - _ + @`, so the asset is the tag with each `_` written `__` and each `/` written `_-`, then `.tar.gz`: `retail/ecommerce-overview@1.2.0` is `retail_-ecommerce-overview@1.2.0.tar.gz`. Every `_` starts a two-character escape, so no two tags share an asset name. A tag with another character is refused. Every key of an entry describes the template as its latest release's tag holds it, the files its tarball installs, not the checkout. Per template the entry has the manifest's keys but `version` and `fields`, its `featured` rank (from 1), `latest`, `updated_at` (the latest tag's commit time), the files of each part with their sizes, and `portable` (no model is a query model or holds `@sql`). The rest is derived through the same checker as `check`: per template dataset the apps' handles name, the fields they use from it; per field, keyed by identity, its name, label, kind, type, the template datasets that have it, a metric's definition, the grains the AQL puts on it (`| month()`), the literals it is compared with, the values the startup filters set on it (`controls`), the startup queries and the apps that use it, and up to ten of a text dimension's most common values (`samples`), merged with the manifest's `description`, `synonyms` and `values`. Its schema is `shared/templates/index.schema.json`, which the tests validate the output against; `Fetch` reads the same types.
+
+### Authoring commands
+
+An author goes from nothing to a published template with three commands, as `brew tap-new` and `brew create` split setting up a tap from adding a formula.
+
+**init** sets up a templates repo in a folder, the current one by default. It writes `featured.json` (`[]`), which marks a templates repo, a `README.md` for authors, and `.github/workflows/templates.yml`, and runs `git init` when the folder isn't in a git repo. It keeps every file that is there, so running it again adds only what is missing, and its message names the files it kept. The README covers a template's layout, working in a folder with `anfra serve` and `check`, trying a template with `add <local path>`, releasing from the CLI or the Actions button, that the repo must be public, that `.anfra/data_sources.yml` is committed and never holds credentials, and that a protected default branch must let the Actions bot push. The workflow has three jobs:
+
+| Trigger | Job |
+|---|---|
+| `pull_request` | `anfra template check` on every template (each folder with a `manifest.json`). |
+| `push` to the default branch | Each manifest's `version` equals its latest `<folder>@<version>` tag on HEAD's history, or the template has no tag. A version edited by hand fails it. |
+| `workflow_dispatch`, with inputs `template` and `bump` | `anfra template release <template> --bump <bump> --yes`, with the job's `GITHUB_TOKEN` (`contents: write`) and a full clone, so the tags are there. |
+
+Both jobs that run anfra install it as the install docs say (`curl -fsSL https://anfra.ai/install.sh | bash`). The release button needs an anfra release that has `release`, and the README says so.
+
+**new** adds a template folder in the templates repo, the nearest folder above it with `featured.json`. It refuses outside one, naming `init`, and refuses a folder that exists. It writes `manifest.json` (a title from the folder's name, `version` `0.1.0`, an empty description, `"apps": []` and `"network": []`), a plain 1200×600 `preview.png` and an empty `apps/`, and adds the template's ID to `featured.json`. The ID starts with the origin remote's `owner/repo`. Without an origin on GitHub, `new` leaves `featured.json` alone and warns how to add it.
+
+`new --example` fills the template from the e-commerce sample project that `anfra init --example` downloads: its `models/`, `datasets/` and `example-data/ecommerce.duckdb`, with `.anfra/data_sources.yml` for that file. The sample's dashboard isn't strict, so the binary embeds a strict copy of it (`cmd/anfra/templaterepo/example/overview.html`: `strict: true`, `Anfra.dataset('ecommerce')`, every `aql` and `field` an `aql` fragment, and the `revenue` column renamed `sales`), with a manifest listing it and describing the metrics it uses. `serve` and `check` pass on it as it is. The copy follows the sample's modeling by hand: a change to the sample that renames a field the app uses breaks `new --example` until the copy follows.
+
+**release** releases one template, as a version given or the latest release's version with `--bump`'s part raised (from `0.0.0` for a first release). Without either it asks which part to raise, and with `--non-interactive` it refuses. It refuses, before changing anything, when:
+
+- the checkout has uncommitted changes;
+- the checkout isn't on the default branch (origin's `HEAD`, from `git ls-remote --symref`), or, after a fetch, isn't at the same commit as origin's;
+- the tag `<folder>@<version>` exists, or the version isn't a release version above the latest such tag;
+- there's no GitHub token: `GITHUB_TOKEN`, else what `gh auth token` prints. The token is never printed or written.
+
+It prints its steps and asks to go ahead. `--yes` skips the question, and `--non-interactive` or no terminal without `--yes` refuses. Then, in order, stopping at the first failure with the steps done and the steps left:
+
+1. `check` the template;
+2. write the version into `manifest.json` (only the top-level `version` value, so the rest of the file is kept), commit it as `<folder>@<version>`, and tag the commit;
+3. build the release's tarball with `index`'s code, and push the commit and the tag, atomically;
+4. create the tag's GitHub Release through the REST API and upload the tarball as its asset;
+5. build `index.json`, commit it, and push it.
+
+The asset is uploaded before `index.json` lists it, so no client reads a link that 404s. A release that fails after its tag is pushed can't run again, since the tag exists: the failure says to finish by hand, with `anfra template index . --tarballs <dir>` writing the tarball to upload. `--id` names the GitHub repo when origin isn't GitHub's. Tests point `templateGitHubAPIURL` at a local server and use a local bare repo as origin.
 
 ## Build and release order
 
