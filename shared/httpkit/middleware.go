@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"github.com/holistics/anfra/shared/apperr"
@@ -23,7 +24,16 @@ import (
 // (docs/designs/logs.md).
 var eventRequest = logkit.DefineEvent("http.request",
 	"A request was answered: its outcome, and its error's code and scope if it failed, at the scope's level.",
-	"request_id", "method", "path", "status", "duration", "op", "canceled", "code", "scope", "internal_code", "error")
+	"request_id", "method", "path", "status", "duration", "op", "canceled", "code", "scope", "internal_code", "error",
+	"data_app", "data_app_call")
+
+// annotatable are the attributes of the request's record that the op serving
+// it adds (Annotate), beside the ones the request itself gives:
+//   - data_app: the id of the Data App the call comes from, as its input says;
+//   - data_app_call: what in the Data App it's for: the app's place, the kind
+//     and the name, such as 0/query/byDept or 0/filter/region. Only the name
+//     may hold a slash.
+var annotatable = []string{"data_app", "data_app_call"}
 
 // assignRequestID mints the request's id, returns it in the Request-Id header —
 // so a failure without a body still carries it — and puts it in the context for
@@ -90,6 +100,7 @@ func Routed(ctx context.Context, op, route string) {
 // filled in as the request is served.
 type entry struct {
 	op       string
+	attrs    []slog.Attr
 	err      error
 	canceled bool
 	unlogged bool
@@ -111,6 +122,23 @@ func setOp(ctx context.Context, name string) {
 func setError(ctx context.Context, err error) {
 	if e := entryOf(ctx); e != nil {
 		e.err = err
+	}
+}
+
+// Annotate adds attrs to the request's log record: what the op serving it read
+// in its input, such as the Data App the call comes from. Each must be one of
+// the record's attributes an op adds (annotatable): another is a mistake in
+// the op, which panics. Outside a request, it does nothing.
+func Annotate(ctx context.Context, attrs ...slog.Attr) {
+	e := entryOf(ctx)
+	if e == nil {
+		return
+	}
+	for _, a := range attrs {
+		if !slices.Contains(annotatable, a.Key) {
+			panic(fmt.Sprintf("httpkit: %q isn't an attribute an op adds to http.request", a.Key))
+		}
+		e.attrs = append(e.attrs, a)
 	}
 }
 
@@ -179,6 +207,7 @@ func logRequests(next http.Handler, logger *slog.Logger) http.Handler {
 		if e.op != "" {
 			attrs = append(attrs, slog.String("op", e.op))
 		}
+		attrs = append(attrs, e.attrs...)
 		level := slog.LevelInfo
 		switch {
 		case e.canceled:

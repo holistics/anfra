@@ -4,7 +4,7 @@
  */
 import { expect, vi } from 'vitest';
 import type { BridgeMessage } from '../../../common/bridge';
-import type { BackendQueryResult, ColumnMeta, InspectedApp, QueryStamp, User } from '../../../common/types';
+import type { BackendQueryResult, ColumnMeta, DatasetDescriptor, InspectedApp, QueryStamp, User } from '../../../common/types';
 import { salesDataset, testUser } from '../../../app/testSupport';
 import { createHost, type Host, type MountedDataApp } from '../../../host/runtime';
 import type { MountContext, Plugin } from '../../../host/plugin';
@@ -133,7 +133,7 @@ export interface Harness {
  * Mount a frame, as `user` (`testUser` unless given), with `core` (answering `submitQuery` with `submitQuery`) and `inspect`, open the
  * panel at `tab` and post `snapshot`.
  */
-export async function inspect (options: { snapshot?: Snapshot, tab?: string, submitQuery?: (request: unknown) => unknown, plugins?: Plugin[], user?: User } = {}): Promise<Harness> {
+export async function inspect (options: { snapshot?: Snapshot, tab?: string, submitQuery?: (request: unknown) => unknown, plugins?: Plugin[], user?: User, datasets?: Record<string, DatasetDescriptor> } = {}): Promise<Harness> {
   const submitQuery = vi.fn(options.submitQuery ?? (() => revenueResult));
   let mount: MountContext | undefined;
   const probe: Plugin = { name: 'probe', version: '1', host: { mount: (context) => { mount = context; } } };
@@ -142,7 +142,7 @@ export async function inspect (options: { snapshot?: Snapshot, tab?: string, sub
     frameScript: 'x',
     captureConsole: true,
   });
-  const mounted = host.mount({ container: document.body, definition: '', datasets: { sales: salesDataset }, user: options.user ?? testUser });
+  const mounted = host.mount({ container: document.body, definition: '', datasets: options.datasets ?? { sales: salesDataset }, user: options.user ?? testUser });
   const posted: BridgeMessage[] = [];
   vi.spyOn(mounted.frame.contentWindow!, 'postMessage').mockImplementation((message: unknown) => { posted.push(message as BridgeMessage); });
   const event = (name: string, payload: unknown) => window.dispatchEvent(new MessageEvent('message', {

@@ -91,6 +91,27 @@ aql:
 | `--no-mcp` | Without the MCP endpoint (`/mcp`). |
 | `--no-apps` | Without the Data Apps (`/`, `/apps/…`). |
 | `--no-watch` | The Data Apps without live reload. |
+| `--restrict-to <level>` | Limit what callers can do, for a server other people reach: `using-datasets` or `using-data-app-datasets` ([below](#restricting-callers)). Default: no restriction. |
+
+### Restricting callers
+
+`--restrict-to` takes one of two levels, which differ in the datasets callers can use:
+
+| Level | Datasets callers can use |
+|---|---|
+| `using-datasets` | Any dataset. |
+| `using-data-app-datasets` | Only the datasets the repo's Data Apps use. They are read from the Data Apps' declarations at startup, so a change to them takes a restart. Can't be used with `--no-apps`. |
+
+At either level:
+
+- Callers can only look at and query datasets, in AQL. SQL queries are refused, and so are SQL passthrough functions (`sql_text`, `agg_number`, …) written in a query.
+- Nothing callers do deletes or overwrites anything on the server.
+- Callers have no user attributes, since `serve` knows nothing of them. A query is refused when a data rule that reads a user attribute applies to it.
+- The CLI in the repo runs its commands itself rather than on the server, so its own SQL still runs.
+
+`ANFRA_RESTRICT_TO` sets the level too. The flag wins over it, and `--restrict-to=` (empty) turns the restriction off.
+
+See [security](../designs/security.md#the-server-has-no-authentication) for the design.
 
 ## Environment
 
@@ -133,6 +154,7 @@ A platform that runs **anfra-node** as a service, rather than letting anfra spaw
 | `ANFRA_HOST` | The address to listen on, with `--port` or `ANFRA_PORT`. Default: `0.0.0.0`. |
 | `ANFRA_COMPILE_CACHE_PATH` | Where compiled programs are cached on disk. Default: `~/.anfra/compile-cache`. anfra sets it per repo for the anfra-node it spawns. |
 | `ANFRA_PROGRAM_MEMORY_SIZE` | How many repos' compiled programs to keep in memory between requests: a whole number. Default: `0`, none. Size it to the repos one process serves and the memory it has; anfra sets `1` for the anfra-node it spawns, which serves one repo; `ANFRA_NODE_ENV_ANFRA_PROGRAM_MEMORY_SIZE=0` turns that off. |
+| `ANFRA_AML_ENGINE` | Which engine compiles the repo's AML: `ts` or `rust`. The Rust engine is opt-in, and is faster and uses less memory. It unpacks a native library into the temp folder, so where `/tmp` is read-only or mounted `noexec`, set `TMPDIR` to a folder that is writable and allows executing files. Default: `ts`. For the anfra-node that anfra spawns, set `ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust`, and `ANFRA_NODE_ENV_TMPDIR` to move only anfra-node's temp folder. Needs anfra-node 0.21.0 or later. Earlier versions ignore it. |
 | `LOG_LEVEL` | As below. |
 
 #### Running canal-query and canal-lake yourself
@@ -171,6 +193,12 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, case-insensitive. Default: `info`, also for any other value. anfra-node inherits it. |
 | `ANFRA_LOG_STDERR` | `1`: also copy the log stream (anfra's records and the sidecars' stderr) to stderr; `0`: don't. Default: on for `anfra serve`; for any other command, only to `<ANFRA_HOME>/repos/<repo id>/logs/anfra.log`, which `anfra status` prints. On a command, it is for debugging: a program that reads a command's stderr as YAML leaves it off. |
 | `ANFRA_SIDECAR_STDOUT` | `1`: pass the sidecars' stdout through. Default: discarded. |
+
+### Serving others
+
+| Variable | Effect |
+|---|---|
+| `ANFRA_RESTRICT_TO` | `using-datasets` or `using-data-app-datasets`: what `anfra serve` limits its callers to, as `--restrict-to` does ([above](#restricting-callers)). The flag, when given, wins over it. Default: unset, no restriction. |
 
 ### Errors
 

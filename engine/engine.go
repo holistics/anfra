@@ -149,6 +149,10 @@ type (
 	// QueryLimits. The zero value is the defaults (a million result rows).
 	QueryLimits = query.Limits
 
+	// DangerousPrivilege is the details of DangerousPrivileges: the data source
+	// and the dangerous privilege its login has.
+	DangerousPrivilege = query.DangerousPrivilege
+
 	// QueryDefaults are what a repo's queries get when they set none (a time
 	// zone, a week start day, a cache duration), and which of them a query
 	// can't change, set on an Invocation as QueryDefaults. The zero value is
@@ -231,6 +235,13 @@ var (
 	// than the Invocation's QueryLimits allow; it fails rather than being cut
 	// short, so that page numbers stay exact.
 	PageTooLarge = query.PageTooLarge
+	// DangerousPrivileges: a query on a data source whose login has a dangerous
+	// privilege, one that lets SQL run through it do more than read data, while
+	// the data source doesn't accept the danger. User scope: the data source is
+	// the user's to fix. Its details are DangerousPrivilege. No query fails with
+	// it yet: when anfra checks a data source is undecided
+	// (docs/designs/data-source-safety.md).
+	DangerousPrivileges = query.DangerousPrivileges
 	// ErrUnknownDataSource is what DataSources.Connection answers for a name the
 	// repo has no data source by.
 	ErrUnknownDataSource = datasource.ErrUnknown
@@ -271,8 +282,10 @@ func ErrorCodes() []apperr.Code { return apperr.Codes(errcode.NS) }
 func Ungoverned() DataPerms { return dataperm.Ungoverned() }
 
 // Governed states that this caller's queries reach the data only through the
-// semantic layer, with the repo's rules evaluated against attrs: raw SQL is
-// refused, even with no attributes.
+// semantic layer, with the repo's rules evaluated against attrs: raw SQL (a SQL
+// query, or a SQL passthrough function written in an AQL query) is refused,
+// even with no attributes. A rule that reads an attribute attrs lacks grants
+// nothing.
 func Governed(attrs Attributes) DataPerms { return dataperm.Governed(attrs) }
 
 // OpenRepo resolves an AML repo directory to its identity and state layout. It
@@ -360,10 +373,35 @@ type (
 	// Deprecated: QueryExportInput is QueryExportRequestParams, its former name.
 	QueryExportInput = QueryExportRequestParams
 
+	// CallOrigin is where a call to core.query, core.query.export or
+	// core.show started, as its caller says it: their call_origin. A host may
+	// read it to decide how to authorize the call, never to change what runs.
+	CallOrigin = command.CallOrigin
+	// DataAppCall is a CallOrigin's Data App, and which of its queries or filter
+	// controls the call is for.
+	DataAppCall = command.DataAppCall
 	// ShowInput is core.show's input.
 	ShowInput = show.ShowInput
+	// QueryResult is core.query's page: what a host narrows when it reads the
+	// run as a page (apikit.AnswerRunWith).
+	QueryResult = querycmd.QueryResult
+	// QueryCompileResult is core.query.compile's answer, with the SQL the
+	// query compiles to: what a host narrows (apikit.AnswerWith).
+	QueryCompileResult = querycmd.CompiledQuery
+	// QueryResultColumn is a column of a query's result: QueryResult's, or as QueryCompileResult
+	// describes it before the query runs.
+	QueryResultColumn = querycmd.QueryResultColumn
+	// ColumnTransform is the function of its field a QueryResultColumn shows.
+	ColumnTransform = anfranode.ColumnTransform
+	// QueryCompiled is core.query's compiled event, with the SQL that runs:
+	// what a host narrows when it streams the run (apikit.AnswerRunWith).
+	QueryCompiled = querycmd.QueryCompiled
 	// ShowResult is core.show's answer: what Dispatch gives as a show's Data.
 	ShowResult = anfranode.ShowResult
+	// ShowDataset is a dataset in ShowResult: what AppDeclarationReader reads a definition against.
+	ShowDataset = anfranode.ShowDataset
+	// ShowPermissions is what a caller may do with a ShowDataset, when a host shows it cut down.
+	ShowPermissions = anfranode.ShowPermissions
 )
 
 // Refs to the ops a host authorizes on, with their input types: what a host
@@ -495,6 +533,72 @@ const (
 	AppDeclarationNoApp = appdeclaration.NoApp
 )
 
+// DeclaredApp is one app of an AppDeclaration, one of its Apps read back into types, for checking
+// the calls a page sends from it (DeclaredApp.Check). Keys it doesn't name are ignored.
+type DeclaredApp = appdeclaration.App
+
+// The parts of a DeclaredApp.
+type (
+	DeclaredQuery     = appdeclaration.Query
+	DeclaredFilter    = appdeclaration.Filter
+	DeclaredDateDrill = appdeclaration.DateDrill
+	DeclaredMapping   = appdeclaration.Mapping
+)
+
+// CrossFilterColumn is a column of a query that picking its rows can filter other queries by.
+type CrossFilterColumn = appdeclaration.CrossFilterColumn
+
+// CrossFilterColumns lists each query's columns that can cross-filter others, by the query's name.
+// DeclaredApp.Check takes those of the app's DeclaredApp.CrossFilterSources.
+type CrossFilterColumns = appdeclaration.CrossFilterColumns
+
+// CrossFilterColumnsOf is which of a compiled query's columns (QueryCompileResult) can cross-filter
+// others.
+func CrossFilterColumnsOf(columns []QueryResultColumn) []CrossFilterColumn {
+	return appdeclaration.CrossFilterColumnsOf(columns)
+}
+
+// AppQueryCall is a query a page sends from one of its apps, checked against the app's declaration.
+type AppQueryCall = appdeclaration.QueryCall
+
+// AppQueryDeparture is one way an AppQueryCall departs from what its app's declaration makes the page
+// send. A host decides which it allows: the engine knows nothing of who may call.
+type AppQueryDeparture = appdeclaration.Departure
+
+// AppQueryDepartureKind is what kind of departure an AppQueryDeparture is.
+type AppQueryDepartureKind = appdeclaration.DepartureKind
+
+// The kinds of AppQueryDeparture.
+const (
+	AppQueryNotDeclared         = appdeclaration.QueryNotDeclared
+	AppQueryDatasetDiffers      = appdeclaration.DatasetDiffers
+	AppQueryAQLDiffers          = appdeclaration.AQLDiffers
+	AppQueryAQLConditionAdded   = appdeclaration.AQLConditionAdded
+	AppQueryFilterNotMapped     = appdeclaration.FilterNotMapped
+	AppQueryDateDrillNotMapped  = appdeclaration.DateDrillNotMapped
+	AppQueryTimezoneDiffers     = appdeclaration.TimezoneDiffers
+	AppQueryWeekStartDayDiffers = appdeclaration.WeekStartDayDiffers
+	AppQuerySeedsGiven          = appdeclaration.SeedsGiven
+	// AppFilterNotDeclared is an AppSuggestionCall's: the app declares no filter of its name, or
+	// one with no field.
+	AppFilterNotDeclared = appdeclaration.FilterNotDeclared
+)
+
+// AppSuggestionCall is the query a page sends for a filter's suggestions, checked against the app's
+// declaration (DeclaredApp.CheckSuggestion). It departs in the kinds AppQueryCall does, and in
+// AppFilterNotDeclared.
+type AppSuggestionCall = appdeclaration.SuggestionCall
+
+// AppSuggestionAQL is the query of a filter's suggestions on field, as the SDK sends it.
+func AppSuggestionAQL(field string) string { return appdeclaration.SuggestionAQL(field) }
+
+// PartialDataset is d as apps name it, for a reader who may run the apps' queries without querying
+// d: only the fields and metrics their filters and control mappings name, marked partial and not
+// for the reader's own queries (ShowPermissions). ok is false when the apps don't use d.
+func PartialDataset(apps []DeclaredApp, d ShowDataset) (cut ShowDataset, ok bool) {
+	return appdeclaration.PartialDataset(apps, d)
+}
+
 // AppDeclarationReader reads Data App declarations with one SDK's declaration bundle.
 type AppDeclarationReader struct {
 	reader *appdeclaration.Reader
@@ -511,22 +615,15 @@ func NewAppDeclarationReader(bundle []byte) (*AppDeclarationReader, error) {
 	return &AppDeclarationReader{reader: reader}, nil
 }
 
-// Read runs a Data App definition and returns what its apps declare, against the datasets the
-// show op answers for inv's repo.
+// Read runs a Data App definition and returns what its apps declare, against datasets: the
+// datasets of the repo the definition is in, as the show op answers them (ShowResult's
+// Object.Repo.Datasets), which the SDK checks the definition's queries and filters against.
 //
-// It takes the definition's bytes because a managed repo has no files in the engine: the
-// platform reads the blob at a revision. It runs the definition in a sandbox that reaches no
-// network or filesystem, so inv is admitted as Dispatch admits it and needs its Node client. A
-// definition that declares less than it should is an answer with Problems, not an error; an error
-// means the run could not take place.
-func (r *AppDeclarationReader) Read(ctx context.Context, inv Invocation, definition []byte) (AppDeclaration, error) {
-	out, err := app.Invoke(ctx, inv, "show", []byte("{}"))
-	if err != nil {
-		return AppDeclaration{}, err
-	}
-	shown, ok := out.(anfranode.ShowResult)
-	if !ok || shown.Object.Repo == nil {
-		return AppDeclaration{}, fmt.Errorf("show answered %T, not the repo", out)
-	}
-	return r.reader.Read(ctx, definition, shown.Object.Repo.Datasets)
+// It takes the definition's bytes and the datasets, not an Invocation, so a run needs nothing but
+// its inputs: a host reads the datasets once for all the apps of a revision, and may run
+// definitions where there is no repo or sidecar. The run is in a sandbox that reaches no network
+// or filesystem. A definition that declares less than it should is an answer with Problems, not an
+// error; an error means the run could not take place.
+func (r *AppDeclarationReader) Read(ctx context.Context, definition []byte, datasets []ShowDataset) (AppDeclaration, error) {
+	return r.reader.Read(ctx, definition, datasets)
 }

@@ -4,7 +4,7 @@
  * the console lines the host captured, what the reader changed, and the environment the frame runs
  * in. Every count and problem links to where it is, or opens to its stack.
  */
-import type { InspectedApp } from '../../../common/types';
+import type { InspectedApp, ResolvedDatasetDescriptor } from '../../../common/types';
 import type { TabContext } from '../../../host/contributions';
 import type { Snapshot } from '../../../host/panel';
 import { changesOf } from '../model/changes';
@@ -268,7 +268,10 @@ export default function overviewTab (root: ShadowRoot, context: TabContext): () 
 
   function environment (apps: InspectedApp[]): HTMLElement {
     const { user } = mount;
-    const datasets = Object.values(mount.datasets).map((dataset) => dataset.label || dataset.name);
+    const descriptors = Object.values(mount.datasets);
+    const isPartial = (dataset: ResolvedDatasetDescriptor) => dataset.permissions.read === 'partial';
+    const datasets = descriptors.map((dataset) => `${dataset.label || dataset.name}${isPartial(dataset) ? ' (partial)' : ''}`);
+    const partial = descriptors.some(isPartial);
     // An app without a timezone of its own runs in the tenant's, which the host doesn't know.
     const label = (index: number) => (apps.length > 1 ? `App ${index + 1}` : 'the app');
     const queriesTimezone = (app: InspectedApp) => app.queryInput?.timezone ?? app.timezone;
@@ -288,6 +291,9 @@ export default function overviewTab (root: ShadowRoot, context: TabContext): () 
       mismatched.length > 0 && h(doc, 'p', { class: 'warning', role: 'note', 'data-testid': 'timezone-warning' },
         `The reader is in ${user.timezone}, but ${mismatched.join(', ')}: dates are computed in the queries' timezone.`),
       ...overridden.map((text) => h(doc, 'p', { class: 'warning', role: 'note', 'data-testid': 'query-default-warning' }, text)),
+      partial && h(doc, 'p', { class: 'warning', role: 'note', 'data-testid': 'partial-datasets-warning' },
+        'A partial dataset holds only the fields the app\'s filters and control mappings name. '
+        + 'Code that reads other fields of it from Anfra.datasets finds them missing.'),
       fields(doc, [
         ['SDK', PLUGIN_VERSION],
         ['Reader', `${user.name} · ${user.email} · ${user.role}`],

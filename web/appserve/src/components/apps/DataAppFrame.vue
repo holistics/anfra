@@ -6,7 +6,9 @@ import type {
 } from '@holistics/anfra-sdk/common';
 import { createHost, type Host, type MountedDataApp } from '@holistics/anfra-sdk/host';
 import { installedPlugins } from '@/lib/plugins';
-import { api, definition, report } from '@/lib/server';
+import {
+  api, declaration, definition, report,
+} from '@/lib/server';
 
 const props = defineProps<{
   path: string,
@@ -17,6 +19,8 @@ const props = defineProps<{
   plugins: string[],
   // Whether to send this Data App's reports to anfra.log (not with ANFRA_NO_APP_LOGS).
   appLogs: boolean,
+  // Whether the server reads Data Apps' declarations, to warn the author of what isn't declared.
+  declarations: boolean,
   theme: ThemeInput,
 }>();
 const emit = defineEmits<{
@@ -32,14 +36,17 @@ let mounted: MountedDataApp | undefined;
 
 // The page's host runtime: core and the plugins the repo's settings leave on, over the core API,
 // under the repo's allowed origins. Made again when the datasets are (a semantic layer change), since
-// the Backend resolves fields against them, or the origins or the plugins are.
-let host: { datasets: Record<string, DatasetDescriptor>, origins: string, plugins: string, runtime: Host } | undefined;
-function hostFor (datasets: Record<string, DatasetDescriptor>, allowOrigins: string[], on: string[]): Host {
+// the Backend resolves fields against them, or the origins or the plugins are, or for another Data
+// App, whose calls say they come from it.
+let host: { path: string, datasets: Record<string, DatasetDescriptor>, origins: string, plugins: string, runtime: Host } | undefined;
+function hostFor (path: string, datasets: Record<string, DatasetDescriptor>, allowOrigins: string[], on: string[]): Host {
   const origins = allowOrigins.join(' ');
   const plugins = on.join(' ');
-  if (host?.datasets !== datasets || host.origins !== origins || host.plugins !== plugins) {
-    const backend = coreApiBackend(api, { datasets });
+  if (host?.path !== path || host.datasets !== datasets || host.origins !== origins || host.plugins !== plugins) {
+    // The Data App's id is its path in the repo; path is under apps/.
+    const backend = coreApiBackend(api, { datasets, dataApp: { id: `apps/${path}` } });
     host = {
+      path,
       datasets,
       origins,
       plugins,
@@ -62,7 +69,7 @@ onMounted(async () => {
   try {
     const html = await definition(props.path);
     if (!container.value) return;
-    const runtime = hostFor(props.datasets, props.allowOrigins, props.plugins);
+    const runtime = hostFor(props.path, props.datasets, props.allowOrigins, props.plugins);
     runtime.setTheme(props.theme);
     mounted = runtime.mount({
       container: container.value,
@@ -70,6 +77,7 @@ onMounted(async () => {
       datasets: props.datasets,
       user: props.reader,
       title: 'Data App',
+      ...(props.declarations ? { declaration: declaration(props.path) } : {}),
     });
     mounted.frame.dataset.testid = 'data-app-frame';
     mounted.frame.addEventListener('load', () => emit('load'));

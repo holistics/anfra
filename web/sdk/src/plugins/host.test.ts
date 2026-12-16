@@ -138,16 +138,16 @@ describe('export', () => {
   };
   const request = { ...query, format: 'csv', formatOptions: { bom: true }, filename: 'revenue' };
 
-  it('is made by the Backend, saved from the host page, then answered with its link', async () => {
+  it('is made by the Backend, with the query the frame stamped it with, saved from the host page, then answered with its link', async () => {
     const clicked: { href: string, download: string, connected: boolean }[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       clicked.push({ href: this.href, download: this.download, connected: this.isConnected });
     });
     const exportQuery = vi.fn(async () => link);
     mount(exportPlugin({ exportQuery }));
-    fromFrame({ type: 'anfra:call', id: 3, name: 'export.query', request });
+    fromFrame({ type: 'anfra:call', id: 3, name: 'export.query', request, stamp: { app: 0, query: 'revenue' } });
     await answered(1);
-    expect(exportQuery).toHaveBeenCalledWith(request, expect.any(AbortSignal));
+    expect(exportQuery).toHaveBeenCalledWith(request, expect.any(AbortSignal), { app: 0, query: 'revenue' });
     expect(clicked).toEqual([{ href: link.url, download: 'revenue.csv', connected: true }]);
     expect(document.querySelector('a[download]')).toBeNull();
     expect(replies).toEqual([{ type: 'anfra:result', id: 3, ok: true, result: link }]);

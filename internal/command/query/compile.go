@@ -11,8 +11,8 @@ import (
 )
 
 // sourceOf is what the invocation's queries compile against and run on: its
-// repo, with the repo's data sources (command.CommandContext.ResolveDataSources)
-// and the AQL compiler it picks (repoconfig.UseV2Compiler).
+// repo, with the repo's data sources (command.CommandContext.ResolveDataSources),
+// the AQL compiler it picks (repoconfig.UseV2Compiler), and its DataPerms.
 func sourceOf(cc command.CommandContext) (query.Source, error) {
 	sources, err := cc.ResolveDataSources()
 	if err != nil {
@@ -22,7 +22,7 @@ func sourceOf(cc command.CommandContext) (query.Source, error) {
 	if err != nil {
 		return query.Source{}, err
 	}
-	return query.Source{Repo: cc.Repo, DataSources: sources, UseV2Compiler: v2}, nil
+	return query.Source{Repo: cc.Repo, DataSources: sources, UseV2Compiler: v2, DataPerms: cc.DataPerms}, nil
 }
 
 // compileAQL compiles a query (see query.Compile) against src, with anfra-node's

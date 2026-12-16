@@ -1,4 +1,4 @@
-import type { DatasetDescriptor, QueryStamp, User } from '../common/types';
+import type { QueryStamp, ResolvedDatasetDescriptor, User } from '../common/types';
 import type { CommandContribution, TabContribution } from './contributions';
 
 /**
@@ -94,7 +94,7 @@ export interface MountContext {
   readonly document: Document;
   /** Who reads the Data App, and the datasets it may query: what the frame is provisioned with. */
   readonly user: User;
-  readonly datasets: Readonly<Record<string, DatasetDescriptor>>;
+  readonly datasets: Readonly<Record<string, ResolvedDatasetDescriptor>>;
   /** Make a call a frame half answers, in this frame. */
   call: <T = unknown>(name: string, request?: unknown, options?: CallOptions) => Promise<T>;
   /** Send this frame an event. */

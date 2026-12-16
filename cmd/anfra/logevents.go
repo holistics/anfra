@@ -12,8 +12,8 @@ var (
 		"error")
 
 	eventServeListening = logkit.DefineEvent("serve.listening",
-		"anfra serve is listening.",
-		"url")
+		"anfra serve is listening, and what it restricts its callers to (--restrict-to), if anything.",
+		"url", "restrict_to")
 	eventServeExposed = logkit.DefineEvent("serve.exposed",
 		"anfra serve listens beyond loopback, with no authentication.",
 		"addr", "hint")

@@ -9,10 +9,11 @@
  * the row. A measure with no models gets no entry.
  */
 import type {
-  BackendCondition, BackendFilter, BackendSort, ColumnMeta, DatasetDescriptor, QueryRequest, Row, SelectionCondition,
+  BackendCondition, BackendFilter, BackendOrFilter, BackendSort, ColumnMeta, DatasetDescriptor, QueryRequest, ResolvedDatasetDescriptor, Row, SelectionCondition,
+  SelectionOrCondition,
 } from '../../common/types';
 import {
-  dateRange as aqlDateRange, equals as aqlEquals, or as aqlOr, type AqlValue,
+  and as aqlAnd, dateRange as aqlDateRange, equals as aqlEquals, or as aqlOr, type AqlValue,
 } from '../../app/aql';
 import type { RowsTarget } from '../../common/menu';
 import { bareNames, exploreFilters, preambleOf } from './aqlText';
@@ -92,7 +93,9 @@ function measureCandidates (column: ColumnMeta, dataset: DatasetDescriptor): Omi
  * The measures a point offers: the one the definition named, or else each the query has. Each
  * once per model it resolves to; empty when none resolves, and so no entry shows.
  */
-export function candidates (target: RowsTarget, columns: readonly ColumnMeta[], dataset: DatasetDescriptor): Candidate[] {
+export function candidates (target: RowsTarget, columns: readonly ColumnMeta[], dataset: ResolvedDatasetDescriptor): Candidate[] {
+  // Its rows are a query of its own on the dataset.
+  if (!dataset.permissions.can_query) return [];
   const measures = columns.filter((column) => column.isMeasure && (target.measure === undefined || column.name === target.measure));
   return measures.flatMap((column) => measureCandidates(column, dataset).map((candidate) => ({
     ...candidate, ...(isEmpty(target.rows, column.name) ? { disabled: NO_DATA } : {}),
@@ -157,6 +160,20 @@ function asExpression (condition: SelectionCondition, columns: readonly ColumnMe
   } catch { /* a value AQL can't spell */ }
   return undefined;
 }
+
+/** An `or` condition as AQL, as `asExpression` writes each of its conditions. Undefined when one has no AQL spelling. */
+function orAsExpression (condition: SelectionOrCondition, columns: readonly ColumnMeta[]): string | undefined {
+  const groups: string[] = [];
+  for (const group of condition.or) {
+    const parts = group.filters.map((filter) => asExpression(filter, columns));
+    if (parts.some((part) => part === undefined)) return undefined;
+    groups.push(aqlAnd(parts as string[]));
+  }
+  return aqlOr(groups);
+}
+
+const backendFilter = (condition: SelectionCondition): BackendFilter => (
+  { field: condition.field, operator: condition.operator, values: [...condition.values] });
 
 /**
  * What the modal is of: the point's value and its measure (`1,234 players`), or the measure alone
@@ -232,16 +249,26 @@ export function plan (target: RowsTarget, candidate: Candidate, base: QueryReque
     '}',
   ].join('\n');
 
-  const pointFilters: BackendFilter[] = [];
-  const pointConditions: BackendCondition[] = target.expression ? [{ expr: target.expression }] : [];
+  const pointFilters: (BackendFilter | BackendOrFilter)[] = [];
+  const pointConditions: BackendCondition[] = [];
+  const fieldConditions: SelectionCondition[] = [];
   target.conditions.forEach((condition) => {
+    if ('or' in condition) {
+      // A field the query declares itself is no filter's field: the whole `or` goes as AQL then.
+      const onDataset = condition.or.every((group) => group.filters.every((filter) => fieldOf(dataset, filter.field)));
+      const expr = onDataset ? undefined : orAsExpression(condition, columns);
+      if (expr) pointConditions.push({ expr });
+      else pointFilters.push({ or: condition.or.map((group) => ({ filters: group.filters.map(backendFilter) })) });
+      return;
+    }
+    fieldConditions.push(condition);
     const expr = fieldOf(dataset, condition.field) ? undefined : asExpression(condition, columns);
     if (expr) pointConditions.push({ expr });
-    else pointFilters.push({ field: condition.field, operator: condition.operator, values: [...condition.values] });
+    else pointFilters.push(backendFilter(condition));
   });
-  const chips: Chip[] = target.expression
-    ? [{ text: 'Matches the selected point' }]
-    : target.conditions.map((condition) => chipOf(dataset, condition));
+  const chips: Chip[] = fieldConditions.length === target.conditions.length
+    ? fieldConditions.map((condition) => chipOf(dataset, condition))
+    : [{ text: 'Matches the selected point' }];
   // A dimension the point has no condition on (query-local, or left out by `fields`): the rows span
   // all its values.
   const conditioned = new Set(target.fields);

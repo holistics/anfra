@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/repo"
@@ -180,6 +181,10 @@ type Source struct {
 	// UseV2Compiler compiles and type-checks with the AQL v2 compiler instead of
 	// v1 (repoconfig.UseV2Compiler).
 	UseV2Compiler bool
+	// DataPerms are the invocation's: a governed caller's query may call no SQL
+	// passthrough function of its own, since no rule can be applied to the SQL
+	// it passes through.
+	DataPerms dataperm.Set
 }
 
 // CompileRequest builds the sidecar compile request for a (dataset, aql) against
@@ -196,7 +201,10 @@ func CompileRequest(ctx context.Context, src Source, dataset, aql string) (anfra
 		DatasetFqn:  dataset,
 		AQL:         aql,
 		DataSources: anfranode.CompileDataSources(dialects),
-		Options:     &anfranode.CompileOptions{UseV2Compiler: src.UseV2Compiler},
+		Options: &anfranode.CompileOptions{
+			UseV2Compiler:                     src.UseV2Compiler,
+			AllowAdhocSqlPassthroughFunctions: !src.DataPerms.Governed(),
+		},
 	}, nil
 }
 

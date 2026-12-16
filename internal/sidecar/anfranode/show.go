@@ -130,6 +130,14 @@ type ShowDataset struct {
 	Models        []ShowModel        `json:"models,omitempty" doc:"the models the dataset uses. Absent when the dataset is shown in outline, or at the index detail."`
 	Metrics       []ShowField        `json:"metrics,omitempty" doc:"the dataset's metrics. Absent when the dataset is shown in outline, or at the index detail."`
 	Relationships []ShowRelationship `json:"relationships,omitempty" doc:"the relationships between its models. Absent if the dataset failed to load, or at the index detail."`
+	Permissions   *ShowPermissions   `json:"permissions,omitempty" doc:"what the caller may do with the dataset, when it's less than everything. Absent means everything: core never sets it, and a host sets it when it shows the dataset cut down for a caller."`
+}
+
+// ShowPermissions is what a caller may do with a dataset shown to them, as hints for what to offer:
+// the server checks each request itself.
+type ShowPermissions struct {
+	Read     string `json:"read,omitempty" enum:"full,partial" doc:"partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. Absent means full."`
+	CanQuery *bool  `json:"can_query,omitempty" doc:"false: the caller may run only the Data App's own queries on the dataset, not queries of their own. Absent means true."`
 }
 
 // ShowRelationship is a relationship between two of a dataset's models: the

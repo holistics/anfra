@@ -107,7 +107,7 @@ A query's AQL is the author's: it is set when the query is declared, or by `quer
 | The reader's state | Becomes |
 |---|---|
 | A control mapped to a query (`mapControl`) | an entry in `input.filters`, on the mapped field |
-| A cross-filter selection | entries in `input.filters`, or one generated condition in `input.conditions` when the selection can't be expressed as ANDed filters |
+| A cross-filter selection | entries in `input.filters`: a filter per field, or one `or` filter of the rows picked when filters per field would admit combinations the reader didn't pick |
 | `query.setSort` | `input.sorts` |
 | A date drill | `input.dateDrills`, on the field the drilled dimensions are built on |
 | Paging, the app's time zone | `input.pagination`, `input.timezone` |
@@ -133,7 +133,7 @@ Most definitions declare their queries, controls and edges once, as the page loa
 - A run or a page in flight was asked for the old declaration, so it is aborted and its late answer dropped. The result kept on screen has no more pages until the rerun, so `fetchMore` does nothing: a second page of the new AQL must not be appended to the old first page.
 - The input its last run came back with (`input.seeds`) belonged to the old declaration, so it is dropped: until the next run, a page or an export builds its input from what the app has applied.
 - A new AQL or dataset gives the query new columns. So its sort is cleared, unless the edit passes one, and so is a selection made in its rows (the reader's and the applied one). A new page size or cache duration alone keeps both.
-- A filter given a new field, dataset or type goes back to its new default, and drops the options it loaded and any `loadOptions` in flight, because the old values filtered something else. A new label, options or default keeps the reader's condition, and `reset()` then goes to the new default.
+- A filter given a new field, dataset or type goes back to its new default, and drops the suggested options it loaded and any `loadSuggestedOptions` in flight, because the old values filtered something else. A new label, suggested options or default keeps the reader's condition, and `reset()` then goes to the new default.
 - No mapping changes. Each mapping names its own field, which decides what the control's condition applies to.
 
 **A removal takes the entity's edges with it.** `remove()` on a query or a control also removes every mapping and cross-filter to or from it, so nothing is left pointing at it. The queries that lose an edge are dirty, and rerun without its condition at the next `app.execute()`. A run, a page or an option list in flight is aborted, and a late answer is dropped. A selection made in a removed query is cleared, and its name is free again. Any method of the removed object throws a `ValidationError`, so a builder's stale reference fails where it is used instead of quietly doing nothing. A menu, modal or popover about a removed query closes ([plugin UI](sdk-plugins.md#plugin-ui)).
@@ -173,7 +173,8 @@ appserve is also the layer to replace. A team building its own platform, or brin
 | `/appserve/assets/…` | The frontend's built files. |
 | `/appserve/apps` | The tree of Data App definitions, with their titles. |
 | `/appserve/context` | The repo's name, the reader, whether live reload is on. |
-| `/appserve/files/<path>` | Any file under `apps/`, as written: confined to `apps/` (through symlinks too), no dot-files, and no `\` or `:` (on Windows, a separator that would get past the dot-file rule, and a file's hidden stream). Served with `Content-Security-Policy: sandbox allow-scripts` and `nosniff`, so opening a definition's URL directly never runs it at the API's origin. |
+| `/appserve/files/<path>` | Any file under `apps/`, as written: confined to `apps/` (through symlinks too), no dot-files, and on Windows no `\` or `:` (a separator that would get past the dot-file rule, and a file's hidden stream). Served with `Content-Security-Policy: sandbox allow-scripts` and `nosniff`, so opening a definition's URL directly never runs it at the API's origin. |
+| `/appserve/declarations/<path>` | What a Data App under `apps/` declares ([app-declaration.md](app-declaration.md)), for the page to warn its author. Not on a server started with `--restrict-to`, or built without the declaration bundle: `/appserve/context` says whether it's there. |
 | `/appserve/events` | Live reload's event stream (SSE), when it is on. |
 | `POST /appserve/log` | A Data App's runtime error, console line or mount, written to the repo's `anfra.log` as `"service":"app"`, so an agent reads them without a browser. Same origin and JSON only, capped, rate-limited per Data App; off with `ANFRA_NO_APP_LOGS`. See [errors/data-apps.md](errors/data-apps.md#where-they-go-per-host). |
 
@@ -189,8 +190,10 @@ The watcher runs only while an event stream is open: the first starts it, the la
 
 ## What is core's and what is a platform's
 
-Core (the engine and its ops) knows nothing of Data Apps, pages or readers. It gained only what is right for every client: `core.query`'s Query Input and `core.show`. Everything that maps between the SDK and the core API is `@holistics/anfra-sdk/api`'s; provisioning and answering the frame is `@holistics/anfra-sdk/host`'s; where Data Apps live and who reads them is the server's (appserve, on `anfra serve`).
+Core (the engine and its ops) decides nothing about Data Apps, pages or readers. It gained only what is right for every client: `core.query`'s Query Input, `core.show`, and where a call comes from. Everything that maps between the SDK and the core API is `@holistics/anfra-sdk/api`'s; provisioning and answering the frame is `@holistics/anfra-sdk/host`'s; where Data Apps live and who reads them is the server's (appserve, on `anfra serve`).
 
 That keeps the browser half portable. Another platform, anfra-cloud included, serves Data Apps with its own page around `@holistics/anfra-sdk/host` and `@holistics/anfra-sdk/api`, pointed at its own core API (for example `coreApiBackend('/api/o/{org}')`), and its own server in appserve's place: where the definitions come from, who the reader is, and whether that reader may run each query, see each dataset's schema, or get suggestions. Those are the platform's decisions, made before a core op runs ([engine.md](engine.md)).
+
+**Where a call started.** `core.query`, `core.query.export` and `core.show` take an optional `call_origin`, where the call started. Its one kind so far is `data_app`: the Data App's id (its path in the repo, such as `apps/sales.html`), and for a query or a suggestion, which of its apps (by the order its page created them) and the query's or the filter control's name. `coreApiBackend` sends `call_origin.data_app` when its host names the Data App (`dataApp: { id }`), from each call's stamp, and from the filter a suggestion is for; appserve's page names it. It's provenance, the page's word: it changes nothing about the run or its cache key. anfra logs it on the request's record (`http.request`'s `data_app`, and `data_app_call`, such as `0/query/byDept` or `0/filter/region`), and a platform may read it, as core defines it, to find what to compare a call with before deciding whether the reader may make it. A platform adds what is its own, such as the revision the page was opened at, beside it, never inside it.
 
 Anything a Data App needs that core doesn't formally offer starts in the platform, not in core: a stopgap there is visibly a stopgap, while one in core becomes an implicit contract. A core op is added when no existing op expresses the need completely, with the right permission, as a typed answer. The bar is high because an op, once added, is part of the core API's contract, which every platform serves and a breaking change must declare ([the contract](commands-and-api.md#the-contract-apiopenapiyaml)).

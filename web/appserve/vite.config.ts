@@ -1,6 +1,8 @@
 /// <reference types="vitest/config" />
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -12,11 +14,26 @@ const serve = process.env.ANFRA_SERVE_URL || 'http://127.0.0.1:7878';
 // it), so it must not move to another port when this one is taken.
 const dev = new URL(process.env.ANFRA_APPSERVE_DEV_URL || 'http://127.0.0.1:5173');
 
+// The SDK's declaration bundle, built beside the pages so it's the SDK version they run. anfra serve
+// reads the Data Apps' declarations with it (--restrict-to=using-data-app-datasets), and doesn't
+// serve it: only assets/ is served. The SDK is built first (pnpm build:web), so a missing bundle
+// fails the build.
+function declarationBundle (): Plugin {
+  return {
+    name: 'anfra-declaration-bundle',
+    apply: 'build',
+    generateBundle () {
+      const path = createRequire(import.meta.url).resolve('@holistics/anfra-sdk/declaration.js');
+      this.emitFile({ type: 'asset', fileName: 'sdk/declaration.js', source: readFileSync(path) });
+    },
+  };
+}
+
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/appserve/' : '/',
   // Tailwind, for the shadcn-vue components in src/components/ui (taken from anfra Cloud) and the
   // utilities beside them; `@` is src, as those components import it.
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue(), tailwindcss(), declarationBundle()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
     outDir: '../../internal/appserve/dist',

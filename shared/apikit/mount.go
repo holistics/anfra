@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/appstep"
 	"github.com/holistics/anfra/shared/apptracing"
 )
@@ -37,7 +39,8 @@ func CheckRef[Call, In any](set OpSet[Call], ref OpRef[In]) error {
 //
 // A call runs Admit; then the op's decoding and preparation (Def.Prepare);
 // then Authorize, on the prepared input; then Bind, with the caller Authorize
-// answered; then the mounted op, on the same input, decoded once. A run it
+// answered; then the mounted op, on the same input, decoded once; then Answer,
+// on its answer. A run it
 // returns is the host's: submitted to the host's registry's executor, for the
 // host's caller.
 type Mounting[Call, Caller, BoundCall, In any] struct {
@@ -52,11 +55,63 @@ type Mounting[Call, Caller, BoundCall, In any] struct {
 	// Bind builds what the mounted op is called with, for this caller.
 	// Required.
 	Bind func(ctx context.Context, caller Caller) (BoundCall, error)
+	// Answer is what the caller gets of the op's own answer, such as that
+	// answer with what the caller may not see left out: AnswerWith for an op
+	// that answers once, AnswerRunWith for one that runs. Nil: the op's answer
+	// as it is.
+	Answer *Answer[Caller, In]
+}
+
+// Answer is a host's answer to a mounted op's caller, made from the op's own
+// answer (Mounting.Answer). AnswerWith makes one for an op that answers once,
+// AnswerRunWith one for an op that runs.
+type Answer[Caller, In any] struct {
+	out reflect.Type // the op's output, for AnswerWith
+	run bool         // AnswerRunWith's
+	fn  func(ctx context.Context, caller Caller, in In, out any) (any, error)
+}
+
+// AnswerWith is the answer fn gives: from the op's answer, of the op's output
+// type Out, another of the same type, or an error. fn gets the caller
+// Authorize answered and the prepared input. Mount refuses it, at startup, on
+// an op whose output isn't Out.
+func AnswerWith[Caller, In, Out any](fn func(ctx context.Context, caller Caller, in In, out Out) (Out, error)) *Answer[Caller, In] {
+	return &Answer[Caller, In]{
+		out: reflect.TypeFor[Out](),
+		fn: func(ctx context.Context, caller Caller, in In, out any) (any, error) {
+			return fn(ctx, caller, in, out.(Out)) // Out is the op's output: Mount checked it
+		},
+	}
+}
+
+// AnswerRunWith is the answer fn gives to a run: each value the run answers,
+// every event of the op's own as it is streamed and its page when it is read
+// as one, is what fn gives from it, of the same type, or an error, which ends
+// the run. apikit's own events (start, status, end) pass as they are. fn gets
+// the caller Authorize answered and the prepared input. Mount refuses it, at
+// startup, on an op that doesn't run.
+func AnswerRunWith[Caller, In any](fn func(ctx context.Context, caller Caller, in In, v any) (any, error)) *Answer[Caller, In] {
+	return &Answer[Caller, In]{run: true, fn: fn}
 }
 
 // MountOption amends a mounted op's declaration for the host serving it: never
-// its name, schemas or codes, which are the op's.
+// its name or schemas, which are the op's, and its codes only by adding the
+// host's own (WithErrors).
 type MountOption func(*Meta)
+
+// WithErrors declares the codes the host's own steps (Admit, Authorize, Bind)
+// return for the op beyond the op's own and the implied ones, such as a
+// refusal of its authorization: the op's declaration lists them, and strict
+// mode holds the host's steps to them.
+func WithErrors(codes ...apperr.AnyCode) MountOption {
+	return func(m *Meta) {
+		for _, c := range codes {
+			if !slices.Contains(m.Errors, c.Code()) {
+				m.Errors = append(m.Errors, c.Code())
+			}
+		}
+	}
+}
 
 // AppendDoc adds what is particular to calling the op on this host after the
 // op's own doc.
@@ -93,6 +148,12 @@ func Mount[Call, Caller, BoundCall, In any](into *Registry[Call, Caller], from O
 		panic(err.Error())
 	case m.Admit == nil || m.Bind == nil:
 		panic(fmt.Sprintf("op %q: a mounting needs Admit and Bind", ref.Name))
+	case m.Answer != nil && inner.EventTypes() != nil && !m.Answer.run:
+		panic(fmt.Sprintf("op %q: runs, so its answer is AnswerRunWith's, over each event and its page", ref.Name))
+	case m.Answer != nil && inner.EventTypes() == nil && m.Answer.run:
+		panic(fmt.Sprintf("op %q: answers once, so its answer is AnswerWith's", ref.Name))
+	case m.Answer != nil && !m.Answer.run && m.Answer.out != inner.OutType():
+		panic(fmt.Sprintf("op %q: Answer gives %v, not the op's %v", ref.Name, m.Answer.out, inner.OutType()))
 	}
 	meta := inner.Meta()
 	for _, opt := range opts {
@@ -173,29 +234,90 @@ func (o *mounted[Call, Caller, BoundCall, In]) invoke(ctx context.Context, rt *R
 
 	caller, err := o.m.Admit(ctx, call)
 	if err != nil {
-		return nil, err
+		return nil, o.hostFailed(rt, err)
 	}
 	in, err := o.inner.prepareAny(rt, raw)
 	if err != nil {
 		return nil, err
 	}
+	annotate(ctx, in)
 	if o.m.Authorize != nil {
 		if caller, err = o.m.Authorize(ctx, call, caller, in.(In)); err != nil {
-			return nil, err
+			return nil, o.hostFailed(rt, err)
 		}
 	}
 	bound, err := o.m.Bind(ctx, caller)
 	if err != nil {
-		return nil, err
+		return nil, o.hostFailed(rt, err)
 	}
-	// A run the mounted op returns is the host's, for its caller; and the
-	// host's timeout, where it set one, bounds the mounted op's own work as the
-	// op's does: its handler, and its run from when it starts.
-	ctx = withSubmitter(ctx, submitTo(o.executor, caller, o.meta))
+	// A run the mounted op returns is the host's, for its caller, answered as
+	// the host's Answer says; and the host's timeout, where it set one, bounds
+	// the mounted op's own work as the op's does: its handler, and its run from
+	// when it starts.
+	submit := submitTo(o.executor, caller, o.meta)
+	if o.m.Answer != nil && o.m.Answer.run {
+		submit = o.answering(submit, caller, in.(In))
+	}
+	ctx = withSubmitter(ctx, submit)
 	if o.meta.Timeout != 0 {
 		ctx = withHostTimeout(ctx, o.meta.Timeout)
 	}
-	return o.inner.invokePrepared(ctx, rt, bound, in, emit)
+	out, err := o.inner.invokePrepared(ctx, rt, bound, in, emit)
+	if err != nil || o.m.Answer == nil || o.m.Answer.run {
+		return out, err // a run's values were answered as it ran (answering)
+	}
+	return o.m.Answer.fn(ctx, caller, in.(In), out)
+}
+
+// hostFailed is err, a host's step failing, held in strict mode to the codes
+// the op's declaration lists: the op's own, the host's (WithErrors), and the
+// implied ones.
+func (o *mounted[Call, Caller, BoundCall, In]) hostFailed(rt *Runtime, err error) error {
+	if rt.Strict {
+		checkCodes(rt, o.meta.Name, o.meta.Errors, err)
+	}
+	return err
+}
+
+// answering is submit, with the work it hands on answering each value of the
+// op's own as the host's Answer says: the page, and each of the op's events.
+func (o *mounted[Call, Caller, BoundCall, In]) answering(submit submitter, caller Caller, in In) submitter {
+	events, page := o.inner.EventTypes(), o.inner.OutType()
+	answer := func(ctx context.Context, v any) (any, error) {
+		got, err := o.m.Answer.fn(ctx, caller, in, v)
+		if err != nil {
+			return nil, err
+		}
+		if reflect.TypeOf(got) != reflect.TypeOf(v) {
+			return nil, fmt.Errorf("op %q: Answer gave a %T for a %T: it must give the same type", o.meta.Name, got, v)
+		}
+		return got, nil
+	}
+	return func(ctx context.Context, input any, work Work) (Execution, error) {
+		inner := work
+		work = Work{
+			Page: func(ctx context.Context) (any, error) {
+				out, err := inner.Page(ctx)
+				if err != nil || reflect.TypeOf(out) != page {
+					return out, err
+				}
+				return answer(ctx, out)
+			},
+			Stream: func(ctx context.Context, emit func(any) error) error {
+				return inner.Stream(ctx, func(e any) error {
+					if !slices.Contains(events, reflect.TypeOf(e)) {
+						return emit(e) // apikit's own
+					}
+					got, err := answer(ctx, e)
+					if err != nil {
+						return err
+					}
+					return emit(got)
+				})
+			},
+		}
+		return submit(ctx, input, work)
+	}
 }
 
 type hostTimeoutKey struct{}

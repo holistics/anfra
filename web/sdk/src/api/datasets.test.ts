@@ -70,6 +70,14 @@ describe('toDescriptor', () => {
   });
 });
 
+describe('toDescriptor permissions', () => {
+  it('keeps the mark of a dataset the host cut down, and adds none otherwise', () => {
+    expect(toDescriptor({ ...sales, permissions: { read: 'partial', can_query: false } }).permissions)
+      .toEqual({ read: 'partial', can_query: false });
+    expect('permissions' in toDescriptor(sales)).toBe(false);
+  });
+});
+
 describe('loadDatasets', () => {
   function api (status: number, body: unknown) {
     const sent: unknown[] = [];
@@ -89,6 +97,20 @@ describe('loadDatasets', () => {
     expect(sent).toEqual([{}]);
     expect(Object.keys(loaded.datasets)).toEqual(['shop.sales']);
     expect(loaded.diagnostics).toEqual([{ filePath: 'x.aml', message: 'broken' }]);
+  });
+
+  it('keeps a dataset marked partial, even with no models', async () => {
+    const partial: ShowDataset = { kind: 'dataset', fqn: 'shop.hr', name: 'hr', permissions: { read: 'partial', can_query: false } };
+    const { client } = api(200, { object: { kind: 'repo', datasets: [partial] }, diagnostics: [] });
+    const loaded = await loadDatasets(client);
+    expect(loaded.datasets['shop.hr']).toMatchObject({ name: 'shop.hr', data_models: [], permissions: { read: 'partial' } });
+  });
+
+  it('names the Data App it loads for, only when told', async () => {
+    const { client, sent } = api(200, { object: { kind: 'repo', datasets: [sales] }, diagnostics: [] });
+    await loadDatasets(client, undefined, { dataApp: { id: 'apps/sales.html' } });
+    await loadDatasets(client);
+    expect(sent).toEqual([{ call_origin: { data_app: { id: 'apps/sales.html' } } }, {}]);
   });
 
   it('leaves out a dataset shown only in outline, whose diagnostic says why', async () => {

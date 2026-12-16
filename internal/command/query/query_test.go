@@ -42,8 +42,8 @@ func TestQueryRunAsAnfraNodeTakesIt(t *testing.T) {
 		Seeds:      &anfranode.Seeds{ReferenceTime: "2026-11-12T09:41:27Z"},
 		Input: &anfranode.QueryTransforms{
 			Filters: []anfranode.QueryFilter{
-				{Field: "orders.status", Operator: "is_null", Values: []any{}},
-				{Field: "orders.amount", Operator: "greater_than", Values: []any{float64(10)}, Aggregation: "sum"},
+				{OnField: &anfranode.QueryFieldFilter{Field: "orders.status", Operator: "is_null", Values: []any{}}},
+				{OnField: &anfranode.QueryFieldFilter{Field: "orders.amount", Operator: "greater_than", Values: []any{float64(10)}, Aggregation: "sum"}},
 			},
 			Conditions: []anfranode.QueryCondition{{Expr: "orders.id > 1"}},
 			Sorts:      []anfranode.QuerySort{{Field: "status", Direction: "desc"}},
@@ -273,7 +273,7 @@ func TestDescribeColumns(t *testing.T) {
 		ArrowTypes: []canalquery.ArrowType{utf8, decimal, date, float},
 	}
 	got := describeColumns(header, described)
-	want := []Column{
+	want := []QueryResultColumn{
 		{Name: "status", FieldName: "status", ModelID: "orders", Label: "Status", SemanticType: "text", ArrowType: utf8, DBType: "text"},
 		{Name: "total", FieldName: "amount", ModelID: "orders", Label: "Total", IsMeasure: true, Aggregation: "sum",
 			Models: []string{"orders"}, Expression: "sum(orders.amount)",

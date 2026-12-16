@@ -1,25 +1,39 @@
-## [0.25.0-rc.2](https://github.com/holistics/anfra/compare/v0.25.0-rc.1...v0.25.0-rc.2) (2026-12-02)
+## [0.26.0](https://github.com/holistics/anfra/compare/v0.25.1...v0.26.0) (2026-12-15)
+
+### ⚠ BREAKING CHANGES
+
+* make sql in output optional
+* **sdk:** build cross-filters using "or" filters instead for AQL expresssions
+* **engine:** make AppDeclarationReader.Read takes the datasets
 
 ### Features
 
-* add app.declaration, what a Data App declares ([94efbbd](https://github.com/holistics/anfra/commit/94efbbd0a686d0a7a788636d76faea235d6b3523))
-* **engine:** add ReadAppDeclaration ([ad0f0c9](https://github.com/holistics/anfra/commit/ad0f0c9df93aca9eab082563a45cedce66b546d0))
-* **engine:** support "index" detail for `anfra show` to get object locations ([b36d001](https://github.com/holistics/anfra/commit/b36d001c70b28abdc937a3b89799380b32f69807))
-* **sdk:** build the entry that reads a Data App's declaration ([2077ab1](https://github.com/holistics/anfra/commit/2077ab151896aab4c770b68af89d1fcb678a4f52))
-* **sdk:** ship the declaration bundle in dist with its protocol ([b4461f2](https://github.com/holistics/anfra/commit/b4461f2467dc72e3f8f0ea18cdab53c6c24aeeb6))
-* **shared:** read a Data App's declaration in a wasm sandbox ([4dd845f](https://github.com/holistics/anfra/commit/4dd845f33420bc9b4b93e1b24febdc2358af0da5))
+* add --only-governed-queries flag to disable ungoverned SQL queries ([64a8258](https://github.com/holistics/anfra/commit/64a8258dc7073b866eed06d336bdefdf0e56ebec))
+* add mode --restrict-to=using-data-app-datasets ([ec2cee9](https://github.com/holistics/anfra/commit/ec2cee90d9b68d316478c8c856dade0e4b7716ee))
+* usage doc for enabling AML Rust engine ([7b2e7ab](https://github.com/holistics/anfra/commit/7b2e7ab5c2541a99d57f6e0803422aa9c7bca83c))
+* **engine:** make AppDeclarationReader.Read takes the datasets ([0cc8b8f](https://github.com/holistics/anfra/commit/0cc8b8f6971593ecd2bb1cd6c2d4fe84335ad5cf))
+* **sdk:** include permissions in dataset descriptor ([ad218b6](https://github.com/holistics/anfra/commit/ad218b6b8a577215e66ccc7dc57a8b545530eb68))
+* **sdk:** deprecate FilterDeclaration.options in favor of suggestedOptions ([c7ca13c](https://github.com/holistics/anfra/commit/c7ca13cd0422aae09398ddcca19798269462d522))
+* **skills:** how to build apps for readers who don't have permission to query datasets ([52bd675](https://github.com/holistics/anfra/commit/52bd67551233c6fcbf2b4e1b0a6112e2e62c04cd))
 
 ### Bug Fixes
 
-* **sdk:** keep the SDK's version out of the embedded declaration entry ([08676d3](https://github.com/holistics/anfra/commit/08676d37789891029fcdbad8ace09c2257e1c93b))
-* **sdk:** save a rendering whose Blob comes from another realm ([0256bcd](https://github.com/holistics/anfra/commit/0256bcd90f757bb5c989f9c5302610b37553ba09))
-* **sdk:** save a rendering sent as a File from another realm too ([34ed73e](https://github.com/holistics/anfra/commit/34ed73e1be72e52001739eb750e58df552c4cc52))
-* **shared:** report no_app only when nothing else went wrong ([7993a13](https://github.com/holistics/anfra/commit/7993a137d576300c03fe02351b66c95788e3c27f))
+* **skills:** give the data app example a white page ([f6cf9ce](https://github.com/holistics/anfra/commit/f6cf9cea453a1854fa9bc676070f559800d7e145))
 
-### Performance Improvements
+### Build
 
-* **engine:** load the app declaration SDK entry as bytecode ([2e7f5d4](https://github.com/holistics/anfra/commit/2e7f5d477f8d5f8b51daebc0457d6b87063f31b6))
-## [0.25.0-rc.1](https://github.com/holistics/anfra/compare/v0.24.0-rc.1...v0.25.0-rc.1) (2026-12-02)
+* anfra-node v0.21.0 ([eb77285](https://github.com/holistics/anfra/commit/eb77285b5e0cc6866ba1ffe2c74fd1eb69a69789))
+
+### Miscellaneous Chores
+
+* make sql in output optional ([5e88de0](https://github.com/holistics/anfra/commit/5e88de027d24020cf1819784f7499304da9856c1))
+* **sdk:** build cross-filters using "or" filters instead for AQL expresssions ([3b656d1](https://github.com/holistics/anfra/commit/3b656d1ff8421585eb4b8994feeec3befa13baf8))
+## [0.25.1](https://github.com/holistics/anfra/compare/v0.25.0...v0.25.1) (2026-12-09)
+
+### Security
+
+* safer default for duckdb - disallow community extensions, including shellfs ([c3f7607](https://github.com/holistics/anfra/commit/c3f7607ea83167affd49755881015a79aef64052))
+## [0.25.0](https://github.com/holistics/anfra/compare/v0.24.0...v0.25.0) (2026-12-04)
 
 ### ⚠ BREAKING CHANGES
 
@@ -29,6 +43,13 @@ must handle it being absent.
 
 ### Features
 
+* **engine:** expose hook to refine/narrow the answer of an op ([2b3d1fb](https://github.com/holistics/anfra/commit/2b3d1fb6a646165441285f7e6f5799e9884534a5))
+* add app.declaration, what a Data App declares ([94efbbd](https://github.com/holistics/anfra/commit/94efbbd0a686d0a7a788636d76faea235d6b3523))
+* **engine:** add ReadAppDeclaration ([ad0f0c9](https://github.com/holistics/anfra/commit/ad0f0c9df93aca9eab082563a45cedce66b546d0))
+* **engine:** support "index" detail for `anfra show` to get object locations ([b36d001](https://github.com/holistics/anfra/commit/b36d001c70b28abdc937a3b89799380b32f69807))
+* **sdk:** build the entry that reads a Data App's declaration ([2077ab1](https://github.com/holistics/anfra/commit/2077ab151896aab4c770b68af89d1fcb678a4f52))
+* **sdk:** ship the declaration bundle in dist with its protocol ([b4461f2](https://github.com/holistics/anfra/commit/b4461f2467dc72e3f8f0ea18cdab53c6c24aeeb6))
+* **shared:** read a Data App's declaration in a wasm sandbox ([4dd845f](https://github.com/holistics/anfra/commit/4dd845f33420bc9b4b93e1b24febdc2358af0da5))
 * allow only parent in lineage besides { parent, child } ([b359be1](https://github.com/holistics/anfra/commit/b359be198528d2223e85bc4c6749fd19dbcdfa2a))
 * support env variables in data_sources.yml ([3af47e0](https://github.com/holistics/anfra/commit/3af47e00143500a3564879321951dd4f5b2fcf19))
 * expose tags ([7ca7f93](https://github.com/holistics/anfra/commit/7ca7f9343c6d3ee1183becf1fede070f2ee67dd0))
@@ -38,8 +59,16 @@ must handle it being absent.
 
 ### Bug Fixes
 
+* **sdk:** keep the SDK's version out of the embedded declaration entry ([08676d3](https://github.com/holistics/anfra/commit/08676d37789891029fcdbad8ace09c2257e1c93b))
+* **sdk:** save a rendering whose Blob comes from another realm ([0256bcd](https://github.com/holistics/anfra/commit/0256bcd90f757bb5c989f9c5302610b37553ba09))
+* **sdk:** save a rendering sent as a File from another realm too ([34ed73e](https://github.com/holistics/anfra/commit/34ed73e1be72e52001739eb750e58df552c4cc52))
+* **shared:** report no_app only when nothing else went wrong ([7993a13](https://github.com/holistics/anfra/commit/7993a137d576300c03fe02351b66c95788e3c27f))
 * **sdk.app:** wait for a run in flight with the same inputs instead of resending it ([7ec2ae1](https://github.com/holistics/anfra/commit/7ec2ae1aba907e9ec591b659560ec7c46d1b4ac2))
 * **sdk.app:** resend after an abort or a cache bust, and join from listeners ([19f81bd](https://github.com/holistics/anfra/commit/19f81bd0cc2c688b6042d1cbd6f2c7ad75572d42))
+
+### Performance Improvements
+
+* **engine:** load the app declaration SDK entry as bytecode ([2e7f5d4](https://github.com/holistics/anfra/commit/2e7f5d477f8d5f8b51daebc0457d6b87063f31b6))
 ## [0.24.0](https://github.com/holistics/anfra/compare/v0.23.1...v0.24.0) (2026-11-20)
 
 ### Features

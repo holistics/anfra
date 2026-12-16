@@ -113,7 +113,7 @@ edits and deletes widgets) can change what it declared at any time, including af
 
 - **Add**: `createQuery`, `createFilter`, `createDateDrill`, `mapControl`, `mapCrossFilter`.
 - **Edit in place**: `query.update({ dataset?, aql?, pageSize?, cache?, sort? })`,
-  `filter.update({ field?, dataset?, type?, options?, label?, default? })`,
+  `filter.update({ field?, dataset?, type?, suggestedOptions?, label?, default? })`,
   `dateDrill.update({ label?, default? })`. The entity keeps its name and its edges.
 - **Remove**: `query.remove()`, `filter.remove()`, `dateDrill.remove()` take their edges with them;
   `mapping.remove()` and `edge.remove()` take one edge. An edge never changes: to change one,
@@ -130,8 +130,9 @@ What to handle:
   Moving a query to another dataset throws while a cross-filter would span two datasets: remove
   those edges first.
 - A new `aql` or `dataset` clears the query's sort: pass `sort` to keep one.
-- A filter's new `field`, `dataset` or `type` resets its condition and drops loaded options: call
-  `loadOptions()` again, and remap it if its queries should filter another field.
+- A filter's new `field`, `dataset` or `type` resets its condition and drops loaded suggested
+  options: call `loadSuggestedOptions()` again, and remap it if its queries should filter another
+  field.
 - A removed object throws on any call: drop it, its `subscribe` and its markup together.
 
 ### Mappings are explicit
@@ -257,13 +258,18 @@ definition for it to find the element the user means, then change that element a
 ## Filter
 
 ```js
-// Field-backed: options come from the field, filtered by the reader's permissions.
+// Field-backed: suggested options come from the field's values, as the reader may see them.
 const region = app.createFilter('region', { dataset: 'sales', field: 'users.region', label: 'Region' });
-await region.loadOptions();        // or loadOptions('ap') to search; then read region.options
+await region.loadSuggestedOptions();  // or loadSuggestedOptions('ap') to search: [{ value: 'APAC' }, …]
+region.suggestedOptions;              // the same list, after it loads
 
-// Manual: you supply the type, plus a fixed list or nothing (free input).
-const tier = app.createFilter('tier', { type: 'string', options: ['Gold', 'Silver'] });
+// Manual: you supply the type, and the options your UI offers, if any.
+const tier = app.createFilter('tier', { type: 'string', suggestedOptions: [{ value: 'Gold' }, { value: 'Silver' }] });
 ```
+
+**Suggested options don't limit a filter.** They're what your UI offers, such as a dropdown's
+items, but a reader's condition may hold any value, with any operator. `options`, a list of bare
+values, and `loadOptions()` are the old names: they still work, and log a deprecation warning.
 
 Always pass `dataset:` alongside `field:`. It is only optional when the reader can see exactly one
 dataset, which is rare.

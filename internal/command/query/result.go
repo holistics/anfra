@@ -18,15 +18,15 @@ import (
 // column's label, then has_more and how long each step took; the SQL, the AQL
 // and what each column is are for --yaml.
 type QueryResult struct {
-	SQL     string      `json:"sql" pretty:"-"`
-	AQL     string      `json:"aql,omitempty" pretty:"-" doc:"the final AQL (with the Query Input applied). Absent for a SQL query."`
-	Input   *QueryInput `json:"input,omitempty" pretty:"-" doc:"the query's input as it ran, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query."`
-	Columns []Column    `json:"columns" pretty:"-" doc:"one per field of result, in order"`
-	Result  QueryRows   `json:"result" pretty:",inline"`
-	HasMore bool        `json:"has_more" doc:"whether there are rows after this page; for a pivot, rows of its grid. To get them, ask for the next page, or export the query."`
-	Pivot   *PivotPage  `json:"pivot,omitempty" doc:"for a page of a pivot: its grid's size, and whether there are columns after this page's. Absent for any other query."`
-	Timings Timings     `json:"timings" pretty:",view=timings" doc:"the query's steps, and when each started. The steps are compiling_query (for AQL only), connecting_to_dw, executing_query, fetching_query_result, and retrying_query, which is a wait before the query is tried again. connecting_to_dw, executing_query, and fetching_query_result may have child steps."`
-	Cache   CacheResult `json:"cache,omitzero" pretty:"-" doc:"what the query cache did for this query. Absent when the query doesn't use the cache: it sets no cache.duration and the repo no default, or 0s."`
+	SQL     string              `json:"sql,omitempty" pretty:"-" doc:"the SQL that ran. Absent when the server leaves it out for a caller who may not see it."`
+	AQL     string              `json:"aql,omitempty" pretty:"-" doc:"the final AQL (with the Query Input applied). Absent for a SQL query."`
+	Input   *QueryInput         `json:"input,omitempty" pretty:"-" doc:"the query's input as it ran, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query."`
+	Columns []QueryResultColumn `json:"columns" pretty:"-" doc:"one per field of result, in order"`
+	Result  QueryRows           `json:"result" pretty:",inline"`
+	HasMore bool                `json:"has_more" doc:"whether there are rows after this page; for a pivot, rows of its grid. To get them, ask for the next page, or export the query."`
+	Pivot   *PivotPage          `json:"pivot,omitempty" doc:"for a page of a pivot: its grid's size, and whether there are columns after this page's. Absent for any other query."`
+	Timings Timings             `json:"timings" pretty:",view=timings" doc:"the query's steps, and when each started. The steps are compiling_query (for AQL only), connecting_to_dw, executing_query, fetching_query_result, and retrying_query, which is a wait before the query is tried again. connecting_to_dw, executing_query, and fetching_query_result may have child steps."`
+	Cache   CacheResult         `json:"cache,omitzero" pretty:"-" doc:"what the query cache did for this query. Absent when the query doesn't use the cache: it sets no cache.duration and the repo no default, or 0s."`
 }
 
 // Warnings are the query's warnings: its cache's, when it ran without the
@@ -68,16 +68,16 @@ type QueryRows struct {
 
 // CompiledQuery is the `query compile` result: the SQL the query compiles to.
 type CompiledQuery struct {
-	SQL     string      `json:"sql"`
-	AQL     string      `json:"aql,omitempty" doc:"the final AQL (with the Query Input applied). Absent for a SQL query."`
-	Input   *QueryInput `json:"input,omitempty" doc:"the query's input as it compiled, every default filled in, its seeds included. Send it back with the same query to compile it the same way again. Absent for a SQL query."`
-	Columns []Column    `json:"columns,omitempty" doc:"what each column of an explore query's result will be, with its semantic type. Absent for other queries."`
+	SQL     string              `json:"sql,omitempty" doc:"the SQL the query compiles to. Absent when the server leaves it out for a caller who may not see it."`
+	AQL     string              `json:"aql,omitempty" doc:"the final AQL (with the Query Input applied). Absent for a SQL query."`
+	Input   *QueryInput         `json:"input,omitempty" doc:"the query's input as it compiled, every default filled in, its seeds included. Send it back with the same query to compile it the same way again. Absent for a SQL query."`
+	Columns []QueryResultColumn `json:"columns,omitempty" doc:"what each column of an explore query's result will be, with its semantic type. Absent for other queries."`
 }
 
-// Column is one column of a query's answer: what it draws from the dataset, as
+// QueryResultColumn is one column of a query's answer: what it draws from the dataset, as
 // anfra-node describes it, in amql's names (camelCase); and its types, which
 // the core adds, in the API's (snake_case). See docs/designs/result-values.md.
-type Column struct {
+type QueryResultColumn struct {
 	Name        string   `json:"name" doc:"the column's key, as in fields"`
 	FieldName   string   `json:"fieldName" doc:"the field it draws, or for an adhoc column, its name"`
 	ModelID     string   `json:"modelId,omitempty" doc:"the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column."`
@@ -87,6 +87,8 @@ type Column struct {
 	Aggregation string   `json:"aggregation,omitempty" doc:"an aggregated field's aggregation, such as sum or count distinct"`
 	Models      []string `json:"models,omitempty" doc:"the models a measure aggregates. Absent for a dimension."`
 	Expression  string   `json:"expression,omitempty" doc:"a measure's AQL, as the query wrote it. Absent for a dimension."`
+
+	Transform *anfranode.ColumnTransform `json:"transform,omitempty" doc:"the function of its field a dimension shows. Absent when it shows the field itself."`
 
 	SemanticType SemanticType         `json:"semantic_type,omitempty" doc:"the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. \"bit\" is a true or false stored as a bit, written as true and false or as \"1\" and \"0\", depending on how the database produced it. \"unknown\" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead."`
 	ArrowType    canalquery.ArrowType `json:"arrow_type,omitzero" doc:"the column's Arrow type, which says how its values are written. Absent before the query runs."`
@@ -153,12 +155,12 @@ func semanticOf(amql string) SemanticType {
 // anfra-node described it when it did, and adhoc when it did not (any query but
 // an explore, or SQL), named by the field alone; with its types from the
 // result's header.
-func describeColumns(header canalquery.Header, described []anfranode.ExploreColumn) []Column {
+func describeColumns(header canalquery.Header, described []anfranode.ExploreColumn) []QueryResultColumn {
 	byName := make(map[string]anfranode.ExploreColumn, len(described))
 	for _, c := range described {
 		byName[c.Name] = c
 	}
-	out := make([]Column, 0, len(header.Fields))
+	out := make([]QueryResultColumn, 0, len(header.Fields))
 	for i, name := range header.Fields {
 		e, ok := byName[name]
 		if !ok {
@@ -177,21 +179,21 @@ func describeColumns(header canalquery.Header, described []anfranode.ExploreColu
 }
 
 // columnOf is the column anfra-node described, before it runs.
-func columnOf(e anfranode.ExploreColumn) Column {
-	return Column{
+func columnOf(e anfranode.ExploreColumn) QueryResultColumn {
+	return QueryResultColumn{
 		Name: e.Name, FieldName: e.FieldName, ModelID: e.ModelID, Label: e.Label,
 		Adhoc: e.Adhoc, IsMeasure: e.IsMeasure, Aggregation: e.Aggregation,
-		Models: e.Models, Expression: e.Expression,
+		Models: e.Models, Expression: e.Expression, Transform: e.Transform,
 		SemanticType: semanticOf(e.Type),
 	}
 }
 
 // compiledColumns are the columns of a compiled query, before it runs.
-func compiledColumns(described []anfranode.ExploreColumn) []Column {
+func compiledColumns(described []anfranode.ExploreColumn) []QueryResultColumn {
 	if described == nil {
 		return nil
 	}
-	out := make([]Column, len(described))
+	out := make([]QueryResultColumn, len(described))
 	for i, e := range described {
 		out[i] = columnOf(e)
 	}

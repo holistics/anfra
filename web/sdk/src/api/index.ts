@@ -7,6 +7,6 @@ export { coreClient, type CoreClient } from './client';
 export {
   coreApiBackend, toQueryRequestParams, toExportRequestParams, SUGGESTION_LIMIT, type CoreApiBackendOptions,
 } from './backend';
-export { loadDatasets, toDescriptor, type LoadedDatasets } from './datasets';
+export { loadDatasets, toDescriptor, type LoadDatasetsOptions, type LoadedDatasets } from './datasets';
 export { toSdkError, type ApiErrorBody } from './errors';
 export type { paths, components } from './schema';

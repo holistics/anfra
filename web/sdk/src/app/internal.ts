@@ -3,7 +3,7 @@ import type { Mapping } from './mapping';
 import type { Query, QueryUpdate } from './query';
 import type { DatasetIndex } from './validation';
 import type {
-  ExecuteOptions, ExecuteSummary, LocateKind, QueryInputDefaults, Row, SdkFeatures, Selection, SelectionCondition,
+  ExecuteOptions, ExecuteSummary, LocateKind, QueryInputDefaults, Row, SdkFeatures, Selection, SelectionCondition, SelectionOrCondition,
 } from '../common/types';
 
 /**
@@ -11,6 +11,8 @@ import type {
  * never import `app.ts` at runtime.
  */
 export interface AppContext {
+  /** Its index among the frame's apps: what a stamp names it by. */
+  readonly index: number;
   readonly timezone?: string;
   /** What its queries get in their input when they set none: a timezone and a week start day. */
   readonly queryInputDefaults: QueryInputDefaults;
@@ -36,9 +38,7 @@ export interface AppContext {
    * `Control.condition` / `Control.appliedCondition`: signatures read pending, payloads read
    * applied, and `execute()` commits between the two.
    */
-  selectionConditionsFor (queryName: string, phase: 'pending' | 'applied'): readonly SelectionCondition[];
-  /** The expression form, set instead of the conditions when the collapse would have been lossy. */
-  selectionExpressionFor (queryName: string, phase: 'pending' | 'applied'): string | undefined;
+  selectionConditionsFor (queryName: string, phase: 'pending' | 'applied'): readonly (SelectionCondition | SelectionOrCondition)[];
   /** Replaces the app's selection with these rows of this query. */
   select (query: Query, rows: readonly Row[], fields?: readonly string[]): void;
   /** Runs this query alone, with what is applied, unless that would produce nothing new or `force`. */

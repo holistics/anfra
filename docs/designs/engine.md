@@ -19,9 +19,9 @@ The public packages are `engine` and `shared/*` (`apperr`, `appstep`, `apptracin
 | `Ops()` | every command as an `apikit` op (`core.<command>`), to serve as it is |
 | `QueryOp`, `ShowOp`, … | refs to the ops a platform authorizes on, with their input types (`QueryRequestParams`, …), to mount them by |
 | `Describe()`, `Commands()`, `ErrorCodes()` | what there is, for a platform to publish and to test against |
-| `NewAppDeclarationReader(bundle)`, `Read(ctx, inv, definition)` | what a Data App's definition declares, run in a sandbox with the SDK's declaration bundle ([app-declaration.md](app-declaration.md)) |
+| `NewAppDeclarationReader(bundle)`, `Read(ctx, definition, datasets)` | what a Data App's definition declares, run in a sandbox with the SDK's declaration bundle ([app-declaration.md](app-declaration.md)) |
 
-`AppDeclarationReader` is outside `Dispatch` on purpose, because it is not an op and nothing serves it: it takes a definition's bytes, which a managed repo has no file for, and a platform alone calls it. It refuses an `Invocation` as `Dispatch` does. The engine embeds no SDK: a platform brings the declaration bundle (`@holistics/anfra-sdk/declaration.js`) of the SDK version its Data Apps run, for example embedded at build time from its `node_modules`, and builds the reader once from it.
+`AppDeclarationReader` is outside `Dispatch` on purpose, because it is not an op and nothing serves it: it takes a definition's bytes, which a managed repo has no file for, and only a host calls it: a platform, or `anfra serve` restricted to the Data Apps' datasets. It takes no `Invocation`: the platform passes the datasets of the definition's repo, from `show`, which it runs through `Dispatch`. The engine embeds no SDK: a platform brings the declaration bundle (`@holistics/anfra-sdk/declaration.js`) of the SDK version its Data Apps run, for example embedded at build time from its `node_modules`, and builds the reader once from it.
 
 The types (`Request`, `Response`, `Invocation`, `Repo`, `DataPerms`, …) are aliases of the internal ones, not wrappers: nothing converts between them, so nothing can drift.
 
@@ -42,7 +42,7 @@ The types (`Request`, `Response`, `Invocation`, `Repo`, `DataPerms`, …) are al
 
 **Make access decisions.** There is no principal, role or policy anywhere in the engine, and a tenant only as an id it passes on. The platform decides whether a caller may run a command before calling `Dispatch`. What crosses the boundary is the *consequence* of that decision:
 
-- **`DataPerms`**: how this caller's queries may read the data. `Governed(attrs)`: only through the semantic layer, compiled from a dataset with the repo's rules evaluated against the attributes; raw SQL is refused (`DataPermsUnenforceable`), even with no attributes. `Ungoverned()`: raw SQL runs too, and no rule applies. They are decision-bearing: the compiler reads the attributes, and changing one changes which rows come back. They cannot be left unset: `Dispatch` refuses an `Invocation` whose `DataPerms` nobody decided (`DataPermsMissing`), so "ungoverned" is something a platform states, never something it defaults into.
+- **`DataPerms`**: how this caller's queries may read the data. `Governed(attrs)`: only through the semantic layer, compiled from a dataset with the repo's rules evaluated against the attributes; raw SQL is refused, even with no attributes: a SQL query (`DataPermsUnenforceable`), and a SQL passthrough function written in an AQL query (an invalid query). A rule that reads an attribute the caller lacks grants nothing: the query is refused. `Ungoverned()`: raw SQL runs too, and no rule applies. They are decision-bearing: the compiler reads the attributes, and changing one changes which rows come back. They cannot be left unset: `Dispatch` refuses an `Invocation` whose `DataPerms` nobody decided (`DataPermsMissing`), so "ungoverned" is something a platform states, never something it defaults into.
 - **The connection's mode**: every statement the engine runs is governed (compiled from a dataset) or ungoverned (SQL as written), and it asks `DataSources.Connection` for a connection in that statement's `DataPermMode`, from one place (`internal/query`'s `connect`). A platform may refuse a mode it did not grant the call on that data source: a second gate, behind its authorization and `DataPerms`, which decide and must be right on their own.
 - **`TenantID`**: whom the call runs for, as the platform identifies it. The engine decides nothing by it: canal-query keys its warehouse connection pools by it, so tenants never share a connection, and records it on its spans. A query without one is refused, never run under a shared default.
 - **`Attribution`**: who the caller is, for logs, spans and audit. It is baggage and nothing else: no command reads it and it never reaches the compiler. A value that must change the rows belongs in `Attributes`, and the engine keeps the two apart.
@@ -105,6 +105,11 @@ sequenceDiagram
     T-->>C: the page, or emit(end)
     Note over T,X: A refusal at any step up to executor.Submit's answer, its own included, is an ordinary error response.<br/>After start, a failure ends the stream: emit(end, failed).
 ```
+
+**What a host adds, and what it narrows.** A host may add to a mounted op and narrow what it answers, never redefine it: the op's name, schemas and codes stay the engine's, so a client meets the same op on every platform.
+
+- **Its own refusals.** The codes its `Admit`, `Authorize` and `Bind` return beyond the op's own and the implied ones are declared with `apikit.WithErrors`: the op's declaration lists them after the engine's, and strict mode holds the host's steps to them.
+- **What the caller gets.** `Mounting.Answer` is the op's answer for this caller, such as that answer with what the caller may not see left out. `AnswerWith` answers an op that answers once. `AnswerRunWith` answers a run: each of its events as it streams, and its page when it is read as one, each as a value of the same type. It applies before the run reaches the host's executor, so jobs, pages and streams are as they were. The engine's answers say what a host may leave out: a run's executed SQL (`sql`) is optional for that.
 
 **Directly**, by `anfra serve`:
 

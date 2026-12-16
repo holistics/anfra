@@ -4,7 +4,7 @@
  */
 import type { InspectedApp, SemanticType } from '../../../common/types';
 import { controlMappings, crossFilters } from './checks';
-import { formatCondition } from './format';
+import { formatCondition, formatSelectionCondition } from './format';
 
 /** One thing that filters a query: its own `filters` block, a control mapped to it, or a query cross-filtering it. */
 export interface QueryFilterSource {
@@ -53,11 +53,7 @@ const conditionText = (condition: InspectedApp['controls'][string]['condition'] 
 
 const selectionText = (selection: Selection | undefined) =>
   selection
-    ? selection.conditions
-        .map((condition) => `${condition.field} ${formatCondition(condition)}`)
-        .join('; ') ||
-      selection.expression ||
-      `${selection.rowCount} rows`
+    ? selection.conditions.map(formatSelectionCondition).join('; ') || `${selection.rowCount} rows`
     : 'no selection';
 
 export function queryInputs (app: InspectedApp, query: string): QueryFilterSource[] {

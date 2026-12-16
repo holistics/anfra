@@ -256,6 +256,25 @@ func TestScriptsRunAsABrowserRunsThem(t *testing.T) {
 	}
 }
 
+// Pages wait for their fonts as they load, to draw a chart again in them.
+func TestADefinitionWaitsForFonts(t *testing.T) {
+	res := read(t, `<script>
+  const app = Anfra.createApp();
+  const declare = (name) => app.createQuery(name, { dataset: 'sales', aql: name });
+  document.fonts?.ready.then(() => declare('ready'));
+  document.fonts.load('1em Inter').then(() => declare('loaded'));
+  document.fonts.addEventListener('loadingdone', () => declare('never'));
+  declare('after');
+</script>`)
+	if len(res.Problems) != 0 || len(res.Apps) != 1 {
+		t.Fatalf("%d apps, problems: %s", len(res.Apps), asJSON(t, res.Problems))
+	}
+	want := `{"after":{"aql":"after","dataset":"sales"},"loaded":{"aql":"loaded","dataset":"sales"},"ready":{"aql":"ready","dataset":"sales"}}`
+	if got := asJSON(t, res.Apps[0]["queries"]); got != want {
+		t.Errorf("queries:\n got %s\nwant %s", got, want)
+	}
+}
+
 func TestNothingInTheRunReachesTheNetworkOrTheFilesystem(t *testing.T) {
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

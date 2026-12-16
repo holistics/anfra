@@ -334,39 +334,9 @@ export interface components {
             code: "cache_unavailable" | "cache_disabled";
             message: string;
         };
-        Column: {
-            /** @description a query-local expression, not a field the dataset defines */
-            adhoc: boolean;
-            /** @description an aggregated field's aggregation, such as sum or count distinct */
-            aggregation?: string;
-            /** @description the column's Arrow type, which says how its values are written. Absent before the query runs. */
-            arrow_type?: {
-                /** @description the type as arrow-go spells it, such as decimal(38, 2): for people, not to decide on */
-                label: string;
-                /** @description the type's name, as Schema.fbs's Type union names it, in snake_case: int, floating_point, decimal, utf8, bool, date, timestamp, list, struct, ... */
-                type: string;
-            } & {
-                [key: string]: unknown;
-            };
-            /** @description the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs. */
-            db_type?: string;
-            /** @description a measure's AQL, as the query wrote it. Absent for a dimension. */
-            expression?: string;
-            /** @description the field it draws, or for an adhoc column, its name */
-            fieldName: string;
-            isMeasure: boolean;
-            label: string;
-            /** @description the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column. */
-            modelId?: string;
-            /** @description the models a measure aggregates. Absent for a dimension. */
-            models?: string[];
-            /** @description the column's key, as in fields */
-            name: string;
-            /**
-             * @description the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. "bit" is a true or false stored as a bit, written as true and false or as "1" and "0", depending on how the database produced it. "unknown" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead.
-             * @enum {string}
-             */
-            semantic_type?: "bit" | "date" | "datetime" | "json" | "number" | "text" | "truefalse" | "unknown";
+        CallOrigin: {
+            /** @description the Data App the call started in, and which of its queries or filter controls it is for, as its page says it: none of them for a call for its page as a whole */
+            data_app?: components["schemas"]["DataAppCall"];
         };
         ColumnPage: {
             /**
@@ -380,6 +350,15 @@ export interface components {
              */
             pageSize: number;
         };
+        ColumnTransform: {
+            /** @description for date_trunc, the grain, such as month, from the grains a date drill takes */
+            grain?: string;
+            /**
+             * @description which function. "date_trunc": the field truncated to a date grain, as date_trunc(field, 'month') or field | month() writes it. Refuse a kind you don't know.
+             * @enum {string}
+             */
+            kind: "date_trunc";
+        };
         CompileError: {
             /** Format: int64 */
             col?: number;
@@ -392,10 +371,11 @@ export interface components {
             /** @description the final AQL (with the Query Input applied). Absent for a SQL query. */
             aql?: string;
             /** @description what each column of an explore query's result will be, with its semantic type. Absent for other queries. */
-            columns?: components["schemas"]["Column"][];
+            columns?: components["schemas"]["QueryResultColumn"][];
             /** @description the query's input as it compiled, every default filled in, its seeds included. Send it back with the same query to compile it the same way again. Absent for a SQL query. */
             input?: components["schemas"]["QueryInput"];
-            sql: string;
+            /** @description the SQL the query compiles to. Absent when the server leaves it out for a caller who may not see it. */
+            sql?: string;
         };
         ContextEntry: {
             params?: {
@@ -403,6 +383,19 @@ export interface components {
             };
             step: string;
             text: string;
+        };
+        DataAppCall: {
+            /**
+             * Format: int64
+             * @description which of the Data App's apps the call is for, by the order its page created them: 0 for the first
+             */
+            app?: number;
+            /** @description the name of that app's filter control the call suggests values for. Not with query. */
+            filter?: string;
+            /** @description the Data App's id: its path in the repo, such as apps/sales.html */
+            id: string;
+            /** @description the name of that app's query the call runs or exports. Not with filter. */
+            query?: string;
         };
         Diagram: {
             /** @description every card, in layer order */
@@ -868,7 +861,8 @@ export interface components {
             aql?: string;
             /** @description the query's input as it runs, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query. */
             input?: components["schemas"]["QueryInput"];
-            sql: string;
+            /** @description the SQL that ran. Absent when the server leaves it out for a caller who may not see it. */
+            sql?: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -902,6 +896,8 @@ export interface components {
         QueryExportRequestParams: {
             /** @description how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
+            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. It changes nothing about the export or its cache: anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
             /** @description the dataset an AQL query runs against */
@@ -952,7 +948,7 @@ export interface components {
             /** @description where to download the file: a plain GET, with no credentials, until expires_at */
             url: string;
         };
-        QueryFilter: {
+        QueryFieldFilter: {
             /** @description the aggregation to apply to the field before filtering, such as sum */
             aggregation?: string;
             /** @description model.field for a dataset field, or the name of a dataset metric */
@@ -963,6 +959,10 @@ export interface components {
             operator: string;
             /** @description the operator's values, empty for an operator that takes none. Write a number as a string, such as "9007199254740993", because a JSON number may have lost digits and is refused. Write a date or text as a string too, and a truefalse value as true or false. */
             values: unknown[];
+        };
+        QueryFilterGroup: {
+            /** @description filters on fields, ANDed. A filter on an aggregate or a metric is refused, because it applies after aggregating. */
+            filters: components["schemas"]["QueryFieldFilter"][];
         };
         QueryFreed: {
             /**
@@ -978,7 +978,7 @@ export interface components {
         };
         QueryHeader: {
             /** @description one per field, in order */
-            columns: components["schemas"]["Column"][];
+            columns: components["schemas"]["QueryResultColumn"][];
             fields: string[];
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -991,8 +991,8 @@ export interface components {
             conditions?: components["schemas"]["QueryCondition"][];
             /** @description grain changes on date fields. The fields keep their column names. */
             dateDrills?: components["schemas"]["QueryDateDrill"][];
-            /** @description conditions on fields, ANDed with the query's own filters */
-            filters?: components["schemas"]["QueryFilter"][];
+            /** @description conditions on fields, and groups of them in an or, ANDed with the query's own filters */
+            filters?: (components["schemas"]["QueryFieldFilter"] | components["schemas"]["QueryOrFilter"])[];
             /** @description which rows to return: pageSize rows, from the 1-based page; for a pivot, pageSize rows of its grid. Without it, every row. */
             pagination?: components["schemas"]["Pagination"];
             /** @description values the server generates for each request when they're unset. Generated seeds typically change with every request, and the response returns them. Set seeds to generate the same SQL again, for example to replay a query as of a given time. */
@@ -1007,6 +1007,10 @@ export interface components {
              */
             weekStartDay?: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
         };
+        QueryOrFilter: {
+            /** @description the groups: a row matches when it matches any group, and a group when it matches each of its filters */
+            or: components["schemas"]["QueryFilterGroup"][];
+        };
         QueryRecords: {
             /** @description one array per row, its values in fields' order, written as a page's records are */
             records: unknown[][];
@@ -1019,6 +1023,8 @@ export interface components {
         QueryRequestParams: {
             /** @description how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
+            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. It changes nothing about the run or its cache: anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
             /** @description the dataset an AQL query runs against */
@@ -1057,7 +1063,7 @@ export interface components {
             /** @description what the query cache did for this query. Absent when the query doesn't use the cache: it sets no cache.duration and the repo no default, or 0s. */
             cache?: components["schemas"]["CacheResult"];
             /** @description one per field of result, in order */
-            columns: components["schemas"]["Column"][];
+            columns: components["schemas"]["QueryResultColumn"][];
             /** @description whether there are rows after this page; for a pivot, rows of its grid. To get them, ask for the next page, or export the query. */
             has_more: boolean;
             /** @description the query's input as it ran, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query. */
@@ -1065,9 +1071,46 @@ export interface components {
             /** @description for a page of a pivot: its grid's size, and whether there are columns after this page's. Absent for any other query. */
             pivot?: components["schemas"]["PivotPage"];
             result: components["schemas"]["QueryRows"];
-            sql: string;
+            /** @description the SQL that ran. Absent when the server leaves it out for a caller who may not see it. */
+            sql?: string;
             /** @description the query's steps, and when each started. The steps are compiling_query (for AQL only), connecting_to_dw, executing_query, fetching_query_result, and retrying_query, which is a wait before the query is tried again. connecting_to_dw, executing_query, and fetching_query_result may have child steps. */
             timings: components["schemas"]["Timings"];
+        };
+        QueryResultColumn: {
+            /** @description a query-local expression, not a field the dataset defines */
+            adhoc: boolean;
+            /** @description an aggregated field's aggregation, such as sum or count distinct */
+            aggregation?: string;
+            /** @description the column's Arrow type, which says how its values are written. Absent before the query runs. */
+            arrow_type?: {
+                /** @description the type as arrow-go spells it, such as decimal(38, 2): for people, not to decide on */
+                label: string;
+                /** @description the type's name, as Schema.fbs's Type union names it, in snake_case: int, floating_point, decimal, utf8, bool, date, timestamp, list, struct, ... */
+                type: string;
+            } & {
+                [key: string]: unknown;
+            };
+            /** @description the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs. */
+            db_type?: string;
+            /** @description a measure's AQL, as the query wrote it. Absent for a dimension. */
+            expression?: string;
+            /** @description the field it draws, or for an adhoc column, its name */
+            fieldName: string;
+            isMeasure: boolean;
+            label: string;
+            /** @description the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column. */
+            modelId?: string;
+            /** @description the models a measure aggregates. Absent for a dimension. */
+            models?: string[];
+            /** @description the column's key, as in fields */
+            name: string;
+            /**
+             * @description the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. "bit" is a true or false stored as a bit, written as true and false or as "1" and "0", depending on how the database produced it. "unknown" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead.
+             * @enum {string}
+             */
+            semantic_type?: "bit" | "date" | "datetime" | "json" | "number" | "text" | "truefalse" | "unknown";
+            /** @description the function of its field a dimension shows. Absent when it shows the field itself. */
+            transform?: components["schemas"]["ColumnTransform"];
         };
         QueryRows: {
             fields: string[];
@@ -1203,6 +1246,8 @@ export interface components {
             /** @description the models the dataset uses. Absent when the dataset is shown in outline, or at the index detail. */
             models?: components["schemas"]["ShowModel"][];
             name: string;
+            /** @description what the caller may do with the dataset, when it's less than everything. Absent means everything: core never sets it, and a host sets it when it shows the dataset cut down for a caller. */
+            permissions?: components["schemas"]["ShowPermissions"];
             /** @description the relationships between its models. Absent if the dataset failed to load, or at the index detail. */
             relationships?: components["schemas"]["ShowRelationship"][];
             /** @description its @tags, in the order the AML writes them. Absent when it has none. */
@@ -1238,6 +1283,8 @@ export interface components {
             name: string;
         };
         ShowInput: {
+            /** @description where the call started, such as the Data App whose page it's for, as the caller says it. It changes nothing about what's shown: anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /**
              * @description how much to show of each object. "full": a dataset's models, fields and metrics. "index": only its fqn, name and the file that defines it, and for the repo, its models too.
              * @default full
@@ -1266,6 +1313,15 @@ export interface components {
             name: string;
             /** @description its @tags, in the order the AML writes them. Absent when it has none. */
             tags?: components["schemas"]["ShowTag"][];
+        };
+        ShowPermissions: {
+            /** @description false: the caller may run only the Data App's own queries on the dataset, not queries of their own. Absent means true. */
+            can_query?: boolean;
+            /**
+             * @description partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. Absent means full.
+             * @enum {string}
+             */
+            read?: "full" | "partial";
         };
         ShowRelationship: {
             /** @description whether queries join through it by default */

@@ -4,9 +4,10 @@ import type { Control } from './controls';
 import type { EntityExtensions } from './extensions';
 import { DatasetIndex } from './validation';
 import { ValidationError } from '../common/errors';
+import { resolveDatasets } from '../common/datasets';
 import type { PluginInfo } from '../common/bridge';
 import type {
-  AppDeclaration, Backend, DatasetDescriptor, SdkEnvironment, SdkFeatures, User,
+  AppDeclaration, Backend, ResolvedDatasetDescriptor, SdkEnvironment, SdkFeatures, User,
 } from '../common/types';
 import type { PluginMembers, PluginName } from './pluginTypes';
 import { DEFAULT_TOKENS, type Theme, type ThemeScheme, type ThemeTokens } from '../common/theme';
@@ -107,7 +108,7 @@ export class Sdk {
    * still no `describe()` on this surface. Describing a running app is a separate thing, addressed
    * to the host rather than the author — see `App.toInspectJSON` and docs/adr/0007.
    */
-  readonly datasets: Readonly<Record<string, DatasetDescriptor>>;
+  readonly datasets: Readonly<Record<string, ResolvedDatasetDescriptor>>;
 
   /**
    * Who the app is running as. Provisioned like `datasets` rather than fetched, so author code
@@ -156,7 +157,7 @@ export class Sdk {
       );
     }
 
-    this.datasets = Object.freeze({ ...environment.datasets });
+    this.datasets = resolveDatasets(environment.datasets);
     // Frozen one level deeper than `datasets` because `permissions` is the half author code is
     // most likely to try to "fix" when a control is hidden.
     this.user = Object.freeze({
@@ -164,7 +165,7 @@ export class Sdk {
       permissions: Object.freeze({ ...environment.user.permissions }),
     });
     this.indices = Object.fromEntries(
-      Object.entries(environment.datasets).map(([uname, descriptor]) => [
+      Object.entries(this.datasets).map(([uname, descriptor]) => [
         uname,
         new DatasetIndex(descriptor),
       ]),

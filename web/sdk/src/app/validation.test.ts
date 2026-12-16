@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { DatasetIndex, parseDuration, resolveDataset } from './validation';
 import { ValidationError } from '../common/errors';
 import { salesDataset } from './testSupport';
+import { resolveDatasets } from '../common/datasets';
+
+const resolve = (descriptor: typeof salesDataset) => resolveDatasets({ sales: descriptor }).sales;
 
 describe('DatasetIndex', () => {
-  const index = new DatasetIndex(salesDataset);
+  const index = new DatasetIndex(resolve(salesDataset));
 
   it('resolves a model field from a dotted reference', () => {
     expect(index.resolve('orders.amount', 'q')).toMatchObject({
@@ -25,6 +28,14 @@ describe('DatasetIndex', () => {
     );
   });
 
+  it('says a field may be left out when the descriptor is partial', () => {
+    const partial = new DatasetIndex(resolve({ ...salesDataset, permissions: { read: 'partial' } }));
+    expect(() => partial.resolve('orders.nope', 'revenue')).toThrowError(
+      /Unknown field 'orders\.nope' on dataset 'sales'\. .*so the field may exist but be left out\.$/,
+    );
+    expect(() => index.resolve('orders.nope', 'revenue')).toThrowError(/^Unknown field 'orders\.nope' on dataset 'sales'\.$/);
+  });
+
   it('names the entity that caused the error, so an agent can locate it', () => {
     try {
       index.resolve('orders.nope', 'revenue');
@@ -41,7 +52,7 @@ describe('DatasetIndex', () => {
 });
 
 describe('resolveDataset', () => {
-  const datasets = { sales: new DatasetIndex(salesDataset) };
+  const datasets = { sales: new DatasetIndex(resolve(salesDataset)) };
 
   it('suggests a near-miss dataset uname', () => {
     expect(() => resolveDataset(datasets, 'sale', 'q')).toThrowError(

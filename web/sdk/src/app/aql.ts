@@ -1,10 +1,10 @@
 /**
  * Building AQL expression text.
  *
- * The SDK generates AQL in one place only: a selection the structured `filters` array cannot
- * express, which becomes one `aql_conditions` entry. Every value in that text comes from a result
- * row, so escaping is the whole job here — a product name containing a quote is not an edge case,
- * it is Tuesday.
+ * The SDK sends a selection as filters, never as AQL. view-underlying-data writes AQL, for a
+ * point's condition on a field its query declares itself, which no filter can name. Every value in
+ * that text comes from a result row, so escaping is the whole job here — a product name containing
+ * a quote is not an edge case, it is Tuesday.
  *
  * Escaping is JSON's, with one addition. AQL string literals take backslash escapes (`\"`, `\\`,
  * `\n`) and reject SQL's doubled-quote form, so `JSON.stringify` produces exactly the right shape

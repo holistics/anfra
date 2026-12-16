@@ -68,7 +68,7 @@ type Exactly<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 // Compiles only while the SDK's semantic types are exactly the ones the API answers: one the API
 // adds, or one it no longer answers, fails the typecheck here.
-const semanticTypesAreTheApis: Exactly<SemanticType, NonNullable<components['schemas']['Column']['semantic_type']>> = true;
+const semanticTypesAreTheApis: Exactly<SemanticType, NonNullable<components['schemas']['QueryResultColumn']['semantic_type']>> = true;
 
 it("names exactly the semantic types the API answers", () => {
   expect(semanticTypesAreTheApis).toBe(true);
@@ -243,6 +243,12 @@ describe('coreApiBackend', () => {
     expect(err).toMatchObject({ code, scope, message });
   });
 
+  it('answers no executed SQL when the server leaves it out for the reader', async () => {
+    const { client } = api(asStream({ ...answered, sql: '' }));
+    const result = await coreApiBackend(client).submitQuery(request, signal);
+    expect(result.debug).not.toHaveProperty('executedSql');
+  });
+
   it("carries the request's id, for the server's log", async () => {
     const { client } = api(fail(500, { code: 'internal_server_error', scope: 'server', message: 'Broke.', request_id: 'req_9' }));
     const err = await coreApiBackend(client).submitQuery(request, signal).catch((e) => e);
@@ -321,6 +327,36 @@ describe('coreApiBackend', () => {
       await expect(coreApiBackend(client, { datasets }).fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'x } } drop', q: '' }, signal))
         .rejects.toMatchObject({ code: 'invalid_request', scope: 'client' });
       expect(sent).toEqual([]);
+    });
+  });
+
+  describe('call_origin', () => {
+    const datasets: Record<string, DatasetDescriptor> = {
+      sales: { id: 'sales', name: 'sales', data_models: [{ id: 'orders', name: 'orders', fields: [{ name: 'status', type: 'text', is_custom_measure: false }] }], metrics: [] },
+    };
+    const exportRequest = { dataset: 'sales', aql: request.aql, input: request.input };
+    const link = ok({ url: 'http://host/x.csv', filename: 'x.csv', format: 'csv', row_count: 1, expires_at: '2026-11-12T10:00:00Z' });
+
+    it("says which Data App a stamped query, export or filter's suggestions come from", async () => {
+      const { client, sent } = api(asStream(answered), link, asStream({ ...answered, result: { fields: ['value'], records: [] } }));
+      const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
+      await backend.submitQuery(request, signal, { app: 1, query: 'byStatus', id: 3, variant: 'underlying' });
+      await backend.exportQuery!(exportRequest, signal, { app: 0, query: 'byStatus' });
+      await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '', filter: { app: 0, name: 'status' } }, signal);
+      expect(sent.map((s) => (s.body as { call_origin?: unknown }).call_origin)).toEqual([
+        { data_app: { id: 'apps/sales.html', app: 1, query: 'byStatus' } },
+        { data_app: { id: 'apps/sales.html', app: 0, query: 'byStatus' } },
+        { data_app: { id: 'apps/sales.html', app: 0, filter: 'status' } },
+      ]);
+    });
+
+    it('is left out without a Data App, or for a call nothing stamps', async () => {
+      const { client, sent } = api(asStream(answered), asStream(answered), asStream({ ...answered, result: { fields: ['value'], records: [] } }));
+      await coreApiBackend(client, { datasets }).submitQuery(request, signal, { app: 0, query: 'byStatus' });
+      const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
+      await backend.submitQuery(request, signal);
+      await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '' }, signal);
+      expect(sent.map((s) => 'call_origin' in (s.body as object))).toEqual([false, false, false]);
     });
   });
 

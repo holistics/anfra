@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // The repo's Data Apps as their folders hold them: a folder opens and closes in place (its icon
-// gives way to a chevron under the pointer or the focus), an app opens in the viewer, the current
-// one marked. The top level is the sidebar's menu; each folder's contents are a sub-menu below it.
+// gives way to a chevron under the pointer or the focus), an app is a link that opens in the
+// viewer, the current one marked. The top level is the sidebar's menu; each folder's contents are a sub-menu below it.
 import { ChevronRight, Folder, FolderOpen } from '@lucide/vue';
 import { AppIcon } from '@/lib/appIcon';
-import type { CatalogEntry } from '@/lib/catalog';
+import { urlFor, type CatalogEntry } from '@/lib/catalog';
 import { cn } from '@/lib/utils';
 import {
   sidebarMenu, sidebarMenuButton, sidebarMenuSub, sidebarMenuSubButton,
@@ -20,6 +20,14 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ select: [path: string], toggle: [path: string] }>();
+
+// A plain click opens the app in place; any other (a modifier held, the middle button) is the
+// browser's: a new tab or window at the app's URL.
+function follow (event: MouseEvent, path: string): void {
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  emit('select', path);
+}
 
 const open = (path: string) => !props.collapsed.has(path);
 const button = () => (props.depth ? sidebarMenuSubButton : sidebarMenuButton);
@@ -61,19 +69,19 @@ const folderIcon = 'size-4 icon-weak group-hover/folder:invisible group-focus-vi
           @toggle="emit('toggle', $event)"
         />
       </template>
-      <button
+      <a
         v-else
-        type="button"
+        :href="urlFor(entry.path)"
         :data-slot="slot()"
         :class="button()"
         :data-active="entry.path === selected || undefined"
         :aria-current="entry.path === selected ? 'page' : undefined"
         :data-app="entry.path"
         :title="entry.path"
-        @click="emit('select', entry.path)"
+        @click="follow($event, entry.path)"
       >
         <AppIcon /><span>{{ entry.label }}</span>
-      </button>
+      </a>
     </li>
   </ul>
 </template>

@@ -2,7 +2,7 @@
 // core API (/api) through the Anfra SDK's client, as any client of anfra does.
 import { coreClient, loadDatasets } from '@holistics/anfra-sdk/api';
 import type {
-  AppConsoleEvent, AppErrorEvent, DatasetDescriptor, User,
+  AppConsoleEvent, AppErrorEvent, DatasetDescriptor, DeclarationJson, User,
 } from '@holistics/anfra-sdk/common';
 import type { CatalogEntry } from './catalog';
 
@@ -23,6 +23,8 @@ export interface Context {
   problems: AmlProblem[];
   /** Whether to send the Data Apps' reports to anfra.log: not with `ANFRA_NO_APP_LOGS`. */
   appLogs: boolean;
+  /** Whether the server reads Data Apps' declarations (`declaration`). */
+  declarations: boolean;
 }
 
 async function json<T> (path: string): Promise<T> {
@@ -46,10 +48,14 @@ export async function datasets (): Promise<{ datasets: Record<string, DatasetDes
   };
 }
 
+const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+
+/** What a Data App declares, as the org's server would read it. */
+export const declaration = (path: string) => json<DeclarationJson>(`/appserve/declarations/${encoded(path)}`);
+
 /** A Data App definition, as written. */
 export async function definition (path: string): Promise<string> {
-  const file = path.split('/').map(encodeURIComponent).join('/');
-  const response = await fetch(`/appserve/files/${file}`);
+  const response = await fetch(`/appserve/files/${encoded(path)}`);
   if (!response.ok) throw new Error(`Couldn't read ${path}: the server answered ${response.status}.`);
   return response.text();
 }

@@ -8,16 +8,17 @@
 # PR removes `promoted_from`. See docs/designs/release.md.
 #
 # Always cut an rc when changing a pin — otherwise no new release is made.
-version: 0.25.0-rc.2
+version: 0.26.0
+promoted_from: 0.26.0-rc.1
 sidecars:
-  anfra_node: anfra-node-v0.20.0 # holistics/holistics-core release tag (anfra_node_build_binaries.yml)
-  anfra_canal: anfra-canal-v1.1.1 # holistics/canal release tag (build_and_release_binaries.yml)
+  anfra_node: anfra-node-v0.21.0 # holistics/holistics-core release tag (anfra_node_build_binaries.yml)
+  anfra_canal: anfra-canal-v1.2.0 # holistics/canal release tag (build_and_release_binaries.yml)
   # The services anfra_canal runs, as the releases it contains, for deployments that run each as
   # a service of its own (anfra-cloud's scripts/bump-anfra.sh). scripts/sidecars.sh check holds
   # them to what the binary reports.
   anfra_canal_services:
-    canal_query: query-v2.26.1
-    canal_lake: lake-v2.10.0
+    canal_query: query-v2.28.1
+    canal_lake: lake-v2.10.1
 # The cloud servers a release's bare `anfra auth login` offers, in this order, and whom it
 # tells their users to email for another region. A server's id is a stable key, lowercase;
 # leave out its url while it isn't available, and login shows it as upcoming. See

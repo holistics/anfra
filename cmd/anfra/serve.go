@@ -21,6 +21,7 @@ import (
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/command"
 	cachecmd "github.com/holistics/anfra/internal/command/cache"
+	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/envflag"
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/exports"
@@ -51,7 +52,9 @@ type serveOptions struct {
 	// noApps leaves out the repo's Data Apps, at /apps/; noWatch, their live reload.
 	noApps  bool
 	noWatch bool
-	idle    time.Duration
+	// restrictTo is what callers are limited to (--restrict-to), "" for none.
+	restrictTo restriction
+	idle       time.Duration
 	// siteURL is ANFRA_SITE_URL: where callers reach the server, when not at
 	// the URL their requests name (behind a proxy). "" when unset.
 	siteURL string
@@ -75,6 +78,14 @@ func newServeCmd() *cobra.Command {
 			"`anfra status` says where. It has no authentication: keep it on a loopback address.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			r, err := restrictTo(cmd.Flags())
+			if err != nil {
+				return err
+			}
+			opts.restrictTo = r
+			if err := opts.checkRestriction(); err != nil {
+				return err
+			}
 			return runServe(cmd.Context(), opts)
 		},
 	}
@@ -82,10 +93,34 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.noMCP, "no-mcp", false, "don't serve the operations as MCP tools")
 	cmd.Flags().BoolVar(&opts.noApps, "no-apps", false, "don't serve the repo's Data Apps")
 	cmd.Flags().BoolVar(&opts.noWatch, "no-watch", false, "serve the Data Apps without live reload, e.g. to host them for others")
+	cmd.Flags().String("restrict-to", "", "limit what callers can do, for a server other people reach. Callers can only look at "+
+		"and query datasets, in AQL: SQL queries and SQL passthrough functions (sql_text, agg_number, ...) are refused. "+
+		"Nothing they do deletes or overwrites anything on the server.\n"+
+		"  "+string(usingDatasets)+"            any dataset\n"+
+		"  "+string(usingDataAppDatasets)+"   only the datasets the repo's Data Apps use\n"+
+		"Also "+restrictToEnv)
 	// For a server someone else started (serve_daemon.md); a foreground one never times out.
 	cmd.Flags().DurationVar(&opts.idle, "idle-timeout", 0, "stop after this long without a request; 0 never")
 	_ = cmd.Flags().MarkHidden("idle-timeout")
 	return cmd
+}
+
+// checkRestriction refuses a restriction this server can't apply: to the Data
+// Apps' datasets with no Data Apps served, or by an anfra built without the
+// SDK's declaration bundle, which reads what they use.
+func (opts serveOptions) checkRestriction() error {
+	if opts.restrictTo != usingDataAppDatasets {
+		return nil
+	}
+	if opts.noApps {
+		return refused("restrict-to", "invalid", "--restrict-to="+string(usingDataAppDatasets)+" and --no-apps can't be used "+
+			"together, because with no Data Apps served, the server would serve no datasets either.")
+	}
+	if _, ok := appserve.DeclarationBundle(); !ok {
+		return clierr.Precondition("This anfra was built without the SDK's declaration bundle, which --restrict-to=%s needs. "+
+			"Run pnpm build:web, then build anfra again.", usingDataAppDatasets)
+	}
+	return nil
 }
 
 func runServe(ctx context.Context, opts serveOptions) error {
@@ -133,7 +168,23 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		info := command.ServerInfo{URL: "http://" + ln.Addr().String(), InstanceID: newInstanceID(), Version: meta.Version}
 		cc := h.commandContext(command.Clients{Node: node.Client(), CanalQuery: canal.Client()})
 		cc.Server = &info
+		if opts.restrictTo != "" {
+			// No attributes, so a data rule that reads one grants nothing: the
+			// query is refused.
+			// TODO: let the operator give callers' attributes, such as a map of
+			// user ids to attributes with a trusted header naming the user, or a
+			// trusted header carrying the attributes.
+			cc.DataPerms = dataperm.Governed(nil)
+		}
 		defer h.exportFiles.Close() // the server's exports go with it
+
+		var served *dataAppDatasets
+		if opts.restrictTo == usingDataAppDatasets {
+			bundle, _ := appserve.DeclarationBundle() // checkRestriction made sure of it
+			if served, err = readDataAppDatasets(ctx, cc, h.repo.Dir, bundle, h.cfg.Logger); err != nil {
+				return err
+			}
+		}
 
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()
@@ -146,18 +197,24 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		})
 		var apps *appserve.Server
 		if !opts.noApps {
-			apps = appserve.New(appserve.Options{
+			appOptions := appserve.Options{
 				RepoDir: h.repo.Dir, Watch: !opts.noWatch, Logger: h.cfg.Logger, AppLogger: appLogger(h.appLogger),
 				// make dev's Vite dev server, which serves the frontend from source.
 				DevFrontendURL: os.Getenv("ANFRA_APPSERVE_DEV_URL"),
-			})
+			}
+			// The page's warnings from a declaration are for a Data App's author, and a
+			// restricted server is for its readers.
+			if bundle, ok := appserve.DeclarationBundle(); ok && opts.restrictTo == "" {
+				appOptions.Declaration = declarationReader(cc, bundle) //nolint:contextcheck // it compiles the bundle, which takes no context
+			}
+			apps = appserve.New(appOptions)
 			if !apps.FrontendBuilt() {
 				h.cfg.Logger.Warn("Built without Data App pages", logkit.EventKey, eventServeNoAppPages, "hint", "this anfra was built without its Data App pages; /apps/ says how to build them")
 			}
 		}
 		handler := serveHandler(serveConfig{
 			logger: h.cfg.Logger, repo: h.repo, context: cc, addr: ln.Addr(),
-			exportFiles: h.exportFiles, siteURL: opts.siteURL, serveMCP: !opts.noMCP, apps: apps,
+			exportFiles: h.exportFiles, siteURL: opts.siteURL, serveMCP: !opts.noMCP, apps: apps, restrictTo: opts.restrictTo, served: served,
 		})
 		if opts.idle > 0 {
 			handler = stopWhenIdle(routines, handler, opts.idle, stop)
@@ -171,7 +228,8 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		if err := writeRuntime(h.repo, runtimeFile{
 			PID: os.Getpid(), URL: info.URL, RepoID: h.repo.ID, RepoDir: h.repo.Dir, InstanceID: info.InstanceID,
 			Version: info.Version, StartedAt: time.Now().UTC(),
-			Config: runtimeConfig{NodeURL: cfg.NodeURL, CanalQueryURL: cfg.CanalQueryURL, NoAppLogs: envflag.On(envflag.NoAppLogs)},
+			Config: runtimeConfig{NodeURL: cfg.NodeURL, CanalQueryURL: cfg.CanalQueryURL, NoAppLogs: envflag.On(envflag.NoAppLogs),
+				RestrictTo: opts.restrictTo},
 		}); err != nil {
 			return fmt.Errorf("record the server in %s: %w", runtimePath(h.repo), err)
 		}
@@ -186,8 +244,14 @@ func runServe(ctx context.Context, opts serveOptions) error {
 			_ = srv.Shutdown(shutdownCtx)
 		}()
 
-		h.cfg.Logger.Info("Serving", logkit.EventKey, eventServeListening, "url", info.URL)
+		h.cfg.Logger.Info("Serving", logkit.EventKey, eventServeListening, "url", info.URL, "restrict_to", string(opts.restrictTo))
 		fmt.Printf("anfra serve listening on %s (Ctrl-C to stop)\n", info.URL)
+		switch opts.restrictTo {
+		case usingDatasets:
+			fmt.Println("  Restricted to using datasets: no SQL, and nothing that deletes or overwrites anything on the server")
+		case usingDataAppDatasets:
+			fmt.Printf("  Restricted to using %s: no SQL, and nothing that deletes or overwrites anything on the server\n", served.summary())
+		}
 		if apps != nil {
 			fmt.Printf("  Data Apps  %s/apps/\n", info.URL)
 		}
@@ -327,6 +391,10 @@ type serveConfig struct {
 	serveMCP bool
 	// apps serves the repo's Data Apps. When nil, the server serves none.
 	apps *appserve.Server
+	// restrictTo is what callers are limited to, "" for none; served, the Data
+	// Apps' datasets when it's to those.
+	restrictTo restriction
+	served     *dataAppDatasets
 }
 
 // serveHandler is the whole HTTP surface: /health, the core API under /api with
@@ -342,7 +410,11 @@ func serveHandler(c serveConfig) http.Handler {
 		}
 		httpkit.WriteJSON(w, http.StatusOK, health{Status: "ok", RepoID: c.repo.ID, InstanceID: id, Version: meta.Version})
 	})
-	rt, reg := app.NewRuntime(), app.NewRegistry()
+	rt := app.NewRuntime()
+	var reg apikit.OpSet[command.CommandContext] = app.NewRegistry()
+	if c.restrictTo != "" {
+		reg = restrictedRegistry(app.NewRegistry(), c.restrictTo, c.served)
+	}
 	// The CommandContext a request runs with: the server's, its exports linked
 	// where the request's caller reaches the server.
 	contextFor := func(r *http.Request) command.CommandContext {
@@ -398,6 +470,9 @@ func coreAPI(contextFor func(*http.Request) command.CommandContext) apikit.HTTP[
 // apperr's generic ones, and the HTTP status of each.
 var codes = httpkit.Codes{
 	Namespaces: []apperr.Namespace{errcode.NS},
+	// The CLI's one code an op answers with, on a server restricted to the
+	// Data Apps' datasets.
+	Imported: []apperr.Code{clierr.DatasetNotServed},
 	Status: map[apperr.Code]int{
 		query.QueryInvalid.Code(): http.StatusUnprocessableEntity,
 		// A result over the maximum: the caller narrows the query.
@@ -414,6 +489,7 @@ var codes = httpkit.Codes{
 		errcode.DataPermsUnenforceable: http.StatusInternalServerError,
 		// Unreachable here too: this server stores exports.
 		errcode.ExportsUnavailable: http.StatusNotImplemented,
+		clierr.DatasetNotServed:    http.StatusForbidden,
 	},
 }
 

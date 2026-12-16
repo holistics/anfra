@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { RowsTarget } from '../../common/menu';
-import type { ColumnMeta, DatasetDescriptor, QueryRequest } from '../../common/types';
+import type { ColumnMeta, QueryRequest, ResolvedDatasetDescriptor } from '../../common/types';
 import { numberTypes, textTypes } from '../../app/testSupport';
 import {
   candidates, entryLabel, NO_DATA, plan, visibleDimensions,
 } from './model';
 import { preambleOf } from './aqlText';
 
-const dataset: DatasetDescriptor = {
+const dataset: ResolvedDatasetDescriptor = {
   id: 'shop',
   name: 'shop',
+  permissions: { read: 'full', can_query: true },
   data_models: [
     {
       id: 'orders',
@@ -89,6 +90,11 @@ describe('candidates', () => {
   it('says why when the point has no value for the measure', () => {
     const [only] = candidates(target({ measure: 'revenue', rows: [{ region: 'APAC', revenue: null }] }), columns, dataset);
     expect(only.disabled).toBe(NO_DATA);
+  });
+
+  it('offers nothing on a dataset the reader can\'t query on its own', () => {
+    expect(candidates(target(), columns, { ...dataset, permissions: { read: 'full', can_query: false } })).toEqual([]);
+    expect(candidates(target(), columns, { ...dataset, permissions: { read: 'partial', can_query: true } })).not.toEqual([]);
   });
 
   it('offers nothing for a model the dataset doesn\'t have', () => {
@@ -217,7 +223,7 @@ describe('plan', () => {
   });
 
   it('is the measure alone for a model with no visible dimension', () => {
-    const bare: DatasetDescriptor = {
+    const bare: ResolvedDatasetDescriptor = {
       ...dataset,
       data_models: [{
         id: 'events', name: 'events', fields: [
@@ -234,15 +240,17 @@ describe('plan', () => {
     expect(planned.request.aql).toBe(['explore {', '  measures {', '    n: events.n', '  }', '}'].join('\n'));
   });
 
-  it('carries a point\'s expression as a condition, and warns of a dimension it can\'t filter by', () => {
+  it('carries a point\'s `or` as a filter, and warns of a dimension it can\'t filter by', () => {
     const bucket: ColumnMeta = {
       name: 'bucket', fieldName: 'bucket', label: 'bucket', adhoc: true, isMeasure: false, ...textTypes,
     };
-    const point = target({ measure: 'revenue', conditions: [], expression: '(users.region == "APAC")' });
+    const or = { or: [{ filters: [{ field: 'users.region', operator: 'is' as const, values: ['APAC'] }] }] };
+    const point = target({ measure: 'revenue', conditions: [or] });
     const [candidate] = candidates(point, [region, bucket, revenue], dataset);
     const planned = plan(point, candidate, base, [region, bucket, revenue], dataset);
     expect(planned.chips).toEqual([{ text: 'Matches the selected point' }, { text: 'Not filtered by bucket', warning: true }]);
-    expect(planned.request.input.conditions).toEqual([{ expr: 'orders.amount > 0' }, { expr: '(users.region == "APAC")' }]);
+    expect(planned.request.input.filters).toContainEqual(or);
+    expect(planned.request.input.conditions).toEqual([{ expr: 'orders.amount > 0' }]);
   });
 
   it('keeps what the query declares before its explore, which the point\'s conditions may name', () => {
@@ -313,7 +321,7 @@ describe('plan', () => {
   });
 
   it('sorts by every dimension, dates first and newest first, so pages don\'t repeat rows', () => {
-    const dated: DatasetDescriptor = {
+    const dated: ResolvedDatasetDescriptor = {
       ...dataset,
       data_models: [{
         ...dataset.data_models[0],

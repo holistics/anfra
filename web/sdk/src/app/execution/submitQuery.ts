@@ -2,10 +2,10 @@ import type { Query } from '../query';
 import type { Mapping } from '../mapping';
 import type {
   Backend,
-  BackendCondition,
   BackendDateDrill,
   BackendExportRequest,
   BackendFilter,
+  BackendOrFilter,
   BackendQueryRequest,
   BackendQueryResult,
   Condition,
@@ -16,6 +16,7 @@ import type {
   QueryResult,
   QueryStamp,
   SelectionCondition,
+  SelectionOrCondition,
   WeekStartDay,
 } from '../../common/types';
 
@@ -115,11 +116,17 @@ function toResult (query: Query, data: BackendQueryResult): QueryResult {
   };
 }
 
-/** What a selection contributes: structured conditions, or the one expression that replaced them. */
+/** What a selection contributes: a condition per field, or one `or` of the rows picked. */
 export interface SelectionInput {
-  conditions: readonly SelectionCondition[];
-  expression?: string;
+  conditions: readonly (SelectionCondition | SelectionOrCondition)[];
 }
+
+/** A selection's condition on a field, as the backend takes a filter. */
+const selectionFilter = (condition: SelectionCondition): BackendFilter => ({
+  field: condition.field,
+  operator: condition.operator,
+  values: condition.values,
+});
 
 /**
  * What a run and an export of a query share: the query, everything that reaches it (mapped
@@ -142,22 +149,17 @@ export function buildQuery (
 
   // Derived from result values, so unlike a reader-driven control it never has the empty-value or
   // `none` cases. Values go over as they came back: strings, numbers and booleans.
-  const selectionFilters: BackendFilter[] = selection.conditions.map((condition) => ({
-    field: condition.field,
-    operator: condition.operator,
-    values: condition.values,
-  }));
-
-  // A selection the ANDed array could not express travels as a condition instead. Generated, not
-  // author-written, so every literal in it went through `aql.literal`.
-  const conditions: BackendCondition[] = selection.expression ? [{ expr: selection.expression }] : [];
+  const selectionFilters: (BackendFilter | BackendOrFilter)[] = selection.conditions.map((condition) => (
+    'or' in condition
+      ? { or: condition.or.map((group) => ({ filters: group.filters.map(selectionFilter) })) }
+      : selectionFilter(condition)));
 
   return {
     dataset: query.dataset.descriptor.name,
     aql: query.declaration.aql,
     input: {
       filters: [...mappedFilters, ...selectionFilters],
-      conditions,
+      conditions: [],
       sorts: query.sort.map((sort) => ({ field: sort.field, direction: sort.direction ?? 'asc' })),
       dateDrills,
       // Omitted entirely when the app declares none, so the backend applies its own default rather
