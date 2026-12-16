@@ -81,7 +81,8 @@ func newTemplateMapCmd() *cobra.Command {
 		Example: "  anfra template map apps/<owner>/anfra-templates/ecommerce-overview --field revenue=gross_revenue\n" +
 			"  anfra template map apps/<owner>/anfra-templates/ecommerce-overview --apps all",
 		Long: "Map an installed template again, from the version it was installed at, keeping your edits to its apps.\n" +
-			"It fetches that version as add does, through the index.json of the template's repo.\n\n" +
+			"It fetches that version as add does, through the index.json of the template's repo. A template added\n" +
+			"from a folder on disk is read from that folder again, as it is now, and map fails if it is gone.\n\n" +
 			"<install> is the install's folder, as .anfra/templates.yml keys it, or the template when it is\n" +
 			"installed once. It starts from the recorded parts and mapping: the flags change them as add's do, and\n" +
 			"in a terminal it asks again, the recorded answers the defaults. --apps, --modeling and --data pick the\n" +
@@ -110,11 +111,7 @@ func newTemplateMapCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ref := templates.Ref{ID: in.Template, Version: in.Version}
-			if in.Version == "" {
-				ref.Commit = in.Commit
-			}
-			t, err := fetchTemplate(cmd.Context(), ref)
+			t, err := installedTemplate(cmd.Context(), folder, in)
 			if err != nil {
 				return err
 			}
@@ -229,6 +226,13 @@ func mergeRemap(ctx context.Context, dir string, in templates.Install, others te
 			res.Deleted = append(res.Deleted, p)
 		default:
 			res.Kept = append(res.Kept, p)
+		}
+	}
+	// An unedited file is replaced by the re-map, even when the template it
+	// replays is no longer what was installed, as a folder on disk changes.
+	for p, content := range ours {
+		if _, ok := base.Files[p]; ok && templates.Hash(content) == in.Files[p] {
+			base.Files[p] = content
 		}
 	}
 	merged, err := templates.Remap(ctx, base, theirs, ours)
@@ -373,4 +377,20 @@ func (c catalogWithout) List(ctx context.Context) ([]templates.CatalogDataset, e
 		return nil, err
 	}
 	return slices.DeleteFunc(slices.Clone(all), func(d templates.CatalogDataset) bool { return slices.Contains(c.drop, d.Name) }), nil
+}
+
+// installedTemplate is the template in was installed from: its version or
+// commit fetched again, or the folder on disk it was read from, as it is now.
+func installedTemplate(ctx context.Context, folder string, in templates.Install) (templates.Template, error) {
+	if filepath.IsAbs(in.Template) {
+		if _, err := os.Stat(in.Template); err != nil {
+			return templates.Template{}, clierr.Precondition("%s was installed from the folder %s, which is gone, so the install can't be mapped again. Put the template back there first.", folder, in.Template)
+		}
+		return readLocalTemplate(ctx, in.Template)
+	}
+	ref := templates.Ref{ID: in.Template, Version: in.Version}
+	if in.Version == "" {
+		ref.Commit = in.Commit
+	}
+	return fetchTemplate(ctx, ref)
 }

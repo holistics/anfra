@@ -37,11 +37,12 @@ type Record struct {
 
 // Install is one template installed into the repo.
 type Install struct {
-	// Template is the template's ID: owner/repo[/path].
+	// Template is the template's ID, owner/repo[/path], or the absolute path
+	// of the folder on disk it was installed from, with no version or commit.
 	Template string `yaml:"template"`
-	Version  string `yaml:"version"`
+	Version  string `yaml:"version,omitempty"`
 	// Commit is the template repo's commit the files were installed from.
-	Commit string `yaml:"commit"`
+	Commit string `yaml:"commit,omitempty"`
 	Parts  Parts  `yaml:"parts"`
 	// Mapping is what the installed apps were mapped onto. Empty when
 	// modeling and data were installed.

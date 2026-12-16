@@ -41,6 +41,8 @@ func newTemplateCheckCmd() *cobra.Command {
 			"  - manifest.json is invalid or lists missing apps, preview.png is missing, or network isn't empty\n" +
 			"  - modeling ships without data, or data without modeling, or the data source isn't DuckDB, under\n" +
 			"    example-data/, and read-only with external access off\n" +
+			"  - the data source is committed as .anfra/data_sources.yml.example: a template commits\n" +
+			"    .anfra/data_sources.yml, which holds no credentials\n" +
 			"  - a model, dataset or data source has the same name as one in another template of the repo, with\n" +
 			"    other content\n" +
 			"  - an app loads a file of the template with <script src>, or uses the SDK in an inline handler\n" +
@@ -158,7 +160,7 @@ func withTemplateChecker(ctx context.Context, dir string, t templates.Template, 
 }
 
 // stageTemplate writes t's files into a folder of anfra's own for the
-// template at dir, with its data sources set up from their example, so its
+// template at dir, with its data sources opening its staged data, so its
 // modeling and data read as a repo. The folder is the same for the same
 // template, so its caches are kept between runs.
 func stageTemplate(dir string, t templates.Template) (string, error) {
@@ -170,8 +172,8 @@ func stageTemplate(dir string, t templates.Template) (string, error) {
 	files := maps.Clone(t.Files)
 	// A relative path opens from where anfra runs, not from the repo, so the
 	// data is opened at the staged copy.
-	if example, ok := t.Files[".anfra/data_sources.yml.example"]; ok {
-		files[".anfra/data_sources.yml"] = bytes.ReplaceAll(example, []byte("path: example-data/"), []byte("path: "+filepath.ToSlash(staged)+"/example-data/"))
+	if sources, ok := t.Files[".anfra/data_sources.yml"]; ok {
+		files[".anfra/data_sources.yml"] = bytes.ReplaceAll(sources, []byte("path: example-data/"), []byte("path: "+filepath.ToSlash(staged)+"/example-data/"))
 	}
 	for p, content := range files {
 		to := filepath.Join(staged, filepath.FromSlash(p))

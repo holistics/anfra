@@ -3,12 +3,12 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -64,15 +64,25 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	}
 	repo := publishedRepo(t)
 	fillTemplateData(t, repo)
-	gitIn(t, repo, "init", "-q")
+	const nested = "more/" + catalog
+	if err := os.CopyFS(nested, os.DirFS(catalog)); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q", "-b", "main")
 	gitIn(t, repo, "add", "-A")
 	gitIn(t, repo, "commit", "-q", "-m", "templates")
 	gitIn(t, repo, "tag", overview+"@1.0.0")
 	gitIn(t, repo, "tag", catalog+"@0.3.0")
+	gitIn(t, repo, "tag", nested+"@0.1.0")
 	tagged, err := templates.ReadTemplate(os.DirFS(repo), overview)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A release tagged on a branch main never merged isn't one.
+	gitIn(t, repo, "switch", "-q", "-c", "abandoned")
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "abandoned")
+	gitIn(t, repo, "tag", overview+"@2.0.0")
+	gitIn(t, repo, "switch", "-q", "main")
 	// main moves on after the release: the index still describes the
 	// template as tagged, the one its tarball installs.
 	manifest := filepath.Join(repo, overview, "manifest.json")
@@ -86,13 +96,16 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	}
 	gitIn(t, repo, "commit", "-q", "-am", "unreleased change")
 
-	out := repo
-	if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--json"); code != 0 {
+	tarballs := t.TempDir()
+	if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--tarballs", tarballs, "--json"); code != 0 {
 		t.Fatalf("index failed: %s", stderr)
 	}
-	body, err := os.ReadFile(filepath.Join(out, "index.json"))
+	body, err := os.ReadFile(filepath.Join(repo, "index.json"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "releases")); !os.IsNotExist(err) {
+		t.Errorf("index wrote releases/ into the repo (%v)", err)
 	}
 
 	var schema jsonschema.Schema
@@ -118,12 +131,13 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	const (
 		ecommerceID = "acme/anfra-templates/" + overview
 		catalogID   = "acme/anfra-templates/" + catalog
+		nestedID    = "acme/anfra-templates/" + nested
 	)
-	if got := slices.Sorted(maps.Keys(idx.Templates)); !slices.Equal(got, []string{ecommerceID, catalogID}) {
+	if got := slices.Sorted(maps.Keys(idx.Templates)); !slices.Equal(got, []string{ecommerceID, catalogID, nestedID}) {
 		t.Fatalf("indexed %v", got)
 	}
 	e := idx.Templates[ecommerceID]
-	if e.Featured != 1 || idx.Templates[catalogID].Featured != 2 || e.Latest != "1.0.0" || e.Title != "E-commerce Overview" || e.Category != "dashboard" || !e.Parts.Portable {
+	if e.Featured != 1 || idx.Templates[catalogID].Featured != 2 || e.Latest != "1.0.0" || len(e.Releases) != 1 || e.Title != "E-commerce Overview" || e.Category != "dashboard" || !e.Parts.Portable {
 		t.Errorf("entry %+v", e)
 	}
 	if len(e.Parts.Apps) != 2 || len(e.Parts.Modeling) != 4 || len(e.Parts.Data) != 2 {
@@ -149,55 +163,95 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 		t.Errorf("ecommerce_returns.reason is %+v", reason)
 	}
 
-	// A client installs the release the index lists: its tarball matches its
-	// checksum and holds the template as it was tagged.
-	tarball, err := os.ReadFile(filepath.Join(out, "releases", overview+"@1.0.0.tar.gz"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum := sha256.Sum256(tarball); hex.EncodeToString(sum[:]) != e.Releases[0].SHA256 {
-		t.Errorf("the tarball's SHA-256 isn't the index's")
-	}
-	// The repo commits index.json and the tarballs at its root, which GitHub
-	// serves at raw.githubusercontent.com.
-	srv := httptest.NewServer(http.StripPrefix("/acme/anfra-templates/HEAD", http.FileServer(http.Dir(out))))
-	t.Cleanup(srv.Close)
-	github := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "raw.githubusercontent.com" {
-			return nil, fmt.Errorf("fetched %s, not from GitHub", r.URL)
-		}
-		r.URL.Scheme, r.URL.Host = "http", strings.TrimPrefix(srv.URL, "http://")
-		return http.DefaultTransport.RoundTrip(r)
-	})}
-	fetched, err := (&templates.IndexFetcher{Client: github}).Fetch(t.Context(), templates.Ref{ID: ecommerceID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !maps.EqualFunc(fetched.Files, tagged.Files, func(a, b []byte) bool { return string(a) == string(b) }) || fetched.Commit != e.Releases[0].Commit {
-		t.Errorf("the release fetched holds %v at %s, want the template's %v at %s", slices.Sorted(maps.Keys(fetched.Files)), fetched.Commit, slices.Sorted(maps.Keys(tagged.Files)), e.Releases[0].Commit)
-	}
-}
-
-func TestTemplateIndexBaseURLIsOutsFolderOnGitHub(t *testing.T) {
-	repo := t.TempDir()
-	for out, want := range map[string]string{
-		repo:                                     "https://raw.githubusercontent.com/acme/anfra-templates/HEAD",
-		filepath.Join(repo, "site", "templates"): "https://raw.githubusercontent.com/acme/anfra-templates/HEAD/site/templates",
+	// Each release's tarball is an asset of its tag's GitHub Release, named
+	// without a slash.
+	for id, want := range map[string]string{
+		ecommerceID: "https://github.com/acme/anfra-templates/releases/download/ecommerce-overview@1.0.0/ecommerce-overview@1.0.0.tar.gz",
+		nestedID:    "https://github.com/acme/anfra-templates/releases/download/more%2Fmetric-catalog@0.1.0/more_-metric-catalog@0.1.0.tar.gz",
 	} {
-		if got, err := githubBaseURL(repo, "acme/anfra-templates", out); err != nil || got != want {
-			t.Errorf("--out %s is published at %q (%v), want %q", out, got, err, want)
+		rel := idx.Templates[id].Releases[0]
+		if rel.Tarball != want {
+			t.Errorf("%s's tarball is %s, want %s", id, rel.Tarball, want)
+		}
+		asset, err := os.ReadFile(filepath.Join(tarballs, path.Base(want)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum := sha256.Sum256(asset); hex.EncodeToString(sum[:]) != rel.SHA256 {
+			t.Errorf("the tarball of %s isn't the index's SHA-256", id)
+		}
+	}
+
+	// The tarballs are rebuilt from the tags, byte for byte.
+	if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--json"); code != 0 {
+		t.Fatalf("index again failed: %s", stderr)
+	}
+	again, err := os.ReadFile(filepath.Join(repo, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(again) != string(body) {
+		t.Errorf("index.json changed when indexed again from the same tags")
+	}
+
+	// A data repo adds the release from the repo as GitHub serves it: its
+	// index.json committed at its root, the tarball a release asset.
+	serveGitHub(t, func(p string) ([]byte, bool) {
+		if p == "/acme/anfra-templates/HEAD/index.json" {
+			return body, true
+		}
+		asset, ok := strings.CutPrefix(p, "/acme/anfra-templates/releases/download/ecommerce-overview@1.0.0/")
+		if !ok {
+			return nil, false
+		}
+		content, err := os.ReadFile(filepath.Join(tarballs, asset)) //nolint:gosec // G304: the test's own tarballs
+		return content, err == nil
+	})
+	data := t.TempDir()
+	if _, err := initRepo(t.Context(), data, initOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(data)
+	asset := filepath.Join(tarballs, "ecommerce-overview@1.0.0.tar.gz")
+	good, err := os.ReadFile(asset) //nolint:gosec // G304: the test's own tarball
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := slices.Clone(good)
+	changed[len(changed)/2] ^= 1
+	write(t, asset, string(changed))
+	if _, stderr, code := anfra(t, "template", "add", ecommerceID, "--modeling", "--data"); code == 0 || !strings.Contains(stderr, "checksum") {
+		t.Fatalf("add of a changed tarball exited %d: %s", code, stderr)
+	}
+	write(t, asset, string(good))
+	if _, stderr, code := anfra(t, "template", "add", ecommerceID, "--modeling", "--data"); code != 0 {
+		t.Fatalf("add failed: %s", stderr)
+	}
+	in := readRecord(t, data).Installs["apps/"+ecommerceID]
+	if in.Version != "1.0.0" || in.Commit != e.Releases[0].Commit {
+		t.Errorf("installed %s (%s), want 1.0.0 (%s)", in.Version, in.Commit, e.Releases[0].Commit)
+	}
+	for p, content := range tagged.Files {
+		if strings.HasPrefix(p, "models/") && readFile(t, data, p) != string(content) {
+			t.Errorf("%s isn't the release's", p)
 		}
 	}
 }
 
-func TestTemplateIndexOutsideTheRepoNeedsABaseURL(t *testing.T) {
-	t.Chdir(t.TempDir())
-	_, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--out", t.TempDir())
-	if code == 0 || !strings.Contains(stderr, "Pass --base-url") {
-		t.Fatalf("index with --out outside the repo exited %d: %s", code, stderr)
-	}
+// serveGitHub stands in for GitHub, for the CLI's fetcher: files answers
+// each path, as it is under raw.githubusercontent.com, codeload.github.com
+// or github.com.
+func serveGitHub(t *testing.T, files func(path string) ([]byte, bool)) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := files(r.URL.EscapedPath())
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	templateGitHubURL = srv.URL
+	t.Cleanup(func() { templateGitHubURL = "" })
 }
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

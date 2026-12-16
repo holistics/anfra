@@ -38,9 +38,15 @@ anfra template add <template> --plan --json
 
 It changes nothing. `<template>` is `<owner>/<repo>[/<path>]`, with `@<version>` or `#<branch>`
 after it if the user names one. anfra reads the template from that repo's own `index.json`, on
-GitHub. If `add` says the repo has no `index.json`, tell the user: the repo must be public, and its
-author runs `anfra template index` in it and commits `index.json` at its root (on that branch, for
-a `#<branch>`). Don't look for the template anywhere else.
+GitHub, and downloads the release from the repo's GitHub Releases. If `add` says the repo has no
+`index.json`, tell the user: the repo must be public, and its author runs `anfra template index` in
+it and commits `index.json` at its root (on that branch, for a `#<branch>`). Don't look for the
+template anywhere else.
+
+When the user is writing the template, `<template>` is its folder on disk instead: a path that
+starts with `.`, `/` or `~`, such as `../anfra-templates/ecommerce-overview`. anfra reads the
+folder as it is, so the user sees their latest edits without releasing anything. The install
+records the folder, and `map` reads it again from there.
 
 Its result:
 

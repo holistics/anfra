@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -35,24 +36,27 @@ type templateIndexResult struct {
 }
 
 func newTemplateIndexCmd() *cobra.Command {
-	var out, baseURL, id string
+	var tarballs, id string
 	cmd := &cobra.Command{
 		Use:     "index <repo>",
-		Short:   "Build index.json for a templates repo, with a tarball per release",
+		Short:   "Build index.json for a templates repo, from its release tags",
 		Example: "  anfra template index .",
 		Long: "Build index.json for a templates repo: the index `anfra template add` reads from the repo, as galleries\n" +
-			"and cloud do. <repo> is the repo's checkout, with its tags. Commit index.json and its releases/\n" +
-			"folder at the repo's root, and keep the repo public on GitHub: add reads index.json there, at the\n" +
-			"default branch, or at the ref a <template>#<ref> names.\n\n" +
-			"Each template is released by a tag <folder>@<version>, such as ecommerce-overview@1.2.0, and a\n" +
-			"template no tag releases is left out. For each release it writes the template's tarball under\n" +
-			"--out's releases/ folder, as GitHub's archive of the tag would hold it, and lists its URL under\n" +
-			"--base-url and its SHA-256. Per template the index has the manifest's keys, its rank in\n" +
-			"featured.json, its latest release and when it was made, the files of each part with their sizes,\n" +
-			"whether its models are portable, the fields its apps use per dataset, and per field what its apps\n" +
-			"and its own modeling and data say of it, merged with the manifest's meaning. It reads each template\n" +
-			"as its latest release's tag holds it, running its apps against its own data: it needs anfra-node\n" +
-			"and canal-query.",
+			"and cloud do. <repo> is the repo's checkout, with its tags. index writes index.json at the repo's root.\n" +
+			"Commit it, and keep the repo public on GitHub: add reads index.json there, at the default branch, or\n" +
+			"at the ref a <template>#<ref> names.\n\n" +
+			"Each template is released by a tag <folder>@<version>, such as ecommerce-overview@1.2.0, on the\n" +
+			"history of the checked-out commit: a tag on another branch is left out, as is a template no tag\n" +
+			"releases. A release's tarball is an asset of the GitHub Release of its tag, named after the tag with\n" +
+			"each _ of the folder written __ and each / written _-, as GitHub's asset names hold no slash:\n" +
+			"retail/ecommerce-overview@1.2.0.tar.gz is retail_-ecommerce-overview@1.2.0.tar.gz. The index lists its\n" +
+			"URL and its SHA-256. The tarball is rebuilt from the tag, the same bytes each time, as GitHub's\n" +
+			"archive of the tag would hold the template: --tarballs writes them into a folder, to upload.\n\n" +
+			"Per template the index has the manifest's keys, its rank in featured.json, its latest release and\n" +
+			"when it was made, the files of each part with their sizes, whether its models are portable, the\n" +
+			"fields its apps use per dataset, and per field what its apps and its own modeling and data say of\n" +
+			"it, merged with the manifest's meaning. It reads each template as its latest release's tag holds it,\n" +
+			"running its apps against its own data: it needs anfra-node and canal-query.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repo, err := filepath.Abs(args[0])
@@ -64,12 +68,7 @@ func newTemplateIndexCmd() *cobra.Command {
 					return err
 				}
 			}
-			if baseURL == "" {
-				if baseURL, err = githubBaseURL(repo, id, out); err != nil {
-					return err
-				}
-			}
-			idx, res, err := buildIndex(cmd.Context(), repo, id, out, baseURL)
+			idx, res, err := buildIndex(cmd.Context(), repo, id, tarballs)
 			if err != nil {
 				return templateFailed(err)
 			}
@@ -77,42 +76,28 @@ func newTemplateIndexCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			res.Index = filepath.Join(out, "index.json")
+			res.Index = filepath.Join(repo, "index.json")
 			if err := os.WriteFile(res.Index, append(body, '\n'), 0o644); err != nil { //nolint:gosec // G306: a public index
 				return err
 			}
 			res.Message = fmt.Sprintf("Indexed %s into %s.", count(len(res.Templates), "template"), res.Index)
 			for _, dir := range res.Unreleased {
-				printWarning(cmd.ErrOrStderr(), "template_unreleased", fmt.Sprintf("Left %s out: no tag %s@<version> releases it.", dir, dir))
+				printWarning(cmd.ErrOrStderr(), "template_unreleased", fmt.Sprintf("Left %s out: no tag %s@<version> on this branch releases it.", dir, dir))
 			}
 			return writeResult(cmd, res)
 		},
 	}
-	cmd.Flags().StringVar(&out, "out", ".", "the folder to write index.json and the releases' tarballs into")
-	cmd.Flags().StringVar(&baseURL, "base-url", "", "the URL --out is published at, which the tarballs' URLs start with (default: --out's folder in the repo on GitHub, under https://raw.githubusercontent.com/<id>/HEAD)")
+	cmd.Flags().StringVar(&tarballs, "tarballs", "", "a folder to write each release's tarball into, named as its GitHub Release asset, to upload")
 	cmd.Flags().StringVar(&id, "id", "", "the repo as template IDs start, owner/repo (default: its origin remote's, on GitHub)")
 	markPrettyOutput(cmd)
 	resultIs[templateIndexResult](cmd)
 	return cmd
 }
 
-// githubBaseURL is the URL GitHub serves out at once it is committed in
-// repo, whose ID is id.
-func githubBaseURL(repo, id, out string) (string, error) {
-	abs, err := filepath.Abs(out)
-	if err != nil {
-		return "", err
-	}
-	rel, err := filepath.Rel(repo, abs)
-	if err != nil || !filepath.IsLocal(rel) {
-		return "", clierr.Precondition("--out %s is outside the repo, so the URL it is published at isn't known. Pass --base-url.", out)
-	}
-	return strings.TrimSuffix("https://raw.githubusercontent.com/"+id+"/HEAD/"+filepath.ToSlash(rel), "/."), nil
-}
-
 // buildIndex indexes the templates of repo, a checkout whose templates have
-// IDs under id, and writes their releases' tarballs into out.
-func buildIndex(ctx context.Context, repo, id, out, baseURL string) (templates.Index, templateIndexResult, error) {
+// IDs under id, from the tags on its history, and writes their releases'
+// tarballs into tarballs, unless it is "".
+func buildIndex(ctx context.Context, repo, id, tarballs string) (templates.Index, templateIndexResult, error) {
 	idx := templates.Index{Templates: map[string]templates.IndexEntry{}}
 	res := templateIndexResult{Templates: []string{}, Unreleased: []string{}}
 	var featured []string
@@ -121,7 +106,7 @@ func buildIndex(ctx context.Context, repo, id, out, baseURL string) (templates.I
 			return idx, res, fmt.Errorf("featured.json isn't a list of template IDs: %w", err)
 		}
 	}
-	tags, err := git(repo, "tag", "--list")
+	tags, err := git(repo, "tag", "--merged", "HEAD")
 	if err != nil {
 		return idx, res, err
 	}
@@ -130,7 +115,7 @@ func buildIndex(ctx context.Context, repo, id, out, baseURL string) (templates.I
 		return idx, res, err
 	}
 	for _, dir := range dirs {
-		releases, err := templateReleases(repo, dir, path.Base(id), strings.Fields(tags), out, baseURL)
+		releases, err := templateReleases(repo, dir, id, strings.Fields(tags), tarballs)
 		if err != nil {
 			return idx, res, err
 		}
@@ -146,10 +131,7 @@ func buildIndex(ctx context.Context, repo, id, out, baseURL string) (templates.I
 		var entry templates.IndexEntry
 		t, err := releasedTemplate(repo, dir, latest.Commit)
 		if err == nil {
-			err = withTemplateChecker(ctx, filepath.Join(repo, filepath.FromSlash(dir)), t, func(ctx context.Context, c templates.Checker) error {
-				entry, err = c.Entry(ctx, t)
-				return err
-			})
+			entry, err = templateEntry(ctx, filepath.Join(repo, filepath.FromSlash(dir)), t)
 		}
 		if err != nil {
 			return idx, res, fmt.Errorf("index %s@%s: %w", dir, latest.Version, err)
@@ -165,12 +147,13 @@ func buildIndex(ctx context.Context, repo, id, out, baseURL string) (templates.I
 	return idx, res, nil
 }
 
-// templateReleases are the releases of the template in dir, from its tags,
-// oldest first, each with its tarball written under out.
-func templateReleases(repo, dir, repoName string, tags []string, out, baseURL string) ([]templates.Release, error) {
+// templateReleases are the releases of the template in dir, from tags,
+// oldest first, each a release asset on GitHub of the repo id. Each tarball
+// is written into tarballs, unless it is "".
+func templateReleases(repo, dir, id string, tags []string, tarballs string) ([]templates.Release, error) {
 	prefix := dir + "@"
 	if dir == "." {
-		prefix = repoName + "@"
+		prefix = path.Base(id) + "@"
 	}
 	var releases []templates.Release
 	for _, tag := range tags {
@@ -178,29 +161,49 @@ func templateReleases(repo, dir, repoName string, tags []string, out, baseURL st
 		if !ok || !semver.IsValid("v"+version) {
 			continue
 		}
+		asset, err := releaseAsset(tag)
+		if err != nil {
+			return nil, err
+		}
 		commit, err := git(repo, "rev-list", "-n", "1", tag)
 		if err != nil {
 			return nil, err
 		}
-		tarball, err := archive(repo, dir, repoName+"-"+version, commit)
+		tarball, err := archive(repo, dir, path.Base(id)+"-"+version, commit)
 		if err != nil {
 			return nil, err
 		}
-		name := path.Join("releases", tag+".tar.gz")
-		to := filepath.Join(out, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil { //nolint:gosec // G301: public releases
-			return nil, err
-		}
-		if err := os.WriteFile(to, tarball, 0o644); err != nil { //nolint:gosec // G306: a public release
-			return nil, err
+		if tarballs != "" {
+			if err := os.MkdirAll(tarballs, 0o755); err != nil { //nolint:gosec // G301: public releases
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(tarballs, asset), tarball, 0o644); err != nil { //nolint:gosec // G306: a public release
+				return nil, err
+			}
 		}
 		sum := sha256.Sum256(tarball)
 		releases = append(releases, templates.Release{
-			Version: version, Commit: commit, Tarball: strings.TrimSuffix(baseURL, "/") + "/" + name, SHA256: hex.EncodeToString(sum[:]),
+			Version: version, Commit: commit, SHA256: hex.EncodeToString(sum[:]),
+			Tarball: "https://github.com/" + id + "/releases/download/" + url.PathEscape(tag) + "/" + asset,
 		})
 	}
 	slices.SortFunc(releases, func(a, b templates.Release) int { return semver.Compare("v"+a.Version, "v"+b.Version) })
 	return releases, nil
+}
+
+// assetName is what GitHub keeps of a release asset's name as it is:
+// letters, digits and . - _ + @.
+var assetName = regexp.MustCompile(`^[A-Za-z0-9._+@-]+$`)
+
+// releaseAsset is the name of the release asset of tag, a template's
+// <folder>@<version>: the tag with each _ written __ and each / written _-,
+// so no two tags share one, and .tar.gz.
+func releaseAsset(tag string) (string, error) {
+	name := strings.NewReplacer("_", "__", "/", "_-").Replace(tag) + ".tar.gz"
+	if !assetName.MatchString(name) {
+		return "", fmt.Errorf("the tag %s names a folder GitHub would rename as a release asset: name a template's folder with letters, digits, and . - _ only", tag)
+	}
+	return name, nil
 }
 
 // archive is the template in dir at commit as GitHub archives a repo: every

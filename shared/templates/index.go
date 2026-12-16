@@ -29,7 +29,7 @@ type IndexEntry struct {
 	Apps            []string `json:"apps,omitempty"`
 	Network         []string `json:"network,omitempty"`
 	// Featured is its rank in featured.json, from 1: 0 when it isn't there.
-	Featured int `json:"featured,omitempty"`
+	Featured int `json:"featured,omitzero"`
 	// Latest is the latest release's version.
 	Latest string `json:"latest"`
 	// UpdatedAt is when the latest release was made, as RFC 3339.
@@ -45,7 +45,7 @@ type IndexEntry struct {
 }
 
 // Release is a released version: its commit, and the tarball that holds it,
-// with its SHA-256.
+// an asset of its tag's GitHub Release, with its SHA-256.
 type Release struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`

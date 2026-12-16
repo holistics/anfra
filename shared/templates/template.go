@@ -88,7 +88,10 @@ func (f Field) accepts(got Field) bool {
 const (
 	appsDir     = "apps/"
 	dataDir     = "example-data/"
-	dataSources = ".anfra/data_sources.yml.example"
+	dataSources = ".anfra/data_sources.yml"
+	// dataSourcesExample is where an anfra repo commits its data sources
+	// without their credentials, and a template never does.
+	dataSourcesExample = dataSources + ".example"
 )
 
 // app is the name of the app at p, within the template's apps, or "" when p
@@ -153,7 +156,8 @@ const manifestFile = "manifest.json"
 
 // CheckAnfraVersion refuses t when its manifest's min_anfra_version is newer
 // than running, the anfra installing it. A running version that isn't a
-// release's, as a test binary's, is let through.
+// release's, or a build from source that comes after no release (0.0.0, as a
+// test binary's), is let through.
 func (t Template) CheckAnfraVersion(running string) error {
 	content, ok := t.Files[manifestFile]
 	if !ok {
@@ -165,7 +169,7 @@ func (t Template) CheckAnfraVersion(running string) error {
 	if err := jsonkit.Unmarshal(content, &m); err != nil {
 		return fmt.Errorf("read the template's %s: %w", manifestFile, err)
 	}
-	if m.MinAnfraVersion == "" || !semver.IsValid("v"+running) {
+	if m.MinAnfraVersion == "" || !semver.IsValid("v"+running) || semver.Canonical("v"+running) == "v0.0.0" {
 		return nil
 	}
 	if semver.Compare("v"+running, "v"+m.MinAnfraVersion) < 0 {
