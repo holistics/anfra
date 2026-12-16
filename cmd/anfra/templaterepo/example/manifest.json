@@ -1,0 +1,14 @@
+{
+  "title": "",
+  "description": "Revenue, orders and units over time, by category, country and order status, with the top products.",
+  "version": "0.1.0",
+  "category": "dashboard",
+  "tags": ["ecommerce", "sales"],
+  "apps": ["apps/overview.html"],
+  "fields": {
+    "revenue": { "description": "Gross revenue: quantity × price over order items, before discounts", "synonyms": ["sales", "gmv"] },
+    "order_count": { "description": "Number of orders placed", "synonyms": ["orders"] },
+    "units_sold": { "description": "Units sold across order items", "synonyms": ["quantity"] }
+  },
+  "network": []
+}

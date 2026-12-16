@@ -138,7 +138,7 @@ func checkParts(t Template, shipped Parts) []Finding {
 	case shipped.Data && !shipped.Modeling:
 		out = append(out, Finding{File: "example-data", Message: "the template ships data without modeling: nothing would query it. Add the models and datasets, or remove the data"})
 	case len(shipped.Apps) == 0 && !shipped.Modeling:
-		out = append(out, Finding{File: "apps", Message: "the template ships nothing: no app under apps/, and no modeling"})
+		out = append(out, Finding{File: "apps", Message: "the template ships nothing, so add an app under apps/ and list it in manifest.json's apps"})
 	}
 	if _, ok := t.Files[dataSourcesExample]; ok {
 		out = append(out, Finding{File: dataSourcesExample, Message: "rename it to data_sources.yml. A template's data source holds no credentials, so the template commits it as it is, and anfra serve and anfra query then run in the template's folder"})
