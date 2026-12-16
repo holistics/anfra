@@ -29,6 +29,9 @@ type Config struct {
 	// sidecar is long-lived (the pool is reused across requests under `anfra
 	// serve`); ignored by anfra-node.
 	EnablePooling bool
+	// PoolEviction is when a pooled connection left idle is closed, for the data
+	// sources that don't set it themselves. Only used with EnablePooling.
+	PoolEviction PoolEviction
 
 	// NodeURL / CanalQueryURL address sidecars this process does not own, as in a
 	// docker-compose / k8s deployment. When set, the supervisor resolves no
