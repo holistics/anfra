@@ -1,0 +1,254 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/holistics/anfra/shared/jsonkit"
+	"github.com/holistics/anfra/shared/templates"
+)
+
+const releaseID = "acme/anfra-templates"
+
+// gitOut is git's output in dir, trimmed.
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := git(dir, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// withOrigin makes repo a git repo on main, every file committed, pushed
+// to a local bare repo as its origin, which it returns.
+func withOrigin(t *testing.T, repo string) string {
+	t.Helper()
+	origin := t.TempDir()
+	gitIn(t, origin, "init", "-q", "--bare", "-b", "main")
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	gitIn(t, repo, "config", "user.name", "t")
+	gitIn(t, repo, "config", "user.email", "t@example.com")
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "templates")
+	gitIn(t, repo, "remote", "add", "origin", origin)
+	gitIn(t, repo, "push", "-q", "-u", "origin", "main")
+	return origin
+}
+
+// githubAPI stands in for GitHub's REST API: it creates releases and takes
+// their assets, recording each call, and fails an upload when failUpload.
+type githubAPI struct {
+	t          *testing.T
+	origin     string
+	failUpload bool
+	mu         sync.Mutex
+	calls      []string
+	assets     map[string][]byte
+	// mainAtUpload is the subject of origin's main when an asset came.
+	mainAtUpload string
+}
+
+func serveGitHubAPI(t *testing.T, origin string, failUpload bool) *githubAPI {
+	t.Helper()
+	api := &githubAPI{t: t, origin: origin, failUpload: failUpload, assets: map[string][]byte{}}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/"+releaseID+"/releases":
+			var in struct {
+				Tag string `json:"tag_name"`
+			}
+			if err := jsonkit.Unmarshal(body, &in); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			// GitHub would make the tag itself: it must be on origin already.
+			if _, err := git(api.origin, "rev-parse", "--verify", "refs/tags/"+in.Tag); err != nil {
+				http.Error(w, `{"message":"no such tag"}`, http.StatusUnprocessableEntity)
+				return
+			}
+			api.calls = append(api.calls, "release "+in.Tag)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"html_url":"https://github.com/` + releaseID + `/releases/tag/x","upload_url":"` + srv.URL + `/uploads/1/assets{?name,label}"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/uploads/1/assets":
+			name := r.URL.Query().Get("name")
+			api.calls = append(api.calls, "upload "+name)
+			api.mainAtUpload, _ = git(api.origin, "log", "-1", "--format=%s", "main")
+			if api.failUpload {
+				http.Error(w, `{"message":"Server Error"}`, http.StatusBadGateway)
+				return
+			}
+			api.assets[name] = body
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	saved := templateGitHubAPIURL
+	templateGitHubAPIURL = srv.URL
+	t.Cleanup(func() { templateGitHubAPIURL = saved })
+	t.Setenv("GITHUB_TOKEN", "test-token")
+	return api
+}
+
+// releaseRepo is the published fixture, with its data, in a git repo
+// pushed to a local bare origin, which it returns.
+func releaseRepo(t *testing.T) (string, string) {
+	t.Helper()
+	repo := publishedRepo(t)
+	fillTemplateData(t, repo)
+	return repo, withOrigin(t, repo)
+}
+
+func TestTemplateReleasePublishesInOrder(t *testing.T) {
+	repo, origin := releaseRepo(t)
+	gitIn(t, repo, "tag", overview+"@1.0.0")
+	gitIn(t, repo, "push", "-q", "origin", overview+"@1.0.0")
+	api := serveGitHubAPI(t, origin, false)
+
+	stdout, stderr, code := anfra(t, "template", "release", overview, "--bump", "minor", "--yes", "--id", releaseID, "--json")
+	if code != 0 {
+		t.Fatalf("release failed: %s", stderr)
+	}
+	const tag = overview + "@1.1.0"
+	asset := tag + ".tar.gz"
+	if strings.Join(api.calls, ", ") != "release "+tag+", upload "+asset {
+		t.Errorf("the GitHub API got %v", api.calls)
+	}
+	if api.mainAtUpload != tag {
+		t.Errorf("origin's main was at %q when the asset came, not at the release's commit", api.mainAtUpload)
+	}
+	var res templateReleaseResult
+	if err := jsonkit.Unmarshal([]byte(stdout), &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Tag != tag {
+		t.Errorf("result %+v", res)
+	}
+
+	if got := gitOut(t, origin, "log", "--format=%s", "-2", "main"); got != "index.json for "+tag+"\n"+tag {
+		t.Errorf("origin's main is\n%s", got)
+	}
+	if gitOut(t, origin, "rev-parse", tag+"^{commit}") != gitOut(t, origin, "rev-parse", "main~1") {
+		t.Error("the tag isn't the release's commit")
+	}
+	var m templates.Manifest
+	if err := jsonkit.Unmarshal([]byte(gitOut(t, origin, "show", tag+":"+overview+"/manifest.json")), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Version != "1.1.0" {
+		t.Errorf("the release's manifest has version %s", m.Version)
+	}
+	var idx templates.Index
+	if err := jsonkit.Unmarshal([]byte(gitOut(t, origin, "show", "main:index.json")), &idx); err != nil {
+		t.Fatal(err)
+	}
+	e := idx.Templates[releaseID+"/"+overview]
+	latest := e.Releases[len(e.Releases)-1]
+	sum := sha256.Sum256(api.assets[asset])
+	if e.Latest != "1.1.0" || latest.SHA256 != hex.EncodeToString(sum[:]) || !strings.HasSuffix(latest.Tarball, "/releases/download/"+tag+"/"+asset) {
+		t.Errorf("the index lists %+v; the asset's SHA-256 is %x", e, sum)
+	}
+	if status := gitOut(t, repo, "status", "--porcelain"); status != "" {
+		t.Errorf("release left changes:\n%s", status)
+	}
+}
+
+func TestTemplateReleaseSaysWhatsLeftWhenTheUploadFails(t *testing.T) {
+	repo, origin := releaseRepo(t)
+	serveGitHubAPI(t, origin, true)
+	_, stderr, code := anfra(t, "template", "release", overview, "0.2.0", "--yes", "--id", releaseID)
+	if code == 0 {
+		t.Fatal("release passed with the upload failing")
+	}
+	for _, want := range []string{"upload", "Done", "Left", "index.json"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("release's failure doesn't say %s:\n%s", want, stderr)
+		}
+	}
+	if gitOut(t, origin, "log", "-1", "--format=%s", "main") != overview+"@0.2.0" {
+		t.Error("origin's main isn't the release's commit")
+	}
+	if out := gitOut(t, repo, "log", "--format=%s", "--", "index.json"); out != "" {
+		t.Errorf("index.json was committed: %s", out)
+	}
+}
+
+func TestTemplateReleaseRefuses(t *testing.T) {
+	t.Setenv("ANFRA_HOME", t.TempDir())
+	repo := t.TempDir()
+	write(t, filepath.Join(repo, "featured.json"), "[]\n")
+	write(t, filepath.Join(repo, "shop", "manifest.json"), `{"title": "Shop", "version": "1.0.0"}`+"\n")
+	origin := withOrigin(t, repo)
+	gitIn(t, repo, "tag", "shop@1.0.0")
+	gitIn(t, repo, "push", "-q", "origin", "shop@1.0.0")
+	t.Chdir(repo)
+	t.Setenv("GITHUB_TOKEN", "test-token")
+
+	refuses := func(name, want string, args ...string) {
+		t.Helper()
+		_, stderr, code := anfra(t, append([]string{"template", "release", "--id", releaseID}, args...)...)
+		if code == 0 {
+			t.Errorf("%s: release passed", name)
+		} else if !strings.Contains(stderr, want) {
+			t.Errorf("%s: release says %s, want %q", name, stderr, want)
+		}
+		if tags := gitOut(t, repo, "tag", "--list"); tags != "shop@1.0.0" {
+			t.Errorf("%s: release tagged %s", name, tags)
+		}
+	}
+
+	write(t, filepath.Join(repo, "shop", "draft.txt"), "x")
+	refuses("a dirty tree", "Commit", "shop", "--bump", "patch", "--yes")
+	if err := os.Remove(filepath.Join(repo, "shop", "draft.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	gitIn(t, repo, "switch", "-q", "-c", "work")
+	refuses("another branch", "git switch main", "shop", "--bump", "patch", "--yes")
+	gitIn(t, repo, "switch", "-q", "main")
+
+	other := t.TempDir()
+	gitIn(t, other, "clone", "-q", origin, ".")
+	gitIn(t, other, "commit", "-q", "--allow-empty", "-m", "elsewhere")
+	gitIn(t, other, "push", "-q", "origin", "main")
+	refuses("a checkout behind origin", "origin/main", "shop", "--bump", "patch", "--yes")
+	gitIn(t, repo, "pull", "-q", "--ff-only")
+
+	refuses("an existing tag", "shop@1.0.0 exists", "shop", "1.0.0", "--yes")
+	refuses("a version not above the latest", "above 1.0.0", "shop", "0.9.0", "--yes")
+	refuses("a version that isn't one", "1.1", "shop", "1.1", "--yes")
+	refuses("--non-interactive without a version", "--bump", "shop", "--non-interactive", "--yes")
+	refuses("--non-interactive without --yes", "--yes", "shop", "--bump", "patch", "--non-interactive")
+
+	t.Setenv("GITHUB_TOKEN", "")
+	bin := t.TempDir()
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	refuses("no token", "GITHUB_TOKEN", "shop", "--bump", "patch", "--yes")
+}

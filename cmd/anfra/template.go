@@ -34,17 +34,19 @@ import (
 func newTemplateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "template",
-		Short: "Add app templates to the repo, map them onto your datasets, and remove them",
+		Short: "Add app templates to the repo, map them onto your datasets, and remove them, or write and release templates",
 		Long: "Add app templates to the repo, map them onto your datasets, and remove them.\n\n" +
 			"A template is a set of Data Apps, shipped with the modeling and data they run on. `anfra template add`\n" +
 			"installs its apps with its modeling and data, to run on the template's own data, or its apps alone,\n" +
 			"mapped onto your datasets: the datasets, fields and values the apps' AQL uses are rewritten to yours,\n" +
 			"once, at install. `.anfra/templates.yml` records each install: where it came from, how it was mapped,\n" +
 			"and the files it wrote. `anfra template map` maps an install again, keeping your edits, and\n" +
-			"`anfra template remove` removes it.",
+			"`anfra template remove` removes it.\n\n" +
+			"To write templates of your own: `anfra template init` sets up a templates repo, `anfra template new` adds\n" +
+			"a template to it, `anfra template check` checks one, and `anfra template release` releases one.",
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(newTemplateAddCmd(), newTemplateMapCmd(), newTemplateRemoveCmd(), newTemplateCheckCmd(), newTemplateIndexCmd())
+	cmd.AddCommand(newTemplateAddCmd(), newTemplateMapCmd(), newTemplateRemoveCmd(), newTemplateCheckCmd(), newTemplateIndexCmd(), newTemplateInitCmd(), newTemplateNewCmd(), newTemplateReleaseCmd())
 	return cmd
 }
 
