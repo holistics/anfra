@@ -88,7 +88,10 @@ func (f Field) accepts(got Field) bool {
 const (
 	appsDir     = "apps/"
 	dataDir     = "example-data/"
-	dataSources = ".anfra/data_sources.yml.example"
+	dataSources = ".anfra/data_sources.yml"
+	// dataSourcesExample is where an anfra repo commits its data sources
+	// without their credentials, and a template never does.
+	dataSourcesExample = dataSources + ".example"
 )
 
 // app is the name of the app at p, within the template's apps, or "" when p

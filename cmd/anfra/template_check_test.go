@@ -98,7 +98,7 @@ func TestTemplateCheckFailsEachRule(t *testing.T) {
 		refunds  = overview + "/apps/refunds.html"
 		cat      = catalog + "/apps/catalog.html"
 		manifest = overview + "/manifest.json"
-		sources  = overview + "/.anfra/data_sources.yml.example"
+		sources  = overview + "/.anfra/data_sources.yml"
 		dataset  = overview + "/datasets/ecommerce/refunds.dataset.aml"
 	)
 	for _, tc := range []struct {
@@ -126,8 +126,13 @@ func TestTemplateCheckFailsEachRule(t *testing.T) {
 		}, overview + "/models", 0, "", "modeling without data"},
 		{"data without modeling", catalog, func(t *testing.T) {
 			write(t, catalog+"/example-data/catalog.duckdb", "DUCK")
-			write(t, catalog+"/.anfra/data_sources.yml.example", "data_sources:\n  catalog:\n    type: duckdb\n    connection:\n      path: example-data/catalog.duckdb?access_mode=read_only&enable_external_access=false\n")
+			write(t, catalog+"/.anfra/data_sources.yml", "data_sources:\n  catalog:\n    type: duckdb\n    connection:\n      path: example-data/catalog.duckdb?access_mode=read_only&enable_external_access=false\n")
 		}, catalog + "/example-data", 0, "", "data without modeling"},
+		{"data source committed as its example", overview, func(t *testing.T) {
+			if err := os.Rename(sources, sources+".example"); err != nil {
+				t.Fatal(err)
+			}
+		}, sources + ".example", 0, "", "rename it to data_sources.yml"},
 		{"data source isn't DuckDB", overview, func(t *testing.T) { edit(t, sources, "type: duckdb", "type: postgresql") }, sources, 0, "ecommerce", "is \"postgresql\""},
 		{"data outside example-data", overview, func(t *testing.T) {
 			edit(t, sources, "path: example-data/", "path: data/")

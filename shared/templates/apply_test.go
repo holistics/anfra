@@ -80,7 +80,7 @@ func TestApplyRefusesADataSourceThatIsntTheTemplatesReadOnlyDuckDB(t *testing.T)
 		"external access":  "type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb?access_mode=read_only\n",
 	} {
 		tpl := fixture(t, "ecommerce")
-		tpl.Files[".anfra/data_sources.yml.example"] = []byte("data_sources:\n  ecommerce:\n    " + source)
+		tpl.Files[".anfra/data_sources.yml"] = []byte("data_sources:\n  ecommerce:\n    " + source)
 		if _, err := (templates.Mapper{}).Apply(context.Background(), tpl, parts, templates.Mapping{}, folder); err == nil {
 			t.Errorf("%s: applied", name)
 		}
