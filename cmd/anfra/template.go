@@ -230,6 +230,9 @@ func readLocalTemplate(ctx context.Context, arg string) (templates.Template, err
 	if err != nil {
 		return templates.Template{}, templateFailed(err)
 	}
+	if err := t.CheckDataSource(); err != nil {
+		return templates.Template{}, templateFailed(err)
+	}
 	t.ID = dir
 	entry, err := templateEntry(ctx, dir, t)
 	if err != nil {

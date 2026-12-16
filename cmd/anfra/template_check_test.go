@@ -238,3 +238,23 @@ func TestTemplateCheckSharedStacks(t *testing.T) {
 		}
 	}
 }
+
+// A release ships what git tracks: a data source git ignores, as `anfra
+// init` has it ignored, fails check until it is committed.
+func TestTemplateCheckFailsADataSourceGitIgnores(t *testing.T) {
+	repo := publishedRepo(t)
+	write(t, filepath.Join(repo, ".gitignore"), "data_sources.yml\n")
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "templates")
+	problems := checkProblems(t, overview)
+	if len(problems) != 1 || problems[0].File != overview+"/.anfra/data_sources.yml" || !strings.Contains(problems[0].Message, "git add -f") {
+		t.Fatalf("check found %+v", problems)
+	}
+
+	gitIn(t, repo, "add", "-f", overview+"/.anfra/data_sources.yml")
+	gitIn(t, repo, "commit", "-q", "-m", "data source")
+	if problems := checkProblems(t, overview); problems != nil {
+		t.Fatalf("check fails a committed data source: %+v", problems)
+	}
+}
