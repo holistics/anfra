@@ -64,8 +64,8 @@ anfra ◄── Unix socket in %TEMP% ──► sidecar
 | `anfra update`: the `.zip`, the running file moved aside | anfra, `internal/update` | Done |
 | The release builds `anfra-windows-x64.zip`, and `install.ps1` installs it | anfra, `build_release.yml`, `install.ps1` | Done, not yet run on GitHub |
 | The Windows checks on pull requests | anfra, `continuous_integration.yml` | Done, running on holistics/anfra#172 |
-| anfra-canal's Windows build, against `duckdb.dll` | canal, `build_and_release_binaries.yml` | In review: holistics/canal#138 |
-| anfra-node's Windows build, and its shutdown on Ctrl-Break | holistics-core, `anfra_node_build_release.yml`, `apps/anfra-node` | In review: holistics/holistics-core#3379 |
+| anfra-canal's Windows build, against `duckdb.dll` | canal, `build_and_release_binaries.yml` | Released in anfra-canal 1.3.0 (holistics/canal#138), pinned in `manifest.yml` |
+| anfra-node's Windows build, and its shutdown on Ctrl-Break | holistics-core, `anfra_node_build_release.yml`, `apps/anfra-node` | Released in anfra-node 0.22.0 (holistics/holistics-core#3379), pinned in `manifest.yml` |
 | The skills on Windows: their hooks, and PowerShell lines to install, query and hash | anfra, `skills/` | Done |
 | The install docs: anfra.ai's Installation page and its other install lines, the landing page, anfra's README | holistics/anfra-docs; holistics/anfra-landing; anfra | Written, waiting for the release: the two sites in draft PRs, holistics/anfra-docs#64 and holistics/anfra-landing#69; the README's line in its own pull request ([Order of release](#order-of-release)) |
 
