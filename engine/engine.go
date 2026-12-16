@@ -456,27 +456,25 @@ func Connect(ctx context.Context, nodeURL, canalQueryURL string, opts ...Connect
 	if nodeURL == "" || canalQueryURL == "" {
 		return Clients{}, nil, errors.New("engine.Connect: both nodeURL and canalQueryURL are required")
 	}
-	cfg := sidecar.Config{
-		NodeURL:       nodeURL,
-		CanalQueryURL: canalQueryURL,
-		// Long-lived host: canal reuses warehouse connections across requests.
-		EnablePooling: true,
-	}
 	var opt connectConfig
 	for _, o := range opts {
 		o(&opt)
 	}
-	cfg.WrapTransport = opt.wrap
 	if err := opt.poolEviction.Check(); err != nil {
 		return Clients{}, nil, fmt.Errorf("engine.Connect: %w", err)
 	}
-	cfg.PoolEviction = opt.poolEviction
+	shared := sidecar.Config{WrapTransport: opt.wrap}
 
-	node := anfranode.New(cfg)
+	node := anfranode.New(shared, anfranode.Config{URL: nodeURL})
 	if err := node.Start(ctx); err != nil {
 		return Clients{}, nil, fmt.Errorf("engine.Connect: %w", err)
 	}
-	canal := canalquery.New(cfg)
+	canal := canalquery.New(shared, canalquery.Config{
+		URL: canalQueryURL,
+		// Long-lived host: canal reuses warehouse connections across requests.
+		EnablePooling: true,
+		PoolEviction:  opt.poolEviction,
+	})
 	if err := canal.Start(ctx); err != nil {
 		node.Close(ctx)
 		return Clients{}, nil, fmt.Errorf("engine.Connect: %w", err)
@@ -504,7 +502,7 @@ type connectConfig struct {
 // every Interval (default 15 minutes). Both are whole seconds. WithPoolEviction
 // sets it for every data source, and a data source's Settings for one
 // (pool_idle_timeout_s and pool_eviction_interval_s).
-type PoolEviction = sidecar.PoolEviction
+type PoolEviction = canalquery.PoolEviction
 
 // WithPoolEviction sets when canal-query closes idle warehouse connections, for
 // data sources that don't set it. A duration left at zero keeps its default. canal-query applies it to the pools

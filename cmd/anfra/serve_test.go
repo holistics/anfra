@@ -25,8 +25,8 @@ import (
 	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/repo"
-	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
 	"github.com/holistics/anfra/shared/routine"
@@ -732,12 +732,12 @@ func TestSiteURL(t *testing.T) {
 func TestPoolEvictionFromEnv(t *testing.T) {
 	t.Setenv(poolIdleTimeoutEnv, "")
 	t.Setenv(poolEvictionIntervalEnv, "")
-	if got, err := poolEviction(); err != nil || got != (sidecar.PoolEviction{}) {
+	if got, err := poolEviction(); err != nil || got != (canalquery.PoolEviction{}) {
 		t.Errorf("unset: %+v %v, want the defaults", got, err)
 	}
 	t.Setenv(poolIdleTimeoutEnv, " 10m ")
 	t.Setenv(poolEvictionIntervalEnv, "90s")
-	want := sidecar.PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 90 * time.Second}
+	want := canalquery.PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 90 * time.Second}
 	if got, err := poolEviction(); err != nil || got != want {
 		t.Errorf("got %+v %v, want %+v", got, err, want)
 	}

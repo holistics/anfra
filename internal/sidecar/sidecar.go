@@ -12,37 +12,19 @@ import (
 	"net/http"
 )
 
-// Config is shared by the sidecar supervisors: how to tag and forward their
-// output, and where per-repo state lives.
+// Config is what every sidecar's supervisor takes: how to tag and forward its
+// output, and wrap its client. What only one sidecar takes is in its own
+// package's Config.
 type Config struct {
 	// RepoID is passed to the sidecar as ANFRA_REPO_ID, which tags the sidecar's
 	// logs and nothing else. It is deliberately not a cache or isolation identity:
 	// a sidecar may serve many repos, so each request names its own repo (see
 	// anfranode.CompileToSQLRequest.RepoID) and the sidecar refuses requests that
 	// don't.
-	RepoID           string
-	CompileCachePath string    // anfra-node's AML compile cache dir (per-repo); passed as ANFRA_COMPILE_CACHE_PATH
-	StderrWriter     io.Writer // sidecar stderr sink (the log stream); defaults to os.Stderr
-	StdoutWriter     io.Writer // sidecar stdout sink (banners/incidental); defaults to io.Discard
-	Logger           *slog.Logger
-	// EnablePooling turns on canal-query connection pooling. Only useful when the
-	// sidecar is long-lived (the pool is reused across requests under `anfra
-	// serve`); ignored by anfra-node.
-	EnablePooling bool
-	// PoolEviction is when a pooled connection left idle is closed, for the data
-	// sources that don't set it themselves. Only used with EnablePooling.
-	PoolEviction PoolEviction
-
-	// NodeURL / CanalQueryURL address sidecars this process does not own, as in a
-	// docker-compose / k8s deployment. When set, the supervisor resolves no
-	// binary, starts no process, and Close is a no-op. Empty means spawn one.
-	NodeURL       string
-	CanalQueryURL string
-
-	// CanalLakeSocket is where canal-lake listens, for a spawned canal-query to
-	// reach it (CANAL_LAKE_SOCKET); empty, when the query cache is off. canal-lake
-	// may start later: canal-query connects for each query.
-	CanalLakeSocket string
+	RepoID       string
+	StderrWriter io.Writer // sidecar stderr sink (the log stream); defaults to os.Stderr
+	StdoutWriter io.Writer // sidecar stdout sink (banners/incidental); defaults to io.Discard
+	Logger       *slog.Logger
 
 	// TraceEnv is the tracing variables of each sidecar anfra spawns, by the
 	// sidecar's name (telemetry.SidecarTraceEnv). One set with the sidecar's

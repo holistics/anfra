@@ -20,34 +20,53 @@ const Name = "canal-query"
 // PPROF_ADDR (sidecar.ProcSpec.EnvPrefix).
 const EnvPrefix = "ANFRA_CANAL_QUERY_ENV_"
 
+// Config is what only canal-query's supervisor takes.
+type Config struct {
+	// URL addresses a canal-query this process does not own, as in a
+	// docker-compose / k8s deployment: the supervisor then resolves no binary,
+	// starts no process, and Close is a no-op. Empty means spawn one.
+	URL string
+	// EnablePooling turns on connection pooling. Only useful when canal-query is
+	// long-lived: the pool is reused across requests under `anfra serve`.
+	EnablePooling bool
+	// PoolEviction is when a pooled connection left idle is closed, for the data
+	// sources that don't set it themselves. Only used with EnablePooling.
+	PoolEviction PoolEviction
+	// CanalLakeSocket is where canal-lake listens, for a spawned canal-query to
+	// reach it (CANAL_LAKE_SOCKET); empty, when the query cache is off. canal-lake
+	// may start later: canal-query connects for each query.
+	CanalLakeSocket string
+}
+
 // Sidecar supervises a host-spawned canal-query and exposes a Client pointed at
 // it. Consumers talk to the client (which also works against an external
 // canal-query).
 type Sidecar struct {
-	cfg        sidecar.Config
+	shared     sidecar.Config
+	cfg        Config
 	socketPath string
 	proc       *sidecar.Process
 	client     *Client
 }
 
 // New is canal-query's supervisor, not yet started.
-func New(cfg sidecar.Config) *Sidecar {
-	return &Sidecar{cfg: cfg}
+func New(shared sidecar.Config, cfg Config) *Sidecar {
+	return &Sidecar{shared: shared, cfg: cfg}
 }
 
 // Start connects to canal-query and waits until it's healthy: to an external one
-// when Config.CanalQueryURL is set, otherwise to one it spawns on a Unix
+// when Config.URL is set, otherwise to one it spawns on a Unix
 // socket.
 func (c *Sidecar) Start(ctx context.Context) error {
 	// Before binary resolution: a build with no embedded sidecar must still be
 	// able to use a remote one.
-	if c.cfg.CanalQueryURL != "" {
-		c.client = NewClient(c.cfg.CanalQueryURL, c.cfg.EnablePooling).WithPoolEviction(c.cfg.PoolEviction)
+	if c.cfg.URL != "" {
+		c.client = NewClient(c.cfg.URL, c.cfg.EnablePooling).WithPoolEviction(c.cfg.PoolEviction)
 		if err := c.client.WaitReady(ctx); err != nil {
 			return err
 		}
-		c.cfg.Wrap(Name, c.client.http)
-		c.cfg.Log().InfoContext(ctx, "Sidecar ready", logkit.EventKey, sidecar.EventReady, "name", Name, "url", c.cfg.CanalQueryURL, "owned", false)
+		c.shared.Wrap(Name, c.client.http)
+		c.shared.Log().InfoContext(ctx, "Sidecar ready", logkit.EventKey, sidecar.EventReady, "name", Name, "url", c.cfg.URL, "owned", false)
 		return nil
 	}
 
@@ -68,18 +87,18 @@ func (c *Sidecar) Start(ctx context.Context) error {
 			"SOCKET=" + c.socketPath,
 			"SKIP_HOLISTICS_DB=1",       // standalone: no monolith DB / job ops
 			"ENABLE_DUCKDB_CONNECTOR=1", // duckdb connector on by default under anfra
-			"ANFRA_REPO_ID=" + c.cfg.RepoID,
+			"ANFRA_REPO_ID=" + c.shared.RepoID,
 			// Its failures' causes, for anfra to log, and to show its clients
 			// unless ANFRA_HIDE_ERROR_CAUSES. Never in their message.
 			"EXPOSE_ERROR_CAUSES=1",
 			// canal-lake's socket, read for each query; empty, it has none.
 			"CANAL_LAKE_SOCKET=" + c.cfg.CanalLakeSocket,
 		},
-		DefaultEnv: c.cfg.TraceEnv[Name],
+		DefaultEnv: c.shared.TraceEnv[Name],
 		EnvPrefix:  EnvPrefix,
-		Stdout:     c.cfg.StdoutWriter,
-		Stderr:     c.cfg.StderrWriter,
-		Logger:     c.cfg.Logger,
+		Stdout:     c.shared.StdoutWriter,
+		Stderr:     c.shared.StderrWriter,
+		Logger:     c.shared.Logger,
 		PipeStdin:  false, // canal-query relies on Pdeathsig/process-group, not a stdin watchdog
 	})
 	if err != nil {
@@ -92,7 +111,7 @@ func (c *Sidecar) Start(ctx context.Context) error {
 		c.Close(ctx)
 		return err
 	}
-	c.cfg.Wrap(Name, c.client.http)
+	c.shared.Wrap(Name, c.client.http)
 	c.proc.Logger().InfoContext(ctx, "Sidecar ready", logkit.EventKey, sidecar.EventReady, "name", Name, "socket", c.socketPath)
 	return nil
 }

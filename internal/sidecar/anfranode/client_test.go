@@ -86,7 +86,7 @@ func TestUnixClientRequiresRepoIDToo(t *testing.T) {
 	}
 }
 
-// With Config.NodeURL set the manager dials an existing sidecar: no binary is
+// With Config.URL set the manager dials an existing sidecar: no binary is
 // resolved, and Close leaves the process alone.
 func TestExternalDoesNotSpawn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -99,7 +99,7 @@ func TestExternalDoesNotSpawn(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	node := New(sidecar.Config{NodeURL: srv.URL})
+	node := New(sidecar.Config{}, Config{URL: srv.URL})
 	if err := node.Start(context.Background()); err != nil {
 		t.Fatalf("Start against an external sidecar: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestExternalUnreachable(t *testing.T) {
 	// Start must fail rather than fall back to spawning, and must give up when the
 	// caller does: WaitReady has its own 10s deadline, so ignoring ctx blocks for
 	// the full 10s.
-	node := New(sidecar.Config{NodeURL: "http://127.0.0.1:1"})
+	node := New(sidecar.Config{}, Config{URL: "http://127.0.0.1:1"})
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 

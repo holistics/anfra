@@ -67,8 +67,7 @@ func TestAgainstRealBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg.CanalLakeSocket = lake.SocketPath()
-	query := canalquery.New(cfg)
+	query := canalquery.New(cfg, canalquery.Config{CanalLakeSocket: lake.SocketPath()})
 	if err := query.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

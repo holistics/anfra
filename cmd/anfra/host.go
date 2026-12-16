@@ -19,7 +19,9 @@ import (
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canallake"
+	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/internal/telemetry"
 
 	"github.com/holistics/anfra/shared/logkit"
@@ -76,13 +78,16 @@ func repoAttribution(r repo.Local) attribution.Fields {
 // LocalTenant is the one tenant anfra's CLI and serve run for.
 const LocalTenant = "local"
 
-// hostContext carries the per-invocation repo + the sidecar Config (with the
+// hostContext carries the per-invocation repo + the sidecars' configs (with the
 // host-aggregated log sink) so commands can spawn whichever sidecars they need.
 // The context is passed to fn as a parameter (not stored here) so it stays a
 // properly-inherited, cancelable value.
 type hostContext struct {
 	repo repo.Local
-	cfg  sidecar.Config
+	// cfg is what its sidecars share; nodeCfg and canalQueryCfg, each one's own.
+	cfg           sidecar.Config
+	nodeCfg       anfranode.Config
+	canalQueryCfg canalquery.Config
 	// exportFiles are this process's exports' files: the one-shot CLI's, or the
 	// server's, which closes them when it stops.
 	exportFiles *exports.Files
@@ -116,29 +121,31 @@ func withRepo(ctx context.Context, logStderr bool, fn func(ctx context.Context, 
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { reportTelemetryFailure(lg.Logger, err) }))
 
 	cfg := sidecar.Config{
-		RepoID:           repo.ID,
-		CompileCachePath: filepath.Join(repo.CacheDir(), "compile-cache"),
-		StderrWriter:     lg.StderrWriter, // sidecar stderr -> the log stream (anfra.log)
-		StdoutWriter:     lg.StdoutWriter, // sidecar stdout -> discarded / host stdout
-		Logger:           lg.Logger,
-		// Point the CLI at sidecars it does not own. Unset (the normal case)
-		// means spawn them; set means a compose/k8s deployment already runs
-		// them, and this process only dials. Useful for development against
-		// `docker compose up` without rebuilding an embedded binary.
-		NodeURL:       os.Getenv("ANFRA_NODE_URL"),
-		CanalQueryURL: os.Getenv("ANFRA_CANAL_QUERY_URL"),
+		RepoID:        repo.ID,
+		StderrWriter:  lg.StderrWriter, // sidecar stderr -> the log stream (anfra.log)
+		StdoutWriter:  lg.StdoutWriter, // sidecar stdout -> discarded / host stdout
+		Logger:        lg.Logger,
 		TraceEnv:      telemetry.SidecarTraceEnv(telemetry.Installed(), observabilitySettings),
 		WrapTransport: traceSidecar,
 	}
+	// Point the CLI at sidecars it does not own. Unset (the normal case)
+	// means spawn them; set means a compose/k8s deployment already runs
+	// them, and this process only dials. Useful for development against
+	// `docker compose up` without rebuilding an embedded binary.
+	nodeCfg := anfranode.Config{
+		URL:              os.Getenv("ANFRA_NODE_URL"),
+		CompileCachePath: filepath.Join(repo.CacheDir(), "compile-cache"),
+	}
+	canalQueryCfg := canalquery.Config{URL: os.Getenv("ANFRA_CANAL_QUERY_URL")}
 	// The settings file is read once: a server's at startup.
 	settings, settingsErr := repoconfig.Read(repo.Dir)
 	if settingsErr != nil {
 		lg.Logger.Warn("Repo settings unusable", logkit.EventKey, eventQueryCacheSettingsUnknown, "path", repoconfig.Path(repo.Dir), "error", settingsErr,
 			"hint", "queries are refused until the settings file is fixed")
 	}
-	queryCache := newQueryCache(repo, cfg, settings, settingsErr)
+	queryCache := newQueryCache(repo, cfg, canalQueryCfg.URL, settings, settingsErr)
 	// canal-query reaches canal-lake at its socket, chosen before either runs.
-	cfg.CanalLakeSocket = queryCache.lakeSocket
+	canalQueryCfg.CanalLakeSocket = queryCache.lakeSocket
 	defer queryCache.Close(context.WithoutCancel(ctx))
 
 	return fn(ctx, hostContext{
@@ -148,6 +155,8 @@ func withRepo(ctx context.Context, logStderr bool, fn func(ctx context.Context, 
 		queryCache:    queryCache.Cache,
 		queryDefaults: queryDefaults(settings, settingsErr),
 		cfg:           cfg,
+		nodeCfg:       nodeCfg,
+		canalQueryCfg: canalQueryCfg,
 	})
 }
 
@@ -163,7 +172,7 @@ type queryCache struct {
 // whose socket can't be chosen fails when started, so a command that never
 // caches isn't failed by it. A canal-query at a URL is a deployment's, which
 // runs its canal-lake too: anfra starts none.
-func newQueryCache(repo repo.Local, cfg sidecar.Config, settings repoconfig.Config, settingsErr error) queryCache {
+func newQueryCache(repo repo.Local, cfg sidecar.Config, canalQueryURL string, settings repoconfig.Config, settingsErr error) queryCache {
 	dir := filepath.Join(repo.CacheDir(), "query")
 	disabled := queryCacheDisabled(settings, settingsErr)
 	o := localquerycache.Options{
@@ -180,7 +189,7 @@ func newQueryCache(repo repo.Local, cfg sidecar.Config, settings repoconfig.Conf
 	switch {
 	case disabled != "":
 		return queryCache{Cache: localquerycache.New(dir, o)}
-	case cfg.CanalQueryURL != "":
+	case canalQueryURL != "":
 		o.Lake = deployedLake{}
 		return queryCache{Cache: localquerycache.New(dir, o)}
 	}

@@ -6,7 +6,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/sidecar/canalquery"
 )
 
 // The settings of a data source that anfra reads itself: canal-query takes
@@ -19,7 +19,7 @@ const (
 // splitPoolEviction is a data source's settings as canal-query takes them: the
 // pool eviction they set, and the others, its dbsetting. settings itself is
 // left as it is.
-func splitPoolEviction(settings map[string]any) (eviction sidecar.PoolEviction, dbSetting map[string]any, err error) {
+func splitPoolEviction(settings map[string]any) (eviction canalquery.PoolEviction, dbSetting map[string]any, err error) {
 	dbSetting = maps.Clone(settings)
 	for _, s := range []struct {
 		key string
@@ -30,7 +30,7 @@ func splitPoolEviction(settings map[string]any) (eviction sidecar.PoolEviction, 
 			continue
 		}
 		if *s.d, err = seconds(v); err != nil {
-			return sidecar.PoolEviction{}, nil, fmt.Errorf("settings.%s %w", s.key, err)
+			return canalquery.PoolEviction{}, nil, fmt.Errorf("settings.%s %w", s.key, err)
 		}
 		delete(dbSetting, s.key)
 	}

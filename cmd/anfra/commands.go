@@ -765,7 +765,7 @@ func startNeededSidecars(ctx context.Context, h hostContext, c command.Command, 
 	}
 
 	if need.Node {
-		node := anfranode.New(h.cfg)
+		node := anfranode.New(h.cfg, h.nodeCfg)
 		if err := startSidecar(ctx, anfranode.Name, node.Start); err != nil {
 			closeAll()
 			return command.Clients{}, nil, err
@@ -774,7 +774,7 @@ func startNeededSidecars(ctx context.Context, h hostContext, c command.Command, 
 		clients.Node = node.Client()
 	}
 	if need.CanalQuery {
-		canal := canalquery.New(h.cfg)
+		canal := canalquery.New(h.cfg, h.canalQueryCfg)
 		if err := startSidecar(ctx, canalquery.Name, canal.Start); err != nil {
 			closeAll()
 			return command.Clients{}, nil, err

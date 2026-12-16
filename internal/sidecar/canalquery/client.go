@@ -29,7 +29,7 @@ type Client struct {
 	http       *http.Client
 	pooling    bool // whether queries run on canal-query's pooled connections
 	// poolEviction is for the statements that don't set their own.
-	poolEviction sidecar.PoolEviction
+	poolEviction PoolEviction
 	// tenant is whom the queries run for (ForTenant): canal-query's tenant_id.
 	tenant string
 }
@@ -38,7 +38,7 @@ type Client struct {
 // enablePooling, canal-query reuses DB connections across requests from its
 // process-global pool — which only pays off when canal-query is long-lived
 // (under `anfra serve`); one-shot callers pass false. Sizes mirror the monolith.
-// Idle connections are evicted at sidecar.PoolEviction's defaults, unless
+// Idle connections are evicted at PoolEviction's defaults, unless
 // WithPoolEviction says otherwise.
 func NewClient(baseURL string, enablePooling bool) *Client {
 	return &Client{
@@ -66,8 +66,8 @@ func NewClientUnix(socketPath string, enablePooling bool) *Client {
 	}
 }
 
-func pooledOptions(eviction sidecar.PoolEviction) map[string]any {
-	eviction = eviction.WithDefaults(sidecar.DefaultPoolEviction)
+func pooledOptions(eviction PoolEviction) map[string]any {
+	eviction = eviction.WithDefaults(DefaultPoolEviction)
 	return map[string]any{
 		"enabled": true, "max_total": 10, "max_idle": 5,
 		"min_evictable_idle_s": int(eviction.IdleTimeout / time.Second),
@@ -78,7 +78,7 @@ func pooledOptions(eviction sidecar.PoolEviction) map[string]any {
 // WithPoolEviction is the client with its pools' idle connections evicted as
 // eviction says, unless a statement says otherwise. canal-query applies it to
 // the pools it creates from then on, not to those it already has.
-func (c *Client) WithPoolEviction(eviction sidecar.PoolEviction) *Client {
+func (c *Client) WithPoolEviction(eviction PoolEviction) *Client {
 	e := *c
 	e.poolEviction = eviction
 	return &e
@@ -169,7 +169,7 @@ type Statement struct {
 	Unpooled bool
 	// PoolEviction is when st's pool closes idle connections; what it doesn't
 	// set is the client's (WithPoolEviction).
-	PoolEviction sidecar.PoolEviction
+	PoolEviction PoolEviction
 	// LakeKey, when set, also writes the result to canal-lake under this key,
 	// as it streams: its file is <key>.parquet in canal-lake's storage. A key
 	// is written once: canal-lake can't write one twice safely.

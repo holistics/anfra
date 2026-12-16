@@ -19,34 +19,46 @@ const Name = "anfra-node"
 // its NODE_OPTIONS (sidecar.ProcSpec.EnvPrefix).
 const EnvPrefix = "ANFRA_NODE_ENV_"
 
+// Config is what only anfra-node's supervisor takes.
+type Config struct {
+	// URL addresses an anfra-node this process does not own, as in a
+	// docker-compose / k8s deployment: the supervisor then resolves no binary,
+	// starts no process, and Close is a no-op. Empty means spawn one.
+	URL string
+	// CompileCachePath is the AML compile cache's folder, per repo, for a spawned
+	// anfra-node (ANFRA_COMPILE_CACHE_PATH).
+	CompileCachePath string
+}
+
 // Sidecar supervises a host-spawned anfra-node. It owns the process lifecycle
 // and exposes a Client pointed at it; callers do their RPC through Client()
 // (which also works against external sidecars, so consumers don't depend on
 // host-spawning).
 type Sidecar struct {
-	cfg        sidecar.Config
+	shared     sidecar.Config
+	cfg        Config
 	socketPath string
 	proc       *sidecar.Process
 	client     *Client
 }
 
 // New is anfra-node's supervisor, not yet started.
-func New(cfg sidecar.Config) *Sidecar {
-	return &Sidecar{cfg: cfg}
+func New(shared sidecar.Config, cfg Config) *Sidecar {
+	return &Sidecar{shared: shared, cfg: cfg}
 }
 
 // Start connects to the sidecar and waits until it reports healthy: to an
-// external one when Config.NodeURL is set, otherwise to one it spawns.
+// external one when Config.URL is set, otherwise to one it spawns.
 func (a *Sidecar) Start(ctx context.Context) error {
 	// Before binary resolution: a build with no embedded sidecar must still be
 	// able to use a remote one.
-	if a.cfg.NodeURL != "" {
-		a.client = NewClientHTTP(a.cfg.NodeURL)
+	if a.cfg.URL != "" {
+		a.client = NewClientHTTP(a.cfg.URL)
 		if err := a.client.WaitReady(ctx); err != nil {
 			return err
 		}
-		a.cfg.Wrap(Name, a.client.http)
-		a.cfg.Log().InfoContext(ctx, "Sidecar ready", logkit.EventKey, sidecar.EventReady, "name", Name, "url", a.cfg.NodeURL, "owned", false)
+		a.shared.Wrap(Name, a.client.http)
+		a.shared.Log().InfoContext(ctx, "Sidecar ready", logkit.EventKey, sidecar.EventReady, "name", Name, "url", a.cfg.URL, "owned", false)
 		return nil
 	}
 
@@ -60,7 +72,7 @@ func (a *Sidecar) Start(ctx context.Context) error {
 		return err
 	}
 
-	env := []string{"ANFRA_REPO_ID=" + a.cfg.RepoID}
+	env := []string{"ANFRA_REPO_ID=" + a.shared.RepoID}
 	if a.cfg.CompileCachePath != "" {
 		env = append(env, "ANFRA_COMPILE_CACHE_PATH="+a.cfg.CompileCachePath)
 	}
@@ -75,11 +87,11 @@ func (a *Sidecar) Start(ctx context.Context) error {
 		//
 		// ANFRA_WORKERS is left unset, so anfra-node runs up to its default:
 		// half the CPU cores, at least 1. ANFRA_NODE_ENV_ANFRA_WORKERS changes it.
-		DefaultEnv: append([]string{"ANFRA_PROGRAM_MEMORY_SIZE=1"}, a.cfg.TraceEnv[Name]...),
+		DefaultEnv: append([]string{"ANFRA_PROGRAM_MEMORY_SIZE=1"}, a.shared.TraceEnv[Name]...),
 		EnvPrefix:  EnvPrefix,
-		Stdout:     a.cfg.StdoutWriter,
-		Stderr:     a.cfg.StderrWriter,
-		Logger:     a.cfg.Logger,
+		Stdout:     a.shared.StdoutWriter,
+		Stderr:     a.shared.StderrWriter,
+		Logger:     a.shared.Logger,
 		PipeStdin:  true, // the Node sidecar uses stdin-EOF as a parent-death watchdog
 	})
 	if err != nil {
@@ -92,7 +104,7 @@ func (a *Sidecar) Start(ctx context.Context) error {
 		a.Close(ctx)
 		return err
 	}
-	a.cfg.Wrap(Name, a.client.http)
+	a.shared.Wrap(Name, a.client.http)
 	a.proc.Logger().InfoContext(ctx, "Sidecar ready", logkit.EventKey, sidecar.EventReady, "name", Name, "socket", a.socketPath)
 	return nil
 }

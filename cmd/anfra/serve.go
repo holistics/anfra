@@ -30,7 +30,6 @@ import (
 	"github.com/holistics/anfra/internal/port"
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/repo"
-	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apikit"
@@ -62,7 +61,7 @@ type serveOptions struct {
 	// the URL their requests name (behind a proxy). "" when unset.
 	siteURL string
 	// poolEviction is when idle warehouse connections are closed (poolEviction).
-	poolEviction sidecar.PoolEviction
+	poolEviction canalquery.PoolEviction
 }
 
 func newServeCmd() *cobra.Command {
@@ -153,15 +152,15 @@ func runServe(ctx context.Context, opts serveOptions) error {
 
 		// Warm sidecars live for the server's lifetime, so enable canal-query
 		// connection pooling: DB connections are reused across requests.
-		cfg := h.cfg
-		cfg.EnablePooling = true
-		cfg.PoolEviction = opts.poolEviction
-		node := anfranode.New(cfg)
+		canalQueryCfg := h.canalQueryCfg
+		canalQueryCfg.EnablePooling = true
+		canalQueryCfg.PoolEviction = opts.poolEviction
+		node := anfranode.New(h.cfg, h.nodeCfg)
 		if err := startSidecar(ctx, anfranode.Name, node.Start); err != nil {
 			return err
 		}
 		defer node.Close(ctx)
-		canal := canalquery.New(cfg)
+		canal := canalquery.New(h.cfg, canalQueryCfg)
 		if err := startSidecar(ctx, canalquery.Name, canal.Start); err != nil {
 			return err
 		}
@@ -225,7 +224,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		if err := writeRuntime(h.repo, runtimeFile{
 			PID: os.Getpid(), URL: info.URL, RepoID: h.repo.ID, RepoDir: h.repo.Dir, InstanceID: info.InstanceID,
 			Version: info.Version, StartedAt: time.Now().UTC(),
-			Config: runtimeConfig{NodeURL: cfg.NodeURL, CanalQueryURL: cfg.CanalQueryURL, NoAppLogs: envflag.On(envflag.NoAppLogs),
+			Config: runtimeConfig{NodeURL: h.nodeCfg.URL, CanalQueryURL: h.canalQueryCfg.URL, NoAppLogs: envflag.On(envflag.NoAppLogs),
 				RestrictTo: opts.restrictTo},
 		}); err != nil {
 			return fmt.Errorf("record the server in %s: %w", runtimePath(h.repo), err)
@@ -341,16 +340,16 @@ const (
 
 // poolEviction is when the server's idle warehouse connections are closed, for
 // data sources that don't set it, as the environment says. A duration that is unset stays zero, its default.
-func poolEviction() (sidecar.PoolEviction, error) {
+func poolEviction() (canalquery.PoolEviction, error) {
 	idle, err := poolDuration(poolIdleTimeoutEnv)
 	if err != nil {
-		return sidecar.PoolEviction{}, err
+		return canalquery.PoolEviction{}, err
 	}
 	interval, err := poolDuration(poolEvictionIntervalEnv)
 	if err != nil {
-		return sidecar.PoolEviction{}, err
+		return canalquery.PoolEviction{}, err
 	}
-	return sidecar.PoolEviction{IdleTimeout: idle, Interval: interval}, nil
+	return canalquery.PoolEviction{IdleTimeout: idle, Interval: interval}, nil
 }
 
 // poolDuration is the variable env as a duration, 0 when unset.
@@ -359,7 +358,7 @@ func poolDuration(env string) (time.Duration, error) {
 	if raw == "" {
 		return 0, nil
 	}
-	d, err := sidecar.ParsePoolDuration(raw)
+	d, err := canalquery.ParsePoolDuration(raw)
 	if err != nil {
 		return 0, refused(env, "invalid", fmt.Sprintf("%s %v.", env, err))
 	}

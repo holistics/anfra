@@ -1,4 +1,4 @@
-package sidecar
+package canalquery
 
 import (
 	"fmt"
