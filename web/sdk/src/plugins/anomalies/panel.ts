@@ -58,7 +58,7 @@ const STYLES = `
 .label-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .back-row { display: flex; align-items: center; gap: 8px; }
 /* At the list's foot: its last rows, or the bottom of the popover when the list is short. */
-.method-link { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: auto; padding: 0; border: 0; background: none; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-weight: 500; cursor: pointer; }
+.method-link { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin-top: auto; padding: 0; border: 0; background: none; color: var(--anfra-color-muted); font: var(--anfra-type-label); cursor: pointer; }
 .method-link:hover, .method-link[aria-expanded="true"] { color: var(--anfra-color-fg); }
 .method-link:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: 2px; }
 .bucket-tabs { align-self: flex-start; margin-top: 12px; }
@@ -66,7 +66,7 @@ const STYLES = `
 .label-row .mark { flex: none; width: 16px; height: 16px; }
 .panel-label { font: var(--anfra-type-mono-label); letter-spacing: 0.025em; text-transform: uppercase; color: var(--anfra-color-muted); margin: 0; }
 .list-top { display: grid; gap: 4px; }
-.period { display: flex; align-items: center; gap: 4px; margin: 0; font-weight: 500; color: var(--anfra-color-muted); }
+.period { display: flex; align-items: center; gap: 4px; margin: 0; color: var(--anfra-color-muted); }
 .info { display: inline-flex; padding: 2px; border: 0; background: none; color: var(--anfra-color-muted); border-radius: var(--anfra-radius-md); }
 .info:hover { color: var(--anfra-color-fg); }
 /* The title, the list's focal point, in the accent darkened toward ink; its measure opens the measure menu on a chart of several. */
@@ -87,7 +87,7 @@ button.metric > svg { transform: rotate(90deg); }
 .menu { position: absolute; top: calc(100% + 2px); z-index: 5; min-width: 180px; padding: 4px; border-radius: var(--anfra-radius-xl); background: var(--anfra-color-bg); box-shadow: var(--anfra-e2); }
 .menu.align-start { left: 0; }
 .menu.align-end { right: 0; }
-.menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--anfra-radius-md); background: none; color: var(--anfra-color-fg); font: var(--anfra-type-body); white-space: nowrap; text-align: left; cursor: pointer; }
+.menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: calc(var(--anfra-radius-xl) - 4px); background: none; color: var(--anfra-color-fg); font: var(--anfra-type-body); white-space: nowrap; text-align: left; cursor: pointer; }
 .menu button:hover:not(:disabled) { background: var(--anfra-color-hover); }
 .menu button:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: -2px; }
 .menu button:disabled { color: var(--anfra-color-muted); cursor: default; }
@@ -105,7 +105,7 @@ button.metric > svg { transform: rotate(90deg); }
 .rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; margin: 0 -8px; padding: 0; list-style: none; }
 .bucket { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: 12px; padding: 8px; border-radius: var(--anfra-radius-lg); }
 .bucket .when { display: flex; flex-direction: column; align-items: flex-start; font-weight: 500; white-space: nowrap; }
-.bucket .value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bucket .value { text-align: right; font-variant-numeric: tabular-nums; }
 .gauge { position: relative; align-self: center; height: 12px; }
 .gauge .track { position: absolute; left: 0; right: 0; top: 5px; height: 2px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
 /* The expected range in the accent, as the chart's band is. */
@@ -121,13 +121,14 @@ button.metric > svg { transform: rotate(90deg); }
 .week { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .week-block { margin-top: 0; }
 .pager { display: inline-flex; align-items: center; gap: 2px; font: var(--anfra-type-caption); color: var(--anfra-color-fg-weak); font-variant-numeric: tabular-nums; }
-.pager button { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--anfra-radius-md); background: none; color: var(--anfra-color-fg-weak); font-size: 16px; }
+.pager button { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--anfra-radius-md); background: none; color: var(--anfra-color-fg-weak); }
+.pager button.prev > svg { transform: rotate(180deg); }
 .pager button:hover:not(:disabled) { background: var(--anfra-color-hover); color: var(--anfra-color-fg); }
 .pager button:disabled { color: var(--anfra-color-muted); opacity: 1; cursor: default; }
-.pager .count { padding: 0 2px; border-radius: var(--anfra-radius-md); font-weight: 500; }
+.pager .count { padding: 0 2px; border-radius: var(--anfra-radius-md); }
 .hero { margin: 0; font: var(--anfra-type-title); font-variant-numeric: tabular-nums; }
 .verdict { margin: 2px 0 0; color: var(--anfra-color-fg); font-variant-numeric: tabular-nums; }
-.value-gauge { position: relative; height: 48px; margin: 16px 6px 0; }
+.value-gauge { position: relative; height: 48px; margin: 16px 8px 0; }
 .value-gauge .track { position: absolute; left: 0; right: 0; top: 23px; height: 2px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
 .value-gauge .range { position: absolute; top: 20px; height: 8px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-accent) 30%, transparent); }
 /* The range's ends, where the numbers under them point. */
@@ -141,7 +142,7 @@ button.metric > svg { transform: rotate(90deg); }
 .list-head { margin-top: 4px; }
 .pager .tip-wrap { display: inline-flex; }
 .behind { display: grid; gap: 16px; }
-.bar-tip caption { padding-bottom: 4px; text-align: left; font-weight: 600; }
+.bar-tip caption { padding-bottom: 4px; text-align: left; font-weight: 500; }
 .bar-tip tr.rule th, .bar-tip tr.rule td { padding-top: 4px; border-top: 1px solid var(--anfra-color-border); }
 .behind .prompt { margin: 0; color: var(--anfra-color-muted); }
 .start { display: grid; justify-items: start; gap: 8px; }
@@ -151,7 +152,6 @@ button.metric > svg { transform: rotate(90deg); }
 .finding .sentence { color: var(--anfra-color-muted); }
 .key-finding { display: grid; gap: 4px; padding-left: 12px; border-left: 2px solid var(--anfra-color-accent); }
 .key-finding p { margin: 0; }
-.key-finding .key { font-weight: 500; }
 .key-finding .also { color: var(--anfra-color-muted); }
 .fields-head { display: flex; align-items: center; gap: 4px; font: var(--anfra-type-label); }
 .fields-link { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--anfra-color-accent); font: inherit; cursor: pointer; }
@@ -159,7 +159,7 @@ button.metric > svg { transform: rotate(90deg); }
 .fields-link > svg { transform: rotate(90deg); }
 /* A row per field: its name, its top value, that value's share as a bar and a number, and the angle that opens it. */
 .field-rows { display: grid; margin: -8px -8px 0; padding: 0; list-style: none; }
-.field-cols, .field-head, .field-row.note { display: grid; grid-template-columns: 96px minmax(0, 1fr) 96px 48px 14px; align-items: center; column-gap: 8px; min-height: 32px; padding: 0 8px; }
+.field-cols, .field-head, .field-row.note { display: grid; grid-template-columns: 96px minmax(0, 1fr) 96px 48px 16px; align-items: center; column-gap: 8px; min-height: 32px; padding: 0 8px; }
 .field-cols { min-height: 24px; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-weight: 500; }
 .cols-share { grid-column: 3 / 5; }
 .field-row { border-top: 1px solid var(--anfra-color-border); }
@@ -167,26 +167,24 @@ button.metric > svg { transform: rotate(90deg); }
 .field-head { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .field-head:hover { background: var(--anfra-color-hover); }
 .field-head:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: -2px; }
-.field-head > svg { color: var(--anfra-color-muted); transition: transform 0.15s; }
+.field-head > svg { color: var(--anfra-color-muted); transition: transform 160ms var(--anfra-ease-out); /* hover's duration, as the class layer writes it */ }
 .field-row[data-open] > .field-head > svg { transform: rotate(90deg); }
 .field-name, .field-top, .bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field-name { color: var(--anfra-color-fg-weak); }
-.field-top { font-weight: 500; }
-.field-share { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.field-share { text-align: right; font-variant-numeric: tabular-nums; }
 .field-note { color: var(--anfra-color-muted); }
 .share-track { display: block; height: 6px; overflow: hidden; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 8%, transparent); }
 .share-bar { display: block; height: 100%; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-muted); }
 .share-bar.off { background: color-mix(in srgb, var(--anfra-color-fg) 20%, transparent); }
 /* Open: the field's values under its top value's column, their bars and shares on the row's. */
-.field-body { display: grid; gap: 4px; padding: 0 30px 8px 112px; }
+.field-body { display: grid; gap: 4px; padding: 0 32px 8px 112px; }
 .value-changes { display: grid; margin: 0; padding: 0; list-style: none; }
 .bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 48px; align-items: center; column-gap: 8px; min-height: 24px; margin: 0 -8px; padding: 0 8px; border-radius: var(--anfra-radius-md); font: var(--anfra-type-caption); }
 .bar-row:hover, .bar-row:focus-visible { background: var(--anfra-color-hover); outline: none; }
-.bar-row .field-share { font-weight: 400; }
 .field-notes { display: grid; gap: 4px; margin: 0; padding-left: 16px; color: var(--anfra-color-fg-weak); font: var(--anfra-type-caption); }
 .bar-tip { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.bar-tip th { padding: 1px 12px 1px 0; text-align: left; font-weight: 400; color: var(--anfra-color-muted); }
-.bar-tip td { padding: 1px 0; text-align: right; }
+.bar-tip th { padding: 2px 12px 2px 0; text-align: left; font-weight: 400; color: var(--anfra-color-muted); }
+.bar-tip td { padding: 2px 0; text-align: right; }
 .show-all { justify-self: start; padding: 0; border: 0; background: none; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-weight: 500; cursor: pointer; }
 .show-all:hover { color: var(--anfra-color-fg); }
 .filters { display: grid; gap: 4px; max-width: 280px; }
@@ -708,13 +706,14 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
   const below = bucket.actual < lower;
   const gap = below ? lower - bucket.actual : bucket.actual - bucket.upper;
   // The tooltip sits on a wrapper, so a disabled arrow still shows it.
-  const pagerButton = (delta: number, label: string, glyph: string) => h(doc, 'span', { class: 'tip-wrap', 'data-tip': label }, h(doc, 'button', {
+  const pagerButton = (delta: number, label: string) => h(doc, 'span', { class: 'tip-wrap', 'data-tip': label }, h(doc, 'button', {
     type: 'button',
     'aria-label': label,
     'data-key': `pager:${delta}`,
     disabled: position + delta < 0 || position + delta >= list.length,
     onclick: () => nav.step(delta),
-  }, glyph));
+    class: delta < 0 ? 'prev' : 'next',
+  }, icon(doc, 'chevron', 16)));
   return [
     h(doc, 'div', { class: 'back-row' },
       h(doc, 'button', { type: 'button', class: 'back', 'data-key': 'back', onclick: nav.back }, `‹ All unusual ${many}`)),
@@ -726,14 +725,14 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
             () => [`${findings.measureLabel} swung back after the unusual ${one} before it. The method measures the change from one ${one} to the next, so the return counts as a jump too.`]),
           filtersButton(doc, filters)),
         h(doc, 'div', { class: 'pager' },
-          pagerButton(-1, `Previous unusual ${one}`, '‹'),
+          pagerButton(-1, `Previous unusual ${one}`),
           h(doc, 'span', {
             class: 'count',
             tabindex: 0,
             'aria-label': `${position + 1} of ${list.length}`,
             'data-tip': list.length === 1 ? `No other unusual ${many} in this range` : `${list.length} unusual ${many} in this range`,
           }, `${position + 1}/${list.length}`),
-          pagerButton(1, `Next unusual ${one}`, '›')))),
+          pagerButton(1, `Next unusual ${one}`)))),
     h(doc, 'div', { class: 'finding-card' },
       h(doc, 'p', { class: 'hero' }, formatValue(bucket.actual)),
       h(doc, 'p', { class: 'verdict' }, `${below ? '↓' : '↑'} ${formatValue(gap)} ${below ? 'below' : 'above'} the expected range`),

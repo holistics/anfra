@@ -16,6 +16,8 @@ export const QUERY_STYLES = `
 .qd-code .empty { margin: 0; padding: 12px; color: var(--anfra-color-muted); }
 .qd-rows { max-height: 160px; margin-top: 4px; overflow: auto; contain: paint; border: 1px solid var(--anfra-color-border); border-radius: var(--anfra-radius-lg); }
 .qd-rows table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+/* 32px rows: the body role's 20px and 6px either side. */
+.qd-rows td { font: var(--anfra-type-body); }
 .qd-rows th, .qd-rows td { padding: 6px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--anfra-color-border); }
 .qd-rows th:first-child, .qd-rows td:first-child { text-align: left; }
 /* The header stays on top as the rows scroll under it. */
