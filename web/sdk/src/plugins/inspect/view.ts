@@ -568,6 +568,8 @@ export const STYLES = `${COMPONENT_STYLES}
 button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: 1px; }
+/* A text field shows focus on its own border, violet and doubled (anfra-design's .a-input), never an outline too. */
+.a-input:focus-visible, .a-input :focus-visible { outline: none; }
 /* The tabs' own colours, on the host: the tooltip sits beside the pane, not in it, and reads them too. */
 :host {
   --hover: var(--anfra-color-hover);
