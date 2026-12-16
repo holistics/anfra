@@ -49,9 +49,12 @@ jobs:
             prefix=$folder
             if [ "$folder" = . ]; then prefix=${GITHUB_REPOSITORY#*/}; fi
             version=$(jq -r .version "$manifest")
-            latest=$(git tag --list --merged HEAD --sort=-v:refname "$prefix@*" | head -n 1)
-            if [ -n "$latest" ] && [ "$latest" != "$prefix@$version" ]; then
-              echo "::error file=$manifest::$manifest has version $version, but the template's latest release is $latest. Set it back: anfra template release sets the version."
+            latest=$(for tag in $(git tag --list --merged HEAD "$prefix@*"); do
+              v=${tag#"$prefix@"}
+              if [[ $v =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then echo "$v"; fi
+            done | sort -V | tail -n 1)
+            if [ -n "$latest" ] && [ "$latest" != "$version" ]; then
+              echo "::error file=$manifest::$manifest has version $version, but the template's latest release is $prefix@$latest. Set it back: anfra template release sets the version."
               status=1
             fi
           done
@@ -60,12 +63,17 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    concurrency: release
+    # One release at a time, each from the default branch's tip, so a queued
+    # release starts level with the one before it.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
       - name: Install anfra
         run: |

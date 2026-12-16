@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,10 +95,12 @@ type templateRelease struct {
 	token                 string
 }
 
-// releaseStep is one step of a release: what it does, as done or left.
+// releaseStep is one step of a release: what it does, as done or left, and
+// what to do when it fails.
 type releaseStep struct {
-	does string
-	run  func(context.Context) error
+	does     string
+	run      func(context.Context) error
+	ifFailed string
 }
 
 func releaseTemplate(cmd *cobra.Command, folder, version, bump, id string, yes bool) (templateReleaseResult, error) {
@@ -114,8 +119,14 @@ func releaseTemplate(cmd *cobra.Command, folder, version, bump, id string, yes b
 	if err != nil {
 		return res, err
 	}
-	prompt, input := stdinQuestions(ctx, cmd.InOrStdin(), cmd.ErrOrStderr())
 	prefix := releaseTagPrefix(dir, id)
+	if err := refuseLocalTags(repo, prefix, branch); err != nil {
+		return res, err
+	}
+	if err := levelWithOrigin(repo, branch); err != nil {
+		return res, err
+	}
+	prompt, input := stdinQuestions(ctx, cmd.InOrStdin(), cmd.ErrOrStderr())
 	latest, err := latestRelease(repo, prefix)
 	if err != nil {
 		return res, err
@@ -183,12 +194,14 @@ func templateIDOf(id, dir string) string {
 // tarball is uploaded as asset.
 func (r templateRelease) steps(asset string, res *templateReleaseResult) []releaseStep {
 	var tarball []byte
+	undo := fmt.Sprintf("The version commit and the tag are only in this checkout. Undo them with `git tag -d %s` and `git reset --hard origin/%s`, then release again.", r.tag, r.branch)
+	finish := "The tag is pushed, so finish by hand: `anfra template index . --tarballs <dir>` writes the tarball to upload, and index.json to commit and push."
 	return []releaseStep{
 		{"check the template", func(ctx context.Context) error {
 			_, err := checkTemplates(ctx, []string{filepath.Join(r.repo, filepath.FromSlash(r.dir))})
 			return err
-		}},
-		{fmt.Sprintf("set version %s in %s, commit it, and tag the commit %s", r.version, filepath.ToSlash(filepath.Join(r.dir, "manifest.json")), r.tag), r.commitVersion},
+		}, ""},
+		{fmt.Sprintf("set version %s in %s, commit it, and tag the commit %s", r.version, filepath.ToSlash(filepath.Join(r.dir, "manifest.json")), r.tag), r.commitVersion, undo},
 		{fmt.Sprintf("push the commit and the tag %s to origin", r.tag), func(context.Context) error {
 			var release templates.Release
 			var err error
@@ -198,19 +211,23 @@ func (r templateRelease) steps(asset string, res *templateReleaseResult) []relea
 			res.Tarball = release.Tarball
 			_, err = git(r.repo, "push", "--quiet", "--atomic", "origin", "HEAD:refs/heads/"+r.branch, "refs/tags/"+r.tag)
 			return err
-		}},
+		}, undo},
 		{fmt.Sprintf("create the GitHub Release %s, and upload %s to it", r.tag, asset), func(ctx context.Context) error {
 			page, err := r.publish(ctx, asset, tarball)
 			res.Release = page
 			return err
-		}},
-		{"build index.json, commit it, and push it", r.commitIndex},
+		}, finish},
+		{"build index.json, commit it, and push it", r.commitIndex, finish},
 	}
 }
 
 // releaseFailed is the failure of steps[failed], saying which steps are
-// done and which are left.
+// done and which are left, and what to do about them. A failure of the
+// first step, the check, changed nothing, so it is the check's own.
 func releaseFailed(r templateRelease, steps []releaseStep, failed int, err error) error {
+	if failed == 0 {
+		return err
+	}
 	var done, left []string
 	for i, s := range steps {
 		if i < failed {
@@ -227,14 +244,12 @@ func releaseFailed(r templateRelease, steps []releaseStep, failed int, err error
 	}
 	msg := fmt.Sprintf("Released %s only in part, because the step to %s failed: %s.\nDone:%s\nLeft:%s",
 		r.tag, steps[failed].does, strings.TrimSuffix(sentence(err), "."), list(done), list(left))
-	if failed >= 3 {
-		msg += "\nThe tag is pushed, so finish by hand: `anfra template index . --tarballs <dir>` writes the tarball to upload, and index.json to commit and push."
-	}
+	msg += "\n" + steps[failed].ifFailed
 	return commandFailedWith(msg, map[string]any{"done": done, "left": left})
 }
 
-// releaseBranch is the default branch of repo's origin, after a fetch,
-// which the checkout must be on, clean and level with origin's.
+// releaseBranch is the default branch of repo's origin, which the checkout
+// must be on, clean, and fetches it.
 func releaseBranch(repo string) (string, error) {
 	if status, err := git(repo, "status", "--porcelain"); err != nil {
 		return "", err
@@ -253,41 +268,79 @@ func releaseBranch(repo string) (string, error) {
 	if current, _ := git(repo, "symbolic-ref", "--short", "-q", "HEAD"); current != branch {
 		return "", clierr.Precondition("release runs on the default branch, %s, and the checkout is on %s. Run `git switch %s`, then release again.", branch, cmp.Or(current, "no branch"), branch)
 	}
-	if _, err := git(repo, "fetch", "--quiet", "--tags", "origin", branch); err != nil {
-		return "", err
+	_, err = git(repo, "fetch", "--quiet", "--tags", "origin", branch)
+	return branch, err
+}
+
+// refuseLocalTags refuses a release tag prefix<version> that the checkout
+// has and origin doesn't: a release that stopped before its push left it,
+// with its version commit.
+func refuseLocalTags(repo, prefix, branch string) error {
+	local, err := git(repo, "tag", "--list", prefix+"*")
+	if err != nil {
+		return err
 	}
+	remote, err := git(repo, "ls-remote", "--tags", "--refs", "origin", "refs/tags/"+prefix+"*")
+	if err != nil {
+		return err
+	}
+	pushed := map[string]bool{}
+	for _, line := range strings.Split(remote, "\n") {
+		if _, ref, ok := strings.Cut(line, "\t"); ok {
+			pushed[strings.TrimPrefix(ref, "refs/tags/")] = true
+		}
+	}
+	for _, tag := range strings.Fields(local) {
+		if _, ok := releasedVersion(tag, prefix); ok && !pushed[tag] {
+			return clierr.Precondition("The tag %s is in this checkout but isn't on origin, so an earlier release stopped before pushing it. Undo it with `git tag -d %s` and `git reset --hard origin/%s`, then release again.", tag, tag, branch)
+		}
+	}
+	return nil
+}
+
+// levelWithOrigin refuses a checkout that isn't at origin's branch, as
+// fetched, since release pushes only the release's own commits.
+func levelWithOrigin(repo, branch string) error {
 	local, err := git(repo, "rev-parse", "HEAD")
 	if err != nil {
-		return "", err
+		return err
 	}
 	remote, err := git(repo, "rev-parse", "FETCH_HEAD")
 	if err != nil {
-		return "", err
+		return err
 	}
 	if local != remote {
-		return "", clierr.Precondition("The checkout isn't at origin/%s, and release pushes only the release's own commits. Run `git pull`, or push your commits, then release again.", branch)
+		return clierr.Precondition("The checkout isn't at origin/%s, and release pushes only the release's own commits. Run `git pull`, or push your commits, then release again.", branch)
 	}
-	return branch, nil
+	return nil
 }
 
-// latestRelease is the highest version a tag prefix<version> releases, ""
-// when none does.
+// latestRelease is the highest version a release tag prefix<version> on
+// HEAD's history releases, "" when none does.
 func latestRelease(repo, prefix string) (string, error) {
-	tags, err := git(repo, "tag", "--list", prefix+"*")
+	tags, err := git(repo, "tag", "--list", "--merged", "HEAD", prefix+"*")
 	if err != nil {
 		return "", err
 	}
 	latest := ""
 	for _, tag := range strings.Fields(tags) {
-		v, _ := strings.CutPrefix(tag, prefix)
-		if semver.IsValid("v"+v) && (latest == "" || semver.Compare("v"+v, "v"+latest) > 0) {
+		if v, ok := releasedVersion(tag, prefix); ok && (latest == "" || semver.Compare("v"+v, "v"+latest) > 0) {
 			latest = v
 		}
 	}
 	return latest, nil
 }
 
+// releaseVersionPattern is a release's version, major.minor.patch. The
+// templates workflow's version check holds tags to the same pattern.
 var releaseVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// releasedVersion is the version tag releases, when it is a release tag
+// prefix<version>.
+func releasedVersion(tag, prefix string) (string, bool) {
+	v, ok := strings.CutPrefix(tag, prefix)
+	return v, ok && releaseVersionPattern.MatchString(v)
+}
 
 // releaseVersion is the version to release: version, or latest with bump's
 // part raised, asked for when neither is given and someone can answer.
@@ -344,7 +397,34 @@ func githubToken() (string, error) {
 	return "", clierr.Precondition("release needs a GitHub token to create the GitHub Release. Set GITHUB_TOKEN to one that can write the repo's contents, or log in with `gh auth login`.")
 }
 
-var manifestVersion = regexp.MustCompile(`("version"\s*:\s*)"[^"]*"`)
+// manifestWithVersion is manifest with its top-level version set to
+// version, every other byte as it is.
+func manifestWithVersion(manifest []byte, version string) ([]byte, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(manifest))
+	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
+		return nil, errors.New("isn't a JSON object")
+	}
+	for dec.PeekKind() == '"' {
+		key, err := dec.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		isVersion := key.String() == "version"
+		value, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		if isVersion {
+			quoted, err := jsonkit.Marshal(version)
+			if err != nil {
+				return nil, err
+			}
+			end := int(dec.InputOffset())
+			return slices.Concat(manifest[:end-len(value)], quoted, manifest[end:]), nil
+		}
+	}
+	return nil, errors.New("has no version")
+}
 
 // commitVersion writes r's version into the template's manifest, commits it
 // unless the manifest has it already, and tags the commit.
@@ -354,11 +434,10 @@ func (r templateRelease) commitVersion(context.Context) error {
 	if err != nil {
 		return err
 	}
-	loc := manifestVersion.FindSubmatchIndex(content)
-	if loc == nil {
-		return fmt.Errorf("%s has no version", manifest)
+	updated, err := manifestWithVersion(content, r.version)
+	if err != nil {
+		return fmt.Errorf("%s %w", manifest, err)
 	}
-	updated := append(append(append([]byte{}, content[:loc[3]]...), `"`+r.version+`"`...), content[loc[1]:]...)
 	if !bytes.Equal(updated, content) {
 		if err := os.WriteFile(manifest, updated, 0o644); err != nil { //nolint:gosec // G306: a public manifest
 			return err

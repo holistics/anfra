@@ -152,8 +152,7 @@ func templateReleases(repo, dir, id string, tags []string, tarballs string) ([]t
 	prefix := releaseTagPrefix(dir, id)
 	var releases []templates.Release
 	for _, tag := range tags {
-		version, ok := strings.CutPrefix(tag, prefix)
-		if !ok || !semver.IsValid("v"+version) {
+		if _, ok := releasedVersion(tag, prefix); !ok {
 			continue
 		}
 		release, asset, tarball, err := buildRelease(repo, dir, id, tag)
