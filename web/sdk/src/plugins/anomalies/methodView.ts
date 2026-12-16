@@ -11,10 +11,11 @@ import {
 import type { MethodTab } from './state';
 
 export const METHOD_STYLES = `
-.method-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 4px 12px; }
-.method-head .panel-label { grid-column: 1 / -1; }
-.method-head h2 { margin: 0; font: var(--anfra-type-title); }
-.method-head .a-tabs { margin-bottom: 2px; }
+/* Laid out as the list beside it: the label on its 28px row, the title 12px under it, and the
+   first line where the list's head is (under the title's 20px dates and the 4px gaps either side). */
+.method-head { display: grid; gap: 12px; margin-bottom: 28px; }
+.method-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.method-title h2 { margin: 0; font: var(--anfra-type-title); }
 .method-intro { margin: 0; }
 .method-steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .method-step { display: flex; gap: 8px; align-items: flex-start; }
@@ -23,7 +24,6 @@ export const METHOD_STYLES = `
 .method-step-d, .limit-d { display: block; color: var(--anfra-color-fg-weak); }
 .method-key { padding: 20px 12px 12px; border-radius: var(--anfra-radius-lg); background: var(--anfra-color-bg-sunken); }
 .method-key .gauge { margin: 0 12px; }
-.method-key .actual { background: var(--anfra-color-danger); }
 .method-caps { position: relative; height: 16px; margin: 12px 12px 0; color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
 .method-caps span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .limits { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
@@ -93,12 +93,13 @@ export function methodView (doc: Document, findings: Findings, tab: MethodTab, o
   const many = grainWord(findings.grain, 2);
   return [
     h(doc, 'div', { class: 'method-head' },
-      h(doc, 'p', { class: 'panel-label' }, 'Method & limitations'),
-      h(doc, 'h2', {}, `How ${many} are flagged`),
-      h(doc, 'div', { class: 'a-tabs', 'data-size': 'sm', role: 'tablist', 'aria-label': 'Method & limitations' },
-        TABS.map(([id, label]) => h(doc, 'button', {
-          type: 'button', class: 'a-tab', role: 'tab', 'aria-selected': String(id === tab), 'data-key': `method:${id}`, onclick: () => onTab(id),
-        }, label)))),
+      h(doc, 'div', { class: 'label-row' }, h(doc, 'p', { class: 'panel-label' }, 'Method & limitations')),
+      h(doc, 'div', { class: 'method-title' },
+        h(doc, 'h2', {}, `How ${many} are flagged`),
+        h(doc, 'div', { class: 'a-tabs', 'data-size': 'sm', role: 'tablist', 'aria-label': 'Method & limitations' },
+          TABS.map(([id, label]) => h(doc, 'button', {
+            type: 'button', class: 'a-tab', role: 'tab', 'aria-selected': String(id === tab), 'data-key': `method:${id}`, onclick: () => onTab(id),
+          }, label))))),
     tab === 'method' ? methodTab(doc, findings) : limitationsTab(doc, findings),
   ];
 }

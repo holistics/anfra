@@ -133,7 +133,9 @@ describe('the Anomalies panel', () => {
     expect(css).toContain('border-radius: var(--anfra-radius-lg, ');
     expect(root.querySelector('.list-head h3')?.textContent).toBe('All unusual weeks');
     expect(text(root, '.bucket .when')).toEqual(['12 Jan 2026', '19 Jan 2026Rebound', '1 Jun 2026']);
-    expect(text(root, '.bucket .swing')).toEqual(['↑ 5.6× usual swing', '↓ 3.8× usual swing', '↓ 4.2× usual swing']);
+    // One line a week: the date, the gauge, the value. How far out it is, in usual swings, is said by its label.
+    expect([...root.querySelectorAll('.bucket')].map((bucket) => [...bucket.children].map((child) => child.className))).toEqual(Array(3).fill(['when', 'gauge', 'value']));
+    expect(root.querySelector('.bucket')?.getAttribute('aria-label')).toContain('5.6 times the usual swing above');
 
     // Sort is an icon with a menu of the two orders.
     const sort = () => root.querySelector('[data-key="sort"]') as HTMLButtonElement;
@@ -229,10 +231,9 @@ describe('the Anomalies panel', () => {
 
   it('notes an unfinished week and weeks with no data, and puts the conditional limits in Limitations', () => {
     const { root } = mountPanel(findings('revenue', {
-      inProgress: '2026-11-23', missing: 2, firstMissing: '2026-04-06', widenedBy: '2026-01-12', assessedFrom: '2025-12-15',
+      inProgress: '2026-11-23', missing: 2, firstMissing: '2026-04-06', widenedBy: '2026-01-12',
     }));
     expect(text(root, '.notes p')).toEqual([
-      'Checked Revenue from 15 Dec 2025 onward. The weeks before it had too little history behind them.',
       '23 Nov 2026 isn\'t over yet, so it\'s left out',
       '2 weeks have no data, the first in 6 Apr 2026. The change across each gap counts as one step.',
     ]);
@@ -450,8 +451,8 @@ describe('the Anomalies panel', () => {
       const { root, asked } = panel;
       press(root, '.bucket');
       expect(root.querySelector('.behind')?.getAttribute('role')).toBe('tabpanel');
-      expect(text(root, '.finding p')).toEqual(['↑ 21.9% week over week', 'Revenue increased from 228,322 to 278,322 between the week of 5 Jan 2026 and the week of 12 Jan 2026']);
-      expect(root.querySelector('.start .prompt')?.textContent).toBe('See which fields drove the change from the week before');
+      expect(text(root, '.finding p')).toEqual(['↑ 21.9% week over week', 'Revenue increased from 228,322 to 278,322 between the week of 5 Jan 2026 and the week of 12 Jan 2026.']);
+      expect(root.querySelector('.start .prompt')?.textContent).toBe('Break down by fields to see what drove the change from the week before');
 
       press(root, '[data-key="break-down"]');
       expect(asked.breakDown).toEqual(['2026-01-12']);

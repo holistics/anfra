@@ -58,7 +58,7 @@ The panel was compared with the prototype's code on 27 Nov 2026. These differenc
 | The count button | Clicking it again closes the panel, with `aria-expanded` | It only opens the panel | A way for the app to know whether the panel is open |
 
 Aligned in the same pass:
-- **List:** Sort shows only with 2 or more weeks, and the row gauges reach at least 6 usual swings. A row's Rebound tag is quiet text, and the early-history note shows under the summary.
+- **List:** Sort shows only with 2 or more weeks, and the row gauges reach at least 6 usual swings. A row's Rebound tag is quiet text.
 - **Details view:** the header gives way to the back link, and the week line reads "Week of …". The finding sits in a grey card with text-only Details and Query & data. The pager's tooltips also show on disabled arrows, and the tooltip copy follows the prototype.
 - **Details modal:** step 1's and step 3's copy follow the prototype.
 - **Breakdown:**
@@ -97,6 +97,25 @@ Left for a decision:
 | The count ("6 unusual weeks") and the value in the details view | 24/36, the count in violet | 20/28, both in ink | 24/36 isn't on anfra-design's type scale. `AGENTS.md` says to add a size to the design package before using it. Ink for the count was decided earlier |
 | The shared panel's base size | Not applicable | 13px on a 1.45 line height, in `inspect/view.ts` | Every inspect tab uses it, and it isn't on the scale either. The Anomalies panel draws with the same stylesheet and sets 14/20 for itself. Changing the shared base would change every tab |
 | Modal head | A mono label, a 20px title, a subtitle, no rule | A 14px title, weight 600, in a bordered bar | The kernel's shared modal (section 3) |
+
+### Testing feedback, 15 Dec 2026
+
+From the Testing page of the plugin's feedback in Notion, the items marked red:
+
+- **List rows:** one line a week, as the prototype's popover: the date (with Rebound under it), the gauge, the value. No grey card, a hover fill instead. The rows share their columns, so every gauge lines up. The "↑ 5.6× usual swing" line is gone; the gauge's tooltip and the row's label say it. The gauges' dots are red, as the week page's is.
+- **The early-history note** ("Checked Revenue from … onward") is gone from the list. Limitations says the same under Early data points. The in-progress and no-data notes stay.
+- **Method & limitations:** its label sits on the list's 28px label row, its title and tabs on one line beside the list's title, and its first line where the list's head is.
+- **The week's value card:** 16px between the verdict and the gauge, and a tick at each end of the range.
+- **Breakdown:** the change line at body weight, the sentence muted and ending in a full stop, and the prompt above the Break down button.
+- **Details:** a step's number on the line's colour.
+
+Not taken from the expected screenshots:
+
+| What | Expected | Plugin | Why |
+|---|---|---|---|
+| Values | `$278,322`, rounded | `278,322.17`, as the rows carry them | The SDK doesn't know a field's format. A currency or a rounding rule needs the field's format from the core |
+| The side panel's label | "Method" | "Method & limitations" | The panel has both tabs; the label names it whichever is open |
+| The Break down prompt | "… the change over the period" | "… the change from the week before" | The change broken down is from the week before, not over the chart's period |
 
 ## 4. Open questions that need an owner
 
