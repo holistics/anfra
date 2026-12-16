@@ -28,7 +28,7 @@ export const EXPLAIN_STYLES = `
 .cd-item-v { display: block; color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
 .cd-item:hover .cd-item-t { color: var(--anfra-color-fg); }
 .cd-item[aria-selected="true"] .num { background: var(--anfra-color-accent); color: var(--anfra-color-bg); }
-.cd-item[aria-selected="true"] .cd-item-t { color: var(--anfra-color-accent); font-weight: 600; }
+.cd-item[aria-selected="true"] .cd-item-t { color: var(--anfra-color-fg); }
 .cd-item:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: 1px; }
 .cd-pane { min-width: 0; padding-top: 8px; }
 .cd-panel[data-on="false"] { display: none; }
@@ -37,20 +37,19 @@ export const EXPLAIN_STYLES = `
 .chart-title { margin: 0 0 8px; font: var(--anfra-type-caption); font-weight: 500; }
 .calc { display: grid; gap: 2px; margin-bottom: 16px; font-variant-numeric: tabular-nums; }
 .calc-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; padding: 4px 0; }
-.calc-row.result { border-top: 1px solid var(--anfra-color-border); font-weight: 600; }
-.calc-row.strong { font-weight: 600; }
+.calc-row.result { border-top: 1px solid var(--anfra-color-border); }
 .op { color: var(--anfra-color-muted); text-align: center; }
 .chart { min-height: 180px; }
 .chart svg { display: block; width: 100%; height: 140px; overflow: visible; }
 /* Under the chart, clear of its lowest point; a key wraps whole, never inside its label. A key's kind
    is key-*, as the panel's shared styles already use .dot and .line for other things. */
-.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
-.key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--key); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
+.key { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.key i { display: inline-block; width: 12px; height: 12px; background: var(--key); }
 .key-dot i { border-radius: var(--anfra-radius-pill); }
 .key-line i { height: 2px; }
 .key-dash i { height: 0; border-top: 2px dashed var(--key); background: none; }
-.key b { color: var(--anfra-color-fg); font-weight: 500; }
+.key b { color: var(--anfra-color-fg); font-weight: 400; font-variant-numeric: tabular-nums; }
 `;
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -189,7 +188,7 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
     ]),
     changesChart(doc, explanation));
   addStep('Flag', `How far off this ${one} landed`,
-    h(doc, 'p', {}, `A usual ${one} is off by about ${formatValue(explanation.swing)} from expected. This ${one} was `, h(doc, 'b', {}, `${swingMultiple(explanation.swings)}×`), ' that'),
+    h(doc, 'p', {}, `A usual ${one} is off by about ${formatValue(explanation.swing)} from expected. This ${one} was ${swingMultiple(explanation.swings)}× that`),
     calc(doc, [
       ['', 'Actual', formatValue(explanation.actual)],
       ['−', 'Expected value', formatValue(explanation.expected)],

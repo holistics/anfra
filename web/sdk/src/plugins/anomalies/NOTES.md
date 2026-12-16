@@ -78,7 +78,7 @@ Fixed, so they now match the prototype and the anfra-design tokens:
 | Base text in the panel | 13px on a 1.45 line height, the shared panel's base | 14/20, the `body` token |
 | "Anomaly detection" label | 10px, weight 600, because the shared panel also styles `.kind` | 12/16 mono, weight 400, the `mono-label` token, under a class of its own |
 | Counts, list heading, week line, "What's behind the change?" | Weight 400 or 600 | Weight 500, the `label` token |
-| Row values | Weight 500 | Weight 600 |
+| Row values | Weight 500 | Weight 600, then 400 on 16 Dec (below) |
 | Usual swing, gauge labels, prompt | `fg-weak` colour | `muted`, as the prototype has |
 | Verdict line, change sentence, Details and Query & data, the Details modal's paragraphs | `fg-weak` colour | `fg` |
 | Gaps | The label to the period was 32px, and the back link to the week 37px | 52px and 56px |
@@ -104,6 +104,8 @@ From the Testing page of the plugin's feedback in Notion, the items marked red:
 - **The week's value card:** 16px between the verdict and the gauge, and a tick at each end of the range.
 - **Breakdown:** the change line at body weight, the sentence muted and ending in a full stop, and the prompt above the Break down button.
 - **Details:** a step's number on the line's colour.
+
+On 16 Dec 2026 every text in the panel was measured against `DESIGN.md` and brought onto its roles: numbers that aren't names (row values, shares, the key finding, sums, "3.9×") at body weight, the dates line and the pager count at body, "See method & limitations" as the label role, the selected step in Details as the current nav item (500, in ink), Query & data's rows at body, the pager's arrows as chevron icons, tabular numbers in Details' legend, menu items' corners concentric with their menu, motion at hover's 160ms on `--anfra-ease-out`, and gaps on the 4px grid. Left for a decision: a type role for code (the code box borrows mono-label at 18px leading), the shared tooltip's 12px/1.45 type, focus rings' 3px offset, and violet used as decoration (the bar beside the change and key finding, the list title).
 
 Not taken from the expected screenshots:
 

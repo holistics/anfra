@@ -24,14 +24,14 @@ export const FIELD_PICKER_STYLES = `
 .fp-group summary { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: var(--anfra-radius-md); font: var(--anfra-type-label); cursor: pointer; list-style: none; }
 .fp-group summary::-webkit-details-marker { display: none; }
 .fp-group summary > .chev, .fp-group summary > .model { flex: none; display: inline-flex; }
-.fp-group summary > .chev { color: var(--anfra-color-muted); transition: transform 0.1s; }
+.fp-group summary > .chev { color: var(--anfra-color-muted); transition: transform 160ms var(--anfra-ease-out); /* hover's duration, as the class layer writes it */ }
 .fp-group[open] summary > .chev { transform: rotate(90deg); }
 .fp-group summary:hover { background: var(--anfra-color-hover); }
 .fp-group summary:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: -2px; }
 /* A model's count: a plain muted number, shown when a field of it is ticked. */
 .fp-count { margin-left: auto; color: var(--anfra-color-muted); font: var(--anfra-type-body); font-variant-numeric: tabular-nums; }
 .fp-count:empty { display: none; }
-.fp-field { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px 0 30px; border-radius: var(--anfra-radius-md); cursor: pointer; }
+.fp-field { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px 0 32px; border-radius: var(--anfra-radius-md); cursor: pointer; }
 .fp-field:hover { background: var(--anfra-color-hover); }
 .fp-field input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--anfra-color-accent); }
 .fp-field[data-fixed] { cursor: default; color: var(--anfra-color-muted); }
@@ -86,7 +86,7 @@ export function fieldPicker (doc: Document, choice: FieldChoice, done: (fields: 
     const countElement = h(doc, 'span', { class: 'fp-count' });
     counts.push({ group, element: countElement });
     const details = h(doc, 'details', { class: 'fp-group', 'data-model': group.model },
-      h(doc, 'summary', {}, h(doc, 'span', { class: 'chev' }, icon(doc, 'chevron', 14)), h(doc, 'span', { class: 'model' }, icon(doc, 'model', 16)), group.label, countElement));
+      h(doc, 'summary', {}, h(doc, 'span', { class: 'chev' }, icon(doc, 'chevron', 16)), h(doc, 'span', { class: 'model' }, icon(doc, 'model', 16)), group.label, countElement));
     if (choice.catalog.length === 1 || group.fields.some((field) => picked.includes(field.id))) details.setAttribute('open', '');
     for (const field of group.fields) {
       const box = h(doc, 'input', { type: 'checkbox', value: field.id }) as HTMLInputElement;
