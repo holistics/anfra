@@ -43,7 +43,7 @@ func newTemplateInitCmd() *cobra.Command {
 			"  README.md                          how to write, check and release a template\n" +
 			"  .github/workflows/templates.yml    checks templates on pull requests and versions on pushes, and releases\n" +
 			"                                     a template from a button in GitHub Actions\n\n" +
-			"It runs git init when dir isn't in a git repo. It keeps every file that is there already, so running it\n" +
+			"It runs git init, on a main branch, when dir isn't in a git repo. It keeps every file that is there already, so running it\n" +
 			"again adds only what is missing. Then add a template with `anfra template new <folder>`.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -76,7 +76,7 @@ func initTemplatesRepo(dir string) (templateInitResult, error) {
 		return res, clierr.Precondition("Can't make the folder %s: %v.", dir, err)
 	}
 	if _, err := git(abs, "rev-parse", "--git-dir"); err != nil {
-		if _, err := git(abs, "init", "-q"); err != nil {
+		if _, err := git(abs, "init", "-q", "-b", "main"); err != nil {
 			return res, err
 		}
 		res.Files = append(res.Files, initFile{Path: ".git", Changed: true})

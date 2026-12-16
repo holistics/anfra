@@ -15,6 +15,10 @@ import (
 const templatesWorkflow = ".github/workflows/templates.yml"
 
 func TestTemplateInitSetsUpATemplatesRepoOnce(t *testing.T) {
+	// A git whose default branch is master still gets main.
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "init.defaultBranch")
+	t.Setenv("GIT_CONFIG_VALUE_0", "master")
 	dir := filepath.Join(t.TempDir(), "my-templates")
 	stdout, stderr, code := anfra(t, "template", "init", dir, "--json")
 	if code != 0 {
@@ -32,6 +36,9 @@ func TestTemplateInitSetsUpATemplatesRepoOnce(t *testing.T) {
 	readFile(t, dir, templatesWorkflow)
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		t.Errorf("init made no git repo: %v", err)
+	}
+	if got := gitOut(t, dir, "symbolic-ref", "HEAD"); got != "refs/heads/main" {
+		t.Errorf("init's branch is %s, want refs/heads/main", got)
 	}
 	var first templateInitResult
 	if err := jsonkit.Unmarshal([]byte(stdout), &first); err != nil {
