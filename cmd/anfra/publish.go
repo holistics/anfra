@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/holistics/anfra/internal/app"
+	"github.com/holistics/anfra/internal/cancelreader"
 	"github.com/holistics/anfra/internal/cliauth"
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cliui"
@@ -216,7 +217,7 @@ func readLines(ctx context.Context, in io.Reader) chan string {
 	lines := make(chan string)
 	go func() {
 		defer close(lines)
-		cr, err := newLineReader(in)
+		cr, err := cancelreader.NewReader(in)
 		if err != nil {
 			return
 		}
