@@ -18,7 +18,8 @@ References, read when a step needs them:
   **Read it before writing any code; do not invent APIs.**
 - [references/plugins/](references/plugins/): one file per built-in plugin beyond `core`
   ([export](references/plugins/export.md), [render](references/plugins/render.md),
-  [lineage](references/plugins/lineage.md)). Read one only when the agreed design uses that plugin,
+  [lineage](references/plugins/lineage.md), [anomalies](references/plugins/anomalies.md)). Read one
+  only when the agreed design uses that plugin,
   and check `Anfra.plugins.has(name)` before using it.
 - [references/downloads.md](references/downloads.md): the download button for exports and pictures.
   Read it only when the agreed design lists a download.
@@ -98,6 +99,30 @@ field catalog, a definitions panel beside a chart. An app that only shows number
 When it is in, add to the declaration list which fields the app traces, when (on load, or when the
 reader picks a field or clicks a chart), and how the diagram is drawn (see
 [references/plugins/lineage.md](references/plugins/lineage.md)).
+
+### 2.2 Anomaly detection
+
+A **Detect anomalies** button checks a chart over time for unusual values, marks them on the chart,
+and lists them in a panel that explains each one. Propose it, in the declaration list, for a chart
+that both:
+
+- It draws one series over time: one date dimension and one or more number measures, with no
+  second dimension splitting it.
+- It sits on a KPI or monitoring page, where the reader asks whether a recent period is unusual.
+
+Write the proposal as a line the user can accept or strike, such as
+`weekly revenue: Detect anomalies (proposed)`. Don't propose it for a chart by category, a chart
+split by a second dimension, an explorer or a catalog, because the plugin can't check those or the
+reader isn't asking that question. Add it to any chart over time when the user asks.
+
+The plugin is on unless the repo turned it off. Before proposing it, check
+`apps.plugins.anomalies.enabled` in `.anfra/config.yml` and in `.anfra/config.local.yml`, which
+overrides it. If either sets it to `false`, tell the user and ask whether to turn it on, instead of
+adding a button the reader would never see.
+
+When it is in, follow [references/plugins/anomalies.md](references/plugins/anomalies.md) for the
+controls, and [references/annotations.md](references/annotations.md) for drawing the marks on the
+chart.
 
 ## Look and feel
 
