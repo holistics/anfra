@@ -1,4 +1,4 @@
-package main
+package port
 
 import (
 	"net"
@@ -7,17 +7,17 @@ import (
 
 // A taken address is told apart from other failures on every OS: serve moves
 // aside only for it.
-func TestIsAddrInUse(t *testing.T) {
+func TestInUse(t *testing.T) {
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer taken.Close()
 	_, err = net.Listen("tcp", taken.Addr().String())
-	if !isAddrInUse(err) {
-		t.Errorf("isAddrInUse(%v) = false, want true", err)
+	if !InUse(err) {
+		t.Errorf("InUse(%v) = false, want true", err)
 	}
-	if _, err := net.Listen("tcp", "127.0.0.1:99999"); isAddrInUse(err) {
-		t.Errorf("isAddrInUse(%v) = true, want false", err)
+	if _, err := net.Listen("tcp", "127.0.0.1:99999"); InUse(err) {
+		t.Errorf("InUse(%v) = true, want false", err)
 	}
 }

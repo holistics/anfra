@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package port
 
 import (
 	"errors"
@@ -8,6 +8,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// isAddrInUse reports whether listening failed because the address is taken:
+// InUse reports whether listening failed because the address is taken:
 // Windows' own error, which syscall.EADDRINUSE doesn't match.
-func isAddrInUse(err error) bool { return errors.Is(err, windows.WSAEADDRINUSE) }
+func InUse(err error) bool { return errors.Is(err, windows.WSAEADDRINUSE) }

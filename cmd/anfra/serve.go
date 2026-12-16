@@ -26,6 +26,7 @@ import (
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/meta"
+	"github.com/holistics/anfra/internal/port"
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
@@ -340,7 +341,7 @@ func listen(r repo.Local, addr string) (net.Listener, error) {
 	if err == nil {
 		return ln, nil
 	}
-	if !isAddrInUse(err) {
+	if !port.InUse(err) {
 		return nil, clierr.Precondition("Can't listen on %s: %v.", addr, err)
 	}
 	if explicit {
