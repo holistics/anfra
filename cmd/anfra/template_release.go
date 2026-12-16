@@ -48,7 +48,8 @@ func newTemplateReleaseCmd() *cobra.Command {
 		Example: "  anfra template release ecommerce-overview --bump minor\n" +
 			"  anfra template release ecommerce-overview 2.0.0 --yes",
 		Long: "Release the template in <folder> as <version>, or as its latest release with --bump's part of the\n" +
-			"version raised (from 0.0.0 for a first release). Without either, release asks which part to raise.\n\n" +
+			"version raised. A first release raises 0.0.0, the version `anfra template new` writes, so\n" +
+			"--bump patch releases 0.0.1 and --bump minor 0.1.0. Without either, release asks which part to raise.\n\n" +
 			"release runs from the templates repo's default branch, with no uncommitted change, and level with its\n" +
 			"origin remote. It prints what it will do and asks to go ahead (--yes skips the question), then:\n\n" +
 			"  1. checks the template, as `anfra template check` does\n" +

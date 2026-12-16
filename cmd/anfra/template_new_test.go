@@ -42,7 +42,7 @@ func TestTemplateNewStartsATemplateCheckAsksAnAppOf(t *testing.T) {
 	if err := jsonkit.Unmarshal([]byte(readFile(t, repo, "retail/shop-floor/manifest.json")), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Title != "Shop Floor" || m.Version != "0.1.0" || len(m.Apps) != 0 {
+	if m.Title != "Shop Floor" || m.Version != "0.0.0" || len(m.Apps) != 0 {
 		t.Errorf("manifest %+v", m)
 	}
 	img, err := png.Decode(bytes.NewReader([]byte(readFile(t, repo, "retail/shop-floor/preview.png"))))
@@ -172,5 +172,27 @@ func TestTemplateNewExampleRunsAsItIs(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "Kitchen") || !strings.Contains(stdout, "24") {
 		t.Errorf("the query answered %s", stdout)
+	}
+}
+
+func TestTemplateNewRefusesAFolderThatCantBeReleased(t *testing.T) {
+	repo := t.TempDir()
+	write(t, filepath.Join(repo, "featured.json"), "[]\n")
+	t.Chdir(repo)
+	_, stderr, code := anfra(t, "template", "new", "café overview")
+	if code == 0 {
+		t.Fatal("new made a template no tag could release")
+	}
+	if !strings.Contains(stderr, "letters, digits") {
+		t.Errorf("new doesn't say which names release: %s", stderr)
+	}
+	if _, err := os.Stat("café overview"); !os.IsNotExist(err) {
+		t.Errorf("new wrote the folder (%v)", err)
+	}
+}
+
+func TestTemplateTitleKeepsNonASCIILetters(t *testing.T) {
+	if got := templateTitle("über_ürün-özeti"); got != "Über Ürün Özeti" {
+		t.Errorf("the title is %q", got)
 	}
 }
