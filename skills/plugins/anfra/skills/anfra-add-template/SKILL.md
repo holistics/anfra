@@ -46,7 +46,8 @@ template anywhere else.
 When the user is writing the template, `<template>` is its folder on disk instead: a path that
 starts with `.`, `/` or `~`, such as `../anfra-templates/ecommerce-overview`. anfra reads the
 folder as it is, so the user sees their latest edits without releasing anything. The install
-records the folder, and `map` reads it again from there. To write, check or release the template
+records the folder, and `map` reads it again from there. This is a development install: only this
+machine has the folder, so teammates who pull the repo can't `map` it. Install a release for them. To write, check or release the template
 itself, use [](../anfra-author-template/).
 
 Its result:
