@@ -1,3 +1,8 @@
+## [0.27.0-rc.1](https://github.com/holistics/anfra/compare/v0.26.0-rc.1...v0.27.0-rc.1) (2026-12-16)
+
+### Features
+
+* **appserve:** make sidebar apps links, so Ctrl/Cmd-click opens a new tab ([1ca4c6c](https://github.com/holistics/anfra/commit/1ca4c6cfac5370107342111839ff8c915d1a4c8b))
 ## [0.26.0](https://github.com/holistics/anfra/compare/v0.25.1...v0.26.0) (2026-12-15)
 
 ### ⚠ BREAKING CHANGES

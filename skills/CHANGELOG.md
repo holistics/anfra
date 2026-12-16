@@ -1,3 +1,4 @@
+## [0.27.0-rc.1](https://github.com/holistics/anfra/compare/v0.26.0-rc.1...v0.27.0-rc.1) (2026-12-16)
 ## [0.26.0](https://github.com/holistics/anfra/compare/v0.25.1...v0.26.0) (2026-12-15)
 
 ### Features
