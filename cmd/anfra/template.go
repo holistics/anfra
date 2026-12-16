@@ -213,6 +213,9 @@ func isTemplatePath(arg string) bool {
 // absolute path.
 func readLocalTemplate(ctx context.Context, arg string) (templates.Template, error) {
 	if rest, ok := strings.CutPrefix(arg, "~"); ok {
+		if rest != "" && rest[0] != '/' && rest[0] != filepath.Separator {
+			return templates.Template{}, clierr.Precondition("%s names another user's home folder, and add reads only ~ as yours. Write the folder's full path instead.", arg)
+		}
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return templates.Template{}, err
@@ -423,10 +426,11 @@ func newTemplateAddCmd() *cobra.Command {
 			"The repo is public on GitHub, with the index.json `anfra template index` writes committed at its root:\n" +
 			"add reads its releases, their checksums and the fields its apps use from there, at the repo's default\n" +
 			"branch, or at the <commit>. Each index is cached in anfra's folder for a day.\n\n" +
-			"A template you are writing is added from its folder on disk: a path that starts with ., / or ~. add\n" +
-			"reads the folder as it is, and works out the fields its apps use as `anfra template index` does for a\n" +
-			"release, running its apps against its own data. Its apps go into apps/<folder>/, and the install\n" +
-			"records the folder's absolute path as its template, with no version or commit.\n\n" +
+			"A template you are writing is added from its folder on disk: a path that starts with ., / or ~ (your\n" +
+			"home folder, never another user's ~user). add reads the folder as it is, and works out the fields its\n" +
+			"apps use as `anfra template index` does for a release, running its apps against its own data. Its apps\n" +
+			"go into apps/<folder>/. This is a development install: it records the folder's absolute path as its\n" +
+			"template, with no version or commit, and only this machine has that path.\n\n" +
 			"Parts: the apps, the modeling (models/ and datasets/) and the data (a DuckDB file under example-data/).\n" +
 			"--modeling --data installs the template's modeling and data at their paths in the template, and adds\n" +
 			"its data source to .anfra/data_sources.yml and its example, so the apps run on the template's data as\n" +
@@ -478,6 +482,9 @@ func newTemplateAddCmd() *cobra.Command {
 			}
 			if err != nil {
 				return err
+			}
+			if local && !f.plan {
+				printWarning(cmd.ErrOrStderr(), "template_local_install", fmt.Sprintf("This is a development install. .anfra/templates.yml records it by the folder's absolute path, %s, which only this machine has, so teammates who pull the repo can't `anfra template map` it. Install a release for them.", t.ID))
 			}
 			_, input := stdinQuestions(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
 			repoNow, err := templateRepoOf(dir, templates.Changeset{})

@@ -80,3 +80,20 @@ func TestTheInstallRecordWithAnOlderServer(t *testing.T) {
 		t.Errorf("record after a pull:\n%s\nwant it kept:\n%s", got, record)
 	}
 }
+
+// An install from a folder on disk is published with the repo, warning that
+// it names a path only this machine has.
+func TestPublishWarnsOfAnInstallFromAFolderOnDisk(t *testing.T) {
+	_, url := newServer(t)
+	r := templates.Record{Installs: map[string]templates.Install{
+		"apps/mine": {Template: "/home/ann/templates/mine", Parts: templates.Parts{Apps: []string{"x.html"}}, Files: map[string]string{"apps/mine/x.html": templates.Hash([]byte("mine"))}},
+	}}
+	dir := newRepo(t, map[string]string{"apps/mine/x.html": "<html>\n", repoformat.TemplatesFile: string(r.Format())})
+	_, said, err := run(t, dir, Options{SetOrg: url}, never(t))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, said)
+	}
+	if !strings.Contains(said, "template_local_install: ") || !strings.Contains(said, "apps/mine") || !strings.Contains(said, "/home/ann/templates/mine") {
+		t.Errorf("said:\n%s", said)
+	}
+}
