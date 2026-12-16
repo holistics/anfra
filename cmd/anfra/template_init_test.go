@@ -167,3 +167,25 @@ func TestTemplatesWorkflowHoldsVersionsToTheirTags(t *testing.T) {
 		t.Errorf("the check says:\n%s", out)
 	}
 }
+
+func TestTemplatesWorkflowAndReleaseCountTheSameTags(t *testing.T) {
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	write(t, filepath.Join(repo, "shop", "manifest.json"), `{"title": "T", "version": "1.2.0"}`)
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "templates")
+	for _, tag := range []string{"shop@1.1.0", "shop@1.2.0", "shop@1.3.0-rc.1", "shop@2.0", "shop@1.2.0+build"} {
+		gitIn(t, repo, "tag", tag)
+	}
+	gitIn(t, repo, "switch", "-q", "-c", "side")
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "side")
+	gitIn(t, repo, "tag", "shop@1.9.0")
+	gitIn(t, repo, "switch", "-q", "main")
+
+	if out, ok := versionCheck(t, repo); !ok {
+		t.Errorf("the workflow counts a tag that isn't a release:\n%s", out)
+	}
+	if latest, err := latestRelease(repo, "shop@"); err != nil || latest != "1.2.0" {
+		t.Errorf("release's latest is %q (%v), want 1.2.0", latest, err)
+	}
+}
