@@ -59,6 +59,8 @@ type serveOptions struct {
 	// siteURL is ANFRA_SITE_URL: where callers reach the server, when not at
 	// the URL their requests name (behind a proxy). "" when unset.
 	siteURL string
+	// poolEviction is when idle warehouse connections are closed (poolEviction).
+	poolEviction canalquery.PoolEviction
 }
 
 func newServeCmd() *cobra.Command {
@@ -130,6 +132,9 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		return err
 	}
 	opts.siteURL = site
+	if opts.poolEviction, err = poolEviction(); err != nil {
+		return err
+	}
 	return withRepo(ctx, true, func(ctx context.Context, h hostContext) error {
 		if f, ok := findServer(ctx, h.repo); ok {
 			return clierr.Precondition("anfra serve is already running for this repo, at %s.", f.URL)
@@ -151,14 +156,15 @@ func runServe(ctx context.Context, opts serveOptions) error {
 
 		// Warm sidecars live for the server's lifetime, so enable canal-query
 		// connection pooling: DB connections are reused across requests.
-		cfg := h.cfg
-		cfg.EnablePooling = true
-		node := anfranode.New(cfg)
+		canalQueryCfg := h.canalQueryCfg
+		canalQueryCfg.EnablePooling = true
+		canalQueryCfg.PoolEviction = opts.poolEviction
+		node := anfranode.New(h.cfg, h.nodeCfg)
 		if err := startSidecar(ctx, anfranode.Name, node.Start); err != nil {
 			return err
 		}
 		defer node.Close(ctx)
-		canal := canalquery.New(cfg)
+		canal := canalquery.New(h.cfg, canalQueryCfg)
 		if err := startSidecar(ctx, canalquery.Name, canal.Start); err != nil {
 			return err
 		}
@@ -229,7 +235,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		if err := writeRuntime(h.repo, runtimeFile{
 			PID: os.Getpid(), URL: info.URL, RepoID: h.repo.ID, RepoDir: h.repo.Dir, InstanceID: info.InstanceID,
 			Version: info.Version, StartedAt: time.Now().UTC(),
-			Config: runtimeConfig{NodeURL: cfg.NodeURL, CanalQueryURL: cfg.CanalQueryURL, NoAppLogs: envflag.On(envflag.NoAppLogs),
+			Config: runtimeConfig{NodeURL: h.nodeCfg.URL, CanalQueryURL: h.canalQueryCfg.URL, NoAppLogs: envflag.On(envflag.NoAppLogs),
 				RestrictTo: opts.restrictTo},
 		}); err != nil {
 			return fmt.Errorf("record the server in %s: %w", runtimePath(h.repo), err)
@@ -335,6 +341,39 @@ func siteURL() (string, error) {
 		return "", refused("ANFRA_SITE_URL", "invalid", fmt.Sprintf("ANFRA_SITE_URL %q is not a URL such as https://anfra.example.com.", raw))
 	}
 	return strings.TrimSuffix(u.String(), "/"), nil
+}
+
+// The settings of poolEviction.
+const (
+	poolIdleTimeoutEnv      = "ANFRA_CONNECTION_POOL_IDLE_TIMEOUT"
+	poolEvictionIntervalEnv = "ANFRA_CONNECTION_POOL_EVICTION_INTERVAL"
+)
+
+// poolEviction is when the server's idle warehouse connections are closed, for
+// data sources that don't set it, as the environment says. A duration that is unset stays zero, its default.
+func poolEviction() (canalquery.PoolEviction, error) {
+	idle, err := poolDuration(poolIdleTimeoutEnv)
+	if err != nil {
+		return canalquery.PoolEviction{}, err
+	}
+	interval, err := poolDuration(poolEvictionIntervalEnv)
+	if err != nil {
+		return canalquery.PoolEviction{}, err
+	}
+	return canalquery.PoolEviction{IdleTimeout: idle, Interval: interval}, nil
+}
+
+// poolDuration is the variable env as a duration, 0 when unset.
+func poolDuration(env string) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(env))
+	if raw == "" {
+		return 0, nil
+	}
+	d, err := canalquery.ParsePoolDuration(raw)
+	if err != nil {
+		return 0, refused(env, "invalid", fmt.Sprintf("%s %v.", env, err))
+	}
+	return d, nil
 }
 
 // exportLinkLife is how long an export's link works: long enough to download

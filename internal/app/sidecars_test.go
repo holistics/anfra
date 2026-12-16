@@ -442,13 +442,13 @@ func startSidecars(ctx context.Context, t *testing.T, r repo.Repo) command.Clien
 	if !ok {
 		t.Fatalf("startSidecars spawns sidecars for a local repo, not %s", r)
 	}
-	cfg := sidecar.Config{RepoID: local.ID, CompileCachePath: filepath.Join(local.CacheDir(), "compile-cache")}
-	node := anfranode.New(cfg)
+	cfg := sidecar.Config{RepoID: local.ID}
+	node := anfranode.New(cfg, anfranode.Config{CompileCachePath: filepath.Join(local.CacheDir(), "compile-cache")})
 	if err := node.Start(ctx); err != nil {
 		t.Fatalf("start anfra-node: %v", err)
 	}
 	t.Cleanup(func() { node.Close(context.WithoutCancel(ctx)) })
-	canal := canalquery.New(cfg)
+	canal := canalquery.New(cfg, canalquery.Config{})
 	if err := canal.Start(ctx); err != nil {
 		t.Fatalf("start canal-query: %v", err)
 	}

@@ -130,7 +130,20 @@ http.ListenAndServe(addr, httpkit.Wrap(mux, httpkit.Config{Codes: codes}))
 
 To decide per command who may call it, or to serve only some commands, register into your own registry with `apikit.Mount`. It gives each op your `Admit`, `Authorize` and `Bind` (which builds the `Invocation`), around anfra's own validation and handler, and may amend its doc or timeout, add the codes its own steps return (`apikit.WithErrors`), and narrow what a caller gets (`Mounting.Answer`: `AnswerWith`, or `AnswerRunWith` for a run's events and page), but never change its name or schemas, or take away its codes. `Authorize` sees the input as the op decoded and prepared it, the input it runs on: mount by the op's ref (`engine.QueryOp`, …) to have it typed, or by `apikit.Untyped(name)` when your decision does not read it. Keep a map from `engine.Commands()` to your decision for each, and test that it covers them all.
 
-## 5. Trace the sidecar calls
+## 5. Choose how long idle connections stay open
+
+canal-query keeps warehouse connections open between queries, a pool for each tenant and data source. By default, it closes a connection after an hour unused, and checks for such connections every 15 minutes. If many tenants' idle connections add up, shorten both:
+
+```go
+clients, closer, err := engine.Connect(ctx, nodeURL, canalQueryURL,
+	engine.WithPoolEviction(engine.PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 2 * time.Minute}))
+```
+
+To choose for one data source, set `pool_idle_timeout_s` and `pool_eviction_interval_s` in the `Settings` of the `DataSource` you return ([configs.md](configs.md#a-data-sources-connection-pool)). One it leaves out is the one given to `Connect`. If your users can edit these settings, limit their range, because the connections are held in a canal-query they share.
+
+A pool keeps the durations it was created with, so restart canal-query after changing them.
+
+## 6. Trace the sidecar calls
 
 Wrap each sidecar's transport, so the engine's calls appear as spans under yours and carry your trace into the sidecars:
 

@@ -130,8 +130,7 @@ func startCanal(ctx context.Context, t *testing.T) *canalquery.Client {
 	if err := lake.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	cfg.CanalLakeSocket = lake.SocketPath()
-	cq := canalquery.New(cfg)
+	cq := canalquery.New(cfg, canalquery.Config{CanalLakeSocket: lake.SocketPath()})
 	if err := cq.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
