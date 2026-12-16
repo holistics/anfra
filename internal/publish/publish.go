@@ -27,6 +27,7 @@ import (
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/repoformat"
+	"github.com/holistics/anfra/shared/templates"
 )
 
 // Options are a publish's choices: the command's flags.
@@ -210,6 +211,9 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	}
 	for _, w := range settings.overriddenChanges(dir, tg.tree, org) {
 		t.Warn("settings_overridden", "%s", w)
+	}
+	if _, sent := tg.tree.Files()[repoformat.TemplatesFile]; sent {
+		warnLocalInstalls(t, dir)
 	}
 
 	p.Step("Validating…")
@@ -472,4 +476,19 @@ func connect(ctx context.Context, dir string, d destination, env Env, p *cliui.P
 		},
 	})
 	return org, client, nil
+}
+
+// warnLocalInstalls warns of each install in dir's install record made from
+// a folder on disk: the record names the folder's path, which teammates
+// don't have, so they can't map the install again.
+func warnLocalInstalls(t *told, dir string) {
+	rec, err := templates.Read(dir)
+	if err != nil {
+		return // validation says why
+	}
+	for _, folder := range slices.Sorted(maps.Keys(rec.Installs)) {
+		if in := rec.Installs[folder]; in.Local() {
+			t.Warn("template_local_install", "%s was installed from the folder %s on this machine, and %s publishes that path. Teammates can't `anfra template map` it, so install a release of the template for them.", folder, in.Template, repoformat.TemplatesFile)
+		}
+	}
 }

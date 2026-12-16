@@ -130,7 +130,7 @@ func TestTemplateReleasePublishesInOrder(t *testing.T) {
 		t.Fatalf("release failed: %s", stderr)
 	}
 	const tag = overview + "@1.1.0"
-	asset := tag + ".tar.gz"
+	asset := overview + "_v1.1.0.tar.gz"
 	if strings.Join(api.calls, ", ") != "release "+tag+", upload "+asset {
 		t.Errorf("the GitHub API got %v", api.calls)
 	}
@@ -251,4 +251,66 @@ func TestTemplateReleaseRefuses(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	refuses("no token", "GITHUB_TOKEN", "shop", "--bump", "patch", "--yes")
+}
+
+func TestManifestWithVersionSetsOnlyTheTopLevelKey(t *testing.T) {
+	manifest := `{
+  "title": "Shop",
+  "fields": { "revenue": { "description": "Revenue", "version": "keep" } },
+  "version" : "0.0.0",
+  "apps": []
+}
+`
+	got, err := manifestWithVersion([]byte(manifest), "0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(manifest, `"version" : "0.0.0"`, `"version" : "0.0.1"`, 1); string(got) != want {
+		t.Errorf("the manifest is\n%s", got)
+	}
+	if _, err := manifestWithVersion([]byte(`{"fields": {"x": {"version": "1"}}}`), "0.0.1"); err == nil {
+		t.Error("a manifest with no top-level version got one")
+	}
+}
+
+func TestTemplateReleaseAfterAFailedPushSaysHowToUndoIt(t *testing.T) {
+	_, origin := releaseRepo(t)
+	serveGitHubAPI(t, origin, false)
+	write(t, filepath.Join(origin, "hooks", "pre-receive"), "#!/bin/sh\necho 'pushes are off' >&2\nexit 1\n")
+	if err := os.Chmod(filepath.Join(origin, "hooks", "pre-receive"), 0o755); err != nil { //nolint:gosec // G302: a hook runs
+		t.Fatal(err)
+	}
+	const tag = overview + "@0.2.0"
+	_, stderr, code := anfra(t, "template", "release", overview, "0.2.0", "--yes", "--id", releaseID)
+	if code == 0 {
+		t.Fatal("release passed with origin refusing the push")
+	}
+	for _, want := range []string{"Done", "Left", "git tag -d " + tag, "git reset --hard origin/main"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("release's failure doesn't say %s:\n%s", want, stderr)
+		}
+	}
+
+	_, stderr, code = anfra(t, "template", "release", overview, "--bump", "patch", "--yes", "--id", releaseID)
+	if code == 0 {
+		t.Fatal("a rerun released over the local tag")
+	}
+	if strings.Contains(stderr, "released already") || !strings.Contains(stderr, "git tag -d "+tag) || !strings.Contains(stderr, "isn't on origin") {
+		t.Errorf("a rerun says:\n%s", stderr)
+	}
+}
+
+func TestTemplateReleaseFirstPatchIsZeroZeroOne(t *testing.T) {
+	repo := publishedRepo(t)
+	fillTemplateData(t, repo)
+	manifest := filepath.Join(repo, overview, "manifest.json")
+	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/manifest.json"), `"version": "1.0.0"`, `"version": "0.0.0"`, 1))
+	origin := withOrigin(t, repo)
+	serveGitHubAPI(t, origin, false)
+	if _, stderr, code := anfra(t, "template", "release", overview, "--bump", "patch", "--yes", "--id", releaseID); code != 0 {
+		t.Fatalf("release failed: %s", stderr)
+	}
+	if got := gitOut(t, origin, "tag", "--list"); got != overview+"@0.0.1" {
+		t.Errorf("origin's tags are %s", got)
+	}
 }

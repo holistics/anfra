@@ -121,3 +121,42 @@ func TestTemplateAddInstallsTheStackOfAFolderOnDisk(t *testing.T) {
 		t.Errorf("install %+v", in)
 	}
 }
+
+func TestTemplateAddRefusesAFolderWithOnlyTheExampleDataSource(t *testing.T) {
+	tpl, dir := localTemplate(t, "")
+	if _, err := initRepo(t.Context(), dir, initOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	sources := filepath.Join(tpl, ".anfra", "data_sources.yml")
+	if err := os.Rename(sources, sources+".example"); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := anfra(t, "template", "add", tpl, "--modeling", "--data")
+	if code == 0 || !strings.Contains(stderr, "rename it to data_sources.yml") {
+		t.Fatalf("add of data with only the example data source exited %d: %s", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "example-data", "ecommerce.duckdb")); err == nil {
+		t.Error("add installed the data")
+	}
+}
+
+func TestTemplateAddExpandsOnlyYourHomeFolder(t *testing.T) {
+	tpl, dir := localTemplate(t, "")
+	if _, err := initRepo(t.Context(), dir, initOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", filepath.Dir(tpl))
+	if _, stderr, code := anfra(t, "template", "add", "~nobody/"+overview, "--modeling", "--data"); code == 0 || !strings.Contains(stderr, "~nobody") {
+		t.Errorf("add of ~nobody/%s exited %d: %s", overview, code, stderr)
+	}
+	_, stderr, code := anfra(t, "template", "add", "~/"+overview, "--modeling", "--data")
+	if code != 0 {
+		t.Fatalf("add of ~/%s failed: %s", overview, stderr)
+	}
+	if in := readRecord(t, dir).Installs["apps/"+overview]; in.Template != tpl {
+		t.Errorf("install %+v, want the template %s", in, tpl)
+	}
+	if !strings.Contains(stderr, "development install") || !strings.Contains(stderr, tpl) {
+		t.Errorf("add doesn't warn that only this machine has %s: %s", tpl, stderr)
+	}
+}

@@ -20,7 +20,7 @@ This repo must be public on GitHub, because `anfra template add` downloads its `
   .anfra/data_sources.yml    the data source of that data (with the modeling)
 ```
 
-`.anfra/data_sources.yml` is committed. It must never hold credentials: `anfra template check` accepts only a DuckDB file under `example-data/`, opened read-only with external access off.
+`.anfra/data_sources.yml` is committed, with `git add -f` if a `.gitignore` ignores it, since a release ships only what git tracks. It must never hold credentials: `anfra template check` accepts only a DuckDB file under `example-data/`, opened read-only with external access off.
 
 Start a template with `anfra template new <folder>`, or `anfra template new <folder> --example` for one with the e-commerce sample's modeling, data and dashboard.
 

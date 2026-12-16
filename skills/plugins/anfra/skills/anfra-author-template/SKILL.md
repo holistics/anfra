@@ -18,8 +18,9 @@ them, naming the file and line of each problem.
    they disagree with `check`, `check` is right.
 2. **Never change `version` in `manifest.json`.** `anfra template release` sets it. The repo's
    workflow fails a push whose version isn't the latest release's.
-3. **Never put credentials in `.anfra/data_sources.yml`.** A template commits it. Its data source
-   is a DuckDB file under `example-data/`, read-only, with external access off.
+3. **Never put credentials in `.anfra/data_sources.yml`.** A template commits it, even where
+   `.gitignore` ignores it (`git add -f`). Its data source is a DuckDB file under `example-data/`,
+   read-only, with external access off.
 4. **Release only when the user asks.** `release` pushes to GitHub and publishes a release that
    anyone can install.
 
@@ -45,7 +46,8 @@ anfra template new ecommerce-overview --example
 Run it in the templates repo. `--example` fills the template with the e-commerce sample's
 modeling, data and dashboard, already written to the rules: a working reference to start from or
 read. Without it, `new` writes an empty template: a `manifest.json`, a placeholder `preview.png`
-and an empty `apps/`.
+and an empty `apps/`. The manifest's `version` is `0.0.0` until the first release. Name the
+folder with letters, digits, and `. - _ /` only: `new` refuses a name a release couldn't use.
 
 ## 3. Write the apps
 
@@ -85,18 +87,22 @@ poorly needs a better `description` or more `synonyms` in the manifest.
 
 ## 6. Release it
 
-Once the user asks, commit the template, push it to the default branch, and run:
+Once the user asks, commit the template and push it to the default branch. Tell the user the
+version it will release, and once they confirm, run:
 
 ```sh
-anfra template release ecommerce-overview --bump minor
+anfra template release ecommerce-overview --bump minor --yes
 ```
 
-`--bump` takes `patch`, `minor` or `major`, or give a version instead (`release
-ecommerce-overview 1.0.0`). `release` checks the template, sets its version, tags it, uploads it
-to a GitHub Release and updates `index.json`. It needs a GitHub token, from `GITHUB_TOKEN` or
+Without `--yes`, `release` asks at the terminal before it releases, and refuses when there is none
+to ask at. `--bump` takes `patch`, `minor` or `major`, or give a version instead (`release
+ecommerce-overview 1.0.0`). A first release raises `0.0.0`, so `--bump minor` releases `0.1.0` and
+`--bump patch` `0.0.1`. `release` checks the template, sets its version, tags it, uploads it to a
+GitHub Release and updates `index.json`. It needs a GitHub token, from `GITHUB_TOKEN` or
 `gh auth login`. If it refuses, its error says what to fix. If it stops partway, it lists the
-steps done and the steps left. Show them to the user and finish as its message says. Once the tag
-is pushed, running `release` again is refused, because the tag exists.
+steps done and the steps left, and what to do: before the push, how to undo the local commit and
+tag and release again; after it, how to finish by hand. Show them to the user and do as its
+message says. Once the tag is pushed, running `release` again is refused, because the tag exists.
 
 The user can also release from GitHub: the **templates** workflow in **Actions** has a **Run
 workflow** button that takes the folder and the part of the version to raise.
@@ -143,11 +149,13 @@ aql`explore { … filters { orders.status == 'delivered' } }`
 aql`explore { … filters { orders.status in ${pickedStatuses} } }`  // a runtime value
 ```
 
-**`aql.join` separators.** Join with `', '`, `' and '` or `' or '`, written as a string.
+**`aql.join` separators.** Join with `', '`, `' and '` or `' or '`, written as a string, or with
+a fragment that holds only an operator, such as `` aql` + ` ``.
 
 ```js
 aql.join(conditions, ' && ')     // before
 aql.join(conditions, ' and ')    // after
+aql.join(terms, aql` + `)        // a fragment separator
 ```
 
 **No `aql.raw`.** Raw text hides names from the mapper. Write a fragment.
@@ -171,7 +179,8 @@ row.sales
 ```
 
 The same goes for any other name the AQL defines, such as a `select` column or a `const`. `check`
-catches only output columns, so look over the rest yourself.
+catches only the output columns of the queries the app makes as it starts. Look over the rest
+yourself, and the queries it makes later, such as when the reader clicks.
 
 **Dates relative to the data's latest date.** The template's data ends on a fixed day, so a range
 that ends today empties out as time passes. Start at all time, or end the range at the latest date
@@ -204,7 +213,10 @@ latest.execute().then(() => {
 ```
 
 **All the code in inline scripts.** Don't load a file of the template with `<script src>`, and
-don't use the SDK in an inline handler attribute. A `<script src>` to a library on a CDN is fine.
+don't use the SDK in an inline handler attribute. A `<script src>` to a library works only from
+jsDelivr (`https://cdn.jsdelivr.net`) or cdnjs (`https://cdnjs.cloudflare.com`), and a stylesheet
+or font also from Google Fonts. A template can't allow other origins: its manifest's `network`
+must stay empty.
 
 ```html
 <!-- before -->
@@ -221,7 +233,8 @@ don't use the SDK in an inline handler attribute. A `<script src>` to a library 
 
 1. Add a template with `anfra template new <folder>`.
 2. Copy the app into its `apps/`, and the models and datasets the app's queries use into its
-   `models/` and `datasets/`, at the same paths.
+   `models/` and `datasets/`. A template keeps its modeling only there, so put each file under
+   `models/` or `datasets/` even if the data repo keeps it elsewhere.
 3. Give it data. If the repo's data source is DuckDB, copy its file into `example-data/`.
    Otherwise, export a small sample of the tables the models read into a DuckDB file under
    `example-data/`, such as with the `duckdb` CLI, keeping the schema and table names the models

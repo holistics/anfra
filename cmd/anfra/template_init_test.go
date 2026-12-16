@@ -15,6 +15,10 @@ import (
 const templatesWorkflow = ".github/workflows/templates.yml"
 
 func TestTemplateInitSetsUpATemplatesRepoOnce(t *testing.T) {
+	// A git whose default branch is master still gets main.
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "init.defaultBranch")
+	t.Setenv("GIT_CONFIG_VALUE_0", "master")
 	dir := filepath.Join(t.TempDir(), "my-templates")
 	stdout, stderr, code := anfra(t, "template", "init", dir, "--json")
 	if code != 0 {
@@ -32,6 +36,9 @@ func TestTemplateInitSetsUpATemplatesRepoOnce(t *testing.T) {
 	readFile(t, dir, templatesWorkflow)
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		t.Errorf("init made no git repo: %v", err)
+	}
+	if got := gitOut(t, dir, "symbolic-ref", "HEAD"); got != "refs/heads/main" {
+		t.Errorf("init's branch is %s, want refs/heads/main", got)
 	}
 	var first templateInitResult
 	if err := jsonkit.Unmarshal([]byte(stdout), &first); err != nil {
@@ -165,5 +172,27 @@ func TestTemplatesWorkflowHoldsVersionsToTheirTags(t *testing.T) {
 	}
 	if !strings.Contains(out, "shop/manifest.json has version 1.3.0, but the template's latest release is shop@1.2.0") {
 		t.Errorf("the check says:\n%s", out)
+	}
+}
+
+func TestTemplatesWorkflowAndReleaseCountTheSameTags(t *testing.T) {
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	write(t, filepath.Join(repo, "shop", "manifest.json"), `{"title": "T", "version": "1.2.0"}`)
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "templates")
+	for _, tag := range []string{"shop@1.1.0", "shop@1.2.0", "shop@1.3.0-rc.1", "shop@2.0", "shop@1.2.0+build"} {
+		gitIn(t, repo, "tag", tag)
+	}
+	gitIn(t, repo, "switch", "-q", "-c", "side")
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "side")
+	gitIn(t, repo, "tag", "shop@1.9.0")
+	gitIn(t, repo, "switch", "-q", "main")
+
+	if out, ok := versionCheck(t, repo); !ok {
+		t.Errorf("the workflow counts a tag that isn't a release:\n%s", out)
+	}
+	if latest, err := latestRelease(repo, "shop@"); err != nil || latest != "1.2.0" {
+		t.Errorf("release's latest is %q (%v), want 1.2.0", latest, err)
 	}
 }

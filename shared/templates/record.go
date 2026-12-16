@@ -53,6 +53,12 @@ type Install struct {
 	Files map[string]string `yaml:"files"`
 }
 
+// Local reports whether in was installed from a folder on disk, which only
+// the machine that installed it has.
+func (in Install) Local() bool {
+	return filepath.IsAbs(in.Template)
+}
+
 // Parts are the parts of a template an install took.
 type Parts struct {
 	// Apps are the app files installed, by name within the template's apps.

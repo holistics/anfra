@@ -85,13 +85,16 @@ func (f Field) accepts(got Field) bool {
 	return f.Kind == got.Kind && (f.Type == got.Type || f.Type == "date" && got.Type == "datetime")
 }
 
+// DataSourcesFile is where a template commits its data source, as an anfra
+// repo keeps its data sources.
+const DataSourcesFile = ".anfra/data_sources.yml"
+
 const (
-	appsDir     = "apps/"
-	dataDir     = "example-data/"
-	dataSources = ".anfra/data_sources.yml"
+	appsDir = "apps/"
+	dataDir = "example-data/"
 	// dataSourcesExample is where an anfra repo commits its data sources
 	// without their credentials, and a template never does.
-	dataSourcesExample = dataSources + ".example"
+	dataSourcesExample = DataSourcesFile + ".example"
 )
 
 // app is the name of the app at p, within the template's apps, or "" when p
@@ -110,7 +113,7 @@ func modeling(p string) bool {
 
 func data(p string) bool {
 	name, ok := strings.CutPrefix(p, dataDir)
-	return ok && !strings.Contains(name, "/") && path.Ext(name) == ".duckdb" || p == dataSources
+	return ok && !strings.Contains(name, "/") && path.Ext(name) == ".duckdb" || p == DataSourcesFile
 }
 
 // Shipped is every part t ships, detected from its files: its apps by name,

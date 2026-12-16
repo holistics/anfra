@@ -48,10 +48,11 @@ func newTemplateIndexCmd() *cobra.Command {
 			"Each template is released by a tag <folder>@<version>, such as ecommerce-overview@1.2.0, on the\n" +
 			"history of the checked-out commit: a tag on another branch is left out, as is a template no tag\n" +
 			"releases. A release's tarball is an asset of the GitHub Release of its tag, named after the tag with\n" +
-			"each _ of the folder written __ and each / written _-, as GitHub's asset names hold no slash:\n" +
-			"retail/ecommerce-overview@1.2.0.tar.gz is retail_-ecommerce-overview@1.2.0.tar.gz. The index lists its\n" +
-			"URL and its SHA-256. The tarball is rebuilt from the tag, the same bytes each time, as GitHub's\n" +
-			"archive of the tag would hold the template: --tarballs writes them into a folder, to upload.\n\n" +
+			"each _ written __, each / written _-, each @ written _v and each + written _p, since an asset's name\n" +
+			"keeps only letters, digits, and . - _: retail/ecommerce-overview@1.2.0 is the asset\n" +
+			"retail_-ecommerce-overview_v1.2.0.tar.gz. The index lists its URL and its SHA-256. The tarball is\n" +
+			"rebuilt from the tag, the same bytes each time, as GitHub's archive of the tag would hold the\n" +
+			"template: --tarballs writes them into a folder, to upload.\n\n" +
 			"Per template the index has the manifest's keys, its rank in featured.json, its latest release and\n" +
 			"when it was made, the files of each part with their sizes, whether its models are portable, the\n" +
 			"fields its apps use per dataset, and per field what its apps and its own modeling and data say of\n" +
@@ -151,8 +152,7 @@ func templateReleases(repo, dir, id string, tags []string, tarballs string) ([]t
 	prefix := releaseTagPrefix(dir, id)
 	var releases []templates.Release
 	for _, tag := range tags {
-		version, ok := strings.CutPrefix(tag, prefix)
-		if !ok || !semver.IsValid("v"+version) {
+		if _, ok := releasedVersion(tag, prefix); !ok {
 			continue
 		}
 		release, asset, tarball, err := buildRelease(repo, dir, id, tag)
@@ -206,17 +206,22 @@ func buildRelease(repo, dir, id, tag string) (templates.Release, string, []byte,
 	}, asset, tarball, nil
 }
 
-// assetName is what GitHub keeps of a release asset's name as it is:
-// letters, digits and . - _ + @.
-var assetName = regexp.MustCompile(`^[A-Za-z0-9._+@-]+$`)
+// assetName is what GitHub keeps of a release asset's name as it is: it
+// documents renaming "special characters", with no list, so only letters,
+// digits and . - _ count.
+var assetName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// assetEscapes write each character of a tag that an asset's name can't
+// hold, and _ itself, as _ and one character. No escape starts another, so
+// no two tags share a name.
+var assetEscapes = strings.NewReplacer("_", "__", "/", "_-", "@", "_v", "+", "_p")
 
 // releaseAsset is the name of the release asset of tag, a template's
-// <folder>@<version>: the tag with each _ written __ and each / written _-,
-// so no two tags share one, and .tar.gz.
+// <folder>@<version>: the tag escaped by assetEscapes, and .tar.gz.
 func releaseAsset(tag string) (string, error) {
-	name := strings.NewReplacer("_", "__", "/", "_-").Replace(tag) + ".tar.gz"
+	name := assetEscapes.Replace(tag) + ".tar.gz"
 	if !assetName.MatchString(name) {
-		return "", fmt.Errorf("the tag %s names a folder GitHub would rename as a release asset: name a template's folder with letters, digits, and . - _ only", tag)
+		return "", fmt.Errorf("the tag %s can't name a GitHub Release asset: name a template's folder with letters, digits, and . - _ / only", tag)
 	}
 	return name, nil
 }

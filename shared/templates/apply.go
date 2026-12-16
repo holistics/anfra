@@ -97,21 +97,21 @@ func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 		}
 	}
 	for p, content := range t.Files {
-		if parts.Modeling && modeling(p) || parts.Data && data(p) && p != dataSources {
+		if parts.Modeling && modeling(p) || parts.Data && data(p) && p != DataSourcesFile {
 			cs.Files[p] = content
 		}
 	}
-	if parts.Data && t.Files[dataSources] != nil {
-		sources, err := ParseDataSources(t.Files[dataSources])
+	if parts.Data && t.Files[DataSourcesFile] != nil {
+		sources, err := ParseDataSources(t.Files[DataSourcesFile])
 		if err != nil {
-			return Changeset{}, fmt.Errorf("the template's %s: %w", dataSources, err)
+			return Changeset{}, fmt.Errorf("the template's %s: %w", DataSourcesFile, err)
 		}
 		var problems []string
 		for _, ds := range sources {
 			problems = append(problems, dataSourceProblems(t, ds)...)
 		}
 		if len(problems) > 0 {
-			return Changeset{}, fmt.Errorf("the template's %s can't be added to your repo: %s", dataSources, strings.Join(problems, "; "))
+			return Changeset{}, fmt.Errorf("the template's %s can't be added to your repo: %s", DataSourcesFile, strings.Join(problems, "; "))
 		}
 		cs.DataSources = sources
 	}

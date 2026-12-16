@@ -42,7 +42,7 @@ func TestTemplateNewStartsATemplateCheckAsksAnAppOf(t *testing.T) {
 	if err := jsonkit.Unmarshal([]byte(readFile(t, repo, "retail/shop-floor/manifest.json")), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Title != "Shop Floor" || m.Version != "0.1.0" || len(m.Apps) != 0 {
+	if m.Title != "Shop Floor" || m.Version != "0.0.0" || len(m.Apps) != 0 {
 		t.Errorf("manifest %+v", m)
 	}
 	img, err := png.Decode(bytes.NewReader([]byte(readFile(t, repo, "retail/shop-floor/preview.png"))))
@@ -172,5 +172,49 @@ func TestTemplateNewExampleRunsAsItIs(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "Kitchen") || !strings.Contains(stdout, "24") {
 		t.Errorf("the query answered %s", stdout)
+	}
+}
+
+func TestTemplateNewRefusesAFolderThatCantBeReleased(t *testing.T) {
+	repo := t.TempDir()
+	write(t, filepath.Join(repo, "featured.json"), "[]\n")
+	t.Chdir(repo)
+	_, stderr, code := anfra(t, "template", "new", "café overview")
+	if code == 0 {
+		t.Fatal("new made a template no tag could release")
+	}
+	if !strings.Contains(stderr, "letters, digits") {
+		t.Errorf("new doesn't say which names release: %s", stderr)
+	}
+	if _, err := os.Stat("café overview"); !os.IsNotExist(err) {
+		t.Errorf("new wrote the folder (%v)", err)
+	}
+}
+
+func TestTemplateTitleKeepsNonASCIILetters(t *testing.T) {
+	if got := templateTitle("über_ürün-özeti"); got != "Über Ürün Özeti" {
+		t.Errorf("the title is %q", got)
+	}
+}
+
+// new --example's strict dashboard is a copy kept by hand beside the live
+// sample it is installed with, so a field the sample renames fails here.
+// It downloads the sample from GitHub, so it runs only with
+// ANFRA_TEST_LIVE_SAMPLE set.
+func TestTemplateNewExamplePassesCheckOnTheLiveSample(t *testing.T) {
+	if os.Getenv("ANFRA_TEST_LIVE_SAMPLE") == "" {
+		t.Skip("set ANFRA_TEST_LIVE_SAMPLE=1 to download the live sample from GitHub")
+	}
+	publishedRepo(t)
+	repo := t.TempDir()
+	if _, stderr, code := anfra(t, "template", "init", repo); code != 0 {
+		t.Fatalf("init failed: %s", stderr)
+	}
+	t.Chdir(repo)
+	if _, stderr, code := anfra(t, "template", "new", "shop", "--example"); code != 0 {
+		t.Fatalf("new --example failed: %s", stderr)
+	}
+	if problems := checkProblems(t, "shop"); len(problems) > 0 {
+		t.Fatalf("check fails on new --example with the live sample: %+v", problems)
 	}
 }

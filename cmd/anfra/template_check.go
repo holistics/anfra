@@ -42,7 +42,7 @@ func newTemplateCheckCmd() *cobra.Command {
 			"  - modeling ships without data, or data without modeling, or the data source isn't DuckDB, under\n" +
 			"    example-data/, and read-only with external access off\n" +
 			"  - the data source is committed as .anfra/data_sources.yml.example: a template commits\n" +
-			"    .anfra/data_sources.yml, which holds no credentials\n" +
+			"    .anfra/data_sources.yml, which holds no credentials, and git must not ignore it\n" +
 			"  - a model, dataset or data source has the same name as one in another template of the repo, with\n" +
 			"    other content\n" +
 			"  - an app loads a file of the template with <script src>, or uses the SDK in an inline handler\n" +
@@ -92,6 +92,7 @@ func checkTemplates(ctx context.Context, dirs []string) (templateCheckResult, er
 		if err != nil {
 			return res, templateFailed(err)
 		}
+		found = append(found, ignoredDataSource(filepath.Join(repo, filepath.FromSlash(dir)), t)...)
 		res.Templates = append(res.Templates, dir)
 		for _, f := range found {
 			f.File = filepath.ToSlash(filepath.Join(dir, f.File))
@@ -104,6 +105,21 @@ func checkTemplates(ctx context.Context, dirs []string) (templateCheckResult, er
 	}
 	res.Message = fmt.Sprintf("Checked %s: no problem found.", count(len(res.Templates), "template"))
 	return res, nil
+}
+
+// ignoredDataSource is check's finding on t, the template in dir, when it
+// ships data whose data source git ignores, as anfra init's .gitignore has
+// it: a release is a git tag, so it would ship the data without it. A file
+// git doesn't track yet but doesn't ignore is left to the author to commit,
+// since release refuses a checkout with changes.
+func ignoredDataSource(dir string, t templates.Template) []templates.Finding {
+	if _, ok := t.Files[templates.DataSourcesFile]; !ok || !t.Shipped().Data {
+		return nil
+	}
+	if _, err := git(dir, "check-ignore", "-q", templates.DataSourcesFile); err != nil {
+		return nil
+	}
+	return []templates.Finding{{File: templates.DataSourcesFile, Message: "git ignores the data source, so a release would ship the data without it. Commit it with `git add -f " + templates.DataSourcesFile + "`, or stop ignoring it in .gitignore"}}
 }
 
 // templatesRepoOf is the templates repo that holds the template folder arg,
