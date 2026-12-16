@@ -58,7 +58,7 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
   const listeners = new Set<() => void>();
   const state = panelState();
   const asked = {
-    highlight: [] as (string | null)[], explanation: [] as string[], queryData: [] as string[], breakDown: [] as string[], run: [] as [string, string[]][], showMeasure: [] as string[],
+    highlight: [] as (string | null)[], explanation: [] as string[], queryData: [] as string[], breakDown: [] as [string, string[]][], run: [] as [string, string[]][], showMeasure: [] as string[],
   };
   const host = document.createElement('div');
   document.body.append(host);
@@ -82,7 +82,15 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
       asked.queryData.push(at);
       return queryDataOf(at);
     },
-    breakDown: (at) => { asked.breakDown.push(at); },
+    fields: async () => ({
+      dataset: 'Sales',
+      catalog: [
+        { model: 'orders', label: 'Orders', fields: [{ id: 'orders.region', label: 'Region' }, { id: 'orders.status', label: 'Status' }] },
+        { model: 'customers', label: 'Customers', fields: [{ id: 'customers.city', label: 'City' }] },
+      ],
+      picked: ['orders.region'],
+    }),
+    breakDown: (at, fields) => { asked.breakDown.push([at, fields]); },
     run: (at, fields) => { asked.run.push([at, fields]); },
     measures: () => measures,
     showMeasure: (measure) => { asked.showMeasure.push(measure); },
@@ -109,6 +117,9 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
     },
   };
 }
+
+/** Let the panel's promises settle: the field picker's fields load before it opens. */
+const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 const text = (root: ShadowRoot, selector: string) => [...root.querySelectorAll(selector)].map((element) => element.textContent?.trim());
 
@@ -399,7 +410,7 @@ describe('the Anomalies panel', () => {
       expect(asked.highlight).toEqual([null, '2026-01-12', '2026-01-19', null]);
     });
 
-    it('opens at the bucket its state names, as after a modal or showDetails({ at })', () => {
+    it('opens at the bucket its state names, as showDetails({ at }) sets it', () => {
       const panel = mountPanel(undefined);
       panel.state.selected = '2026-06-01';
       panel.report(findings('revenue'));
@@ -446,7 +457,7 @@ describe('the Anomalies panel', () => {
       };
     };
 
-    it('states the change from the week before, then breaks it down by the fields picked, a row each', () => {
+    it('states the change from the week before, then breaks it down by the fields picked, a row each', async () => {
       const panel = mountPanel(withPrevious());
       const { root, asked } = panel;
       press(root, '.bucket');
@@ -455,7 +466,9 @@ describe('the Anomalies panel', () => {
       expect(root.querySelector('.start .prompt')?.textContent).toBe('Break down by fields to see what drove the change from the week before');
 
       press(root, '[data-key="break-down"]');
-      expect(asked.breakDown).toEqual(['2026-01-12']);
+      await flush();
+      press(root, '.fp .a-button[data-variant="default"]');
+      expect(asked.breakDown).toEqual([['2026-01-12', ['orders.region']]]);
       const breakdown = panel.breakdown('2026-01-12', ['orders.region', 'orders.status']);
       expect(root.querySelector('.fields-head')?.textContent).toBe('Break down by 2 fields');
       expect(text(root, '.field-cols span')).toEqual(['Field', 'Value', 'Contribution']);
@@ -498,8 +511,72 @@ describe('the Anomalies panel', () => {
       expect(root.querySelectorAll('.field-row[data-open]')).toHaveLength(2);
       press(root, '[data-key="field:orders.region"]');
       expect(root.querySelectorAll('.field-row[data-open]')).toHaveLength(1);
+      // The count of fields opens the picker again, under itself.
       press(root, '[data-key="change-fields"]');
-      expect(asked.breakDown).toEqual(['2026-01-12', '2026-01-12']);
+      await flush();
+      expect(root.querySelector('[data-key="change-fields"]')?.getAttribute('aria-expanded')).toBe('true');
+      expect(root.querySelector('.fp')).not.toBeNull();
+    });
+
+    it('picks the fields in a popover under the button, which keeps the reader\'s ticks until it closes', async () => {
+      const { root, asked, changed } = mountPanel(withPrevious());
+      press(root, '.bucket');
+      const picker = () => root.querySelector<HTMLElement>('.fp');
+      const box = (id: string) => root.querySelector<HTMLInputElement>(`.fp input[value="${id}"]`)!;
+      press(root, '[data-key="break-down"]');
+      await flush();
+      expect(picker()?.getAttribute('role')).toBe('dialog');
+      expect(root.querySelector('[data-key="break-down"]')?.getAttribute('aria-expanded')).toBe('true');
+      expect(text(root, '.fp-head')).toEqual(['Break down bySales']);
+      // Outside the panel's .anomalies, it sets the body role itself, not the shared stylesheet's 13px.
+      expect([...root.querySelectorAll('style')].map((style) => style.textContent).join('')).toMatch(/\.fp \{[^}]*font: var\(--anfra-type-body, /);
+      // Its search shows focus on its border only, as anfra-design's text fields do: no outline as well.
+      expect([...root.querySelectorAll('style')].map((style) => style.textContent).join('')).toContain('.a-input:focus-visible, .a-input :focus-visible { outline: none; }');
+      // Ticked as the reader last picked, the model of a ticked field open, with its count.
+      expect(box('orders.region').checked).toBe(true);
+      expect(text(root, '.fp-count')).toEqual(['1', '']);
+      expect(text(root, '.fp-foot .picked')).toEqual(['1 selected']);
+      expect(picker()?.style.top).not.toBe('');
+      expect(root.activeElement).toBe(root.querySelector('.fp input[type="search"]'));
+
+      // A redraw keeps it, and the ticks; a second press on its button shuts it.
+      box('customers.city').click();
+      changed();
+      expect(box('customers.city').checked).toBe(true);
+      press(root, '[data-key="break-down"]');
+      expect(picker()).toBeNull();
+      expect(root.querySelector('[data-key="break-down"]')?.getAttribute('aria-expanded')).toBe('false');
+
+      // Escape shuts the picker and leaves the panel be; so does a press outside it.
+      press(root, '[data-key="break-down"]');
+      await flush();
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true });
+      box('orders.region').dispatchEvent(escape);
+      expect(escape.defaultPrevented).toBe(true);
+      expect(picker()).toBeNull();
+      expect(root.activeElement).toBe(root.querySelector('[data-key="break-down"]'));
+      press(root, '[data-key="break-down"]');
+      await flush();
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+      expect(picker()).toBeNull();
+
+      // Clear unticks every field; Break down waits for one.
+      press(root, '[data-key="break-down"]');
+      await flush();
+      press(root, '.fp-clear');
+      expect(text(root, '.fp-foot .picked')).toEqual(['0 selected']);
+      expect(root.querySelector<HTMLButtonElement>('.fp .a-button[data-variant="default"]')?.disabled).toBe(true);
+      box('orders.status').click();
+      box('customers.city').click();
+      press(root, '.fp .a-button[data-variant="default"]');
+      expect(asked.breakDown).toEqual([['2026-01-12', ['orders.status', 'customers.city']]]);
+      expect(picker()).toBeNull();
+
+      // It belongs to its bucket's Breakdown: another tab shuts it.
+      press(root, '[data-key="break-down"]');
+      await flush();
+      press(root, '[data-key="tab:details"]');
+      expect(picker()).toBeNull();
     });
 
     it('says why a field couldn\'t be compared', () => {

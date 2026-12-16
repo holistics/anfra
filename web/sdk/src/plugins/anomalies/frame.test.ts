@@ -118,7 +118,6 @@ const picks = new Map<string, string[]>();
 const layer = () => document.querySelector('[data-anfra-layer] [data-part="anfra-ui"]')?.shadowRoot;
 const panel = () => layer()?.querySelector('.popover .content')?.shadowRoot ?? undefined;
 const modal = () => ({ title: layer()?.querySelector('.modal h2')?.textContent, content: layer()?.querySelector('.modal .content')?.shadowRoot ?? undefined });
-const closeModal = () => (layer()?.querySelector('.modal .close') as HTMLButtonElement).click();
 const closePanel = () => (layer()?.querySelector('.popover .grip .close') as HTMLButtonElement).click();
 const press = (root: ShadowRoot | undefined, selector: string) => (root!.querySelector(selector) as HTMLElement).click();
 
@@ -543,26 +542,28 @@ describe('query.anomalies', () => {
       delete (document as { execCommand?: unknown }).execCommand;
     });
 
-    it('breaks a bucket down by the fields picked in a modal, in the chart\'s scope, and keeps the picks', async () => {
+    it('breaks a bucket down by the fields picked under the button, in the chart\'s scope, and keeps the picks', async () => {
       const { f, query, compareRequests } = await atSpike();
       picks.set('sales', ['orders.channel', 'orders.gone']);
       press(panel(), '[data-key="break-down"]');
       await flush();
-      const { title, content } = modal();
-      expect(title).toBe('Choose fields to break down by');
-      expect([...content!.querySelectorAll('.fp-field')].map((label) => label.textContent)).toEqual(['Country', 'Channel']);
-      const box = (id: string) => content!.querySelector(`input[value="${id}"]`) as HTMLInputElement;
+      // A popover in the panel, not a modal: the panel stays open under it.
+      expect(modal().content).toBeUndefined();
+      const picker = panel()!.querySelector('.fp')!;
+      expect(picker.querySelector('.fp-head h3')?.textContent).toBe('Break down by');
+      expect([...picker.querySelectorAll('.fp-field')].map((label) => label.textContent)).toEqual(['Country', 'Channel']);
+      const box = (id: string) => picker.querySelector(`input[value="${id}"]`) as HTMLInputElement;
       // Ticked as last time, less a field the dataset no longer has.
       expect(box('orders.channel').checked).toBe(true);
-      expect(content!.querySelector('.fp-foot .picked')?.textContent).toBe('1 selected');
+      expect(picker.querySelector('.fp-foot .picked')?.textContent).toBe('1 selected');
       box('orders.channel').click();
       box('orders.country').click();
-      (content!.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).click();
+      (picker.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).click();
       await flush();
       expect(picks.get('sales')).toEqual(['orders.country']);
-      expect(modal().content).toBeUndefined();
+      expect(panel()?.querySelector('.fp')).toBeNull();
 
-      // The panel is back, broken down by Country: VN rose 80 and SG fell 1, against a net rise of 79.
+      // Broken down by Country: VN rose 80 and SG fell 1, against a net rise of 79.
       expect(compareRequests).toHaveLength(1);
       expect(compareRequests[0].aql).toContain('segment: orders.country');
       expect(compareRequests[0].aql).toContain(`orders.ordered_at >= @${weekAt(7)}`);
@@ -573,7 +574,7 @@ describe('query.anomalies', () => {
       expect([...panel()!.querySelectorAll('.bar-name')].map((name) => name.textContent)).toEqual(['VN', 'SG']);
     });
 
-    it('opens with a grip to drag it by, and again where it was dropped once the field picker closes', async () => {
+    it('opens with a grip to drag it by, and stays where it was dropped while the field picker opens and closes', async () => {
       const { anomalies } = await atSpike();
       const box = () => layer()!.querySelector<HTMLElement>('.popover')!;
       const grip = box().querySelector<HTMLElement>('.grip')!;
@@ -588,9 +589,10 @@ describe('query.anomalies', () => {
 
       press(panel(), '[data-key="break-down"]');
       await flush();
-      expect(modal().title).toBe('Choose fields to break down by');
-      closeModal();
+      expect(panel()?.querySelector('.fp')).not.toBeNull();
+      press(panel(), '[data-key="break-down"]');
       await flush();
+      expect(panel()?.querySelector('.fp')).toBeNull();
       expect([box().style.left, box().style.top]).toEqual(dropped);
       expect(panel()?.querySelector('.week')?.textContent).toContain('2 Mar 2026');
 
@@ -601,14 +603,16 @@ describe('query.anomalies', () => {
       expect([box().style.left, box().style.top]).toEqual(placed);
     });
 
-    it('leaves the breakdown as it was when the picker is cancelled', async () => {
+    it('leaves the breakdown as it was when the picker closes with nothing picked', async () => {
       const { compareRequests } = await atSpike();
       press(panel(), '[data-key="break-down"]');
       await flush();
-      const { content } = modal();
-      expect((content!.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).disabled).toBe(true);
-      [...content!.querySelectorAll<HTMLButtonElement>('.a-button')].find((button) => button.textContent === 'Cancel')!.click();
+      expect((panel()!.querySelector('.fp .a-button[data-variant="default"]') as HTMLButtonElement).disabled).toBe(true);
+      panel()!.querySelector('.fp input')!.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape', bubbles: true, composed: true, cancelable: true,
+      }));
       await flush();
+      expect(panel()?.querySelector('.fp')).toBeNull();
       expect(compareRequests).toHaveLength(0);
       expect(panel()?.querySelector('[data-key="break-down"]')).not.toBeNull();
     });
@@ -617,8 +621,8 @@ describe('query.anomalies', () => {
       const { f, query, compareRequests } = await atSpike();
       press(panel(), '[data-key="break-down"]');
       await flush();
-      (modal().content!.querySelector('input[value="orders.country"]') as HTMLInputElement).click();
-      (modal().content!.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).click();
+      (panel()!.querySelector('.fp input[value="orders.country"]') as HTMLInputElement).click();
+      (panel()!.querySelector('.fp .a-button[data-variant="default"]') as HTMLButtonElement).click();
       await flush();
       expect(compareRequests).toHaveLength(1);
 

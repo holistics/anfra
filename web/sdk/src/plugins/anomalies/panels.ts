@@ -1,9 +1,7 @@
 /**
  * The panel controller: opens the Anomalies panel, a popover beside the chart in the frame's plugin
  * layer that the reader drags by its grip, drawn by the frame body (./panel.ts), on one measure of
- * a chart. It hands the panel what Details and Query & data show. Break down's field picker opens
- * as a modal in its place, since one popover or modal shows at a time, and the panel opens again as
- * it was, where the reader dropped it, when the modal closes.
+ * a chart. It hands the panel what Details, Query & data and Break down's field picker show.
  */
 import type { FrameKernel } from '../../app/kernel';
 import type { PopoverInput } from '../../app/menu';
@@ -17,13 +15,14 @@ import { findField } from './breakdown';
 import type bodyExports from './body';
 import type { PanelInput } from './panel';
 import type { QueryData } from './queryView';
+import type { FieldChoice } from './fieldPicker';
 import { createBreakdowns } from './breakdowns';
 import type { Detections } from './detection';
 import type {
   ChartMeasure, MeasureCheck, QueryRecords, Watch,
 } from './records';
 
-/** What the frame body draws: the panel, and the modals it opens. */
+/** What the frame body draws: the panel. */
 type Body = typeof bodyExports;
 
 /**
@@ -42,7 +41,7 @@ function ranLine (answer: BackendQueryResult, rows: number, measures = 1): strin
   return parts.join(' · ');
 }
 
-/** The panel on screen: what it shows, and how to close it. `replacing`: the field picker, or the panel of another measure, is opening in its place. */
+/** The panel on screen: what it shows, and how to close it. `replacing`: the panel of another measure is opening in its place. */
 interface ShownPanel {
   target: ChartMeasure;
   close: () => void;
@@ -64,8 +63,6 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
 
   let shown: ShownPanel | undefined;
   let dropped: Dropped | undefined;
-  /** Counts what the plugin opens, so a modal closing reopens the panel only when nothing of the plugin's opened since. */
-  let opens = 0;
 
   /** Draw the query's panel again, when one is drawn. */
   function redraw (query: Query): void {
@@ -74,7 +71,7 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     });
   }
 
-  /** The last check of the measure, for the panel's modals; refused when it has none. */
+  /** The last check of the measure, for the panel's tabs and its field picker; refused when it has none. */
   function checkOf ({ query, measure }: ChartMeasure): MeasureCheck {
     const check = records.watchOf(query)?.checks.get(measure);
     if (!check) throw invalidRequest(`Query '${query.name}' has no anomaly check of '${measure}' to show.`, query.name);
@@ -130,7 +127,6 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     }
     const body = await kernel.body<Body>();
     if (!records.watchOf(query)?.checks.has(target.measure)) return false;
-    opens += 1;
     const entry: ShownPanel = { target, close: () => {}, replacing: false };
     shown = entry;
     const opened = await kernel.popover({
@@ -142,7 +138,7 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
       mount: (root) => body.panel(root, inputOf(target)),
       onClose: () => {
         if (shown === entry) shown = undefined;
-        // The reader closed it, not the field picker: the chart has no bucket open, and the panel
+        // The reader closed it, not another measure's panel: the chart has no bucket open, and the panel
         // opens beside the chart again next time.
         if (!entry.replacing) {
           detections.highlight(query, null);
@@ -153,16 +149,6 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     entry.close = opened.close;
     if (shown !== entry) opened.close();
     return true;
-  }
-
-  /** Open a modal in the panel's place, and the panel again, as it was, once the modal closes. */
-  async function overPanel ({ app, query }: ChartMeasure, openModal: (reopen: () => void) => Promise<unknown>): Promise<void> {
-    if (shown?.target.query === query) shown.replacing = true;
-    opens += 1;
-    const mine = opens;
-    await openModal(() => {
-      if (opens === mine && records.watchOf(query)) open(app, query, 'keep').catch((err: unknown) => warn('the panel did not open again', err));
-    });
   }
 
   /** Details: how the bucket was flagged, with its own numbers; undefined when the check has no judgement of it. */
@@ -196,40 +182,23 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     };
   }
 
-  /** "Break down": pick the fields in a modal, ticked as last time, then break the bucket down by them. */
-  async function breakDown (target: ChartMeasure, at: string): Promise<void> {
+  /** What the field picker offers for the measure's dataset: its text fields by model, and the reader's last picks of them. */
+  async function fieldsOf (target: ChartMeasure): Promise<FieldChoice> {
     const check = checkOf(target);
     const { dataset } = check.plan.scope;
     const catalog = breakdowns.catalogOf(check);
-    const [body, picked] = await Promise.all([kernel.body<Body>(), breakdowns.picksOf(dataset)]);
-    let modal: { close: () => void } | undefined;
-    let answered = false;
-    const done = (fields: string[] | null) => {
-      if (answered) return;
-      answered = true;
-      if (fields && fields.length > 0) {
-        breakdowns.picksOf(dataset, fields).catch(() => {});
-        breakdowns.run(target, at, fields);
-      }
-      modal?.close();
+    const picked = await breakdowns.picksOf(dataset);
+    return {
+      dataset: kernel.sdk.datasets[dataset]?.label || dataset,
+      catalog,
+      picked: picked.filter((id) => { const found = findField(catalog, id); return !!found && !found.fixed; }),
     };
-    await overPanel(target, async (reopen) => {
-      modal = await kernel.modal({
-        title: 'Choose fields to break down by',
-        size: 'md',
-        about: { app: target.app.index, query: target.query.name },
-        mount: (root) => body.fieldPicker(root, {
-          catalog,
-          picked: picked.filter((id) => !!findField(catalog, id) && !findField(catalog, id)!.fixed),
-          done,
-        }),
-        onClose: () => {
-          done(null);
-          reopen();
-        },
-      });
-      if (answered) modal.close();
-    });
+  }
+
+  /** Break the bucket down by the fields the reader picked, and keep them, first, as the reader's picks for the dataset. */
+  function breakDown (target: ChartMeasure, at: string, fields: string[]): void {
+    breakdowns.picksOf(checkOf(target).plan.scope.dataset, fields).catch(() => {});
+    breakdowns.run(target, at, fields);
   }
 
   /** What the panel is given for one measure of a chart: its findings and state, and these actions on them. */
@@ -251,7 +220,8 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
       highlight: (at) => detections.highlight(query, at === null ? null : { measure, at }),
       explanation: (at) => explanationOf(target, at),
       queryData: (at) => queryDataOf(target, at),
-      breakDown: (at) => { breakDown(target, at).catch(failed('Break down')); },
+      fields: () => fieldsOf(target),
+      breakDown: (at, fields) => breakDown(target, at, fields),
       run: (at, fields) => breakdowns.run(target, at, fields),
       measures: () => {
         const watch = records.watchOf(query);
