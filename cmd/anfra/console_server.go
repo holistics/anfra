@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/internal/cliui"
+	"github.com/holistics/anfra/internal/proc"
 	"github.com/holistics/anfra/internal/repo"
 )
 
@@ -98,7 +99,7 @@ func (cs *consoleServer) ensure(ctx context.Context) {
 	cmd := exec.Command(exe, "serve", "--idle-timeout", consoleServerIdle.String(), "--restrict-to=") //nolint:gosec // our own binary, fixed args, no shell; nosemgrep
 	cmd.Dir = cs.repoDir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil // it logs to the repo's log
-	configureServer(cmd)
+	proc.NewGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		return
 	}
@@ -168,7 +169,7 @@ func (cs *consoleServer) stop() {
 	select {
 	case <-cs.exited: // it stopped itself, idle: its pid may be another process's now
 	default:
-		stopServer(cs.started)
+		proc.Interrupt(cs.started)
 	}
 	cs.started, cs.exited, cs.url = nil, nil, ""
 }

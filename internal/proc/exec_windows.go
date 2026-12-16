@@ -1,18 +1,18 @@
 //go:build windows
 
-package main
+package proc
 
 import (
 	"os"
 	"os/exec"
 )
 
-// restartConsole runs the console again on the anfra now at exe, the path it
-// was started from: the terminal, the folder and the history carry on. Windows
-// has no exec, so this process runs the new anfra, waits for it, and exits with
+// Exec runs the program at exe in this process's place, with args (its name
+// first, as os.Args has it) and env: the terminal and the folder carry on.
+// Windows has no exec, so this process runs it, waits for it, and exits with
 // its code.
-func restartConsole(exe string) error {
-	code, err := restartWith(exe, os.Args[1:])
+func Exec(exe string, args, env []string) error {
+	code, err := run(exe, args[1:], env)
 	if err != nil {
 		return err
 	}
@@ -20,12 +20,12 @@ func restartConsole(exe string) error {
 	return nil
 }
 
-// restartWith runs exe with args in this process's terminal, marked as a
-// restarted console, and answers its exit code.
-func restartWith(exe string, args []string) (int, error) {
-	cmd := exec.Command(exe, args...) //nolint:gosec // our own binary, our own args
+// run runs exe with args and env in this process's terminal, and answers its
+// exit code.
+func run(exe string, args, env []string) (int, error) {
+	cmd := exec.Command(exe, args...) //nolint:gosec // the caller's own binary and args
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = append(os.Environ(), consoleRestarted+"=1")
+	cmd.Env = env
 	if err := cmd.Run(); err != nil {
 		if cmd.ProcessState != nil {
 			return cmd.ProcessState.ExitCode(), nil
