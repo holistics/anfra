@@ -116,7 +116,7 @@ func (c Checker) Check(ctx context.Context, repo fs.FS, dir string) ([]Finding, 
 	}
 	// Without data and its data source, the stack doesn't load: checkParts
 	// says so.
-	if shipped.Modeling && shipped.Data && t.Files[dataSources] != nil && c.Stack != nil {
+	if shipped.Modeling && shipped.Data && t.Files[DataSourcesFile] != nil && c.Stack != nil {
 		stack, err := c.checkStack(ctx, t, m, manifestRead, reads)
 		if err != nil {
 			return nil, err
@@ -127,6 +127,19 @@ func (c Checker) Check(ctx context.Context, repo fs.FS, dir string) ([]Finding, 
 		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
 	})
 	return findings, nil
+}
+
+// renameDataSourcesExample is check's fix for a template that commits its
+// data source as .anfra/data_sources.yml.example.
+const renameDataSourcesExample = "rename it to data_sources.yml. A template's data source holds no credentials, so the template commits it as it is, and anfra serve and anfra query then run in the template's folder"
+
+// CheckDataSource refuses t when it ships data with its data source only as
+// .anfra/data_sources.yml.example, which an install would leave out.
+func (t Template) CheckDataSource() error {
+	if _, ok := t.Files[DataSourcesFile]; ok || t.Files[dataSourcesExample] == nil || !t.Shipped().Data {
+		return nil
+	}
+	return fmt.Errorf("the template ships data, but its data source is %s, which add doesn't install, so %s", dataSourcesExample, renameDataSourcesExample)
 }
 
 // checkParts checks the parts t ships hang together, and its data source.
@@ -141,24 +154,24 @@ func checkParts(t Template, shipped Parts) []Finding {
 		out = append(out, Finding{File: "apps", Message: "the template ships nothing, so add an app under apps/ and list it in manifest.json's apps"})
 	}
 	if _, ok := t.Files[dataSourcesExample]; ok {
-		out = append(out, Finding{File: dataSourcesExample, Message: "rename it to data_sources.yml. A template's data source holds no credentials, so the template commits it as it is, and anfra serve and anfra query then run in the template's folder"})
+		out = append(out, Finding{File: dataSourcesExample, Message: renameDataSourcesExample})
 	}
-	content, ok := t.Files[dataSources]
+	content, ok := t.Files[DataSourcesFile]
 	switch {
 	case !shipped.Data:
 		return out
 	case !ok && t.Files[dataSourcesExample] != nil:
 		return out
 	case !ok:
-		return append(out, Finding{File: dataSources, Message: "the template ships data but no data source for it: add .anfra/data_sources.yml"})
+		return append(out, Finding{File: DataSourcesFile, Message: "the template ships data but no data source for it: add .anfra/data_sources.yml"})
 	}
 	sources, err := ParseDataSources(content)
 	if err != nil {
-		return append(out, Finding{File: dataSources, Message: fmt.Sprintf("the data sources don't read: %v", err)})
+		return append(out, Finding{File: DataSourcesFile, Message: fmt.Sprintf("the data sources don't read: %v", err)})
 	}
 	for _, ds := range sources {
 		for _, msg := range dataSourceProblems(t, ds) {
-			out = append(out, Finding{File: dataSources, Field: ds.Name, Message: msg})
+			out = append(out, Finding{File: DataSourcesFile, Field: ds.Name, Message: msg})
 		}
 	}
 	return out
@@ -216,9 +229,9 @@ func stackParts(t Template) map[string]stackPart {
 			}
 		}
 	}
-	if sources, err := ParseDataSources(t.Files[dataSources]); err == nil {
+	if sources, err := ParseDataSources(t.Files[DataSourcesFile]); err == nil {
 		for _, ds := range sources {
-			parts["data source "+ds.Name] = stackPart{dataSources, ds.Entry}
+			parts["data source "+ds.Name] = stackPart{DataSourcesFile, ds.Entry}
 		}
 	}
 	return parts

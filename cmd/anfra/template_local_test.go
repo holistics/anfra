@@ -121,3 +121,21 @@ func TestTemplateAddInstallsTheStackOfAFolderOnDisk(t *testing.T) {
 		t.Errorf("install %+v", in)
 	}
 }
+
+func TestTemplateAddRefusesAFolderWithOnlyTheExampleDataSource(t *testing.T) {
+	tpl, dir := localTemplate(t, "")
+	if _, err := initRepo(t.Context(), dir, initOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	sources := filepath.Join(tpl, ".anfra", "data_sources.yml")
+	if err := os.Rename(sources, sources+".example"); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := anfra(t, "template", "add", tpl, "--modeling", "--data")
+	if code == 0 || !strings.Contains(stderr, "rename it to data_sources.yml") {
+		t.Fatalf("add of data with only the example data source exited %d: %s", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "example-data", "ecommerce.duckdb")); err == nil {
+		t.Error("add installed the data")
+	}
+}
