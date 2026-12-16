@@ -1,0 +1,106 @@
+/* Prose: text written in markdown, such as release notes, set in the product's type roles. A host's
+   reset strips every default margin, list marker and heading size, so each block a note can hold is
+   set here, from Tier 2 tokens alone. */
+.a-prose {
+  color: var(--anfra-color-text-default);
+  font: var(--anfra-type-body);
+}
+.a-prose > * + * {
+  margin-top: 12px;
+}
+
+/* A heading belongs to what follows it: more room above, less below. */
+.a-prose :is(h2, h3, h4) {
+  margin-top: 24px;
+  font: var(--anfra-type-heading);
+}
+.a-prose h2 {
+  font: var(--anfra-type-title);
+}
+.a-prose > :is(h2, h3, h4):first-child {
+  margin-top: 0;
+}
+.a-prose :is(h2, h3, h4) + * {
+  margin-top: 4px;
+}
+.a-prose > :is(figure, img, pre, table, hr),
+.a-prose > :is(figure, img, pre, table, hr) + * {
+  margin-top: 20px;
+}
+
+.a-prose ul,
+.a-prose ol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 20px;
+}
+.a-prose ul { list-style: disc; }
+.a-prose ol { list-style: decimal; }
+.a-prose li > :is(ul, ol) {
+  margin-top: 8px;
+}
+.a-prose li::marker {
+  color: var(--anfra-color-text-placeholder);
+}
+
+/* 500, the weight a name takes inside a sentence: the type roles have no other for emphasis. */
+.a-prose strong {
+  font-weight: 500;
+}
+/* Underlined at rest: the link violet stands too close to the ink to tell a link by colour alone. */
+.a-prose a {
+  color: var(--anfra-color-text-link-default);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.a-prose :not(pre) > code {
+  padding: 1px 4px;
+  border-radius: var(--anfra-radius-md);
+  background: var(--anfra-color-background-secondary-default);
+  font: var(--anfra-type-mono-label);
+}
+.a-prose pre {
+  overflow-x: auto;
+  padding: 10px 12px;
+  border-radius: var(--anfra-radius-lg);
+  background: var(--anfra-color-background-secondary-default);
+  font: var(--anfra-type-mono-label);
+}
+
+.a-prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--anfra-radius-lg);
+  box-shadow: 0 0 0 1px var(--anfra-color-border-weak);
+}
+.a-prose figcaption {
+  margin-top: 8px;
+  color: var(--anfra-color-text-weak);
+  font: var(--anfra-type-caption);
+}
+.a-prose blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--anfra-color-border-default);
+  color: var(--anfra-color-text-weak);
+}
+.a-prose hr {
+  border: 0;
+  border-top: 1px solid var(--anfra-color-border-default);
+}
+
+.a-prose table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.a-prose th,
+.a-prose td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--anfra-color-border-default);
+  text-align: left;
+}
+.a-prose th {
+  font-weight: 500;
+}

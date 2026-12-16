@@ -16,6 +16,7 @@
     "./fonts.css": "./fonts.css",
     "./type.css": "./type.css",
     "./components.css": "./components.css",
+    "./prose.css": "./prose.css",
     "./icons": {
       "types": "./icons.d.ts",
       "default": "./icons.js"
@@ -29,6 +30,7 @@
     "fonts.css",
     "type.css",
     "components.css",
+    "prose.css",
     "icons.js",
     "icons.d.ts",
     "DESIGN.md"
