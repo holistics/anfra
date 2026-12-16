@@ -137,7 +137,7 @@ func TestPagesAgainstRealSidecars(t *testing.T) {
 func pagingContext(ctx context.Context, t *testing.T, r repo.Repo) command.CommandContext {
 	t.Helper()
 	local, _ := r.Local()
-	cfg := sidecar.Config{RepoID: local.ID, CompileCachePath: filepath.Join(t.TempDir(), "compile-cache")}
+	cfg := sidecar.Config{RepoID: local.ID}
 	dir := filepath.Join(t.TempDir(), "query")
 	lake, err := canallake.New(cfg, localquerycache.LakeDir(dir))
 	if err != nil {
@@ -147,13 +147,12 @@ func pagingContext(ctx context.Context, t *testing.T, r repo.Repo) command.Comma
 		t.Fatalf("start canal-lake: %v", err)
 	}
 	t.Cleanup(func() { lake.Close(context.WithoutCancel(ctx)) })
-	cfg.CanalLakeSocket = lake.SocketPath()
-	node := anfranode.New(cfg)
+	node := anfranode.New(cfg, anfranode.Config{CompileCachePath: filepath.Join(t.TempDir(), "compile-cache")})
 	if err := node.Start(ctx); err != nil {
 		t.Fatalf("start anfra-node: %v", err)
 	}
 	t.Cleanup(func() { node.Close(context.WithoutCancel(ctx)) })
-	canal := canalquery.New(cfg)
+	canal := canalquery.New(cfg, canalquery.Config{CanalLakeSocket: lake.SocketPath()})
 	if err := canal.Start(ctx); err != nil {
 		t.Fatalf("start canal-query: %v", err)
 	}

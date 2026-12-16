@@ -1,7 +1,7 @@
 // Package canallake is the canal-lake sidecar, which stores the query cache's
 // results as Parquet files: its supervisor. anfra never calls canal-lake
 // itself. canal-query writes to it, reads from it and drops its files, at the
-// socket anfra gives both (sidecar.Config.CanalLakeSocket). So the supervisor
+// socket anfra gives both (canalquery.Config.CanalLakeSocket). So the supervisor
 // has no client: it starts canal-lake (anfra-canal's lake service, see
 // anfracanal) when the cache first needs it, and again if it has exited.
 // See docs/designs/query-cache.md#canal-lake-as-a-sidecar.

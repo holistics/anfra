@@ -70,7 +70,7 @@ func TestNewQueryCache(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(envflag.QueryCacheEnabled, tc.enabled)
-			c := newQueryCache(r, sidecar.Config{Logger: logger, CanalQueryURL: tc.url}, repoconfig.Config{}, nil)
+			c := newQueryCache(r, sidecar.Config{Logger: logger}, tc.url, repoconfig.Config{}, nil)
 			defer c.Close(t.Context())
 			if (c.lakeSocket != "") != tc.socket {
 				t.Errorf("canal-lake's socket %q, want one: %v", c.lakeSocket, tc.socket)

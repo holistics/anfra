@@ -95,25 +95,25 @@ func TestPoolOptions(t *testing.T) {
 // those not set; one that doesn't pool stays so.
 func TestPoolEviction(t *testing.T) {
 	for _, tc := range []struct {
-		eviction       sidecar.PoolEviction
+		eviction       PoolEviction
 		idle, interval int
 	}{
-		{sidecar.PoolEviction{}, 60 * 60, 15 * 60},
-		{sidecar.PoolEviction{IdleTimeout: 10 * time.Minute}, 10 * 60, 15 * 60},
-		{sidecar.PoolEviction{Interval: 30 * time.Second}, 60 * 60, 30},
-		{sidecar.PoolEviction{IdleTimeout: 90 * time.Second, Interval: time.Minute}, 90, 60},
+		{PoolEviction{}, 60 * 60, 15 * 60},
+		{PoolEviction{IdleTimeout: 10 * time.Minute}, 10 * 60, 15 * 60},
+		{PoolEviction{Interval: 30 * time.Second}, 60 * 60, 30},
+		{PoolEviction{IdleTimeout: 90 * time.Second, Interval: time.Minute}, 90, 60},
 	} {
 		got := NewClient("http://canal", true).WithPoolEviction(tc.eviction).poolFor(Statement{DBType: "postgres"})
 		if got["enabled"] != true || got["min_evictable_idle_s"] != tc.idle || got["evict_interval_s"] != tc.interval {
 			t.Errorf("%+v: pool %v, want idle %d, interval %d", tc.eviction, got, tc.idle, tc.interval)
 		}
 	}
-	canal := NewClient("http://canal", true).WithPoolEviction(sidecar.PoolEviction{IdleTimeout: time.Minute, Interval: 30 * time.Second})
-	got := canal.poolFor(Statement{DBType: "postgres", PoolEviction: sidecar.PoolEviction{IdleTimeout: 5 * time.Minute}})
+	canal := NewClient("http://canal", true).WithPoolEviction(PoolEviction{IdleTimeout: time.Minute, Interval: 30 * time.Second})
+	got := canal.poolFor(Statement{DBType: "postgres", PoolEviction: PoolEviction{IdleTimeout: 5 * time.Minute}})
 	if got["min_evictable_idle_s"] != 5*60 || got["evict_interval_s"] != 30 {
 		t.Errorf("a statement's own idle timeout: pool %v, want it, and the client's interval", got)
 	}
-	unpooled := NewClient("http://canal", false).WithPoolEviction(sidecar.PoolEviction{IdleTimeout: time.Minute})
+	unpooled := NewClient("http://canal", false).WithPoolEviction(PoolEviction{IdleTimeout: time.Minute})
 	if got := unpooled.poolFor(Statement{DBType: "postgres"}); got["enabled"] != false {
 		t.Errorf("a client that doesn't pool: pool %v", got)
 	}
@@ -277,7 +277,7 @@ func TestUnreachable(t *testing.T) {
 	}
 }
 
-// With Config.CanalQueryURL set the supervisor dials an existing canal-query: no
+// With Config.URL set the supervisor dials an existing canal-query: no
 // binary is resolved, and Close leaves the process alone.
 func TestExternalDoesNotSpawn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -286,7 +286,7 @@ func TestExternalDoesNotSpawn(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	canal := New(sidecar.Config{CanalQueryURL: srv.URL})
+	canal := New(sidecar.Config{}, Config{URL: srv.URL})
 	if err := canal.Start(context.Background()); err != nil {
 		t.Fatalf("Start against an external canal-query: %v", err)
 	}

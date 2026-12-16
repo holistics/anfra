@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/internal/datasource"
-	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 )
 
@@ -19,7 +18,7 @@ func TestPoolSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (sidecar.PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 90 * time.Second}); st.PoolEviction != want {
+	if want := (canalquery.PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 90 * time.Second}); st.PoolEviction != want {
 		t.Errorf("eviction %+v, want %+v", st.PoolEviction, want)
 	}
 	if len(st.DBSetting) != 1 || st.DBSetting["require_ssl"] != true {
