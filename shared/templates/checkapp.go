@@ -28,6 +28,10 @@ type readFragment struct {
 	v2, v1 anfranode.AQLReferencesResult
 }
 
+// separator is a fragment that only separates the fragments aql.join
+// joins, aql` + `: it names no field, so it needn't parse on its own.
+var separator = regexp.MustCompile(`^\s*(?:[-+*/%,]|and|or)\s*$`)
+
 func (c Checker) readApp(ctx context.Context, html string) (appRead, error) {
 	ex, err := c.Parser.AppExtract(ctx, html)
 	if err != nil {
@@ -46,6 +50,11 @@ func (c Checker) readApp(ctx context.Context, html string) (appRead, error) {
 			})
 			if err != nil {
 				return appRead{}, err
+			}
+			if len(f.Holes) == 0 && separator.MatchString(f.Span.Of(html)) {
+				at.out.Problems = slices.DeleteFunc(at.out.Problems, func(p anfranode.Problem[anfranode.AQLReferencesProblemCode]) bool {
+					return p.Code == anfranode.ProblemUnparsableFragment
+				})
 			}
 		}
 		r.frags = append(r.frags, read)
