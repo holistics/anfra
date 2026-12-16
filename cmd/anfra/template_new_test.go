@@ -196,3 +196,25 @@ func TestTemplateTitleKeepsNonASCIILetters(t *testing.T) {
 		t.Errorf("the title is %q", got)
 	}
 }
+
+// new --example's strict dashboard is a copy kept by hand beside the live
+// sample it is installed with, so a field the sample renames fails here.
+// It downloads the sample from GitHub, so it runs only with
+// ANFRA_TEST_LIVE_SAMPLE set.
+func TestTemplateNewExamplePassesCheckOnTheLiveSample(t *testing.T) {
+	if os.Getenv("ANFRA_TEST_LIVE_SAMPLE") == "" {
+		t.Skip("set ANFRA_TEST_LIVE_SAMPLE=1 to download the live sample from GitHub")
+	}
+	publishedRepo(t)
+	repo := t.TempDir()
+	if _, stderr, code := anfra(t, "template", "init", repo); code != 0 {
+		t.Fatalf("init failed: %s", stderr)
+	}
+	t.Chdir(repo)
+	if _, stderr, code := anfra(t, "template", "new", "shop", "--example"); code != 0 {
+		t.Fatalf("new --example failed: %s", stderr)
+	}
+	if problems := checkProblems(t, "shop"); len(problems) > 0 {
+		t.Fatalf("check fails on new --example with the live sample: %+v", problems)
+	}
+}
