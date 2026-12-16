@@ -170,18 +170,20 @@ func templateRepoDir() (string, error) {
 	return dir, nil
 }
 
-// templateRawURL is where templates repos' files are read from: GitHub's
-// when empty. Tests serve their own.
-var templateRawURL string
+// templateGitHubURL stands in for GitHub's hosts, raw files, archives and
+// release assets alike: GitHub's own when empty. Tests serve their own.
+var templateGitHubURL string
 
 // templateFetcher fetches templates through their repos' indexes, which it
 // caches in anfra's folder.
 func templateFetcher() templates.Fetcher {
 	return &templates.IndexFetcher{
-		RawURL:   templateRawURL,
-		CacheDir: home.Dir(),
-		Off:      envflag.On(envflag.NoTemplatesIndex),
-		Client:   &http.Client{Timeout: 5 * time.Minute},
+		RawURL:     templateGitHubURL,
+		GitHubURL:  templateGitHubURL,
+		ReleaseURL: templateGitHubURL,
+		CacheDir:   home.Dir(),
+		Off:        envflag.On(envflag.NoTemplatesIndex),
+		Client:     &http.Client{Timeout: 5 * time.Minute},
 	}
 }
 

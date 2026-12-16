@@ -8,8 +8,6 @@ import (
 	"encoding/hex"
 	"io/fs"
 	"maps"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -113,20 +111,11 @@ func fixtureFiles(t *testing.T) map[string][]byte {
 
 // serveTemplates stands in for GitHub, for the CLI's fetcher: each repo of
 // the templates serves an index.json at HEAD, listing each of its templates
-// with its 1.2.0 release of the files given.
+// with its 1.2.0 release of the files given, a release asset.
 func serveTemplates(t *testing.T, served map[string]map[string][]byte) {
 	t.Helper()
 	files := map[string][]byte{}
 	indexes := map[string]map[string]any{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := files[r.URL.Path]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		_, _ = w.Write(body)
-	}))
-	t.Cleanup(srv.Close)
 	for _, id := range slices.Sorted(maps.Keys(served)) {
 		parts := strings.SplitN(id, "/", 3)
 		repo, folder := parts[0]+"/"+parts[1], parts[2]
@@ -148,7 +137,7 @@ func serveTemplates(t *testing.T, served map[string]map[string][]byte) {
 		if err := gz.Close(); err != nil {
 			t.Fatal(err)
 		}
-		tarball := "/" + repo + "/HEAD/releases/" + folder + "-1.2.0.tar.gz"
+		tarball := "/" + repo + "/releases/download/" + folder + "@1.2.0/" + folder + "@1.2.0.tar.gz"
 		files[tarball] = b.Bytes()
 		sum := sha256.Sum256(b.Bytes())
 		if indexes[repo] == nil {
@@ -157,7 +146,7 @@ func serveTemplates(t *testing.T, served map[string]map[string][]byte) {
 		indexes[repo][id] = map[string]any{
 			"latest": "1.2.0",
 			"releases": []map[string]string{{
-				"version": "1.2.0", "commit": "3f2a9c1", "tarball": srv.URL + tarball, "sha256": hex.EncodeToString(sum[:]),
+				"version": "1.2.0", "commit": "3f2a9c1", "tarball": "https://github.com" + tarball, "sha256": hex.EncodeToString(sum[:]),
 			}},
 			"fields": templateFields,
 		}
@@ -169,8 +158,10 @@ func serveTemplates(t *testing.T, served map[string]map[string][]byte) {
 		}
 		files["/"+repo+"/HEAD/index.json"] = index
 	}
-	templateRawURL = srv.URL
-	t.Cleanup(func() { templateRawURL = "" })
+	serveGitHub(t, func(p string) ([]byte, bool) {
+		body, ok := files[p]
+		return body, ok
+	})
 }
 
 // anfra runs the CLI with args, and is its stdout, its stderr and its exit

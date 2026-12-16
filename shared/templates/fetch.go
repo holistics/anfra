@@ -57,10 +57,10 @@ type Fetcher interface {
 }
 
 // IndexFetcher fetches templates as their repo's index.json lists them: a
-// release is a tarball whose SHA-256 the index gives, and a commit is its
-// repo's archive on GitHub. The index is read from the repo, public, on
-// GitHub: at its default branch, or at the commit fetched. It calls no GitHub
-// API.
+// release is a GitHub Release asset whose SHA-256 the index gives, and a
+// commit is its repo's archive on GitHub. The index is read from the repo,
+// public, on GitHub: at its default branch, or at the commit fetched. It
+// calls no GitHub API.
 type IndexFetcher struct {
 	// CacheDir is where each index is kept between fetches: it is fetched at
 	// most once a day, and when that fails the cached copy is used without
@@ -74,6 +74,9 @@ type IndexFetcher struct {
 	// GitHubURL is where repo archives are fetched from:
 	// https://codeload.github.com when empty.
 	GitHubURL string
+	// ReleaseURL is where the release assets the index lists under
+	// https://github.com are downloaded from: GitHub's when empty.
+	ReleaseURL string
 	// Client is the HTTP client: http.DefaultClient when nil.
 	Client *http.Client
 	// Now is the time the cache's age is counted to: time.Now when nil.
@@ -116,6 +119,9 @@ func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
 			return Template{}, fmt.Errorf("the index.json of %s lists no version %s of %s", at, t.Version, ref.ID)
 		}
 		url, sum, t.Commit = rel.Tarball, rel.SHA256, rel.Commit
+		if asset, ok := strings.CutPrefix(url, "https://github.com/"); ok && f.ReleaseURL != "" {
+			url = strings.TrimSuffix(f.ReleaseURL, "/") + "/" + asset
+		}
 	}
 
 	body, err := f.get(ctx, url)

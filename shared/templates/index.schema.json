@@ -48,7 +48,7 @@
             "properties": {
               "version": { "type": "string" },
               "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-              "tarball": { "type": "string" },
+              "tarball": { "description": "The release's tarball, an asset of the GitHub Release of its tag: https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>, the tag URL-escaped, the asset named after the tag with each _ written __ and each / written _-, then .tar.gz.", "type": "string", "pattern": "^https://github\\.com/[^/]+/[^/]+/releases/download/[^/]+/[A-Za-z0-9._+@-]+\\.tar\\.gz$" },
               "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
             }
           }
