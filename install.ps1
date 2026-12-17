@@ -113,8 +113,6 @@
             Fail "Couldn't replace $(Tilde $target), because Windows won't overwrite a program that's running. Stop every anfra (anfra serve, anfra console), then run irm https://anfra.ai/install.ps1 | iex again."
             return
         }
-        $notice = Join-Path $unpacked 'THIRD_PARTY_NOTICES.txt'
-        if (Test-Path $notice) { Copy-Item -Force $notice $installDir }
 
         # `anfra --version` prints "anfra version X"; keep just the version.
         $installed = (& $target --version 2>$null) -replace '^anfra version ', ''
