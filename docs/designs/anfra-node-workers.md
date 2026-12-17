@@ -61,7 +61,7 @@ A request goes to the first free worker, oldest request first. The pool doesn't 
 
 ### Sharing programs between workers
 
-Workers share no memory. Each keeps its own programs, and all of them read and write one disk cache (`ANFRA_COMPILE_CACHE_PATH`).
+Workers share no memory. Each worker keeps its own programs, and all workers read and write the same disk cache (`ANFRA_COMPILE_CACHE_PATH`).
 
 ```
      worker 0                      worker 1
@@ -71,23 +71,24 @@ write│      │load             write│      │load
      ▼      │                      ▼      │
   ┌────────────────────────────────────────────┐
   │ disk cache: one entry per repo, with the   │
-  │   time its request started                 │
-  │ cleared/: the time of the last clear       │
+  │   time its request started (requestedAt)   │
+  │ invalidated/: the time of the last clear   │
+  │   (invalidatedAt)                          │
   └────────────────────────────────────────────┘
 ```
 
 - **A request starts from the nearest copy.** It takes the worker's kept program, or else loads the repo's entry from the disk cache, or else compiles. From a copy, it re-interprets only the files that changed.
 - **A worker writes a program back after a quiet second.** It writes a kept program to the disk cache 1 s after its last use, and at most 10 s after the first use it hasn't written, so a busy repo is still written. A worker that's killed loses at most 10 s of work.
-- **Each program carries the time its request started.** The workers share one clock, and two checks use the time:
-  - **A clear wins.** `aml.clear_cache` runs on one worker, like any other method. It clears the disk cache and that worker's kept programs, and writes the time of the clear to `cleared/`, for every repo or for one. A worker then drops a kept program built before the clear instead of writing it back, and doesn't load an entry from a request that started before the clear.
-  - **Newer wins.** A worker doesn't write a program over an entry from a request that started later.
+- **Two timestamps guard against two races.** Each program carries `requestedAt`, when the last request that used the program started. Each clear leaves `invalidatedAt`, when the cache was cleared. The workers share one clock.
+  - **An old program overwrites a newer program.** A worker doesn't save a program over a program with a later `requestedAt`.
+  - **An old program comes back after a clear.** `aml.clear_cache` runs on a single worker, and can't reach the memory of the other workers. So every worker drops a program whose `requestedAt` isn't later than `invalidatedAt`, instead of using, loading or saving the program.
 - **Writes don't corrupt the cache.** cacache writes each entry's content to a new file, and appends a line to its index. A read takes the last line.
 - **A worker checks twice:** before it serializes a program (0.8 s for the x40 repo), and again just before it writes. So a write or a clear by another worker while it serializes is seen.
 - **One gap remains: the write itself.** If a newer entry is written while a worker writes an older one, the older one can land last, and wins: cacache keeps the last write, and has no lock. The next request re-interprets the files that changed, so it's slower, not wrong.
 
 > Open: under steady traffic, a worker writes each busy repo every 10 s, even when its files haven't changed (0.8 s of serializing each time for the x40 repo). Writing only when a request changed the files would avoid it.
 
-> Open: cacache never removes an entry's old content, so the disk cache grows with every write. Nothing cleans it up.
+> Open: what calls `aml.prune_cache`. When a repo's files change, the program of the previous version stays on disk, until a prune deletes the old versions. anfra-node never prunes by itself.
 
 ### Limits
 
