@@ -138,18 +138,40 @@ Put the controls in the chart's header, right-aligned, in this order:
 
 Show each tooltip in a small dark tip, 300ms after the pointer or the keyboard focus reaches the
 button, and hide it on a click (`controlTip` below). Don't use `title`: it shows late, never on
-keyboard focus, and can't be styled. Style the tip, and keep the buttons' text on one line, in the page's CSS:
+keyboard focus, and can't be styled.
+
+In the default look, the controls are Basecoat's ghost buttons (`class="btn"`,
+`data-variant="ghost"`), as `renderAnomalyControls` below draws them. They take the page's 32px
+height, radius, hover and focus ring from the example's CSS, so they line up with the header's
+other controls. A count button that can't be pressed is marked `aria-disabled="true"` rather than
+`disabled`. Basecoat turns off the pointer on a disabled button, so the reader could never see
+`Couldn't detect`'s tooltip, which is the only place the error shows. Add only what is the
+anomalies' own to the page's CSS:
 
 ```css
 .anomaly-tip { position: fixed; z-index: 1000; max-width: 240px; padding: 6px 8px; border-radius: 6px;
-  background: var(--text); color: #fff; font-size: 12px; line-height: 16px; pointer-events: none; }
+  background: var(--foreground); color: var(--background); font-size: 12px; line-height: 16px;
+  pointer-events: none; }
 .anomaly-tip[hidden] { display: none; }
-.anomaly-detect svg { width: 14px; height: 14px; flex: none; }
+.anomaly-detect svg { width: 14px; height: 14px; }
 /* The controls keep their text on one line and their size: in a narrow card, let the row of
    controls wrap under the chart's title (flex-wrap on the header) instead of squeezing them. */
 .anomaly-tools { display: flex; flex: none; align-items: center; gap: 4px; }
-.anomaly-tools button { flex: none; white-space: nowrap; }
+.anomaly-tools .btn { flex: none; white-space: nowrap; }
+/* The count: a dot, grey when the check found nothing and red when it found something, then a chevron. */
+.anomaly-count::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--muted-foreground); }
+.anomaly-count[data-unusual="true"]::before { background: var(--annotation-critical); }
+.anomaly-count::after { content: '›'; color: var(--muted-foreground); }
+.anomaly-count[aria-disabled="true"] { cursor: default; color: var(--muted-foreground); background: none; }
+.anomaly-count[aria-disabled="true"]::after { content: none; }
+/* Clear is quieter than the count beside it. */
+.anomaly-clear { color: var(--muted-foreground); }
 ```
+
+In a creative or own-design look, which has no Basecoat, take `btn` and `data-variant` out of the
+helper, and style the three classes (`anomaly-detect`, `anomaly-count` and `anomaly-clear`) like
+the page's other header controls, at the same height. Keep the dot, the chevron and the muted
+Clear above.
 
 For a query with several measures, `detect()` checks them all, and the panel shows one at a time.
 Draw a count per measure instead of the one count, such as `Vietnam · 2`, each opening
@@ -159,7 +181,7 @@ below does this when you pass the measures' labels. To check only the one the ch
 
 ```js
 // Detect anomalies' icon: a grid with three cells marked.
-const DETECT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.75" y="1.75" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="9.25" y="1.75" width="5.5" height="5.5" rx="1" style="fill:var(--accent,#6d4ac7);fill-opacity:.6"/><rect x="16.75" y="1.75" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="1.75" y="9.25" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="9.25" y="9.25" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="16.75" y="9.25" width="5.5" height="5.5" rx="1" style="fill:var(--accent,#6d4ac7);fill-opacity:.6"/><rect x="1.75" y="16.75" width="5.5" height="5.5" rx="1" style="fill:var(--accent,#6d4ac7);fill-opacity:.6"/><rect x="9.25" y="16.75" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="16.75" y="16.75" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/></svg>';
+const DETECT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.75" y="1.75" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="9.25" y="1.75" width="5.5" height="5.5" rx="1" style="fill:var(--primary,#6d4ac7);fill-opacity:.6"/><rect x="16.75" y="1.75" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="1.75" y="9.25" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="9.25" y="9.25" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="16.75" y="9.25" width="5.5" height="5.5" rx="1" style="fill:var(--primary,#6d4ac7);fill-opacity:.6"/><rect x="1.75" y="16.75" width="5.5" height="5.5" rx="1" style="fill:var(--primary,#6d4ac7);fill-opacity:.6"/><rect x="9.25" y="16.75" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/><rect x="16.75" y="16.75" width="5.5" height="5.5" rx="1" style="fill:currentColor;fill-opacity:.2"/></svg>';
 
 // A tooltip for the controls: it shows 300ms after the pointer or the keyboard focus reaches the
 // button, and goes on a click. A native title shows late, never on focus, and unstyled.
@@ -198,11 +220,13 @@ function renderAnomalyControls (query, host, labels = {}) {
   const button = (label, tip, onClick, className, icon) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = className;
+    b.className = `btn ${className}`;
+    b.dataset.variant = 'ghost';
     if (icon) b.insertAdjacentHTML('afterbegin', icon);
     b.append(label);
     controlTip(b, tip);
-    if (onClick) b.onclick = onClick; else b.disabled = true;
+    // Not `disabled`: Basecoat turns off the pointer on a disabled button, which hides its tooltip.
+    if (onClick) b.onclick = onClick; else b.setAttribute('aria-disabled', 'true');
     return b;
   };
   const detect = () => anomalies.detect().catch(() => { /* status says it failed */ });
