@@ -307,6 +307,7 @@ The "last published elsewhere" warning and its confirmation go away, since the r
 - **Selected versus present.** A file on disk that's in the base or the published revision but isn't selected (a symlink, or a file a newer anfra no longer publishes) makes pull and publish stop and name it. Otherwise the merge would read it as deleted, and the next publish would delete it from the org.
 - **The merge is worked out in memory** by `treemerge` before any file is touched.
 - **Each file is written to a temporary file and renamed into place,** after the backup and the pending record are written. A pull that's killed partway leaves `writing`, and `--abort` restores from the backup whatever was written.
+- **Where file names ignore case,** as on Windows and macOS by default, `Orders.aml` and `orders.aml` are one file. Pull checks the folder once, and refuses, writing nothing, a pull that would write two paths differing only in case, write onto a file spelled otherwise that stays, or write into a folder spelled otherwise than on disk (rename it by hand). Deletes run before writes, on every OS, so a rename that only changes a file's case (`orders.aml` to `Orders.aml`) keeps the file.
 - **Two commands in one folder don't interleave:** pull and publish hold the sync state's lock (`.anfra/publish/lock`). A second one fails at once, saying another is running, rather than waiting behind an upload. The lock goes with the process, so a crash never leaves it held.
 
 ## What the CLI needs from the org's server
