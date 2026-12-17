@@ -1,13 +1,11 @@
 package appserve
 
 import (
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/holistics/anfra/shared/httpkit"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
@@ -24,6 +22,24 @@ type Entry struct {
 func labelOf(root, rel string) string {
 	raw, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) //nolint:gosec // G304: a file Catalog found under apps/
 	return repoformat.AppLabel(rel, raw)
+}
+
+// Datasets is the datasets the Data App named id lists as the ones it uses
+// (repoformat.AppDatasets), read from its file as it is now. id is its path in the repo, such as
+// apps/sales.html. ok is false when there's no such Data App.
+func Datasets(repoDir, id string) (datasets []string, ok bool) {
+	if !repoformat.DataApp(id) {
+		return nil, false
+	}
+	file := appFile(repoDir, strings.TrimPrefix(id, repoformat.AppsDir+"/"))
+	if file == "" {
+		return nil, false
+	}
+	definition, err := os.ReadFile(file) //nolint:gosec // G304: appFile confines it to apps/
+	if err != nil {
+		return nil, false
+	}
+	return repoformat.AppDatasets(definition), true
 }
 
 func scan(root, rel string) []Entry {
@@ -101,24 +117,4 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request, rel string) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeFile(w, r, file)
-}
-
-// declaration answers what the Data App definition at rel declares.
-func (s *Server) declaration(w http.ResponseWriter, r *http.Request, rel string) {
-	file := appFile(s.opts.RepoDir, rel)
-	if file == "" || !strings.HasSuffix(strings.ToLower(file), ".html") {
-		http.NotFound(w, r)
-		return
-	}
-	definition, err := os.ReadFile(file) //nolint:gosec // G304: appFile confines it to apps/
-	if err != nil {
-		httpkit.WriteError(w, r, fmt.Errorf("read apps/%s: %w", rel, err))
-		return
-	}
-	res, err := s.opts.Declaration(r.Context(), definition)
-	if err != nil {
-		httpkit.WriteError(w, r, fmt.Errorf("read the declaration of apps/%s: %w", rel, err))
-		return
-	}
-	writeJSON(w, res)
 }

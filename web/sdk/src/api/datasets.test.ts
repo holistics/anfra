@@ -99,11 +99,11 @@ describe('loadDatasets', () => {
     expect(loaded.diagnostics).toEqual([{ filePath: 'x.aml', message: 'broken' }]);
   });
 
-  it('keeps a dataset marked partial, even with no models', async () => {
-    const partial: ShowDataset = { kind: 'dataset', fqn: 'shop.hr', name: 'hr', permissions: { read: 'partial', can_query: false } };
-    const { client } = api(200, { object: { kind: 'repo', datasets: [partial] }, diagnostics: [] });
+  it.each(['partial', 'none'] as const)('keeps a dataset marked %s, even with no models', async (read) => {
+    const cut: ShowDataset = { kind: 'dataset', fqn: 'shop.hr', name: 'hr', permissions: { read, can_query: false } };
+    const { client } = api(200, { object: { kind: 'repo', datasets: [cut] }, diagnostics: [] });
     const loaded = await loadDatasets(client);
-    expect(loaded.datasets['shop.hr']).toMatchObject({ name: 'shop.hr', data_models: [], permissions: { read: 'partial' } });
+    expect(loaded.datasets['shop.hr']).toMatchObject({ name: 'shop.hr', data_models: [], permissions: { read } });
   });
 
   it('names the Data App it loads for, only when told', async () => {

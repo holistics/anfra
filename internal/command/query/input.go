@@ -114,7 +114,7 @@ type QueryRequestParams struct {
 	PageSize int    `json:"page_size,omitempty" minimum:"1" maximum:"10000" deprecated:"true" doc:"deprecated: use input.pagination.pageSize. Ignored when input.pagination is set."`
 	Timezone string `json:"timezone,omitempty" deprecated:"true" doc:"deprecated: use input.timezone. Ignored when input.timezone is set."`
 
-	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. It changes nothing about the run or its cache: anfra logs it with the request."`
+	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request."`
 
 	Cache CacheOptions `json:"cache,omitempty" doc:"how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."`
 

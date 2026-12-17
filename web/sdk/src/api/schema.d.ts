@@ -694,6 +694,8 @@ export interface components {
             source?: string;
         };
         LineageInput: {
+            /** @description where the call started, such as the Data App it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /**
              * Format: int64
              * @description the most upstream entities to return per target, all of them by default
@@ -896,7 +898,7 @@ export interface components {
         QueryExportRequestParams: {
             /** @description how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
-            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. It changes nothing about the export or its cache: anfra logs it with the request. */
+            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
@@ -1023,7 +1025,7 @@ export interface components {
         QueryRequestParams: {
             /** @description how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
-            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. It changes nothing about the run or its cache: anfra logs it with the request. */
+            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
@@ -1297,7 +1299,7 @@ export interface components {
             name: string;
         };
         ShowInput: {
-            /** @description where the call started, such as the Data App whose page it's for, as the caller says it. It changes nothing about what's shown: anfra logs it with the request. */
+            /** @description where the call started, such as the Data App whose page it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /**
              * @description how much to show of each object. "full": a dataset's models, fields and metrics. "index": only its fqn, name and the file that defines it, and for the repo, its models too.
@@ -1331,13 +1333,13 @@ export interface components {
             tags?: components["schemas"]["ShowTag"][];
         };
         ShowPermissions: {
-            /** @description false: the caller may run only the Data App's own queries on the dataset, not queries of their own. Absent means true. */
+            /** @description false: the caller can't query the dataset, so any query on it fails. Absent means true. */
             can_query?: boolean;
             /**
-             * @description partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. Absent means full.
+             * @description partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. none: the caller may not see what the dataset holds, so only its name is here. Absent means full.
              * @enum {string}
              */
-            read?: "full" | "partial";
+            read?: "full" | "partial" | "none";
         };
         ShowRelationship: {
             /** @description whether queries join through it by default */

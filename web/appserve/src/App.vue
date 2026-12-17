@@ -14,7 +14,7 @@ import {
 } from '@/components/shell';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type {
-  DatasetDescriptor, Rendering, ThemeInput, User,
+  Rendering, ThemeInput, User,
 } from '@holistics/anfra-sdk/common';
 import { designTheme } from '@holistics/anfra-sdk/common';
 import type { Command, Host, MountedDataApp } from '@holistics/anfra-sdk/host';
@@ -36,7 +36,7 @@ const entries = ref<CatalogEntry[]>([]);
 const loaded = ref(false);
 const loadError = ref<string>();
 const selectedPath = ref(pathFromLocation(window.location.pathname));
-// Bumped to reload the running Data App: its file changed, or the Datasets it was provisioned with.
+// Bumped to reload the running Data App: its file changed, or the AML its datasets are made of.
 const revision = ref(0);
 
 // The server's health (core.status), polled; and the repo's AML problems (core.validate).
@@ -51,9 +51,6 @@ const watching = ref(false);
 const allowOrigins = ref<string[]>([]);
 const plugins = ref<string[]>([]);
 const appLogs = ref(true);
-const declarations = ref(false);
-// What each Data App is provisioned with; reloaded when the AML changes.
-const datasets = ref<Record<string, DatasetDescriptor>>();
 const frameError = ref<string>();
 // The anfra serving, and a newer release when the server knows of one.
 const version = ref<server.Version>();
@@ -78,15 +75,16 @@ async function loadProblems (): Promise<void> {
   } catch { /* the status says why */ }
 }
 
-async function loadDatasets (): Promise<void> {
+async function loadDatasetProblems (): Promise<void> {
   try {
-    const loaded = await server.datasets();
-    datasets.value = loaded.datasets;
-    datasetProblems.value = loaded.problems;
-    frameError.value = undefined;
-  } catch (err) {
-    frameError.value = `Couldn't load the datasets: ${(err as Error).message}`;
-  }
+    datasetProblems.value = await server.datasetProblems();
+  } catch { /* the status says why */ }
+}
+
+/** Reload the running Data App, with its datasets. */
+function reload (): void {
+  frameError.value = undefined;
+  revision.value += 1;
 }
 
 async function loadContext (): Promise<void> {
@@ -98,14 +96,13 @@ async function loadContext (): Promise<void> {
     allowOrigins.value = ctx.allowOrigins;
     plugins.value = ctx.plugins;
     appLogs.value = ctx.appLogs;
-    declarations.value = ctx.declarations;
     contextProblems.value = ctx.problems;
   } catch { /* the status says why */ }
 }
 
 async function refreshAll (): Promise<void> {
-  await Promise.all([loadCatalog(), loadProblems(), loadDatasets(), loadContext()]);
-  revision.value += 1;
+  await Promise.all([loadCatalog(), loadProblems(), loadDatasetProblems(), loadContext()]);
+  reload();
 }
 
 // The folders that show collapsed, the reader's choice kept (lib/folders.ts).
@@ -385,18 +382,19 @@ function onPopState (): void {
 }
 
 // Live reload, when the server has it on: a changed Data App reloads if it is the one open; a
-// changed AML re-validates, and reloads the datasets and the open Data App.
+// changed AML re-validates, and reloads the open Data App with its datasets.
 let events: EventSource | undefined;
 
 function onServerEvent (event: MessageEvent): void {
   const message = JSON.parse(event.data) as server.RepoEvent;
   if (message.type === 'apps') {
     void loadCatalog();
-    if (selected.value && message.paths.includes(selected.value.path)) revision.value += 1;
+    if (selected.value && message.paths.includes(selected.value.path)) reload();
   }
   if (message.type === 'aml') {
     void loadProblems();
-    void loadDatasets().then(() => { revision.value += 1; });
+    void loadDatasetProblems();
+    reload();
   }
 }
 
@@ -408,7 +406,7 @@ onMounted(async () => {
   narrowQuery.addEventListener('change', onNarrowChange);
   void loadCatalog();
   void loadProblems();
-  void loadDatasets();
+  void loadDatasetProblems();
   void checkHealth();
   void loadVersion();
   healthTimer = setInterval(() => { void checkHealth(); }, 10_000);
@@ -494,15 +492,13 @@ onBeforeUnmount(() => {
           </p>
           <p v-if="selected && frameError" class="m-2 text-danger-default" role="alert" data-testid="frame-error">{{ frameError }}</p>
           <DataAppFrame
-            v-else-if="selected && datasets && reader"
+            v-else-if="selected && reader"
             :key="`${selected.path}#${revision}`"
             :path="selected.path"
-            :datasets="datasets"
             :reader="reader"
             :allow-origins="allowOrigins"
             :plugins="plugins"
             :app-logs="appLogs"
-            :declarations="declarations"
             :theme="pluginTheme"
             @load="loading = false"
             @mounted="onAppMounted"

@@ -48,6 +48,7 @@ import (
 	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/attribution"
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/command/catalog"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/command/show"
 	"github.com/holistics/anfra/internal/dataperm"
@@ -373,8 +374,8 @@ type (
 	// Deprecated: QueryExportInput is QueryExportRequestParams, its former name.
 	QueryExportInput = QueryExportRequestParams
 
-	// CallOrigin is where a call to core.query, core.query.export or
-	// core.show started, as its caller says it: their call_origin. A host may
+	// CallOrigin is where a call to core.query, core.query.export, core.show or
+	// core.lineage started, as its caller says it: their call_origin. A host may
 	// read it to decide how to authorize the call, never to change what runs.
 	CallOrigin = command.CallOrigin
 	// DataAppCall is a CallOrigin's Data App, and which of its queries or filter
@@ -382,6 +383,10 @@ type (
 	DataAppCall = command.DataAppCall
 	// ShowInput is core.show's input.
 	ShowInput = show.ShowInput
+	// LineageInput is core.lineage's input.
+	LineageInput = catalog.LineageInput
+	// LineageTarget is a field or parent that LineageInput asks to trace.
+	LineageTarget = anfranode.LineageTarget
 	// QueryResult is core.query's page: what a host narrows when it reads the
 	// run as a page (apikit.AnswerRunWith).
 	QueryResult = querycmd.QueryResult
@@ -416,6 +421,7 @@ var (
 	QueryValidateOp = apikit.OpRef[QueryDefinition]{Name: "core.query.validate"}
 	QueryExportOp   = apikit.OpRef[QueryExportRequestParams]{Name: "core.query.export"}
 	ShowOp          = apikit.OpRef[ShowInput]{Name: "core.show"}
+	LineageOp       = apikit.OpRef[LineageInput]{Name: "core.lineage"}
 )
 
 // Ops is every command as an apikit op, core.<command>, admitted from an

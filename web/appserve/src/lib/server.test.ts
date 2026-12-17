@@ -4,6 +4,8 @@ import {
 
 // The core API as a test answers it: each op's body, or a status to fail with.
 const answers = new Map<string, { status: number, body: unknown }>();
+// What each op was last asked.
+const bodies = new Map<string, unknown>();
 const answer = (op: string, body: unknown, status = 200) => answers.set(op, { status, body });
 
 vi.mock('@holistics/anfra-sdk/api', async (importOriginal) => {
@@ -11,6 +13,7 @@ vi.mock('@holistics/anfra-sdk/api', async (importOriginal) => {
   const fetchImpl = async (request: Request) => {
     const op = new URL(request.url).pathname.replace('/api/', '');
     const body = await request.clone().json() as { fqn?: string };
+    bodies.set(op, body);
     const found = answers.get(body.fqn ? `${op} ${body.fqn}` : op);
     if (!found) return new Response('{}', { status: 404 });
     return new Response(JSON.stringify(found.body), { status: found.status, headers: { 'Content-Type': 'application/json' } });
@@ -40,7 +43,7 @@ describe('problems', () => {
 });
 
 describe('datasets', () => {
-  it("are the ones that load, with the problems of the ones that don't", async () => {
+  it("are asked for as the Data App's, and its problems are the repo's", async () => {
     answer('core.show', {
       object: {
         kind: 'repo',
@@ -56,10 +59,10 @@ describe('datasets', () => {
       ],
     });
 
-    const loaded = await server.datasets();
-    expect(Object.keys(loaded.datasets)).toEqual(['shop.sales']);
+    expect(Object.keys(await server.datasets('team/sales.html'))).toEqual(['shop.sales']);
+    expect(bodies.get('core.show')).toEqual({ call_origin: { data_app: { id: 'apps/team/sales.html' } } });
     // The files that don't compile are left to problems().
-    expect(loaded.problems).toEqual([
+    expect(await server.datasetProblems()).toEqual([
       { message: 'Data source "pg" is not configured.' },
       { message: 'Dataset "shop.broken" can\'t be shown in full: boom' },
     ]);

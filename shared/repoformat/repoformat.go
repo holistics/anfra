@@ -1,8 +1,8 @@
 // Package repoformat is what an anfra repo is, as anything handling one outside
 // the engine needs it: which files make up a repo (Publishable), which of them
-// are Data Apps and what they are called (DataApp, AppLabel), and how a file's
-// content is named (BlobID). anfra core owns it, as it owns the repo format;
-// anfra-cloud imports it, so a server, the CLI and every host agree on them.
+// are Data Apps, what they are called and which datasets they use (DataApp,
+// AppLabel, AppDatasets), and how a file's content is named (BlobID). anfra core
+// owns it, as it owns the repo format; anfra-cloud imports it, so a server, the CLI and every host agree on them.
 package repoformat
 
 import (

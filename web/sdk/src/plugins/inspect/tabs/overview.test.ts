@@ -217,6 +217,13 @@ describe('Overview', () => {
     expect(byTestId(details, 'partial-datasets-warning')?.textContent).toContain('Code that reads other fields of it from Anfra.datasets finds them missing.');
   });
 
+  it("marks a dataset the reader can't see", async () => {
+    const root = await overview({ datasets: { hr: { id: 'hr', name: 'hr', data_models: [], metrics: [], permissions: { read: 'none', can_query: false } } } });
+    const details = await open(root, 'environment');
+    expect(details.textContent).toContain('Datasets (1)hr (no access)');
+    expect(byTestId(details, 'unseen-datasets-warning')).not.toBeNull();
+  });
+
   it('waits for the frame', async () => {
     harness = await inspect();
     harness.mounted.panel.hide();

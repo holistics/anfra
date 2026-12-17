@@ -33,6 +33,14 @@ The package root exports nothing; each entrypoint is for a different side of a D
 A definition needs no setup and imports nothing: its host provisions the SDK as the `Anfra` global
 before the definition's first script runs.
 
+It lists the datasets it uses in its `<head>`, by fqn, separated by spaces, and can use no others:
+
+```html
+<meta name="anfra-datasets" content="ecommerce">
+```
+
+Then its scripts declare what it shows:
+
 ```js
 const app = Anfra.createApp({ title: 'Sales' });
 
@@ -85,7 +93,7 @@ mark what shouldn't be drawn (the download button itself) `data-anfra-render="sk
 and web fonts with CORS: an image without it is left blank (listed in the result's `omitted`), a
 font without it falls back.
 
-`Anfra.datasets` describes what there is to query. For TypeScript, `@holistics/anfra-sdk/ambient` declares the
+`Anfra.datasets` describes the datasets the app lists. For TypeScript, `@holistics/anfra-sdk/ambient` declares the
 global. A plugin's members are typed as optional: check the member itself (`if (Anfra.render)`,
 `query.export?.()`), which narrows it.
 
@@ -123,8 +131,9 @@ import {
 } from '@holistics/anfra-sdk/plugins';
 
 const client = coreClient('/api');                       // the core API, on whichever server serves it
-const { datasets } = await loadDatasets(client);         // every dataset, through core.show
-const backend = coreApiBackend(client, { datasets });    // queries, suggestions, exports and lineage, as core ops
+const dataApp = { id: 'apps/sales/overview.html' };      // its path in the repo: the server holds its calls to the datasets it lists
+const { datasets } = await loadDatasets(client, undefined, { dataApp }); // those datasets, through core.show
+const backend = coreApiBackend(client, { datasets, dataApp }); // queries, suggestions, exports and lineage, as core ops
 
 const host = createHost({                                // one per page
   plugins: [

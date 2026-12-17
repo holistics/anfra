@@ -3,35 +3,23 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/holistics/anfra/internal/app"
-	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/appserve"
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/command"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
-	"github.com/holistics/anfra/shared/jsonkit"
-	"github.com/holistics/anfra/shared/logkit"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
-// eventAppDeclarationIncomplete is a Data App whose declaration anfra serve
-// couldn't read in full, so its datasets may be missing from those served.
-var eventAppDeclarationIncomplete = logkit.DefineEvent("serve.app_declaration_incomplete",
-	"A Data App's declaration couldn't be read in full, so a server restricted to the Data Apps' datasets "+
-		"may leave out datasets it uses.",
-	"app", "problem", "line")
-
-// dataAppDatasets are the datasets the repo's Data Apps use, as their
-// declarations say: their queries' and their filter controls'. They're all a
-// server restricted to using-data-app-datasets lets its callers reach.
+// dataAppDatasets are the datasets the repo's Data Apps list as the ones they
+// use (repoformat.AppDatasets). They're all a server restricted to
+// using-data-app-datasets lets its callers reach. A nil one refuses nothing and
+// leaves nothing out.
 type dataAppDatasets struct {
 	// datasets are those datasets, as show answers them in full.
 	datasets []anfranode.ShowDataset
@@ -44,11 +32,9 @@ type dataAppDatasets struct {
 	apps int
 }
 
-// readDataAppDatasets reads each Data App's declaration, with the SDK's
-// declaration bundle, against the repo's datasets as show answers them for cc.
-// A declaration that stops early is logged, and gives the datasets it declared
-// before that: fewer, never more.
-func readDataAppDatasets(ctx context.Context, cc command.CommandContext, repoDir string, bundle []byte, logger *slog.Logger) (*dataAppDatasets, error) {
+// readDataAppDatasets reads the datasets each Data App lists (appserve.Datasets),
+// with the repo's datasets as show answers them for cc.
+func readDataAppDatasets(ctx context.Context, cc command.CommandContext, repoDir string) (*dataAppDatasets, error) {
 	full, err := showRepo(ctx, cc, `{}`)
 	if err != nil {
 		return nil, err
@@ -57,51 +43,12 @@ func readDataAppDatasets(ctx context.Context, cc command.CommandContext, repoDir
 	if err != nil {
 		return nil, err
 	}
-	reader, err := appdeclaration.NewReader(bundle) //nolint:contextcheck // it compiles the bundle, which takes no context
-	if err != nil {
-		return nil, fmt.Errorf("load the SDK's declaration bundle: %w", err)
-	}
-	var names [][]string // each app's dataset names
+	var lists [][]string
 	for _, rel := range appPaths(appserve.Catalog(repoDir)) {
-		// The path as the repo names it, which the log says.
-		path := "apps/" + rel
-		definition, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(path))) //nolint:gosec // G304: a file Catalog found under apps/
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", path, err)
-		}
-		res, err := reader.Read(ctx, definition, full.Datasets)
-		if err != nil {
-			return nil, fmt.Errorf("read the declaration of %s: %w", path, err)
-		}
-		for _, p := range res.Problems {
-			logger.Warn("Data App's declaration incomplete", logkit.EventKey, eventAppDeclarationIncomplete,
-				"app", path, "problem", p.Message, "line", p.Line)
-		}
-		used, err := datasetsDeclared(res.Apps)
-		if err != nil {
-			return nil, fmt.Errorf("read the declaration of %s: %w", path, err)
-		}
-		names = append(names, used)
+		list, _ := appserve.Datasets(repoDir, repoformat.AppsDir+"/"+rel)
+		lists = append(lists, list)
 	}
-	return newDataAppDatasets(full, index, names), nil
-}
-
-// declarationReader reads a definition's declaration with the SDK's declaration
-// bundle, against the repo's datasets as they are at each call. The bundle is
-// compiled at the first one.
-func declarationReader(cc command.CommandContext, bundle []byte) func(context.Context, []byte) (appdeclaration.Result, error) {
-	reader := sync.OnceValues(func() (*appdeclaration.Reader, error) { return appdeclaration.NewReader(bundle) })
-	return func(ctx context.Context, definition []byte) (appdeclaration.Result, error) {
-		r, err := reader()
-		if err != nil {
-			return appdeclaration.Result{}, fmt.Errorf("load the SDK's declaration bundle: %w", err)
-		}
-		repo, err := showRepo(ctx, cc, `{}`)
-		if err != nil {
-			return appdeclaration.Result{}, err
-		}
-		return r.Read(ctx, definition, repo.Datasets)
-	}
+	return newDataAppDatasets(full, index, lists), nil
 }
 
 // showRepo is show's answer for the whole repo, at the detail input asks for.
@@ -130,39 +77,13 @@ func appPaths(entries []appserve.Entry) []string {
 	return paths
 }
 
-// datasetsDeclared are the datasets apps name: their queries' and their
-// filter controls'.
-func datasetsDeclared(apps []map[string]any) ([]string, error) {
-	var names []string
-	for _, raw := range apps {
-		b, err := jsonkit.Marshal(raw)
-		if err != nil {
-			return nil, err
-		}
-		var a appdeclaration.App
-		if err := jsonkit.Unmarshal(b, &a); err != nil {
-			return nil, err
-		}
-		for _, q := range a.Queries {
-			names = append(names, q.Dataset)
-		}
-		for _, f := range a.Filters {
-			if f.Dataset != "" {
-				names = append(names, f.Dataset)
-			}
-		}
-	}
-	return names, nil
-}
-
-// newDataAppDatasets are the datasets of full that apps name, by name or
-// fqn, each app's names a list. index gives where their models are defined.
+// newDataAppDatasets are the datasets of full that apps list, by fqn. index gives where their models are defined.
 func newDataAppDatasets(full, index anfranode.ShowRepo, apps [][]string) *dataAppDatasets {
 	d := &dataAppDatasets{models: map[string]bool{}, files: map[string]bool{}}
 	for _, names := range apps {
 		used := false
 		for _, ds := range full.Datasets {
-			if !slices.ContainsFunc(names, func(n string) bool { return n == ds.Name || n == ds.Fqn }) {
+			if !slices.Contains(names, ds.Fqn) {
 				continue
 			}
 			used = true
@@ -219,7 +140,7 @@ func (d *dataAppDatasets) summary() string {
 // checkQuery refuses an AQL query on a dataset that isn't d's. A SQL query
 // names none, and the server's governed data permissions refuse it.
 func (d *dataAppDatasets) checkQuery(q querycmd.QueryDefinition) error {
-	if q.Lang == "sql" || d.has(q.Dataset) {
+	if d == nil || q.Lang == "sql" || d.has(q.Dataset) {
 		return nil
 	}
 	return datasetNotServed(fmt.Sprintf("No Data App on this server uses dataset %q, so it can't be queried here. "+
@@ -229,7 +150,7 @@ func (d *dataAppDatasets) checkQuery(q querycmd.QueryDefinition) error {
 // checkShow refuses to show a dataset that isn't d's. "" is the whole repo,
 // which trim cuts down to d's.
 func (d *dataAppDatasets) checkShow(fqn string) error {
-	if fqn == "" || d.has(fqn) {
+	if d == nil || fqn == "" || d.has(fqn) {
 		return nil
 	}
 	return datasetNotServed(fmt.Sprintf("No Data App on this server uses dataset %q, so it can't be shown here. "+
@@ -239,6 +160,9 @@ func (d *dataAppDatasets) checkShow(fqn string) error {
 // checkLineage refuses to trace a target whose parent is neither one of d's
 // datasets nor one of their models.
 func (d *dataAppDatasets) checkLineage(targets []anfranode.LineageTarget) error {
+	if d == nil {
+		return nil
+	}
 	for _, t := range targets {
 		if !d.has(t.Parent) && !d.models[t.Parent] {
 			return datasetNotServed(fmt.Sprintf("No Data App on this server uses %q, so its lineage can't be traced here.", t.Parent))
@@ -250,6 +174,9 @@ func (d *dataAppDatasets) checkLineage(targets []anfranode.LineageTarget) error 
 // trim is res with only d's datasets, their models, and the problems in the
 // files that define them. It has no digests, which cover the whole repo.
 func (d *dataAppDatasets) trim(res anfranode.ShowResult) anfranode.ShowResult {
+	if d == nil {
+		return res
+	}
 	if r := res.Object.Repo; r != nil {
 		cut := *r
 		cut.Datasets = slices.DeleteFunc(slices.Clone(r.Datasets), func(ds anfranode.ShowDataset) bool { return !d.has(ds.Fqn) })

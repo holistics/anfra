@@ -36,6 +36,20 @@ describe('declaration', () => {
     expect(() => app.createQuery('q', {} as never)).toThrow();
   });
 
+  it("creates queries and filters on a dataset the reader can't see, and runs the app's others", async () => {
+    const stub = stubBackend();
+    const hr = { id: 'hr', name: 'hr', data_models: [], metrics: [], permissions: { read: 'none' as const, can_query: false } };
+    const app = createSdk({ datasets: { sales: salesDataset, hr }, user: testUser, backend: stub.backend }).createApp();
+    const staff = app.createQuery('staff', { dataset: 'hr', aql: 'explore { measures { n: count(staff.id) } }' });
+    const team = app.createFilter('team', { dataset: 'hr', field: 'staff.team' });
+    expect(team.type).toBe('string');
+    app.mapControl(team, staff, { field: 'staff.team' });
+    await monthlyRevenue(app).execute();
+
+    // One the page wasn't given stops it, and the error says where to list it.
+    expect(() => app.createQuery('other', { dataset: 'finance', aql: 'x' })).toThrowError(/Unknown dataset 'finance'\..*<meta name="anfra-datasets"/);
+  });
+
   it('pages only a query that declares a whole-number page size', () => {
     const app = sdk().createApp();
     const aql = 'explore { measures { n: count(orders.id) } }';

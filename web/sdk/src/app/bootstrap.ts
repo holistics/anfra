@@ -12,7 +12,6 @@ import type { Backend, BackendQueryResult } from '../common/types';
 import type { App } from './app';
 import { Control } from './controls';
 import { installCore } from './core';
-import { installDeclarationCheck } from './declarationCheck';
 import { installInspection } from './inspection';
 import { installContentUi } from './menu';
 import { installReveal } from './reveal';
@@ -102,7 +101,6 @@ export function bootstrap (win: Window, setups: readonly PluginSetup[] = []): vo
   // Before any plugin or the definition runs, so none of their errors is missed.
   installReporting(own, win, provision.captureConsole === true);
   installInspection(own);
-  installDeclarationCheck(own);
   // `core`'s frame side: the host's refresh.
   installCore(createKernel('core', shared, { Query, Control }));
   shared.contentUi = installContentUi(own);

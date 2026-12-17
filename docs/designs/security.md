@@ -18,11 +18,10 @@ anfra is local-first: its default user runs it on their own machine, against the
 
   At either level, callers are governed, so SQL queries and passthrough functions written in a query are refused ([below](#the-engine-makes-no-access-decisions)). Passthrough functions in the repo's models and datasets still run: they are the repo's reviewed code, not a caller's. The server also serves only a list of commands (`cmd/anfra/restrict.go`), so nothing a caller runs deletes or overwrites anything on it (`cache.clean` and `catalog.ingest` are left out), and a new command is refused to restricted callers until someone adds it to the list.
 
-  At `using-data-app-datasets`, the server reads each Data App's declaration at startup ([app-declaration.md](app-declaration.md)) and keeps the datasets their queries and filter controls name. A query, `show` or lineage call that names another dataset, or a model outside those datasets, is refused with `dataset_not_served`. `show` of the whole repo answers only those datasets, their models, and the problems in their files. `validate` is left out, since it reports problems in every file. What isn't narrowed yet:
+  At `using-data-app-datasets`, the server reads the datasets each Data App lists ([data-apps.md](data-apps.md#the-datasets-an-app-uses)) at startup, and serves only those. A query, `show` or lineage call that names another dataset, or a model outside those datasets, is refused with `dataset_not_served`. `show` of the whole repo answers only those datasets, their models, and the problems in their files. `validate` is left out, since it reports problems in every file. What isn't narrowed yet:
 
   - `catalog.search` still finds every dataset, and warehouse tables that no dataset uses.
-  - The list is read once: a change to the Data Apps or the AML takes a restart.
-  - A declaration that stops early, such as on a script error, gives only the datasets declared before that point. It fails closed, and the server logs it (`serve.app_declaration_incomplete`).
+  - The lists are read once: a change to the Data Apps or the AML takes a restart.
 
 Exposing `serve` beyond loopback, or to people who should not see every dataset, is the operator's job: put it behind their own SSO proxy, or embed the engine in a platform that does access control.
 

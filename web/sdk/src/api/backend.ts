@@ -12,6 +12,7 @@ type QueryRequestParams = components['schemas']['QueryRequestParams'];
 type QueryResultColumn = components['schemas']['QueryResultColumn'];
 type QueryExportRequestParams = components['schemas']['QueryExportRequestParams'];
 type CallOrigin = components['schemas']['CallOrigin'];
+type DataAppCall = components['schemas']['DataAppCall'];
 type QueryResult = components['schemas']['QueryResult'];
 type CacheOptions = components['schemas']['CacheOptions'];
 type CacheResult = components['schemas']['CacheResult'];
@@ -19,28 +20,40 @@ type QueryEvent = components['schemas']['QueryCompiled'] | components['schemas']
   | components['schemas']['QueryRecords'] | components['schemas']['QuerySummary']
   | components['schemas']['StreamStart'] | components['schemas']['StreamStatus'];
 
+/** Names joined by dots, such as a model's fqn: what may be spliced into AQL unquoted. */
+const IDENTIFIERS = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/;
+
 /** How many values a filter control is offered at most. */
 export const SUGGESTION_LIMIT = 100;
 
 export interface CoreApiBackendOptions {
   /**
    * The datasets the frame was provisioned with. Field suggestions splice a field into AQL, so they
-   * only run for a field one of these defines.
+   * only run for a field one of these defines, or a plain name in one the reader can't see.
    */
   datasets?: Record<string, DatasetDescriptor>;
   /**
    * The Data App whose page the backend serves: its id, its path in the repo such as
-   * `apps/sales.html`. Its calls then say where they started (`call_origin.data_app`): the app, and
-   * the query or filter control each is for, as the frame stamps it. Only for showing and logging the call, and
-   * for a host's server to find what to compare it with: never what decides what it may do.
+   * `apps/sales.html`. Its calls then say where they started (`call_origin.data_app`): the app,
+   * which the server holds to the datasets its definition lists, and the query or filter control
+   * each is for, as the frame stamps it. The second is only for showing and logging the call, since
+   * the frame may say anything.
    */
   dataApp?: { id: string };
 }
 
-/** Where a query's or an export's call started: none without a Data App or a stamp. */
-function callOrigin (dataApp: { id: string } | undefined, stamp: QueryStamp | undefined): CallOrigin | undefined {
-  if (!dataApp || !stamp) return undefined;
-  return { data_app: { id: dataApp.id, app: stamp.app, query: stamp.query } };
+/**
+ * Where a call started: none without a Data App. The Data App is named whatever the frame says the
+ * call is for, since the host holds the call to the datasets that Data App lists: app code could
+ * otherwise leave the rest out to escape them.
+ */
+function callOrigin (dataApp: { id: string } | undefined, part: Omit<DataAppCall, 'id'> = {}): CallOrigin | undefined {
+  return dataApp ? { data_app: { id: dataApp.id, ...part } } : undefined;
+}
+
+/** A query's or an export's, with the query the frame stamped it with, if any. */
+function queryOrigin (dataApp: { id: string } | undefined, stamp: QueryStamp | undefined): CallOrigin | undefined {
+  return callOrigin(dataApp, stamp && { app: stamp.app, query: stamp.query });
 }
 
 function isAbort (err: unknown): boolean {
@@ -185,7 +198,7 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
 
   return {
     async submitQuery (request: BackendQueryRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<BackendQueryResult> {
-      const data = await runQuery(client, toQueryRequestParams(request, callOrigin(options.dataApp, stamp)), signal);
+      const data = await runQuery(client, toQueryRequestParams(request, queryOrigin(options.dataApp, stamp)), signal);
       const values = data.result.records;
       const { pagination } = request.input;
       const cache = data.cache ? toCacheResult(data.cache) : undefined;
@@ -222,13 +235,18 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
      * numbers and booleans come back.
      */
     async fieldSuggestions (request: FieldSuggestionsRequest, signal: AbortSignal): Promise<ConditionValue[]> {
-      const model = options.datasets?.[request.dataset]?.data_models.find((m) => m.name === request.model);
-      const field = model?.fields.find((f) => f.name === request.field);
+      const dataset = options.datasets?.[request.dataset];
+      const model = dataset?.data_models.find((m) => m.name === request.model);
+      // A dataset the reader can't see has no fields to check against. The name is spliced into the
+      // query, so it must still be a name.
+      const unseen = dataset?.permissions?.read === 'none' && IDENTIFIERS.test(request.model) && IDENTIFIERS.test(request.field);
+      const field = model?.fields.find((f) => f.name === request.field) ?? (unseen ? { type: 'text' } : undefined);
       if (!field) {
         throw invalidRequest(`Unknown field ${request.model}.${request.field} in dataset ${request.dataset}.`);
       }
       const ref = `${request.model}.${request.field}`;
       const q = request.q.trim();
+      const origin = callOrigin(options.dataApp, request.filter && { app: request.filter.app, filter: request.filter.name });
       const data = await runQuery(client, {
         query: `explore { dimensions { value: ${ref} } }`,
         dataset: request.dataset,
@@ -237,9 +255,7 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
           sorts: [{ field: 'value', direction: 'asc' }],
           pagination: { page: 1, pageSize: SUGGESTION_LIMIT },
         },
-        ...(options.dataApp && request.filter
-          ? { call_origin: { data_app: { id: options.dataApp.id, app: request.filter.app, filter: request.filter.name } } }
-          : {}),
+        ...(origin ? { call_origin: origin } : {}),
       }, signal);
       return data.result.records
         .map((row) => row[0])
@@ -248,7 +264,7 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
 
     /** An export as `core.query.export`: the server runs the query to completion, then answers its link. */
     async exportQuery (request: BackendExportRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<ExportResult> {
-      const link = await callCoreAPI(() => client.POST('/core.query.export', { body: toExportRequestParams(request, callOrigin(options.dataApp, stamp)), signal }));
+      const link = await callCoreAPI(() => client.POST('/core.query.export', { body: toExportRequestParams(request, queryOrigin(options.dataApp, stamp)), signal }));
       return {
         url: link.url,
         filename: link.filename,
@@ -261,7 +277,8 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
 
     /** Lineage as `core.lineage`, whose answer is the SDK's as it is. */
     lineage (request: BackendLineageRequest, signal: AbortSignal): Promise<LineageResult> {
-      return callCoreAPI(() => client.POST('/core.lineage', { body: request, signal }));
+      const origin = callOrigin(options.dataApp);
+      return callCoreAPI(() => client.POST('/core.lineage', { body: { ...request, ...(origin ? { call_origin: origin } : {}) }, signal }));
     },
   };
 }

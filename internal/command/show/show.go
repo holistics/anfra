@@ -65,7 +65,7 @@ type ShowInput struct {
 	Type       string              `json:"type,omitempty" enum:"aml.dataset" default:"aml.dataset" doc:"the catalog's entity type of fqn"`
 	Detail     string              `json:"detail,omitempty" enum:"full,index" default:"full" doc:"how much to show of each object. \"full\": a dataset's models, fields and metrics. \"index\": only its fqn, name and the file that defines it, and for the repo, its models too."`
 	Digests    bool                `json:"digests,omitempty" doc:"also give digests of what each dataset and file says, to tell what changed between two revisions of the repo. Only for the whole repo at the index detail."`
-	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App whose page it's for, as the caller says it. It changes nothing about what's shown: anfra logs it with the request."`
+	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App whose page it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request."`
 }
 
 // RequestLogAttrs are what the request's log record says of where the call

@@ -181,8 +181,8 @@ type ShowDataset struct {
 // ShowPermissions is what a caller may do with a dataset shown to them, as hints for what to offer:
 // the server checks each request itself.
 type ShowPermissions struct {
-	Read     string `json:"read,omitempty" enum:"full,partial" doc:"partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. Absent means full."`
-	CanQuery *bool  `json:"can_query,omitempty" doc:"false: the caller may run only the Data App's own queries on the dataset, not queries of their own. Absent means true."`
+	Read     string `json:"read,omitempty" enum:"full,partial,none" doc:"partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. none: the caller may not see what the dataset holds, so only its name is here. Absent means full."`
+	CanQuery *bool  `json:"can_query,omitempty" doc:"false: the caller can't query the dataset, so any query on it fails. Absent means true."`
 }
 
 // ShowRelationship is a relationship between two of a dataset's models: the
