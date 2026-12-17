@@ -17,6 +17,11 @@ set -u
 
 input=$(cat)
 cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+# On Windows (Git Bash, MSYS2, Cygwin), a path comes with its backslashes
+# JSON-escaped, C:\\Users\\...: read the escapes back.
+case $(uname -s 2>/dev/null) in
+MINGW* | MSYS* | CYGWIN*) cwd=$(printf '%s' "$cwd" | sed 's/\\\(["\\/]\)/\1/g') ;;
+esac
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null
 
 [ -d .anfra ] || exit 0

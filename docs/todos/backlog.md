@@ -37,3 +37,17 @@ In the console only, as YAML and JSON: an agent running anfra in a terminal of i
 A command's long description (`Long`, and an op's `Doc`) is written for an agent as much as a person: `query`'s opens with three paragraphs on pages, `has_more`, exporting and NDJSON streaming, which an agent reading `--help` needs and a person at `anfra console`'s `\?` skims past. So `\?` shows a command's one-line `Short` and its flags, not its `Long` ([console.md](../designs/console.md#lines)).
 
 To decide: whether one description can serve both, rewritten (the outcome first, the details after, as cli-pretty.md's message-then-hints), or a command needs one for each, a person's beside the agent's (a `Person` field on `command.Def`, say). Start by rewriting `query`'s and seeing whether both readers are served.
+
+## JavaScriptCore's LGPL-2 in anfra-node
+
+anfra-node is built with `bun build --compile`, so it holds JavaScriptCore (LGPL-2) and tinycc (LGPL-2.1), linked into the binary. LGPL-2 asks that a user can rebuild the program with their own version of the library: for anfra-node, that means publishing its JS bundle with each release. Not done for now (decided 2026-12-17): enforcement is rare, and publishing is a small change in anfra-node's release if it's needed.
+
+To do: review with whoever owns licensing at Holistics, and before a customer's legal review asks.
+
+## File names Windows can't hold
+
+Found while making login, publish and pull work on Windows. On Windows, pull refuses device names (`CON`, `aux.aml`…), `:` `<>"|?*`, control characters and a trailing dot or space (`internal/publish/workdir`). A repo published from Linux or macOS can still hold them, and then can't be pulled on Windows. Publish could warn about them, on every OS, so a repo stays usable by a teammate on Windows.
+
+## A flaky test: `TestLiveReloadWatchesOnlyWhileAStreamIsOpen`
+
+`internal/appserve`'s test gives the file watcher 2 seconds to stop after the last stream closes. Under `-race` in CI it can take longer: it failed once on holistics/anfra#172 ("Close ended the streams, and the repo is still watched", `appserve_test.go:486`) with no change to `appserve`, and passed when run again. Wait for the watcher to stop, rather than for a fixed time, or give it longer under `-race`.

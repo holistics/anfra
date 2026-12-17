@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/fileperm"
 )
 
 // Files are exports' files, one per export, named by a token no one can guess,
@@ -125,6 +126,11 @@ func (s Store) Create(_ context.Context, filename, contentType string) (command.
 	if err != nil {
 		return nil, err // the export command names the step
 	}
+	if err := fileperm.Created(f); err != nil { // query results
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+		return nil, err
+	}
 	return &export{File: f, store: s, token: token, filename: filename, contentType: contentType}, nil
 }
 
@@ -147,7 +153,7 @@ func (e *export) Done(context.Context) (string, time.Time, error) {
 	fs.links[e.token] = link{path: e.Name(), filename: e.filename, contentType: e.contentType, expiresAt: expiresAt}
 	fs.mu.Unlock()
 	if e.store.ServedAt == "" {
-		return (&url.URL{Scheme: "file", Path: e.Name()}).String(), expiresAt, nil
+		return FileLink(e.Name()), expiresAt, nil
 	}
 	return e.store.ServedAt + "/" + e.token + "/" + url.PathEscape(e.filename), expiresAt, nil
 }

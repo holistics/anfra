@@ -10,10 +10,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/muesli/cancelreader"
 	"github.com/spf13/cobra"
 
 	"github.com/holistics/anfra/internal/app"
+	"github.com/holistics/anfra/internal/cancelreader"
 	"github.com/holistics/anfra/internal/cliauth"
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cliui"

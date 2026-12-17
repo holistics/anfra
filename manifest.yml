@@ -11,8 +11,8 @@
 version: 0.26.0
 promoted_from: 0.26.0-rc.1
 sidecars:
-  anfra_node: anfra-node-v0.21.0 # holistics/holistics-core release tag (anfra_node_build_binaries.yml)
-  anfra_canal: anfra-canal-v1.2.0 # holistics/canal release tag (build_and_release_binaries.yml)
+  anfra_node: anfra-node-v0.22.0 # holistics/holistics-core release tag (anfra_node_build_binaries.yml)
+  anfra_canal: anfra-canal-v1.3.0 # holistics/canal release tag (build_and_release_binaries.yml)
   # The services anfra_canal runs, as the releases it contains, for deployments that run each as
   # a service of its own (anfra-cloud's scripts/bump-anfra.sh). scripts/sidecars.sh check holds
   # them to what the binary reports.

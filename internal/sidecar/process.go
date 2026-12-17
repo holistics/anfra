@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"syscall"
 	"time"
 
 	"github.com/holistics/anfra/shared/logkit"
@@ -17,6 +16,7 @@ import (
 var (
 	eventSpawned = logkit.DefineEvent("sidecar.spawned", "A sidecar process was started.", "name", "child_pid")
 	eventClosing = logkit.DefineEvent("sidecar.closing", "A sidecar process is being stopped.", "name", "child_pid")
+	eventUntied  = logkit.DefineEvent("sidecar.untied", "A sidecar may outlive anfra if anfra is killed: tying it to anfra failed (Windows: its Job Object).", "name", "child_pid", "error")
 	// EventReady is a sidecar answering, started here (socket) or already
 	// running at a URL (owned false).
 	EventReady = logkit.DefineEvent("sidecar.ready", "A sidecar is ready for calls.", "name", "url", "socket", "owned")
@@ -103,6 +103,9 @@ func StartProcess(ctx context.Context, spec ProcSpec) (*Process, error) {
 		return nil, fmt.Errorf("run %s's binary: %w", spec.Name, err)
 	}
 	logger.InfoContext(ctx, "Sidecar started", logkit.EventKey, eventSpawned, "name", spec.Name, "child_pid", cmd.Process.Pid)
+	if err := tieToHost(cmd); err != nil {
+		logger.WarnContext(ctx, "Sidecar may outlive anfra", logkit.EventKey, eventUntied, "name", spec.Name, "child_pid", cmd.Process.Pid, "error", err)
+	}
 	p := &Process{name: spec.Name, cmd: cmd, done: make(chan struct{}), stdin: stdin, logger: logger}
 	go func() { _ = cmd.Wait(); close(p.done) }()
 	return p, nil
@@ -115,8 +118,8 @@ func (p *Process) Done() <-chan struct{} { return p.done }
 // can log their own events without re-defaulting.
 func (p *Process) Logger() *slog.Logger { return p.logger }
 
-// Close stops the sidecar: SIGTERM, then SIGKILL to its process group if it has
-// not exited within 3s.
+// Close stops the sidecar: it asks it to stop (SIGTERM on Unix, Ctrl-Break on
+// Windows, see stop), then kills it if it has not exited within 3s.
 //
 // ctx carries the trace its log record joins, as slog.Handler.Handle's does: it
 // is not for cancellation, so a sidecar closed after Ctrl-C still gets its 3s.
@@ -125,12 +128,23 @@ func (p *Process) Close(ctx context.Context) {
 		return
 	}
 	p.logger.InfoContext(ctx, "Closing sidecar", logkit.EventKey, eventClosing, "name", p.name, "child_pid", p.cmd.Process.Pid)
-	_ = p.cmd.Process.Signal(syscall.SIGTERM)
+	p.stop(3 * time.Second)
+}
 
+// stop asks the sidecar to stop (interrupt), and kills it if it has not exited
+// within wait. Its stdin pipe, if any, closes last: anfra-node's watchdog reads
+// stdin closing as anfra dying. A sidecar that already exited gets nothing:
+// its pid may be another process's now.
+func (p *Process) stop(wait time.Duration) {
 	select {
 	case <-p.done:
-	case <-time.After(3 * time.Second):
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	default:
+		p.interrupt()
+		select {
+		case <-p.done:
+		case <-time.After(wait):
+			p.kill()
+		}
 	}
 	if p.stdin != nil {
 		p.stdin.Close()

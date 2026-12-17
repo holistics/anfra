@@ -11,12 +11,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/robustio"
 	"github.com/holistics/anfra/shared/repoconfig"
 )
 
@@ -199,12 +202,18 @@ func lookup(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
+// appendBlock is original with block after it. On Windows, in original's line
+// ending: a file saved there with CRLF stays CRLF.
 func appendBlock(original []byte, block string) []byte {
+	nl := "\n"
+	if n := bytes.Count(original, []byte("\n")); runtime.GOOS == "windows" && n > 0 && bytes.Count(original, []byte("\r\n")) == n {
+		nl = "\r\n"
+	}
 	out := bytes.Clone(original)
 	if !bytes.HasSuffix(out, []byte("\n")) {
-		out = append(out, '\n')
+		out = append(out, nl...)
 	}
-	return append(out, block...)
+	return append(out, strings.ReplaceAll(block, "\n", nl)...)
 }
 
 // scalarSpan is where n, a one-line scalar, is in src: its bytes, quotes
@@ -300,7 +309,7 @@ func replaceFile(path string, content []byte) error {
 		_ = os.Remove(lock)
 		return err
 	}
-	if err := os.Rename(lock, path); err != nil {
+	if err := robustio.Rename(lock, path); err != nil {
 		_ = os.Remove(lock)
 		return err
 	}
