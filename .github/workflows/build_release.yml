@@ -164,14 +164,13 @@ jobs:
               mkdir -p "image/linux/${ARCH[$t]}"
               cp "release/anfra-$t" "image/linux/${ARCH[$t]}/anfra"
             fi
-            # Windows gets a .zip, which opens with a double-click: anfra.exe and
-            # DuckDB's notice at its top, where anfra update and install.ps1 look.
+            # Windows gets a .zip, which opens with a double-click: anfra.exe at
+            # its top, where anfra update and install.ps1 look.
             if [ "${OS[$t]}" = windows ]; then
               dir="$RUNNER_TEMP/anfra-$t"
               mkdir -p "$dir"
               mv "release/anfra-$t" "$dir/anfra.exe"
-              cp packaging/windows/THIRD_PARTY_NOTICES.txt "$dir/"
-              (cd "$dir" && zip -9 -q "$GITHUB_WORKSPACE/release/anfra-$t.zip" anfra.exe THIRD_PARTY_NOTICES.txt)
+              (cd "$dir" && zip -9 -q "$GITHUB_WORKSPACE/release/anfra-$t.zip" anfra.exe)
               unzip -l "release/anfra-$t.zip"
               continue
             fi

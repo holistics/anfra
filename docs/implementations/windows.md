@@ -42,7 +42,7 @@ anfra ◄── Unix socket in %TEMP% ──► sidecar
 | Ending a sidecar with anfra | A Windows Job Object that anfra creates, which Windows closes when anfra ends, killing the sidecars in it | Windows has no Pdeathsig. A sidecar left running after anfra crashes would hold DuckDB's lock ([how](#how-it-works)) |
 | DuckDB on Windows | canal links DuckDB's own `duckdb.dll`, shipped beside `anfra-canal.exe` | MotherDuck's extension has no MinGW build, so a static MinGW canal can't load it ([details](#motherduck-and-the-dll-build)) |
 | Unpacking sidecars | A folder per version: `%USERPROFILE%\.anfra\sidecars\<name>-<hash>\<name>.exe`, with `duckdb.dll` beside `anfra-canal.exe`. Unused versions are removed when the next one unpacks | Windows can't replace a running `.exe`, and canal finds `duckdb.dll` only by that name, in its own folder ([details](#a-folder-per-sidecar-version)) |
-| License notice | `anfra-windows-x64.zip` carries DuckDB's MIT license in `THIRD_PARTY_NOTICES.txt` | DuckDB's license asks that its notice go with every copy, and the DLL is one ([details](#licenses)) |
+| License notice | None yet for `duckdb.dll`, as Linux and macOS have none for the DuckDB inside canal; every platform gets its notices together, in a follow-up | DuckDB's license asks that its notice go with every copy, and the DLL is one; so does every other library inside anfra, on every platform, so one change covers them all ([details](#licenses)) |
 | Download | `anfra-windows-x64.zip`, with `anfra.exe` at its top | Windows opens a `.zip` with a double-click. Linux and macOS keep their `.gz` |
 | Checksums | None: downloads are trusted over HTTPS from GitHub, as on Linux and macOS | A checksum published in the same release proves nothing about where a file came from. HTTPS stops changes on the way, and a cut-short `.zip` or `.gz` fails to unpack. Signing is the real check ([signing, later](#code-signing-later)) |
 | Signing | Unsigned at first | `install.ps1` and `anfra update` download without the browser's "from the internet" mark, so SmartScreen doesn't block them. A browser download warns once ([signing, later](#code-signing-later)) |
@@ -271,11 +271,12 @@ Revisit when canal is on DuckDB 2.0, or when people on Windows on ARM say the em
 
 ### Licenses
 
-Shipping DuckDB's `duckdb.dll` means shipping its MIT license notice, which `anfra-windows-x64.zip` does (`THIRD_PARTY_NOTICES.txt`):
+Shipping DuckDB's `duckdb.dll` means shipping its MIT license notice, which no release does yet:
 
 - DuckDB's [MIT license](https://github.com/duckdb/duckdb/blob/main/LICENSE) lets anyone pass DuckDB on, on one condition: "the above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software".
 - The DLL is such a copy: DuckDB's own file, unchanged, inside `anfra.exe` and unpacked beside canal.
 - DuckDB's download, `libduckdb-windows-amd64.zip`, holds no license file, so the notice doesn't come with the DLL. anfra has to add it.
 - Without it, anfra would pass DuckDB on outside its license's terms. DuckDB could ask anfra to stop, and a company checking what it installs may refuse a release that leaves out a notice.
+- The DLL ships unmodified: it's signed by "Stichting DuckDB Foundation" (checked 2026-11-25: signature valid). Changing it breaks that signature, and re-signing it as Holistics would misstate who made it.
 
-But every platform's anfra embeds other projects' code: DuckDB inside canal, Apache Arrow (whose `NOTICE` should be passed on), godror and ODPI-C, Bun's runtime with WebKit's JavaScriptCore, and hundreds of Go and npm modules. Linux and macOS releases ship none of their notices yet ([backlog](../todos/backlog.md#third-party-license-notices-in-releases)).
+But every platform's anfra embeds other projects' code: DuckDB inside canal, Apache Arrow (whose `NOTICE` should be passed on), godror and ODPI-C, Bun's runtime with WebKit's JavaScriptCore, and hundreds of Go and npm modules. No release ships their notices yet, so the Windows notice comes with every platform's, in one follow-up: anfra-canal's and anfra-node's releases write theirs, and anfra joins them, embeds them and prints them with `anfra licenses`. anfra-node's JavaScriptCore has an LGPL-2 question of its own ([backlog](../todos/backlog.md#javascriptcores-lgpl-2-in-anfra-node)).
