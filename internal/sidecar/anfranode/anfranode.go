@@ -72,7 +72,11 @@ func (a *Sidecar) Start(ctx context.Context) error {
 		// It serves this one repo, so it keeps that repo's compiled program in
 		// memory between requests: anfra-node keeps none unless told how many.
 		// ANFRA_NODE_ENV_ANFRA_PROGRAM_MEMORY_SIZE=0 turns that off.
-		DefaultEnv: []string{"ANFRA_PROGRAM_MEMORY_SIZE=1"},
+		//
+		// One worker process runs its requests: it serves one user, and each
+		// worker more would keep its own copy of the program. Unset, it runs up
+		// to half the machine's cores. ANFRA_NODE_ENV_ANFRA_WORKERS changes it.
+		DefaultEnv: []string{"ANFRA_PROGRAM_MEMORY_SIZE=1", "ANFRA_WORKERS=1"},
 		EnvPrefix:  EnvPrefix,
 		Stdout:     a.cfg.StdoutWriter,
 		Stderr:     a.cfg.StderrWriter,
