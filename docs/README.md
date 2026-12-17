@@ -32,6 +32,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [data source safety](designs/data-source-safety.md) | Proposal: what anfra does so SQL can't easily be turned against the machines it reaches: safe defaults (DuckDB's community extensions off), refusing logins that can run shell commands unless a data source accepts the danger, and the best practices that stay the user's. |
 | [background routines](designs/background-routines.md) | Work a server runs beside its requests: its kinds, the rules, panics, and the `shared/routine` helper. |
 | [sidecars](designs/sidecars.md) | The sidecars' lifecycle: embedding, spawning, shutdown, caches, what passes between processes. |
+| [anfra-node workers](designs/anfra-node-workers.md) | Proposal: anfra-node runs compiles in a pool of worker processes, so one org's compile doesn't block or crash the others, or its health check. |
 | [publish and pull](designs/publish.md) | The CLI's side of publishing: `anfra pull`, publishes that name their base, the sync state, the flows, and what the CLI needs from the org's server (proposal). |
 | [treemerge](designs/treemerge.md) | Merging three versions of a repo's files, and of one file's text: what it owns, its flows, conflicts and markers, its architecture (proposal). |
 | [environment variables in data sources](designs/data-sources-env.md) | `${VAR}` references in `data_sources.yml`, read from the environment and `.env`; `\|fromjson`; resolving per data source; what `anfra init` and `anfra publish` do. |
