@@ -38,7 +38,9 @@ func (e *UnsafePathError) Error() string {
 
 // Apply writes changes into the folder at dir, as safely as it can:
 //
-//  1. Every path is checked first (CheckPath). One unsafe path writes nothing.
+//  1. Every path is checked first (CheckPath), and, where file names ignore
+//     case, against the others and the folder's own names (checkCase). One
+//     unsafe path writes nothing.
 //  2. The current version of each path that will change is copied into
 //     backupDir, named by its blob id, never by its path: a backup named
 //     models/orders.aml would be read as part of the repo by anything that
@@ -46,8 +48,8 @@ func (e *UnsafePathError) Error() string {
 //  3. begin is called with each changed path's blob id before the merge, ""
 //     for one that didn't exist, for the caller to record before anything is
 //     written: a write cut short can then be undone (Restore).
-//  4. Each file is written through a temporary file and a rename, keeping an
-//     existing file's mode; deleted paths are removed.
+//  4. Deleted paths are removed, then each file is written through a
+//     temporary file and a rename, keeping an existing file's mode.
 //
 // Every file operation goes through an os.Root opened at dir or backupDir,
 // so none can leave them, by ".." or a symlink, even one made after the check.
@@ -59,6 +61,15 @@ func Apply(dir, backupDir string, changes []Change, begin func(before map[string
 	defer repo.Close()
 	for _, c := range changes {
 		if err := checkPath(repo, c.Path); err != nil {
+			return err
+		}
+	}
+	insensitive, err := ignoresCase(repo)
+	if err != nil {
+		return err
+	}
+	if insensitive {
+		if err := checkCase(repo, changes); err != nil {
 			return err
 		}
 	}
@@ -81,16 +92,21 @@ func Apply(dir, backupDir string, changes []Change, begin func(before map[string
 	if err := begin(before); err != nil {
 		return err
 	}
+	// Deletes first: where file names ignore case, a rename that only changes
+	// case (orders.aml to Orders.aml) is one file, which a delete after the
+	// write would remove.
 	for _, c := range changes {
-		name := filepath.FromSlash(c.Path)
 		if c.Delete {
-			if err := repo.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if err := repo.Remove(filepath.FromSlash(c.Path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
-			continue
 		}
-		if err := writeFile(repo, name, c.Content); err != nil {
-			return err
+	}
+	for _, c := range changes {
+		if !c.Delete {
+			if err := writeFile(repo, filepath.FromSlash(c.Path), c.Content); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -128,16 +144,23 @@ func Restore(dir, backupDir string, before map[string]string) error {
 			_ = backups.Close()
 		}
 	}()
-	for _, p := range slices.Sorted(maps.Keys(before)) {
+	paths := slices.Sorted(maps.Keys(before))
+	for _, p := range paths {
 		if err := checkPath(repo, p); err != nil {
 			return err
 		}
-		name := filepath.FromSlash(p)
-		id := before[p]
-		if id == "" {
-			if err := repo.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	}
+	// Deletes first, as Apply: undoing a rename that only changed case.
+	for _, p := range paths {
+		if before[p] == "" {
+			if err := repo.Remove(filepath.FromSlash(p)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
+		}
+	}
+	for _, p := range paths {
+		id := before[p]
+		if id == "" {
 			continue
 		}
 		if backups == nil {
@@ -149,7 +172,7 @@ func Restore(dir, backupDir string, before map[string]string) error {
 		if err != nil {
 			return fmt.Errorf("the backup of %s is missing (%s), so it can't be put back: %w", p, id, err)
 		}
-		if err := writeFile(repo, name, content); err != nil {
+		if err := writeFile(repo, filepath.FromSlash(p), content); err != nil {
 			return err
 		}
 	}
