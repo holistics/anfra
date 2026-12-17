@@ -129,12 +129,13 @@ button.metric > svg { transform: rotate(90deg); }
 .hero { margin: 0; font: var(--anfra-type-title); font-variant-numeric: tabular-nums; }
 .verdict { margin: 2px 0 0; color: var(--anfra-color-fg); font-variant-numeric: tabular-nums; }
 .value-gauge { position: relative; height: 48px; margin: 16px 8px 0; }
-.value-gauge .track { position: absolute; left: 0; right: 0; top: 23px; height: 2px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
-.value-gauge .range { position: absolute; top: 20px; height: 8px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-accent) 30%, transparent); }
+.value-gauge .track { position: absolute; left: 0; right: 0; top: 21px; height: 6px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 8%, var(--anfra-color-bg)); }
+/* The range over the track at its thickness, solid: mixed with the background, so the track doesn't show through. */
+.value-gauge .range { position: absolute; top: 21px; height: 6px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-accent) 35%, var(--anfra-color-bg)); }
 /* The range's ends, where the numbers under them point. */
 .value-gauge .end { position: absolute; top: 18px; width: 1px; height: 12px; background: var(--anfra-color-border-strong, var(--anfra-color-border)); }
 .value-gauge .tick { position: absolute; top: 16px; width: 1px; height: 16px; background: var(--anfra-color-fg-weak); }
-.value-gauge .dot { position: absolute; top: 18px; width: 12px; height: 12px; margin-left: -6px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-danger); box-shadow: 0 0 0 2px var(--anfra-color-bg); }
+.value-gauge .dot { position: absolute; top: 18px; width: 12px; height: 12px; margin-left: -6px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-danger); }
 .value-gauge .edge { position: absolute; top: 34px; transform: translateX(-50%); font: var(--anfra-type-caption); color: var(--anfra-color-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .value-gauge .mid { position: absolute; top: 0; transform: translateX(-50%); font: var(--anfra-type-caption); color: var(--anfra-color-muted); white-space: nowrap; }
 .finding-card { display: grid; gap: 0; padding: 16px; border-radius: var(--anfra-radius-xl); background: var(--subtle); }
@@ -143,15 +144,17 @@ button.metric > svg { transform: rotate(90deg); }
 .pager .tip-wrap { display: inline-flex; }
 .behind { display: grid; gap: 16px; }
 .bar-tip caption { padding-bottom: 4px; text-align: left; font-weight: 500; }
-.bar-tip tr.rule th, .bar-tip tr.rule td { padding-top: 4px; border-top: 1px solid var(--anfra-color-border); }
+.bar-tip tr.rule th, .bar-tip tr.rule td { padding-top: 8px; border-top: 1px solid var(--anfra-color-border); }
+.bar-tip tr.before-rule th, .bar-tip tr.before-rule td { padding-bottom: 8px; }
 .behind .prompt { margin: 0; color: var(--anfra-color-muted); }
 .start { display: grid; justify-items: start; gap: 8px; }
-.finding { display: grid; gap: 2px; padding: 2px 0 2px 12px; border-left: 2px solid var(--anfra-color-accent); }
+.finding { display: grid; gap: 16px; padding: 2px 0 2px 12px; border-left: 2px solid var(--anfra-color-accent); }
 .finding p { margin: 0; }
-.finding .change { font-variant-numeric: tabular-nums; }
+.finding .change { font: var(--anfra-type-label); font-variant-numeric: tabular-nums; }
 .finding .sentence { color: var(--anfra-color-muted); }
-.key-finding { display: grid; gap: 4px; padding-left: 12px; border-left: 2px solid var(--anfra-color-accent); }
-.key-finding p { margin: 0; }
+.finding-head { display: grid; gap: 2px; }
+.key-finding { display: grid; gap: 2px; }
+.key-finding .key { font: var(--anfra-type-label); }
 .key-finding .also { color: var(--anfra-color-muted); }
 .fields-head { display: flex; align-items: center; gap: 4px; font: var(--anfra-type-label); }
 .fields-link { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--anfra-color-accent); font: inherit; cursor: pointer; }
@@ -179,10 +182,11 @@ button.metric > svg { transform: rotate(90deg); }
 /* Open: the field's values under its top value's column, their bars and shares on the row's. */
 .field-body { display: grid; gap: 4px; padding: 0 32px 8px 112px; }
 .value-changes { display: grid; margin: 0; padding: 0; list-style: none; }
-.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 48px; align-items: center; column-gap: 8px; min-height: 24px; margin: 0 -8px; padding: 0 8px; border-radius: var(--anfra-radius-md); font: var(--anfra-type-caption); }
+.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 48px; align-items: center; column-gap: 8px; min-height: 28px; margin: 0 -8px; padding: 0 8px; border-radius: var(--anfra-radius-md); }
 .bar-row:hover, .bar-row:focus-visible { background: var(--anfra-color-hover); outline: none; }
-.field-notes { display: grid; gap: 4px; margin: 0; padding-left: 16px; color: var(--anfra-color-fg-weak); font: var(--anfra-type-caption); }
+.field-notes { display: grid; gap: 4px; margin: 4px 0 0; padding: 0 0 0 8px; border-left: 2px solid var(--anfra-color-border-strong, var(--anfra-color-border)); color: var(--anfra-color-muted); font: var(--anfra-type-caption); list-style: none; text-wrap: pretty; }
 .bar-tip { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bar-tip th, .bar-tip td { max-width: none; border: 0; }
 .bar-tip th { padding: 2px 12px 2px 0; text-align: left; font-weight: 400; color: var(--anfra-color-muted); }
 .bar-tip td { padding: 2px 0; text-align: right; }
 .show-all { justify-self: start; padding: 0; border: 0; background: none; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-weight: 500; cursor: pointer; }
@@ -556,7 +560,7 @@ function valueTip (doc: Document, findings: Findings, value: ValueChange, compar
   const cell = (number: number | null) => (number === null ? 'No rows' : formatValue(number));
   return h(doc, 'table', { class: 'bar-tip' }, h(doc, 'caption', {}, valueName(value)), h(doc, 'tbody', {},
     h(doc, 'tr', {}, h(doc, 'th', {}, periodLabel(comparison.previousAt, findings.grain)), h(doc, 'td', {}, cell(value.previous))),
-    h(doc, 'tr', {}, h(doc, 'th', {}, periodLabel(comparison.at, findings.grain)), h(doc, 'td', {}, cell(value.current))),
+    h(doc, 'tr', { class: 'before-rule' }, h(doc, 'th', {}, periodLabel(comparison.at, findings.grain)), h(doc, 'td', {}, cell(value.current))),
     h(doc, 'tr', { class: 'rule' }, h(doc, 'th', {}, 'Change'), h(doc, 'td', {}, formatChange(value.delta))),
     h(doc, 'tr', {}, h(doc, 'th', {}, `Share of the ${change}`), h(doc, 'td', {}, shareCell(value.share)))));
 }
@@ -564,7 +568,8 @@ function valueTip (doc: Document, findings: Findings, value: ValueChange, compar
 /** The skill's notes on a field, each when it applies: offsets, new or gone values, and a net change smaller than one value's. */
 function fieldNotes (doc: Document, findings: Findings, contribution: FieldContribution, comparison: { previousAt: string, at: string }, change: string): HTMLElement | undefined {
   const { values } = contribution;
-  const offsets = values.filter((value) => value.impact === 'offset');
+  // The values that moved the other way, the largest offset first: names() lists three, then how many more.
+  const offsets = values.filter((value) => value.impact === 'offset').sort((a, b) => Math.abs(b.share) - Math.abs(a.share));
   const notes: string[] = [];
   if (offsets.length) notes.push(`${names(offsets)} moved the other way, offsetting part of the ${change}`);
   for (const value of values.filter((v) => v.isNew)) notes.push(`${valueName(value)} has rows in ${periodLabel(comparison.at, findings.grain)} only: it's new, not a change in rate`);
@@ -597,7 +602,9 @@ function fieldRow (doc: Document, findings: Findings, contribution: FieldContrib
   icon(doc, 'chevron', 14)), () => valueTip(doc, findings, top, comparison, change));
   const item = h(doc, 'li', { class: 'field-row', ...(open ? { 'data-open': '' } : {}) }, head);
   if (!open) return item;
-  const values = all ? contribution.values : contribution.values.slice(0, FIRST_VALUES);
+  // The top value is on the row's head, so the list starts after it.
+  const rest = contribution.values.filter((value) => value !== top);
+  const values = all ? rest : rest.slice(0, FIRST_VALUES - 1);
   item.append(h(doc, 'div', { class: 'field-body' },
     h(doc, 'ol', { class: 'value-changes' }, values.map((value) => tip(h(doc, 'li', { class: 'bar-row', 'data-impact': value.impact, tabindex: 0 },
       h(doc, 'span', { class: 'bar-name' }, valueName(value)),
@@ -624,9 +631,10 @@ function keyView (doc: Document, contributions: readonly FieldContribution[], ch
 }
 
 /**
- * The Breakdown tab: the change from the bucket before as a ruled block. Before a run, Break down
- * and what it does. After, the key finding as a ruled block, "Break down by N fields" (the count
- * opens the picker again), and a row per field picked, in the order they were ticked.
+ * The Breakdown tab: the change from the bucket before on a violet line. Before a run, the change
+ * in words under it, then Break down and what it does. After, the key finding on the same line in
+ * the words' place, "Break down by N fields" (the count opens the picker again), and a row per
+ * field picked, in the order they were ticked.
  */
 function breakdownView (doc: Document, findings: Findings, bucket: FlaggedBucket, breakdown: Breakdown | undefined, opened: ReadonlySet<string>, expanded: ReadonlySet<string>, nav: BreakdownNav): HTMLElement {
   const one = grainWord(findings.grain);
@@ -646,10 +654,11 @@ function breakdownView (doc: Document, findings: Findings, bucket: FlaggedBucket
   const rising = net.delta > 0;
   const change = rising ? 'increase' : 'drop';
   const over = findings.grain ? OVER[findings.grain] : `from the ${one} before`;
-  section.append(h(doc, 'div', { class: 'finding' },
-    h(doc, 'p', { class: 'change' }, `${rising ? '↑' : '↓'} ${net.previous === 0 ? formatValue(Math.abs(net.delta)) : `${net.percent.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`} ${over}`),
-    h(doc, 'p', { class: 'sentence' }, `${findings.measureLabel} ${rising ? 'increased' : 'dropped'} from ${formatValue(net.previous)} to ${formatValue(net.current)} between ${before} and ${now}.`)));
+  const headline = h(doc, 'p', { class: 'change' }, `${rising ? '↑' : '↓'} ${net.previous === 0 ? formatValue(Math.abs(net.delta)) : `${net.percent.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`} ${over}`);
   if (!breakdown) {
+    // Before a run, the change in words under it; after, the key finding takes its place on the same violet line.
+    section.append(h(doc, 'div', { class: 'finding' }, h(doc, 'div', { class: 'finding-head' }, headline,
+      h(doc, 'p', { class: 'sentence' }, `${findings.measureLabel} ${rising ? 'increased' : 'dropped'} from ${formatValue(net.previous)} to ${formatValue(net.current)} between ${before} and ${now}`))));
     section.append(h(doc, 'div', { class: 'start' },
       h(doc, 'p', { class: 'prompt' }, `Break down by fields to see what drove the change from the ${one} before`),
       h(doc, 'button', {
@@ -661,7 +670,7 @@ function breakdownView (doc: Document, findings: Findings, bucket: FlaggedBucket
   const approximate = contributions.some((contribution) => !contribution.additive);
   const { fields } = breakdown;
   section.append(
-    keyView(doc, contributions, change) || '',
+    h(doc, 'div', { class: 'finding' }, headline, keyView(doc, contributions, change) || ''),
     h(doc, 'div', { class: 'fields-head' },
       h(doc, 'span', {}, 'Break down by '),
       h(doc, 'button', {

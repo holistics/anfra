@@ -115,6 +115,25 @@ Not taken from the expected screenshots:
 | The side panel's label | "Method" | "Method & limitations" | The panel has both tabs; the label names it whichever is open |
 | The Break down prompt | "… the change over the period" | "… the change from the week before" | The change broken down is from the week before, not over the chart's period |
 
+### Testing feedback, 17 Dec 2026
+
+From the "New" items of the plugin's second test page in Notion, and the prototype's commit `a76fd0fe` for the offsets line:
+
+- **Breakdown, the key insight:** the change and the key finding share one violet line, their headlines at the label role (500). After a run, the key finding takes the place of the "Revenue increased from … to …" sentence. That sentence, shown before a run, is one sentence, so it has no full stop.
+- **Breakdown, a field's values:** an open field lists the values after its top one, which the row's head already shows. "Show top 4" still counts the head's. The values are at body size (14px), not caption.
+- **Breakdown, the offsets line:** the values that moved the other way, largest offset first: three named, then how many more ("A, B, C and 4 more moved the other way, offsetting part of the drop"). It is muted caption on a grey line, not a bulleted list. The testers kept the line, so a reader sees offsets without opening every value.
+- **Breakdown, a value's tooltip:** one rule, above Change. The shared stylesheet's table rule drew one under every row.
+- **The week's value card:** the range and the track at one thickness (6px), the range a solid light violet, and the red dot without its white ring.
+- **Details:** the explanation muted, with two lines kept for it so each step's sum starts at the same height. A sum's labels are muted and its values in ink, its answers at 600. The legend is caption, two keys a line, with keys the same colour as the marks: a light violet bar for the weeks' changes. The values chart draws the series in violet and leaves out the expected value's dashed line. The changes chart is titled "The N week-to-week changes before this week". The words follow the prototype: "Expected value ± 3 usual swings …" and "This week was **3.9×** that, outside the allowed expected range of 3×."
+
+Not taken from the expected screenshots:
+
+| What | Expected | Plugin | Why |
+|---|---|---|---|
+| Details' charts | Axes with labelled values | No axes | The charts are plain SVG at a fixed size. Axes are a bigger change, left for a decision |
+| A value's tooltip | Dark, "Week of 2 Feb 2026" | Light, "2 Feb 2026" | The item asked for the rules only. The tooltip's look is shared with the inspect tabs |
+| "3.9×" in the Flag step | Bold | 600, as the sums' answers | `DESIGN.md` has no inline emphasis. 600 is the heading role's weight |
+
 ## 4. Open questions that need an owner
 
 **For the logic owner (Vy) or the skill owners**

@@ -15,6 +15,8 @@ const MUTED = 'var(--anfra-color-muted, oklch(0.485 0.022 306.3))';
 const ACCENT = 'var(--anfra-color-accent, oklch(0.565 0.194 300.3))';
 const DANGER = 'var(--anfra-color-danger, oklch(0.549 0.199 27.1))';
 const BG = 'var(--anfra-color-bg, oklch(1 0 0))';
+/** The changes before this bucket: the violet, light and solid, so its key in the legend is the same colour as its bars. */
+const ACCENT_LIGHT = `color-mix(in srgb, ${ACCENT} 30%, ${BG})`;
 
 export const EXPLAIN_STYLES = `
 .cd { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 20px; }
@@ -33,23 +35,31 @@ export const EXPLAIN_STYLES = `
 .cd-pane { min-width: 0; padding-top: 8px; }
 .cd-panel[data-on="false"] { display: none; }
 .cd-panel h3 { margin: 0 0 4px; font: var(--anfra-type-heading); }
-.cd-panel p { margin: 0 0 12px; color: var(--anfra-color-fg); }
+/* The step's explanation, muted, with two lines kept for it, so every step's sum starts at the same height. */
+.cd-panel > p { min-height: 40px; margin: 0; color: var(--anfra-color-muted); }
+.cd-panel > p b { color: var(--anfra-color-fg); font-weight: 600; }
 .chart-title { margin: 0 0 8px; font: var(--anfra-type-caption); font-weight: 500; }
-.calc { display: grid; gap: 2px; margin-bottom: 16px; font-variant-numeric: tabular-nums; }
-.calc-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; padding: 4px 0; }
-.calc-row.result { border-top: 1px solid var(--anfra-color-border); }
-.op { color: var(--anfra-color-muted); text-align: center; }
+.calc { display: grid; margin: 12px 0 20px; font-variant-numeric: tabular-nums; }
+/* A sum's line: its operator and label muted, its value in the default ink. */
+.calc-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 12px; padding: 4px 0; color: var(--anfra-color-muted); }
+.calc-row > :last-child { color: var(--anfra-color-fg); text-align: right; }
+.op { text-align: center; }
+/* The sum's answer, under its rule, and a line that follows from it: at the heading's weight. */
+.calc-row.result { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--anfra-color-border); }
+.calc-row.result + .calc-row { margin-top: 4px; }
+.calc-row.result, .calc-row.strong { color: var(--anfra-color-fg); font-weight: 600; }
 .chart { min-height: 180px; }
 .chart svg { display: block; width: 100%; height: 140px; overflow: visible; }
-/* Under the chart, clear of its lowest point; a key wraps whole, never inside its label. A key's kind
-   is key-*, as the panel's shared styles already use .dot and .line for other things. */
-.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
-.key { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.key i { display: inline-block; width: 12px; height: 12px; background: var(--key); }
-.key-dot i { border-radius: var(--anfra-radius-pill); }
-.key-line i { height: 2px; }
-.key-dash i { height: 0; border-top: 2px dashed var(--key); background: none; }
-.key b { color: var(--anfra-color-fg); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* Under the chart, clear of its lowest point, two keys a line. A key's kind is key-*, as the panel's
+   shared styles already use .dot and .line for other things. */
+.legend { display: grid; grid-template-columns: repeat(2, max-content); gap: 8px 24px; margin-top: 16px; color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
+.key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.key i { flex: none; display: inline-block; background: var(--key); }
+.key-dot i { width: 8px; height: 8px; border-radius: var(--anfra-radius-pill); }
+.key-bar i { width: 8px; height: 10px; border-radius: 2px 2px 0 0; }
+.key-line i { width: 12px; height: 0; border-top: 1.5px solid var(--key); background: none; }
+.key-dash i { width: 12px; height: 0; border-top: 1.5px dashed var(--key); background: none; }
+.key b { color: var(--anfra-color-fg); font-weight: 500; font-variant-numeric: tabular-nums; }
 `;
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -78,27 +88,23 @@ const CHART_WIDTH = 480;
 const CHART_HEIGHT = 140;
 const PAD = 10;
 
-/** The Expected value step's chart: the series up to this bucket, the previous value and this one dotted, the expected value dashed. */
+/** The Expected value step's chart: the series up to this bucket in violet, the previous value and this one dotted. */
 function valuesChart (doc: Document, explanation: Explanation): HTMLElement {
   const svg = svgElement(doc, 'svg', { viewBox: `0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`, role: 'img', 'aria-label': `${explanation.measureLabel} up to ${periodLabel(explanation.at, explanation.grain)}` });
-  const all = [...explanation.values.map((v) => v.value), explanation.expected];
+  const all = explanation.values.map((v) => v.value);
   const low = Math.min(...all);
   const high = Math.max(...all);
   const y = (value: number) => PAD + (1 - (value - low) / (high - low || 1)) * (CHART_HEIGHT - 2 * PAD);
   const x = (index: number) => PAD + (index / Math.max(1, explanation.values.length - 1)) * (CHART_WIDTH - 2 * PAD);
   svg.append(svgElement(doc, 'polyline', {
-    points: explanation.values.map((v, i) => `${x(i)},${y(v.value)}`).join(' '), fill: 'none', stroke: MUTED, 'stroke-width': 1.5,
+    points: explanation.values.map((v, i) => `${x(i)},${y(v.value)}`).join(' '), fill: 'none', stroke: ACCENT, 'stroke-width': 2, 'stroke-linejoin': 'round',
   }));
   const last = explanation.values.length - 1;
-  svg.append(svgElement(doc, 'line', {
-    x1: x(Math.max(0, last - 1)), x2: x(last), y1: y(explanation.expected), y2: y(explanation.expected), stroke: FG, 'stroke-dasharray': '4 3', 'stroke-width': 1.5,
-  }));
-  if (last >= 1) svg.append(svgElement(doc, 'circle', { cx: x(last - 1), cy: y(explanation.previous), r: 5, fill: MUTED, stroke: BG, 'stroke-width': 2 }));
-  svg.append(svgElement(doc, 'circle', { cx: x(last), cy: y(explanation.actual), r: 5, fill: DANGER, stroke: BG, 'stroke-width': 2 }));
+  if (last >= 1) svg.append(svgElement(doc, 'circle', { cx: x(last - 1), cy: y(explanation.previous), r: 5, fill: MUTED }));
+  svg.append(svgElement(doc, 'circle', { cx: x(last), cy: y(explanation.actual), r: 5, fill: DANGER }));
   const one = grainWord(explanation.grain);
   return h(doc, 'div', { class: 'chart' }, h(doc, 'p', { class: 'chart-title' }, `${explanation.measureLabel} over time, up to this ${one}`), svg as unknown as Node, legend(doc, [
     ['dot', MUTED, `Previous ${one}`, formatValue(explanation.previous)],
-    ['dash', FG, 'Expected value', formatValue(explanation.expected)],
     ['dot', DANGER, `This ${one}`, formatValue(explanation.actual)],
   ]));
 }
@@ -118,7 +124,7 @@ function changesChart (doc: Document, explanation: Explanation): HTMLElement {
     const y1 = y(c.change);
     svg.append(svgElement(doc, 'rect', {
       x: PAD + i * slot + slot * 0.2, width: Math.max(1, slot * 0.6), y: Math.min(y0, y1), height: Math.max(1, Math.abs(y1 - y0)), rx: 1,
-      fill: i === explanation.changes.length - 1 ? DANGER : ACCENT, 'fill-opacity': i === explanation.changes.length - 1 ? 1 : 0.35,
+      style: `fill: ${i === explanation.changes.length - 1 ? DANGER : ACCENT_LIGHT}`,
     }));
   });
   const rule = (value: number, dashed: boolean) => svgElement(doc, 'line', {
@@ -126,9 +132,10 @@ function changesChart (doc: Document, explanation: Explanation): HTMLElement {
   });
   svg.append(rule(explanation.averageChange, false), rule(top, true), rule(bottom, true));
   const one = grainWord(explanation.grain);
-  return h(doc, 'div', { class: 'chart' }, h(doc, 'p', { class: 'chart-title' }, `Each ${one}'s change, up to this ${one}`), svg as unknown as Node, legend(doc, [
-    ['', ACCENT, `Each ${one}'s change`],
-    ['', DANGER, `This ${one}'s change`],
+  const before = explanation.changes.length - 1;
+  return h(doc, 'div', { class: 'chart' }, h(doc, 'p', { class: 'chart-title' }, `The ${before} ${one}-to-${one} ${before === 1 ? 'change' : 'changes'} before this ${one}`), svg as unknown as Node, legend(doc, [
+    ['bar', ACCENT_LIGHT, `Each ${one}'s change`],
+    ['bar', DANGER, `This ${one}'s change`],
     ['line', FG, 'Average change'],
     ['dash', MUTED, `± ${explanation.k} usual swings`],
   ]));
@@ -179,7 +186,7 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
     ]),
     valuesChart(doc, explanation));
   addStep('Expected range', `How far ${many} usually move`,
-    h(doc, 'p', {}, `The expected value ± ${explanation.k} usual swings. A usual swing (standard deviation) is how far ${many} usually land from the expected value.`),
+    h(doc, 'p', {}, `Expected value ± ${explanation.k} usual swings. A usual swing (standard deviation) is how far ${many} usually land from expected.`),
     calc(doc, [
       ['', 'Usual swing', `± ${formatValue(explanation.swing)}`],
       ['×', String(explanation.k), ''],
@@ -188,7 +195,8 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
     ]),
     changesChart(doc, explanation));
   addStep('Flag', `How far off this ${one} landed`,
-    h(doc, 'p', {}, `A usual ${one} is off by about ${formatValue(explanation.swing)} from expected. This ${one} was ${swingMultiple(explanation.swings)}× that`),
+    h(doc, 'p', {}, `A usual ${one} is off by about ${formatValue(explanation.swing)} from expected. This ${one} was `,
+      h(doc, 'b', {}, `${swingMultiple(explanation.swings)}×`), ` that, outside the allowed expected range of ${explanation.k}×.`),
     calc(doc, [
       ['', 'Actual', formatValue(explanation.actual)],
       ['−', 'Expected value', formatValue(explanation.expected)],

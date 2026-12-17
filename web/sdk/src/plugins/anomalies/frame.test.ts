@@ -484,7 +484,7 @@ describe('query.anomalies', () => {
       expect(panel()?.querySelector('.notes')).toBeNull();
       await anomalies().showDetails({ at: weekAt(8) });
       await flush();
-      expect(panel()?.querySelector('.finding .sentence')?.textContent).toBe('Revenue increased from 101 to 180 between the week of 23 Feb 2026 and the week of 2 Mar 2026.');
+      expect(panel()?.querySelector('.finding .sentence')?.textContent).toBe('Revenue increased from 101 to 180 between the week of 23 Feb 2026 and the week of 2 Mar 2026');
     });
 
     it('explains a bucket in its Details tab, with the check\'s own numbers', async () => {
@@ -571,7 +571,8 @@ describe('query.anomalies', () => {
       expect(f.calls.find((call) => call.request === compareRequests[0])?.stamp).toMatchObject({ query: query.name, variant: 'anomalies' });
       expect(panel()?.querySelector('.field-head .field-name')?.textContent).toBe('Country');
       press(panel(), '[data-key="field:orders.country"]');
-      expect([...panel()!.querySelectorAll('.bar-name')].map((name) => name.textContent)).toEqual(['VN', 'SG']);
+      // VN is the row's head, so the list under it starts at SG.
+      expect([...panel()!.querySelectorAll('.bar-name')].map((name) => name.textContent)).toEqual(['SG']);
     });
 
     it('opens with a grip to drag it by, and stays where it was dropped while the field picker opens and closes', async () => {
