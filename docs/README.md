@@ -66,6 +66,7 @@ Plans for work being built: the steps, their order, and where each stands.
 | [a query's input](implementations/query-input.md) | `input` holding the page, time zone and seeds, across anfra-node, the core API, the CLI, the engine's types and the SDK: what changed shape on each surface, who it affects, and the release order. |
 | [anfra on Windows](implementations/windows.md) | Native Windows across anfra, canal and holistics-core: the decisions, where each piece stands, what's left, and the release order. |
 | [the trace sample](implementations/observability-trace-sample.md) | The data source, model, dataset and AQL questions for reading anfra's traces, until the sample repo ships. |
+| [third-party notices](implementations/third-party-notices/README.md) | Every release's third-party license notices, written by anfra-canal's and anfra-node's releases and anfra's, joined, embedded and printed by `anfra licenses`: the specs per repo, the plan and the tasks. |
 
 ## Todos
 
