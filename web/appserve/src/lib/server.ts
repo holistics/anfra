@@ -2,7 +2,7 @@
 // core API (/api) through the Anfra SDK's client, as any client of anfra does.
 import { coreClient, loadDatasets } from '@holistics/anfra-sdk/api';
 import type {
-  AppConsoleEvent, AppErrorEvent, DatasetDescriptor, DeclarationJson, User,
+  AppConsoleEvent, AppErrorEvent, DatasetDescriptor, User,
 } from '@holistics/anfra-sdk/common';
 import type { CatalogEntry } from './catalog';
 
@@ -23,8 +23,6 @@ export interface Context {
   problems: AmlProblem[];
   /** Whether to send the Data Apps' reports to anfra.log: not with `ANFRA_NO_APP_LOGS`. */
   appLogs: boolean;
-  /** Whether the server reads Data Apps' declarations (`declaration`). */
-  declarations: boolean;
 }
 
 async function json<T> (path: string): Promise<T> {
@@ -35,23 +33,24 @@ async function json<T> (path: string): Promise<T> {
 
 export const context = () => json<Context>('/appserve/context');
 export const catalog = () => json<CatalogEntry[]>('/appserve/apps');
-/**
- * What each Data App is provisioned with: every dataset that could be loaded. With the problems
- * of the ones that couldn't, or that are incomplete, such as a data source the repo doesn't
- * configure; the files that do not compile are left to `problems`.
- */
-export async function datasets (): Promise<{ datasets: Record<string, DatasetDescriptor>, problems: AmlProblem[] }> {
-  const loaded = await loadDatasets(api);
-  return {
-    datasets: loaded.datasets,
-    problems: loaded.diagnostics.filter((d) => !d.filePath).map((d) => ({ message: d.message })),
-  };
+/** What the Data App at `path` is provisioned with: the datasets it lists. */
+export async function datasets (path: string): Promise<Record<string, DatasetDescriptor>> {
+  return (await loadDatasets(api, undefined, { dataApp: { id: dataAppId(path) } })).datasets;
 }
 
-const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+/**
+ * The problems of the repo's datasets that couldn't be loaded, or that are incomplete, such as a
+ * data source the repo doesn't configure. The files that do not compile are left to `problems`.
+ */
+export async function datasetProblems (): Promise<AmlProblem[]> {
+  const loaded = await loadDatasets(api);
+  return loaded.diagnostics.filter((d) => !d.filePath).map((d) => ({ message: d.message }));
+}
 
-/** What a Data App declares, as the org's server would read it. */
-export const declaration = (path: string) => json<DeclarationJson>(`/appserve/declarations/${encoded(path)}`);
+/** A Data App's id: its path in the repo. `path` is under apps/. */
+export const dataAppId = (path: string) => `apps/${path}`;
+
+const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 /** A Data App definition, as written. */
 export async function definition (path: string): Promise<string> {

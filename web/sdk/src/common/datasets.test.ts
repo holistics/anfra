@@ -14,6 +14,7 @@ describe('resolveDatasets', () => {
 
   it('keeps what a host sends', () => {
     expect(permissionsOf({ read: 'partial', can_query: false })).toEqual({ read: 'partial', can_query: false });
+    expect(permissionsOf({ read: 'none', can_query: false })).toEqual({ read: 'none', can_query: false });
     expect(permissionsOf({ read: 'full', can_query: true })).toEqual({ read: 'full', can_query: true });
   });
 

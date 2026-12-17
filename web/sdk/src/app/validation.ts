@@ -16,6 +16,22 @@ export interface ResolvedField {
 }
 
 
+/**
+ * A field of a dataset the reader can't see, as its reference says it: taken as text, since nothing
+ * says its type. Refusing it would stop the app's script, and with it what the app does on the
+ * datasets the reader does have.
+ */
+function uncheckedField (reference: string): ResolvedField {
+  const dot = reference.lastIndexOf('.');
+  const fieldName = reference.slice(dot + 1);
+  return {
+    ...(dot === -1 ? {} : { modelName: reference.slice(0, dot) }),
+    fieldName,
+    isMetric: dot === -1,
+    type: 'text',
+    label: fieldName,
+  };
+}
 
 /**
  * Indexes one dataset's fields so validation is a lookup rather than a scan, and so we have a
@@ -61,6 +77,7 @@ export class DatasetIndex {
   resolve (reference: string, entity: string): ResolvedField {
     const field = this.fields.get(reference);
     if (field) return field;
+    if (this.descriptor.permissions.read === 'none') return uncheckedField(reference);
 
     const message = withSuggestion(
       `Unknown field '${reference}' on dataset '${this.descriptor.name}'.`,
@@ -86,12 +103,10 @@ export function resolveDataset (
   const dataset = datasets[uname];
   if (dataset) return dataset;
 
+  const message = withSuggestion(`Unknown dataset '${uname}'.`, uname, Object.keys(datasets));
   throw new ValidationError(
-    withSuggestion(
-      `Unknown dataset '${uname}'.`,
-      uname,
-      Object.keys(datasets),
-    ),
+    `${message} A page gets only the datasets it lists, so if '${uname}' exists, add it to the page's `
+      + '<meta name="anfra-datasets" content="…">.',
     entity,
   );
 }

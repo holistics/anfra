@@ -1,6 +1,7 @@
 package repoformat
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -69,5 +70,29 @@ func TestCheckApp(t *testing.T) {
 func TestCheckAppClean(t *testing.T) {
 	if issues := CheckApp([]byte(`<title>T</title><p>hi`)); len(issues) != 0 {
 		t.Errorf("CheckApp = %v, want none", issues)
+	}
+}
+
+// A Data App's datasets are what its <meta> lists, and nothing that only looks like one.
+func TestAppDatasets(t *testing.T) {
+	for name, c := range map[string]struct {
+		html string
+		want []string
+	}{
+		"listed": {`<head><meta name="anfra-datasets" content="sales bigquery_cost"></head>`, []string{"bigquery_cost", "sales"}},
+		"across lines, twice, and self-closed": {
+			"<META NAME='Anfra-Datasets' content='\n  sales\n  hr.people\n  sales\n' />", []string{"hr.people", "sales"},
+		},
+		"in several":    {`<meta name="anfra-datasets" content="sales"><meta name="anfra-datasets" content="hr">`, []string{"hr", "sales"}},
+		"an empty list": {`<meta name="anfra-datasets" content=" ">`, nil},
+		"no content":    {`<meta name="anfra-datasets">`, nil},
+		"no list":       {`<meta name="description" content="sales"><script>app.createQuery('q', { dataset: 'sales' })</script>`, nil},
+		"in a comment":  {`<!-- <meta name="anfra-datasets" content="sales"> -->`, nil},
+		"in a script":   {`<script>document.write('<meta name="anfra-datasets" content="sales">')</script>`, nil},
+		"an empty file": {``, nil},
+	} {
+		if got := AppDatasets([]byte(c.html)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }

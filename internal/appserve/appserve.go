@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/httpkit"
@@ -44,10 +43,6 @@ type Options struct {
 	// the pages redirect there, and it proxies the rest back. The built-in frontend, rebuilt only
 	// by `pnpm build:web`, would be stale.
 	DevFrontendURL string
-	// Declaration reads what a Data App definition declares, as a platform reads it to decide what
-	// readers may run. The page warns the author of what the Data App does beyond it. Without one,
-	// the page is told not to ask.
-	Declaration func(ctx context.Context, definition []byte) (appdeclaration.Result, error)
 }
 
 // Server serves a repo's Data Apps. Mount it for /, /apps/ and /appserve/.
@@ -117,8 +112,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.events.serve(w, r)
 	case strings.HasPrefix(p, "/appserve/files/"):
 		s.file(w, r, strings.TrimPrefix(p, "/appserve/files/"))
-	case strings.HasPrefix(p, "/appserve/declarations/") && s.opts.Declaration != nil:
-		s.declaration(w, r, strings.TrimPrefix(p, "/appserve/declarations/"))
 	default:
 		httpkit.WriteError(w, r, apperr.New(apperr.NotFound, "No such endpoint."))
 	}
@@ -139,8 +132,6 @@ type Context struct {
 	Problems []Problem `json:"problems"`
 	// AppLogs says whether the page sends its Data Apps' reports to anfra.log (POST /appserve/log).
 	AppLogs bool `json:"appLogs"`
-	// Declarations says whether the server reads Data Apps' declarations (/appserve/declarations/).
-	Declarations bool `json:"declarations"`
 }
 
 // Problem is one problem with the repo's settings, as the frontend's problems banner shows it.
@@ -159,7 +150,6 @@ func (s *Server) context(w http.ResponseWriter) {
 	ctx := Context{
 		Repo: RepoInfo{Name: filepath.Base(s.opts.RepoDir)}, Reader: LocalReader(), Watch: s.opts.Watch,
 		AllowOrigins: []string{}, Plugins: []string{}, Problems: []Problem{}, AppLogs: s.opts.AppLogger != nil,
-		Declarations: s.opts.Declaration != nil,
 	}
 	conf, err := repoconfig.Read(s.opts.RepoDir)
 	if origins := conf.AllowedOrigins(); err == nil && origins != nil {

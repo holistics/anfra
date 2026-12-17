@@ -5,10 +5,12 @@ import, no setup, no await.
 
 ## Environment
 
-- `Anfra.datasets`: `Record<fqn, descriptor>`, the datasets this reader can use, keyed by the
-  dataset's fqn as `anfra show` lists it. A descriptor is
+- `Anfra.datasets`: `Record<fqn, descriptor>`, the datasets the app lists in its
+  `<meta name="anfra-datasets">` ([readers.md](readers.md)), keyed by the dataset's fqn as
+  `anfra show` lists it. A descriptor is
   `{ name, label, data_models: [{ name, label, fields: [{ name, label, type, is_custom_measure }] }], metrics: [{ name, label, type }] }`:
-  `is_custom_measure` marks a model measure.
+  `is_custom_measure` marks a model measure. `permissions.read` is `'none'` for a dataset whose fields
+  this reader can't see: it has no models and no metrics.
 - `Anfra.user`: `{ id, name, email, role, timezone, permissions: { canViewGeneratedSql, canExportData } }`.
   Under `anfra serve` it is the machine's user, with every permission and the machine's time zone.
   The permissions are rendering hints only: the backend re-checks every query as this reader.
@@ -271,8 +273,8 @@ const tier = app.createFilter('tier', { type: 'string', suggestedOptions: [{ val
 items, but a reader's condition may hold any value, with any operator. `options`, a list of bare
 values, and `loadOptions()` are the old names: they still work, and log a deprecation warning.
 
-Always pass `dataset:` alongside `field:`. It is only optional when the reader can see exactly one
-dataset, which is rare.
+Always pass `dataset:` alongside `field:`. It is only optional when the app lists exactly one
+dataset.
 
 A filter, like a date drill, has `locate()` too: see [Structure](#structure). It has `inspect()`
 too: see [Opening the panel at a query](#opening-the-panel-at-a-query).
@@ -453,6 +455,7 @@ Every error is the API's error document: branch on `err.scope` (who must act) an
 | `query_failed` | user | The query ran and its data source failed it. | Read the message; it is the data source's. |
 | `result_too_large`, `page_too_large` | user | Too many rows or bytes: `details` holds the limit. | Aggregate, filter, or page (`pageSize`). |
 | `forbidden` / `unauthenticated` | user | This reader may not see it / their session is gone. Not raised by a local `anfra serve`, whose reader sees everything, but a host that serves other people may. | Render "no access" or "sign in again", not a failure. |
+| `dataset_not_listed_in_app` | user | The app used a dataset its `<meta name="anfra-datasets">` doesn't list. | Add the dataset to the tag. |
 | `invalid_request` | client | A call the app made wrong, which a plugin refused (`Anfra.lineage` with an empty list, `Anfra.render` of a missing block). | Fix the call it names. |
 | `connection_failed`, `internal_server_error`, `call_failed` | server | The server could not be reached or failed, or the host failed the call (`call_failed`: its cause is in `anfra serve`'s log, as a `host.internal` line). | Show "couldn't load" with a Retry that calls `app.execute()`. |
 

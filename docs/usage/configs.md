@@ -100,7 +100,7 @@ aql:
 | Level | Datasets callers can use |
 |---|---|
 | `using-datasets` | Any dataset. |
-| `using-data-app-datasets` | Only the datasets the repo's Data Apps use. They are read from the Data Apps' declarations at startup, so a change to them takes a restart. Can't be used with `--no-apps`. |
+| `using-data-app-datasets` | Only the datasets the repo's Data Apps list in their `<meta name="anfra-datasets">`. The lists are read at startup, so a change to them takes a restart. Can't be used with `--no-apps`. |
 
 At either level:
 

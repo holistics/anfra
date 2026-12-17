@@ -353,6 +353,16 @@ func TestServeApps(t *testing.T) {
 	if w := do(h, http.MethodPost, "/api/core.version", `{}`); w.Code != http.StatusOK {
 		t.Errorf("the core API beside it: %d", w.Code)
 	}
+	if err := os.MkdirAll(filepath.Join(r.Dir, "apps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.Dir, "apps", "sales.html"), []byte(`<meta name="anfra-datasets" content="sales">`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w := do(h, http.MethodPost, "/api/core.query", `{"query": "x", "dataset": "hr", "call_origin": {"data_app": {"id": "apps/sales.html"}}}`); w.Code != http.StatusForbidden ||
+		!strings.Contains(w.Body.String(), `"dataset_not_listed_in_app"`) {
+		t.Errorf("a Data App's query on a dataset it doesn't list: %d %s", w.Code, w.Body)
+	}
 	if w := do(h, http.MethodGet, "/appserve/apps", "", "Host", "evil.example"); w.Code != http.StatusBadRequest {
 		t.Errorf("another host: %d, want the guard's refusal", w.Code)
 	}
@@ -463,7 +473,7 @@ func TestRestrictedOps(t *testing.T) {
 			want = append(want, command.OpName(name))
 		}
 		var got []string
-		for _, o := range restrictedRegistry(all, c.to, c.served).Ops() {
+		for _, o := range servedRegistry(all, c.to, c.served, appDatasetLimit{repoDir: t.TempDir()}).Ops() {
 			got = append(got, o.Meta().Name)
 		}
 		slices.Sort(want)
@@ -484,7 +494,7 @@ func TestRestrictedToDataAppDatasets(t *testing.T) {
 		{Fqn: "sales", Name: "sales", Models: []anfranode.ShowModel{{Fqn: "orders"}}},
 		{Fqn: "finance", Name: "finance"},
 	}}, anfranode.ShowRepo{}, [][]string{{"sales"}})
-	reg := restrictedRegistry(app.NewRegistry(), usingDataAppDatasets, served)
+	reg := servedRegistry(app.NewRegistry(), usingDataAppDatasets, served, appDatasetLimit{repoDir: t.TempDir()})
 	rt := app.NewRuntime()
 	cc := command.CommandContext{DataPerms: dataperm.Governed(nil), AllowLocalRepo: true}
 	for _, c := range []struct {
@@ -549,15 +559,61 @@ func TestDataAppDatasetsTrim(t *testing.T) {
 	}
 }
 
-// A declaration's queries and filter controls name the datasets its apps use.
-func TestDatasetsDeclared(t *testing.T) {
-	got, err := datasetsDeclared([]map[string]any{{
-		"queries": map[string]any{"a": map[string]any{"dataset": "sales", "aql": "x"}},
-		"filters": map[string]any{"f": map[string]any{"dataset": "regions", "field": "r.name"}, "g": map[string]any{}},
-	}})
-	slices.Sort(got)
-	if err != nil || !slices.Equal(got, []string{"regions", "sales"}) {
-		t.Errorf("got %v, %v", got, err)
+// A call from a Data App may name only the datasets it lists, whatever the
+// server is restricted to. A call from no Data App is held to none.
+func TestDataAppsUseTheDatasetsTheyList(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, html := range map[string]string{"board.html": `<meta name="anfra-datasets" content="sales">`, "blank.html": `<title>Blank</title>`} {
+		if err := os.WriteFile(filepath.Join(dir, "apps", name), []byte(html), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limit := appDatasetLimit{repoDir: dir}
+	reg := servedRegistry(app.NewRegistry(), "", nil, limit)
+	rt := app.NewRuntime()
+	cc := command.CommandContext{DataPerms: dataperm.Ungoverned(), AllowLocalRepo: true}
+	from := func(id string) string { return `, "call_origin": {"data_app": {"id": "` + id + `"}}}` }
+	for _, c := range []struct {
+		op, input string
+		want      error
+	}{
+		{"core.query", `{"query": "x", "dataset": "sales"` + from("apps/board.html"), nil},
+		{"core.query", `{"query": "x", "dataset": "hr"` + from("apps/board.html"), clierr.DatasetNotListedInApp},
+		{"core.query.export", `{"query": "x", "dataset": "hr"` + from("apps/board.html"), clierr.DatasetNotListedInApp},
+		{"core.query", `{"query": "select 1", "lang": "sql", "data_source": "db"` + from("apps/board.html"), clierr.DatasetNotListedInApp},
+		{"core.show", `{"fqn": "hr"` + from("apps/board.html"), clierr.DatasetNotListedInApp},
+		{"core.query", `{"query": "x", "dataset": "sales"` + from("apps/blank.html"), clierr.DatasetNotListedInApp},
+		{"core.query", `{"query": "x", "dataset": "sales"` + from("apps/gone.html"), apperr.NotFound},
+		{"core.lineage", `{"targets": [{"parent": "sales"}]` + from("apps/board.html"), nil},
+		{"core.lineage", `{"targets": [{"parent": "sales"}]` + from("apps/gone.html"), apperr.NotFound},
+		{"core.query", `{"query": "x", "dataset": "hr"}`, nil},
+	} {
+		o, ok := reg.Lookup(c.op)
+		if !ok {
+			t.Fatalf("%s: not served", c.op)
+		}
+		_, err := o.Invoke(context.Background(), rt, cc, []byte(c.input))
+		if c.want == nil {
+			// Let through to the op, which fails here with no repo to run on.
+			if errors.Is(err, clierr.DatasetNotListedInApp) || errors.Is(err, apperr.NotFound) {
+				t.Errorf("%s %s: refused: %v", c.op, c.input, err)
+			}
+		} else if !errors.Is(err, c.want) {
+			t.Errorf("%s %s: %v, want %v", c.op, c.input, err, c.want)
+		}
+	}
+
+	shown := anfranode.ShowResult{Object: anfranode.ShowObject{Repo: &anfranode.ShowRepo{
+		Datasets: []anfranode.ShowDataset{{Fqn: "sales"}, {Fqn: "hr"}}, Digests: &anfranode.ShowDigests{Version: "1"}}}}
+	got, err := limit.trim(shown, &command.CallOrigin{DataApp: &command.DataAppCall{ID: "apps/board.html"}})
+	if r := got.Object.Repo; err != nil || len(r.Datasets) != 1 || r.Datasets[0].Fqn != "sales" || r.Digests != nil {
+		t.Errorf("the Data App's page is shown %+v, %v, want only sales", r, err)
+	}
+	if got, err := limit.trim(shown, nil); err != nil || len(got.Object.Repo.Datasets) != 2 {
+		t.Errorf("off a Data App's page: %+v, %v, want every dataset", got.Object.Repo, err)
 	}
 }
 

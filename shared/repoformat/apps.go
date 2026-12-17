@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -159,4 +160,44 @@ func hasToken(list, token string) bool {
 		}
 	}
 	return false
+}
+
+// appDatasetsMeta is the name of the <meta> a Data App lists its datasets in.
+const appDatasetsMeta = "anfra-datasets"
+
+// AppDatasets is the datasets a Data App lists as the ones it uses, by their fqns, sorted, each
+// once:
+//
+//	<meta name="anfra-datasets" content="sales bigquery_cost">
+//
+// A host lets the app use only these. They're read from the definition's text, without running it,
+// so its code can't decide what they are. A definition that lists none uses none, and one with
+// several of the <meta> uses what they all list.
+//
+// TODO: have anfra validate check them, such as that each is a dataset of the repo.
+func AppDatasets(content []byte) []string {
+	var datasets []string
+	z := html.NewTokenizer(bytes.NewReader(content))
+	for {
+		switch z.Next() {
+		case html.ErrorToken: // the end
+			slices.Sort(datasets)
+			return slices.Compact(datasets)
+		case html.StartTagToken, html.SelfClosingTagToken:
+			t := z.Token()
+			if t.Data == "meta" && strings.EqualFold(strings.TrimSpace(attr(t, "name")), appDatasetsMeta) {
+				datasets = append(datasets, strings.Fields(attr(t, "content"))...)
+			}
+		}
+	}
+}
+
+// attr is t's attribute named key, or "". The first wins, as in a browser.
+func attr(t html.Token, key string) string {
+	for _, a := range t.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
 }

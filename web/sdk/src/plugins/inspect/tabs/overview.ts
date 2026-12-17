@@ -270,8 +270,11 @@ export default function overviewTab (root: ShadowRoot, context: TabContext): () 
     const { user } = mount;
     const descriptors = Object.values(mount.datasets);
     const isPartial = (dataset: ResolvedDatasetDescriptor) => dataset.permissions.read === 'partial';
-    const datasets = descriptors.map((dataset) => `${dataset.label || dataset.name}${isPartial(dataset) ? ' (partial)' : ''}`);
+    const isUnseen = (dataset: ResolvedDatasetDescriptor) => dataset.permissions.read === 'none';
+    const mark = (dataset: ResolvedDatasetDescriptor) => (isPartial(dataset) ? ' (partial)' : isUnseen(dataset) ? ' (no access)' : '');
+    const datasets = descriptors.map((dataset) => `${dataset.label || dataset.name}${mark(dataset)}`);
     const partial = descriptors.some(isPartial);
+    const unseen = descriptors.some(isUnseen);
     // An app without a timezone of its own runs in the tenant's, which the host doesn't know.
     const label = (index: number) => (apps.length > 1 ? `App ${index + 1}` : 'the app');
     const queriesTimezone = (app: InspectedApp) => app.queryInput?.timezone ?? app.timezone;
@@ -294,6 +297,8 @@ export default function overviewTab (root: ShadowRoot, context: TabContext): () 
       partial && h(doc, 'p', { class: 'warning', role: 'note', 'data-testid': 'partial-datasets-warning' },
         'A partial dataset holds only the fields the app\'s filters and control mappings name. '
         + 'Code that reads other fields of it from Anfra.datasets finds them missing.'),
+      unseen && h(doc, 'p', { class: 'warning', role: 'note', 'data-testid': 'unseen-datasets-warning' },
+        'You can\'t see the fields of a dataset marked "no access", so Anfra.datasets has none for it.'),
       fields(doc, [
         ['SDK', PLUGIN_VERSION],
         ['Reader', `${user.name} · ${user.email} · ${user.role}`],

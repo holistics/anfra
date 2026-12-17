@@ -7,20 +7,17 @@ import type {
 import { createHost, type Host, type MountedDataApp } from '@holistics/anfra-sdk/host';
 import { installedPlugins } from '@/lib/plugins';
 import {
-  api, declaration, definition, report,
+  api, dataAppId, datasets as datasetsOf, definition, report,
 } from '@/lib/server';
 
 const props = defineProps<{
   path: string,
-  datasets: Record<string, DatasetDescriptor>,
   reader: User,
   allowOrigins: string[],
   // The plugins the repo's settings leave on, beside core.
   plugins: string[],
   // Whether to send this Data App's reports to anfra.log (not with ANFRA_NO_APP_LOGS).
   appLogs: boolean,
-  // Whether the server reads Data Apps' declarations, to warn the author of what isn't declared.
-  declarations: boolean,
   theme: ThemeInput,
 }>();
 const emit = defineEmits<{
@@ -43,8 +40,7 @@ function hostFor (path: string, datasets: Record<string, DatasetDescriptor>, all
   const origins = allowOrigins.join(' ');
   const plugins = on.join(' ');
   if (host?.path !== path || host.datasets !== datasets || host.origins !== origins || host.plugins !== plugins) {
-    // The Data App's id is its path in the repo; path is under apps/.
-    const backend = coreApiBackend(api, { datasets, dataApp: { id: `apps/${path}` } });
+    const backend = coreApiBackend(api, { datasets, dataApp: { id: dataAppId(path) } });
     host = {
       path,
       datasets,
@@ -64,20 +60,19 @@ function hostFor (path: string, datasets: Record<string, DatasetDescriptor>, all
 }
 
 // Mounted once per path (the component is keyed by it, and by each reload): the definition is read
-// as it is now, and provisioned with the datasets as they are now.
+// as it is now, and provisioned with the datasets it lists, as they are now.
 onMounted(async () => {
   try {
-    const html = await definition(props.path);
+    const [html, datasets] = await Promise.all([definition(props.path), datasetsOf(props.path)]);
     if (!container.value) return;
-    const runtime = hostFor(props.path, props.datasets, props.allowOrigins, props.plugins);
+    const runtime = hostFor(props.path, datasets, props.allowOrigins, props.plugins);
     runtime.setTheme(props.theme);
     mounted = runtime.mount({
       container: container.value,
       definition: html,
-      datasets: props.datasets,
+      datasets,
       user: props.reader,
       title: 'Data App',
-      ...(props.declarations ? { declaration: declaration(props.path) } : {}),
     });
     mounted.frame.dataset.testid = 'data-app-frame';
     mounted.frame.addEventListener('load', () => emit('load'));

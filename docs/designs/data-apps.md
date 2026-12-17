@@ -62,7 +62,7 @@ flowchart LR
 Opening a Data App:
 
 1. The frontend reads `/appserve/context` (the repo's name, the reader, whether live reload is on, the origins its Data Apps may load from: `.anfra/config.yml` `apps.allow_origins`) and `/appserve/apps` (the tree, labelled by each definition's `<title>`).
-2. It loads the datasets once, with `core.show` of the repo (`loadDatasets`), and the definition from `/appserve/files/<path>`.
+2. It loads the datasets [the Data App lists](#the-datasets-an-app-uses), with `core.show` of the repo on the Data App's behalf (`loadDatasets`), and the definition from `/appserve/files/<path>`.
 3. The page's host runtime (`createHost`, `host/runtime.ts`, with `core` and the plugins the repo's settings leave on, `apps.plugins`) mounts the frame and serves the bridge *before* the document loads, so no call is missed. The document (`host/provision.ts`) is the definition with its content policy as the first thing the parser meets (after the doctype and an opening `<html>` and `<head>`; [security](security.md#data-apps-run-sandboxed)), then two things at the top of its `<head>`: the provision data (datasets, the reader, the installed plugins, the host's origin) as JSON, and the frame script: the kernel, then each plugin's frame setup. A definition is one self-contained file: the document has no base URL, and no host serves anything beside it, so its scripts and styles are inline or from a CDN by `https://` URL, and its images inline. `anfra validate` and `anfra publish` warn about a reference to a file beside it, and about a CDN script or stylesheet without an integrity hash (`repoformat.CheckApp`).
 4. In the frame, the bootstrap reads the provision data, builds a `Backend` that makes `core`'s calls over the bridge, runs the plugins' setups, installs `Anfra`, and the definition runs.
 5. Each query, each filter's suggestions, and each export crosses the bridge as a plugin's call; the plugin's host half answers with `coreApiBackend`, which calls the core API.
@@ -79,6 +79,37 @@ Steps 2 and 3: before the definition's first script runs, the frame is given eve
 - **The base URL and the host's origin**, from step 3.
 
 `core.show`'s shape is an object's interface, not its implementation: what a caller needs to write a query or read its result (names, labels, types, roles, AQL definitions), never SQL, tables or data sources. It is read from the compiler today. Moving it onto the semantic catalog, so one part of the system reads the repo's objects, changes where the answer comes from, not what it means.
+
+## The datasets an app uses
+
+A definition lists the datasets it uses, by fqn, separated by spaces:
+
+```html
+<meta name="anfra-datasets" content="sales bigquery_cost">
+```
+
+The app can use only those, whoever opens it. The list narrows what an app can use and gives nobody access: a platform also checks that the reader may use the dataset. It does three things:
+
+- It says what access the app needs, so whoever shares the app knows which datasets to share with it.
+- It keeps the app from using a dataset by mistake.
+- It limits what malicious code in the page can reach, such as a tampered library.
+
+**anfra reads the list from the definition's text**, without running it (`repoformat.AppDatasets`), so `anfra serve` and a platform read the same list, and a script can't add to it.
+
+**The server holds each call to it.** The page's host names the Data App in `call_origin.data_app` on every call it makes for the frame: `show`, `query`, `query.export` and `lineage`. App code can't change the name, since it reaches the server only through the host. `anfra serve` (`cmd/anfra/appdatasetlimit.go`) reads that Data App's file at each call, so an edit applies at once:
+
+| Call | With a dataset the Data App doesn't list |
+|---|---|
+| `query`, `query.export` | Refused with `dataset_not_listed_in_app`. SQL is refused too, since it names no dataset |
+| `lineage` | Refused, for a target that is neither a listed dataset nor a model in one |
+| `show` of one dataset | Refused |
+| `show` of the repo | Answers only the listed datasets, so `Anfra.datasets` has only those |
+
+A call that names no Data App, such as the CLI's or an agent's over MCP, isn't held to any list.
+
+**A listed dataset the reader has no access to doesn't stop the app.** A platform shows it by name only, marked `permissions.read: none`. The SDK then creates the app's queries and filters on it without checking their fields, so the script goes on, and each of those queries fails on its own. A dataset the app doesn't list still throws as the page loads, with where to list it.
+
+TODO: `anfra validate` doesn't check the list yet, such as a name that is no dataset.
 
 ## Where it runs, and how it reaches out: the frame and the bridge
 
@@ -184,7 +215,7 @@ The frontend shows the repo's problems from two sources: `core.validate` (files 
 
 ### Live reload
 
-The backend watches `apps/` and the semantic layer (its `.aml` files; skipping dot-directories and `node_modules`), debounces changes, and publishes events: Data Apps changed, with their paths; or the semantic layer changed. The frontend reloads the open Data App when its file changes; on a semantic layer change it reloads the problems and the datasets, then remounts the frame. Nothing is rebuilt on the server: `core.show` and `core.query` read the compile cache, which follows the files.
+The backend watches `apps/` and the semantic layer (its `.aml` files; skipping dot-directories and `node_modules`), debounces changes, and publishes events: Data Apps changed, with their paths; or the semantic layer changed. The frontend reloads the open Data App when its file changes; on a semantic layer change it reloads the problems, then remounts the frame with its datasets. Nothing is rebuilt on the server: `core.show` and `core.query` read the compile cache, which follows the files.
 
 The watcher runs only while an event stream is open: the first starts it, the last to close stops it, and closing the server ends them all (`internal/appserve/watch.go`). A server only agents and the CLI use watches nothing. `--no-watch` turns it off entirely, for hosting Data Apps for others, where nothing is edited.
 

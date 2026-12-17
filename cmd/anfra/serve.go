@@ -107,8 +107,7 @@ func newServeCmd() *cobra.Command {
 }
 
 // checkRestriction refuses a restriction this server can't apply: to the Data
-// Apps' datasets with no Data Apps served, or by an anfra built without the
-// SDK's declaration bundle, which reads what they use.
+// Apps' datasets with no Data Apps served.
 func (opts serveOptions) checkRestriction() error {
 	if opts.restrictTo != usingDataAppDatasets {
 		return nil
@@ -116,10 +115,6 @@ func (opts serveOptions) checkRestriction() error {
 	if opts.noApps {
 		return refused("restrict-to", "invalid", "--restrict-to="+string(usingDataAppDatasets)+" and --no-apps can't be used "+
 			"together, because with no Data Apps served, the server would serve no datasets either.")
-	}
-	if _, ok := appserve.DeclarationBundle(); !ok {
-		return clierr.Precondition("This anfra was built without the SDK's declaration bundle, which --restrict-to=%s needs. "+
-			"Run pnpm build:web, then build anfra again.", usingDataAppDatasets)
 	}
 	return nil
 }
@@ -181,8 +176,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 
 		var served *dataAppDatasets
 		if opts.restrictTo == usingDataAppDatasets {
-			bundle, _ := appserve.DeclarationBundle() // checkRestriction made sure of it
-			if served, err = readDataAppDatasets(ctx, cc, h.repo.Dir, bundle, h.cfg.Logger); err != nil {
+			if served, err = readDataAppDatasets(ctx, cc, h.repo.Dir); err != nil {
 				return err
 			}
 		}
@@ -198,17 +192,11 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		})
 		var apps *appserve.Server
 		if !opts.noApps {
-			appOptions := appserve.Options{
+			apps = appserve.New(appserve.Options{
 				RepoDir: h.repo.Dir, Watch: !opts.noWatch, Logger: h.cfg.Logger, AppLogger: appLogger(h.appLogger),
 				// make dev's Vite dev server, which serves the frontend from source.
 				DevFrontendURL: os.Getenv("ANFRA_APPSERVE_DEV_URL"),
-			}
-			// The page's warnings from a declaration are for a Data App's author, and a
-			// restricted server is for its readers.
-			if bundle, ok := appserve.DeclarationBundle(); ok && opts.restrictTo == "" {
-				appOptions.Declaration = declarationReader(cc, bundle) //nolint:contextcheck // it compiles the bundle, which takes no context
-			}
-			apps = appserve.New(appOptions)
+			})
 			if !apps.FrontendBuilt() {
 				h.cfg.Logger.Warn("Built without Data App pages", logkit.EventKey, eventServeNoAppPages, "hint", "this anfra was built without its Data App pages; /apps/ says how to build them")
 			}
@@ -412,10 +400,7 @@ func serveHandler(c serveConfig) http.Handler {
 		httpkit.WriteJSON(w, http.StatusOK, health{Status: "ok", RepoID: c.repo.ID, InstanceID: id, Version: meta.Version})
 	})
 	rt := app.NewRuntime()
-	var reg apikit.OpSet[command.CommandContext] = app.NewRegistry()
-	if c.restrictTo != "" {
-		reg = restrictedRegistry(app.NewRegistry(), c.restrictTo, c.served)
-	}
+	reg := servedRegistry(app.NewRegistry(), c.restrictTo, c.served, appDatasetLimit{repoDir: c.repo.Dir})
 	// The CommandContext a request runs with: the server's, its exports linked
 	// where the request's caller reaches the server.
 	contextFor := func(r *http.Request) command.CommandContext {
@@ -471,9 +456,9 @@ func coreAPI(contextFor func(*http.Request) command.CommandContext) apikit.HTTP[
 // apperr's generic ones, and the HTTP status of each.
 var codes = httpkit.Codes{
 	Namespaces: []apperr.Namespace{errcode.NS},
-	// The CLI's one code an op answers with, on a server restricted to the
-	// Data Apps' datasets.
-	Imported: []apperr.Code{clierr.DatasetNotServed},
+	// The CLI's codes an op answers with: a dataset no Data App uses, on a
+	// server restricted to theirs, and one that the calling Data App doesn't list.
+	Imported: []apperr.Code{clierr.DatasetNotServed, clierr.DatasetNotListedInApp},
 	Status: map[apperr.Code]int{
 		query.QueryInvalid.Code(): http.StatusUnprocessableEntity,
 		// A result over the maximum: the caller narrows the query.
@@ -489,8 +474,9 @@ var codes = httpkit.Codes{
 		errcode.DataPermsMissing:       http.StatusInternalServerError,
 		errcode.DataPermsUnenforceable: http.StatusInternalServerError,
 		// Unreachable here too: this server stores exports.
-		errcode.ExportsUnavailable: http.StatusNotImplemented,
-		clierr.DatasetNotServed:    http.StatusForbidden,
+		errcode.ExportsUnavailable:   http.StatusNotImplemented,
+		clierr.DatasetNotServed:      http.StatusForbidden,
+		clierr.DatasetNotListedInApp: http.StatusForbidden,
 	},
 }
 

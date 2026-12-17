@@ -328,6 +328,15 @@ describe('coreApiBackend', () => {
         .rejects.toMatchObject({ code: 'invalid_request', scope: 'client' });
       expect(sent).toEqual([]);
     });
+
+    it("run for a plain name in a dataset the reader can't see, and for nothing else in it", async () => {
+      const { client, sent } = api(asStream({ ...answered, result: { fields: ['value'], records: [] } }));
+      const backend = coreApiBackend(client, { datasets: { hr: { id: 'hr', name: 'hr', data_models: [], metrics: [], permissions: { read: 'none' } } } });
+      await backend.fieldSuggestions({ dataset: 'hr', model: 'shop.staff', field: 'team', q: '' }, signal);
+      expect((sent[0].body as { query: string }).query).toBe('explore { dimensions { value: shop.staff.team } }');
+      await expect(backend.fieldSuggestions({ dataset: 'hr', model: 'staff', field: 'x } } drop', q: '' }, signal)).rejects.toMatchObject({ code: 'invalid_request' });
+      expect(sent).toHaveLength(1);
+    });
   });
 
   describe('call_origin', () => {
@@ -350,13 +359,16 @@ describe('coreApiBackend', () => {
       ]);
     });
 
-    it('is left out without a Data App, or for a call nothing stamps', async () => {
-      const { client, sent } = api(asStream(answered), asStream(answered), asStream({ ...answered, result: { fields: ['value'], records: [] } }));
+    it('names the Data App even for a call nothing stamps, and is left out only without one', async () => {
+      const { client, sent } = api(asStream(answered), asStream(answered), asStream({ ...answered, result: { fields: ['value'], records: [] } }), link, ok({ results: [] }));
       await coreApiBackend(client, { datasets }).submitQuery(request, signal, { app: 0, query: 'byStatus' });
       const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
       await backend.submitQuery(request, signal);
       await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '' }, signal);
-      expect(sent.map((s) => 'call_origin' in (s.body as object))).toEqual([false, false, false]);
+      await backend.exportQuery!(exportRequest, signal);
+      await backend.lineage!({ targets: [{ parent: 'sales' }] }, signal);
+      const named = { data_app: { id: 'apps/sales.html' } };
+      expect(sent.map((s) => (s.body as { call_origin?: unknown }).call_origin)).toEqual([undefined, named, named, named, named]);
     });
   });
 

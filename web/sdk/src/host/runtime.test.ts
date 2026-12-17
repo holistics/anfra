@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import type { BridgeMessage } from '../common/bridge';
 import { forbidden } from '../common/errors';
-import type { Backend, DeclarationJson } from '../common/types';
+import type { Backend } from '../common/types';
 import { salesDataset, testUser } from '../app/testSupport';
 import { corePlugin } from '../plugins/core';
 import { createHost, type HostOptions, type MountedDataApp } from './runtime';
@@ -638,33 +638,5 @@ describe('a reveal the frame asks for', () => {
     await settle();
     for (const id of [1, 2, 3]) expect(result(id)).toMatchObject({ ok: false, error: { code: 'invalid_request' } });
     expect(mounted!.panel.open).toBe(false);
-  });
-});
-
-describe("a mount with the server's declaration", () => {
-  const mountWith = (declaration: Promise<DeclarationJson>) => {
-    const host = createHost({ plugins: [corePlugin(backend())], frameScript: 'window.FRAME = 1;' });
-    mounted = host.mount({
-      container: document.body, definition: '<body>hi</body>', datasets: {}, user: testUser, declaration,
-    });
-    vi.spyOn(mounted.frame.contentWindow!, 'postMessage').mockImplementation((message: unknown) => { replies.push(message as BridgeMessage); });
-  };
-  const sent = () => replies.filter((m) => m.type === 'anfra:event' && m.name === 'anfra.declaration');
-
-  it('sends it once the frame is ready, and nothing when it fails to load', async () => {
-    const declaration = { apps: [], problems: [] };
-    mountWith(Promise.resolve(declaration));
-    await settle();
-    expect(sent()).toEqual([]);
-    fromFrame({ type: 'anfra:ready' });
-    await settle();
-    expect(sent()).toEqual([{ type: 'anfra:event', name: 'anfra.declaration', payload: declaration }]);
-
-    mounted!.unmount();
-    replies = [];
-    mountWith(Promise.reject(new Error('no')));
-    fromFrame({ type: 'anfra:ready' });
-    await settle();
-    expect(sent()).toEqual([]);
   });
 });

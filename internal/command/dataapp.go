@@ -6,9 +6,10 @@ import (
 )
 
 // CallOrigin is where a call started: its provenance, as the caller says it.
-// Nothing runs differently for it, and it's never part of a cache key. anfra
+// No op runs differently for it, and it's never part of a cache key. anfra
 // logs it with the request, and a host may read it, as these docs define it,
-// to decide what the caller may do.
+// to decide what the caller may do: anfra serve holds a call from a Data App to
+// the datasets the Data App lists.
 type CallOrigin struct {
 	DataApp *DataAppCall `json:"data_app,omitempty" doc:"the Data App the call started in, and which of its queries or filter controls it is for, as its page says it: none of them for a call for its page as a whole"`
 }

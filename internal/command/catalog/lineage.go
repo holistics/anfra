@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -54,7 +55,12 @@ type LineageInput struct {
 	Targets []anfranode.LineageTarget `json:"targets,omitempty" doc:"the fields or parents to trace. Name a field by its parent and its name in it: {\"parent\": \"orders\", \"child\": \"amount\"}. Name a parent alone to trace it with every field in it: {\"parent\": \"orders\"}"`
 	Limit   int                       `json:"limit,omitempty" minimum:"1" doc:"the most upstream entities to return per target, all of them by default"`
 	Offset  int                       `json:"offset,omitempty" minimum:"0" doc:"skip this many upstream entities first, to page with limit"`
+	// CallOrigin is where the call started: see command.CallOrigin.
+	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request."`
 }
+
+// RequestLogAttrs are the request log's attributes for the call: its origin's.
+func (in LineageInput) RequestLogAttrs() []slog.Attr { return in.CallOrigin.LogAttrs() }
 
 func (LineageInput) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	return command.ArgsSchema[LineageInput](s)
@@ -69,6 +75,9 @@ func (in LineageInput) targets() []anfranode.LineageTarget {
 }
 
 func (in LineageInput) check() error {
+	if err := in.CallOrigin.Check(); err != nil {
+		return err
+	}
 	targets := in.targets()
 	if len(targets) == 0 {
 		return command.InvalidArg("targets", "required", "name at least one field or parent to trace")

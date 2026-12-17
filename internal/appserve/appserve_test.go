@@ -8,12 +8,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
-	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -475,47 +475,29 @@ func TestLiveReloadWatchesOnlyWhileAStreamIsOpen(t *testing.T) {
 	eventually(false, "Close ended the streams, and the repo is still watched")
 }
 
-// Pages built into the binary have the declaration bundle beside them, since
-// one build makes both.
-func TestDeclarationBundleBesidePages(t *testing.T) {
-	if _, built := frontend(); !built {
-		t.Skip("built without the pages: pnpm build:web")
+// A Data App's datasets are what its file lists as it is now. Only a Data App in the repo has any.
+func TestDatasets(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "apps", "team"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if b, ok := DeclarationBundle(); !ok || !strings.Contains(string(b), "__anfraDeclaration") {
-		t.Fatalf("the pages are built, but the declaration bundle isn't beside them (%s)", declarationBundlePath)
-	}
-}
-
-// A definition's declaration is read from the file as it is now. Only a definition under apps/ has
-// one, and a server that reads none says so.
-func TestDeclaration(t *testing.T) {
-	dir := repo(t)
-	var read string
-	s := New(Options{RepoDir: dir, Declaration: func(_ context.Context, definition []byte) (appdeclaration.Result, error) {
-		read = string(definition)
-		return appdeclaration.Result{Apps: []map[string]any{{"title": "Team"}}, Problems: []appdeclaration.Problem{}}, nil
-	}})
-	w := get(s, "/appserve/declarations/team/overview.html")
-	if want := `{"apps":[{"title":"Team"}],"problems":[]}`; w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
-		t.Errorf("declaration: %d %s, want %s", w.Code, w.Body, want)
-	}
-	if read != "<title>Team</title>" {
-		t.Errorf("read %q, want the definition", read)
-	}
-	for _, path := range []string{"team/logo.png", ".hidden/private.html", "none.html"} {
-		if w := get(s, "/appserve/declarations/"+path); w.Code != http.StatusNotFound {
-			t.Errorf("%s: %d, want 404", path, w.Code)
+	for path, content := range map[string]string{
+		"apps/team/sales.html": `<meta name="anfra-datasets" content="sales hr">`,
+		"apps/empty.html":      `<title>Empty</title>`,
+		"apps/notes.txt":       `<meta name="anfra-datasets" content="sales">`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if w := get(s, "/appserve/context"); !strings.Contains(w.Body.String(), `"declarations":true`) {
-		t.Errorf("context doesn't say declarations are read: %s", w.Body)
+	for id, want := range map[string][]string{"apps/team/sales.html": {"hr", "sales"}, "apps/empty.html": nil} {
+		if got, ok := Datasets(dir, id); !ok || !slices.Equal(got, want) {
+			t.Errorf("%s: %v, %v, want %v", id, got, ok, want)
+		}
 	}
-
-	without := New(Options{RepoDir: dir})
-	if w := get(without, "/appserve/declarations/team/overview.html"); w.Code != http.StatusNotFound {
-		t.Errorf("without a reader: %d, want 404", w.Code)
-	}
-	if w := get(without, "/appserve/context"); !strings.Contains(w.Body.String(), `"declarations":false`) {
-		t.Errorf("context says declarations are read: %s", w.Body)
+	for _, id := range []string{"apps/gone.html", "apps/notes.txt", "apps/../apps/empty.html", "team/sales.html", ""} {
+		if got, ok := Datasets(dir, id); ok {
+			t.Errorf("%q: %v, want no Data App", id, got)
+		}
 	}
 }

@@ -73,8 +73,11 @@ export interface DatasetPermissions {
    * `partial`: the descriptor holds only the models, fields and metrics the app's filters and
    * control mappings name, and no relationships, so a field it lacks may still exist. A host that
    * leaves it out gets `full`, and one that sends any other value gets `partial`.
+   *
+   * `none`: the reader may not see what the dataset holds, so the descriptor has only its name. The
+   * app's queries and filters on it can still be created: a field it names isn't checked.
    */
-  read: 'full' | 'partial';
+  read: 'full' | 'partial' | 'none';
   /**
    * False: offer nothing that queries the dataset on its own, beyond the app's own queries. Only a
    * host's `false` sets it false.
@@ -734,17 +737,6 @@ export interface AppJson {
   filters: Record<string, FilterDeclaration>;
   dateDrills: Record<string, DateDrillDeclaration>;
   mappings: MappingJson[];
-}
-
-/**
- * What a Data App declares, as a server reads it from the definition: by running the definition with
- * no data, no timers and no user (docs/designs/app-declaration.md).
- */
-export interface DeclarationJson {
-  /** Each app the definition creates, in creation order. */
-  apps: AppJson[];
-  /** What may have kept the declaration from being complete. `line` is in the definition. */
-  problems: { kind: string, message: string, line?: number }[];
 }
 
 /* ----------------------------------------------------------------
