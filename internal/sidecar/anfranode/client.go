@@ -6,8 +6,10 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -272,6 +274,30 @@ func Violation(err error, args ArgMap) (apperr.Violation, bool) {
 	return apperr.Violation{}, false
 }
 
+// timeoutHeader is how long anfra-node lets a request run on its worker, in
+// milliseconds. Without it, anfra-node stops the request after its own default,
+// 2 minutes, which is less than some commands may take.
+const timeoutHeader = "anfra-timeout-ms"
+
+// timeoutMargin is how much longer than the caller's deadline anfra-node may run
+// a request. The caller gives up at its deadline, which stops the request, and
+// says so in its own words: anfra-node's timeout must not come first.
+const timeoutMargin = 5 * time.Second
+
+// maxTimeout is the longest timeout anfra-node takes.
+const maxTimeout = math.MaxInt32 * time.Millisecond
+
+// setTimeoutHeader lets the request run until its context's deadline, and leaves
+// anfra-node its default when there is none.
+func setTimeoutHeader(req *http.Request) {
+	deadline, ok := req.Context().Deadline()
+	if !ok {
+		return
+	}
+	timeout := min(max(time.Until(deadline), 0)+timeoutMargin, maxTimeout)
+	req.Header.Set(timeoutHeader, strconv.FormatInt(timeout.Milliseconds(), 10))
+}
+
 // Call invokes a JSON-RPC method and unmarshals the result into out (if non-nil).
 func (c *Client) Call(ctx context.Context, method string, params any, out any) error {
 	body, err := jsonkit.Marshal(rpcRequest{JSONRPC: "2.0", ID: 1, Method: method, Params: params})
@@ -283,6 +309,7 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 		return err
 	}
 	req.Header.Set("content-type", "application/json")
+	setTimeoutHeader(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return sidecar.Unreachable(ctx, Name, fmt.Errorf("rpc %s: %w", method, err))
