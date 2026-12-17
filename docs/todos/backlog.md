@@ -38,30 +38,9 @@ A command's long description (`Long`, and an op's `Doc`) is written for an agent
 
 To decide: whether one description can serve both, rewritten (the outcome first, the details after, as cli-pretty.md's message-then-hints), or a command needs one for each, a person's beside the agent's (a `Person` field on `command.Def`, say). Start by rewriting `query`'s and seeing whether both readers are served.
 
-## JavaScriptCore's LGPL-2 in anfra-node
+## File names Windows can't hold
 
-anfra-node is built with `bun build --compile`, so it holds JavaScriptCore (LGPL-2) and tinycc (LGPL-2.1), linked into the binary. LGPL-2 asks that a user can rebuild the program with their own version of the library: for anfra-node, that means publishing its JS bundle with each release. Not done for now (decided 2026-12-17): enforcement is rare, and publishing is a small change in anfra-node's release if it's needed.
-
-To do: review with whoever owns licensing at Holistics, and before a customer's legal review asks.
-
-## Ship anfra-node's Windows stop
-
-anfra stops anfra-node on Windows with Ctrl-Break, which reaches it as `SIGBREAK` (`internal/sidecar/stop_windows.go`, commit "stop anfra-node with ctrl-break on windows"). The anfra-node that handles it is in holistics/holistics-core#3379 (commit `4b3059a4f`, "fix(apps.anfra-node): shut down on sigbreak", with a `patch` changeset), not yet released.
-
-Without the handler, Windows ends anfra-node at once on Ctrl-Break: its shutdown doesn't run and its compile cache isn't written. So, before anfra ships on Windows (`win-release`):
-
-1. Push the holistics-core branch and open its PR (done: holistics/holistics-core#3379).
-2. Release an anfra-node with it.
-3. Move anfra's pin (`manifest.yml`, `anfra_node`) to that release.
-
-Until then, only anfra built from source on Windows meets an anfra-node without the handler.
-
-## File names Windows can't keep apart, or hold
-
-Found while making login, publish and pull work on Windows.
-
-- **Names that differ only in case** (`Orders.aml`, `orders.aml`): Windows' file names ignore case, so pull on Windows writes one over the other. Pull should refuse them on Windows, naming both.
-- **Names Windows can't hold:** on Windows, pull now refuses device names (`CON`, `aux.aml`…), `:` `<>"|?*`, control characters and a trailing dot or space (`internal/publish/workdir`). A repo published from Linux or macOS can still hold them, and then can't be pulled on Windows. Publish could warn about them, on every OS, so a repo stays usable by a teammate on Windows.
+Found while making login, publish and pull work on Windows. On Windows, pull refuses device names (`CON`, `aux.aml`…), `:` `<>"|?*`, control characters and a trailing dot or space (`internal/publish/workdir`). A repo published from Linux or macOS can still hold them, and then can't be pulled on Windows. Publish could warn about them, on every OS, so a repo stays usable by a teammate on Windows.
 
 ## A flaky test: `TestLiveReloadWatchesOnlyWhileAStreamIsOpen`
 
