@@ -9,6 +9,7 @@ import (
 
 	"github.com/holistics/anfra/internal/publish/syncstate"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/shared/jsonkit"
 )
 
 const org = "https://cloud.example.com/o/acme"
@@ -139,5 +140,46 @@ func TestReadOnlyFolder(t *testing.T) {
 	}
 	if err := f.Save(syncstate.State{org: {Base: "acme@1"}}); err == nil {
 		t.Error("saved into a read-only folder")
+	}
+}
+
+// An anfra from before views reads a folder that holds part of the repo as one
+// with no base, so it asks to pull. With one, it would publish the part as the
+// whole repo, and delete the rest from the org.
+func TestAnOlderAnfraSeesNoBaseForAPart(t *testing.T) {
+	type older struct {
+		Base    string `json:"base"`
+		Pending *struct {
+			Revision string `json:"revision"`
+		} `json:"pending"`
+	}
+	for view, want := range map[string]older{"": {Base: "acme@1"}, "marketing": {}} {
+		dir := newRepo(t)
+		f := syncstate.For(dir)
+		c := func() *syncstate.Copy {
+			return &syncstate.Copy{View: syncstate.View{view}, Files: map[string]string{"marketing/ads.aml": "a"}}
+		}
+		if err := f.Save(syncstate.State{org: {Base: "acme@1", Copy: c(), Pending: &syncstate.Pending{Revision: "acme@2", Copy: c(), Stage: syncstate.Conflicted}}}); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, ".anfra", "publish", "state.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read map[string]older
+		if err := jsonkit.Unmarshal(raw, &read); err != nil {
+			t.Fatal(err)
+		}
+		pending := ""
+		if want.Base != "" {
+			pending = "acme@2"
+		}
+		if got := read[org]; got.Base != want.Base || got.Pending == nil || got.Pending.Revision != pending {
+			t.Errorf("view %q: an older anfra reads %s", view, raw)
+		}
+		s, err := f.Load()
+		if err != nil || s[org].Base != "acme@1" || s[org].Pending.Revision != "acme@2" || s[org].Copy.Revision != "" {
+			t.Errorf("view %q: this one reads %+v, %v", view, s[org], err)
+		}
 	}
 }

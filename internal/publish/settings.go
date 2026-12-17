@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/holistics/anfra/internal/cloudapi"
+	"github.com/holistics/anfra/internal/publish/syncstate"
 	"github.com/holistics/anfra/internal/publish/workdir"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -16,8 +17,9 @@ import (
 )
 
 // orgSettings are the org's repo settings, as its server says they apply
-// (repo_config.get), or that its server predates them.
+// (repo_config.get), or that its server predates them, with its status.
 type orgSettings struct {
+	status cloudapi.StatusOut
 	// supported is a server that publishes the repo's settings file: pull and
 	// publish carry it, with with_config. False, they leave it out, as an
 	// older anfra did.
@@ -25,17 +27,61 @@ type orgSettings struct {
 	// TEMPORARY (anfra-cloud's docs/implementation/repo-config.md, Temporary
 	// checks): every supported server takes the file once old ones are gone.
 	supported bool
-	config    cloudapi.RepoConfigOut
+	// views is a server that gives a member only the files they may read, and
+	// says which part of the repo those are (cloudapi.StatusOut.Views). False,
+	// it gives everyone the whole repo.
+	//
+	// TEMPORARY, as StatusOut.Views.
+	views  bool
+	config cloudapi.RepoConfigOut
 }
 
 // loadOrgSettings reads the org's repo settings, once per command, before
 // anything compares or sends the folder's files.
-func loadOrgSettings(ctx context.Context, client *cloudapi.Client) (orgSettings, error) {
+func loadOrgSettings(ctx context.Context, client *cloudapi.Client, status cloudapi.StatusOut) (orgSettings, error) {
 	out, ok, err := client.RepoConfig(ctx)
 	if err != nil {
 		return orgSettings{}, err
 	}
-	return orgSettings{supported: ok, config: out}, nil
+	return orgSettings{status: status, supported: ok, views: status.Views, config: out}, nil
+}
+
+// list is what the org's server gives of a revision: the files the member may
+// read now, and the part of the repo they are.
+func (s orgSettings) list(ctx context.Context, client *cloudapi.Client, revision string) (syncstate.Copy, error) {
+	out, err := client.ListFiles(ctx, cloudapi.ListFilesIn{Revision: revision, WithConfig: s.supported, WithView: s.views})
+	if err != nil {
+		return syncstate.Copy{}, err
+	}
+	c := syncstate.Copy{View: out.View, Files: make(map[string]string, len(out.Files))}
+	if !s.views {
+		c.View = wholeRepo
+	}
+	for _, f := range out.Files {
+		c.Files[f.Path] = f.OID
+	}
+	return c, nil
+}
+
+// wholeRepo is the view that covers every file.
+var wholeRepo = syncstate.View{""}
+
+// record is c as the sync state keeps it. A server that leaves the settings
+// file out of its lists gives less than the view says, so its copy isn't kept.
+func (s orgSettings) record(c syncstate.Copy) *syncstate.Copy {
+	if !s.supported && !s.views {
+		return nil
+	}
+	return &c
+}
+
+// blobsOf names blobs of a revision's files, as the org's server takes them.
+func blobsOf(status cloudapi.StatusOut, revision string, oids []string) cloudapi.GetBlobsIn {
+	in := cloudapi.GetBlobsIn{OIDs: oids}
+	if status.Views {
+		in.Revision = revision
+	}
+	return in
 }
 
 // scope is tree as the org's server takes it: without the settings file for
@@ -169,7 +215,7 @@ func decode(v []byte) any {
 // exactly, so the merge finds the two the same. orgURL is the folder's
 // org.url, for the caller to set again once the merge is done (keepOrgURL). A
 // folder whose file sets anything else is left to the merge.
-func adoptOrgConfig(ctx context.Context, client *cloudapi.Client, dir, revision string) (orgURL string, err error) {
+func adoptOrgConfig(ctx context.Context, client *cloudapi.Client, dir string, status cloudapi.StatusOut, live syncstate.Copy) (orgURL string, err error) {
 	path := repoconfig.Path(dir)
 	raw, err := os.ReadFile(path) //nolint:gosec // G304: the settings file of the repo being pulled into
 	if errors.Is(err, fs.ErrNotExist) {
@@ -182,20 +228,11 @@ func adoptOrgConfig(ctx context.Context, client *cloudapi.Client, dir, revision 
 	if err != nil || len(shared.Diff(shared.Config{}, mine)) > 0 {
 		return "", nil // validation says what's wrong, or the merge decides
 	}
-	files, err := client.ListFiles(ctx, revision, true)
-	if err != nil {
-		return "", err
-	}
-	oid := ""
-	for _, f := range files {
-		if f.Path == repoformat.ConfigFile {
-			oid = f.OID
-		}
-	}
+	oid := live.Files[repoformat.ConfigFile]
 	if oid == "" || oid == repoformat.BlobID(raw) {
 		return "", nil
 	}
-	got, err := client.GetBlobs(ctx, []string{oid})
+	got, err := client.GetBlobs(ctx, blobsOf(status, status.Revision, []string{oid}))
 	if err != nil {
 		return "", err
 	}

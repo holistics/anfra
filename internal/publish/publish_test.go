@@ -20,6 +20,7 @@ import (
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cliui"
 	"github.com/holistics/anfra/internal/cloudapi"
+	"github.com/holistics/anfra/internal/publish/syncstate"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -156,6 +157,26 @@ type server struct {
 	// publish arrives, as if they published in between.
 	race map[string]string
 	base string // the base the last publish named
+	// views is a server that takes views, as anfra-cloud from after them;
+	// readable is then what the member may read, nil for the whole repo.
+	views    bool
+	readable syncstate.View
+	sent     syncstate.View // the view the last publish sent
+}
+
+// view is the member's view, as repos.list_files answers it.
+func (s *server) view() syncstate.View {
+	if s.readable == nil {
+		return syncstate.View{""}
+	}
+	return append(slices.Clone(s.readable), repoformat.ConfigFile)
+}
+
+// give makes readable what the member may read of the repo.
+func (s *server) give(readable ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.readable = append(syncstate.View{}, readable...)
 }
 
 // publishAs publishes files to the org as email, as another member would.
@@ -194,7 +215,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rev := s.rev
 	switch op {
 	case cloudapi.OpStatus:
-		reply(cloudapi.StatusOut{Revision: rev(), PublishedBy: s.by, PublishedAt: time.Now(), Limits: s.limits})
+		reply(cloudapi.StatusOut{Revision: rev(), PublishedBy: s.by, PublishedAt: time.Now(), Limits: s.limits, Views: s.views})
 	case cloudapi.OpListMissingBlobs:
 		var in cloudapi.ListMissingBlobsIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
@@ -218,7 +239,15 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case cloudapi.OpPublish:
 		var in cloudapi.PublishIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
-		s.base = in.Base
+		s.base, s.sent = in.Base, in.View
+		if in.Base == "" { // as anfra-cloud: a publish names what it was built on
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
+		if (in.View != nil) != s.views {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
 		if s.race != nil {
 			s.publishLocked("bob@example.com", s.race)
 			s.race = nil
@@ -232,6 +261,23 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.forget {
 			s.blobs, s.forget = map[string][]byte{}, false
+		}
+		if in.View != nil {
+			// As anfra-cloud: the base's files outside the view are kept.
+			// One sent with other content is refused.
+			for _, f := range s.history[in.Base] {
+				if s.sent.Covers(f.Path) {
+					continue
+				}
+				switch i := slices.IndexFunc(in.Files, func(g cloudapi.File) bool { return g.Path == f.Path }); {
+				case i < 0:
+					in.Files = append(in.Files, f)
+				case in.Files[i].OID != f.OID:
+					refuse(w, http.StatusConflict, "files_not_pulled")
+					return
+				}
+			}
+			slices.SortFunc(in.Files, func(a, b cloudapi.File) int { return strings.Compare(a.Path, b.Path) })
 		}
 		if !in.WithConfig {
 			// As anfra-cloud: the settings file only with with_config, and the
@@ -273,6 +319,20 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusNotFound, "not_found")
 			return
 		}
+		if in.WithView != s.views {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed") // a field it doesn't know, or a client from before views
+			return
+		}
+		if in.WithView {
+			out := cloudapi.ListFilesOut{Files: []cloudapi.File{}, View: s.view()}
+			for _, f := range files {
+				if s.view().Covers(f.Path) {
+					out.Files = append(out.Files, f)
+				}
+			}
+			reply(out)
+			return
+		}
 		listed := []cloudapi.File{}
 		for _, f := range files {
 			if in.WithConfig || f.Path != repoformat.ConfigFile {
@@ -284,7 +344,15 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in cloudapi.GetBlobsIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
 		out := cloudapi.GetBlobsOut{Omitted: []string{}}
+		if (in.Revision != "") != s.views {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
 		for _, id := range in.OIDs {
+			if s.views && !slices.ContainsFunc(s.history[in.Revision], func(f cloudapi.File) bool { return f.OID == id && s.view().Covers(f.Path) }) {
+				refuse(w, http.StatusNotFound, "not_found")
+				return
+			}
 			out.Blobs = append(out.Blobs, cloudapi.BlobContent{OID: id, Content: s.blobs[id]})
 		}
 		reply(out)

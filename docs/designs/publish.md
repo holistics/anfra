@@ -41,7 +41,8 @@ When they pull against each other: safety first, then the most convenience safet
 - **Published revision:** the version of the repo the org serves now. `repos.status` names it.
 - **Base:** the org's revision this folder last matched ([below](#the-base)).
 - **Local, org:** the folder's version and the org's. They're `treemerge`'s "ours" and "theirs".
-- **Sync state:** what the CLI keeps per org about this folder: the base, and the pending record.
+- **Sync state:** what the CLI keeps per org about this folder: the base, what the folder holds of it, and the pending record.
+- **View:** the part of the repo a member may read, which is the part that a pull gives them ([below](#views)).
 - **Pending record:** the record of a pull that isn't finished: one that's writing files, or left conflicts to resolve.
 
 ## The base
@@ -61,6 +62,27 @@ Rule 2 covers, with one check:
 - **A folder that matches the org exactly.**
 
 Rule 2 needs the published revision's file list, read only when the folder has no last sync. Both rules run in one step, after reading the published revision and before anything is uploaded.
+
+## Views
+
+An org can let a member read only part of its repo. `repos.list_files` then gives them only those files, and answers the **view**: the paths they're at, each covering what's at or under it. `""` covers the whole repo. The org's server decides what's in it. The CLI does three things with it:
+
+- **It keeps the view and the files it was given with the base,** as `copy` in [the sync state](#the-sync-state). The server lists only what the member may read now, so it can't say later what the folder was given.
+- **A publish sends the view with the base.** The server deletes a file that's in the view and not in the publish, and keeps the files outside it. The view sent is the one the folder was given, not what the member may read now. Otherwise, a folder they were given since would read as one they deleted.
+- **A merge uses the files kept as its base.** So a change of access reads as a change on the org:
+
+| Since the last pull or publish, the member… | In this folder, a pull… |
+|---|---|
+| Was given `finance/` | Adds its files, even when nobody has published since |
+| Lost `finance/`, and hadn't edited a file in it | Deletes the file, and says why |
+| Lost `finance/`, and had edited a file in it | Leaves a `modify_delete` conflict, with `no_access`, whose message says they can no longer read it. The server no longer gives the base's content, so the markers show none |
+
+- **A publish doesn't stop for a change of access alone.** It stops, as always, when someone published and a pull would change the folder.
+- **A pull says when it's partial,** without naming what's left out, since the member can't see it. A model in another folder then fails validation here as one that doesn't exist.
+- **A file published outside the view isn't kept in `copy`.** The server may not list it to this member, so a pull would otherwise take it for a file they lost, and delete it. Changing that file again takes access to read its folder: the server refuses a publish that changes a file outside the view (`files_not_pulled`), since it could undo a change the member never saw.
+- **An older anfra can't take a part for the whole repo.** It would see the base, not the view, and its next publish would delete everything else from the org. So when the view isn't the whole repo, the revision is written inside `copy`, where an older anfra doesn't look. It then finds no base, and stops with `pull_required`.
+- **A base recorded before views has no `copy`.** If the member can read the whole repo, the base's list from the server is the same thing. Otherwise anfra can't tell which files they changed, so pull and publish refuse, and say to pull into a new folder.
+- **A server from before views** refuses the new fields, and gives everyone the whole repo. `repos.status` answers `views: true` from a server that takes them. From an older one, the CLI sends none, and keeps `[""]` as the view. This is temporary, until every supported server takes views.
 
 ## Starting a folder
 
@@ -149,6 +171,7 @@ Unlike anfra's other state, which lives in `ANFRA_HOME` ([philosophy](philosophy
 {
   "https://cloud.example.com/o/acme": {
     "base": "acme@8f3a91c…",
+    "copy": {"view": [""], "files": {"marketing/ads.aml": "…"}},
     "pending": {
       "revision": "acme@4c1d07e…",
       "state": "conflicted",
@@ -163,6 +186,7 @@ Unlike anfra's other state, which lives in `ANFRA_HOME` ([philosophy](philosophy
 ```
 
 - **`base`** is written after a publish, after a pull with no conflicts, and when a pull's conflicts are found resolved.
+- **`copy`** is what the folder holds of the base: its view, and the files in it with their blob ids ([views](#views)). When the view is only part of the repo, `base` is left out, and its revision is `copy.revision`. It's written with `base`, and the pending record has one for its own revision.
 - **`pending`,** the pending record, exists only while a pull writes files (`writing`), or until its conflicts are resolved (`conflicted`). Each conflict is `treemerge`'s: its kind, paths, blob ids and marker size, so `--take` and the resolution check need nothing else.
 - **A conflict** lists every path it covers with its three versions, since one conflict can cover several (`file_folder`, `path_collision`). `resolved` is set when a side is taken. A conflict with markers is resolved by its file's content, checked each time.
 - **`before`** is each path the pull wrote or deleted, with its blob id before the pull, `""` for one the pull created. Undoing the pull, or `--take local`, puts these back.
@@ -205,7 +229,7 @@ The first step of every pull and publish.
 ### 2. Pull
 
 1. `syncstate`: lock, then [flow 1](#1-checking-resolution).
-2. `remote`: read the published revision. **Pick the base** ([above](#the-base)). If it's the published revision, the folder is up to date.
+2. `remote`: read the published revision. **Pick the base** ([above](#the-base)). If it's the published revision, and the view is the same too, the folder is up to date.
 3. **Build the three trees:** the folder's (`workdir`, refusing a file on disk that isn't selected), the base's and the published revision's (`remote`). Paths the org has that aren't publishable, such as a starting `.gitignore`, never appear: `repos.list_files` lists only publishable files.
 4. **`treemerge.Merge`** ([treemerge, flow 1](treemerge.md#1-merge-three-trees), or [flow 2](treemerge.md#2-merge-with-no-base) with no base), with `remote` and the folder as its blob reader, and the labels "local" and "org".
 5. **`workdir.Apply`:** check every path ([below](#writing-files-safely)), back up each file that will change, write the pending record as `writing`, write each file through a temporary file and a rename, delete the files to delete.
@@ -292,7 +316,7 @@ Refusing for a pull that would do nothing is a step that protects no one's work,
 | Deleted `legacy.aml` | Still has it, unchanged | Delete it | Refused. Publishing would bring it back |
 | Changed `sales.aml` | Changed it differently | Merge it | Refused |
 
-With no base, the same check runs from an empty base, which is [rule 2](#the-base). It costs two file-list calls (paths and blob ids, no content) only when the folder is behind. The base's list isn't kept in the sync state: fetching it is simpler than keeping state that could go stale.
+With no base, the same check runs from an empty base, which is [rule 2](#the-base). It costs two file-list calls (paths and blob ids, no content) only when the folder is behind. The base's files come from the sync state ([views](#views)). The list from the server says whether the org still has that revision, and which of its contents it still gives.
 
 The "last published elsewhere" warning and its confirmation go away, since the refusal replaces them. `--yes` has nothing left to confirm, so it's kept for a release with a warning that it does nothing, then removed. There's no `--force`: a member who wants to remove a colleague's work pulls it, deletes or edits those files, and publishes, so the removal is a choice made after seeing them. `anfra publish check` refuses, as publish would, when the last pull stopped partway or left conflicts unresolved, which it can tell offline. Step 4 needs the org, so check doesn't run it yet ([todo](../todos/publish-status-and-check.md)).
 

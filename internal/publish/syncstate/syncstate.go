@@ -14,6 +14,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/filelock"
@@ -43,8 +45,86 @@ type Org struct {
 	// Base is the org's revision these files last matched: the one last
 	// published, or pulled with no conflicts left.
 	Base string `json:"base,omitempty"`
+	// Copy is what these files hold of Base. nil when it isn't known: the base
+	// was recorded by an anfra from before views.
+	Copy *Copy `json:"copy,omitempty"`
 	// Pending is a pull that isn't finished; nil when there's none.
 	Pending *Pending `json:"pending,omitempty"`
+}
+
+// Copy is what a folder holds of a revision. The org's server lists only what
+// the member may read now, so what it gave them then is kept here.
+type Copy struct {
+	// Revision is the revision on disk, when View isn't the whole repo: it's
+	// written here, and left out of Org.Base and Pending.Revision (hideParts).
+	// Empty once loaded.
+	Revision string `json:"revision,omitempty"`
+	// View is the part of the repo: paths, each covering what's at or under
+	// it. "" is the whole repo.
+	View View `json:"view"`
+	// Files are the revision's files in View: path to blob id.
+	Files map[string]string `json:"files"`
+}
+
+// hideParts is s as it's written: a base that the folder holds part of is kept
+// where only an anfra that knows views looks for it. An older one would take the
+// part for the whole repo, and its next publish would delete the rest from the
+// org. With no base that it can see, it stops, and asks to pull.
+func hideParts(s State) State {
+	out := State{}
+	for address, org := range s {
+		o := *org
+		o.Base, o.Copy = hidePart(o.Base, o.Copy)
+		if o.Pending != nil {
+			p := *o.Pending
+			p.Revision, p.Copy = hidePart(p.Revision, p.Copy)
+			o.Pending = &p
+		}
+		out[address] = &o
+	}
+	return out
+}
+
+func hidePart(revision string, c *Copy) (string, *Copy) {
+	if c == nil || c.View.Covers("") {
+		return revision, c
+	}
+	hidden := *c
+	hidden.Revision = revision
+	return "", &hidden
+}
+
+// showParts undoes hideParts, in place.
+func showParts(s State) {
+	show := func(revision *string, c *Copy) {
+		if c != nil && c.Revision != "" {
+			*revision, c.Revision = c.Revision, ""
+		}
+	}
+	for _, o := range s {
+		if o == nil {
+			continue
+		}
+		show(&o.Base, o.Copy)
+		if o.Pending != nil {
+			show(&o.Pending.Revision, o.Pending.Copy)
+		}
+	}
+}
+
+// View is a part of a repo: paths, each covering what's at or under it.
+type View []string
+
+// Covers says whether the file at p is in v.
+func (v View) Covers(p string) bool {
+	return slices.ContainsFunc(v, func(at string) bool {
+		return at == "" || p == at || strings.HasPrefix(p, at+"/")
+	})
+}
+
+// Same says whether v and w name the same paths, in any order.
+func (v View) Same(w View) bool {
+	return slices.Equal(slices.Sorted(slices.Values(v)), slices.Sorted(slices.Values(w)))
 }
 
 // Stage is where an unfinished pull stands.
@@ -63,7 +143,10 @@ const (
 type Pending struct {
 	// Revision is the org's revision the pull merged: the base once every
 	// conflict is resolved.
-	Revision  string     `json:"revision"`
+	Revision string `json:"revision"`
+	// Copy is what the pull gave of Revision: the base's once every conflict
+	// is resolved.
+	Copy      *Copy      `json:"copy,omitempty"`
 	Stage     Stage      `json:"state"`
 	Conflicts []Conflict `json:"conflicts,omitempty"`
 	// Before is each path the pull wrote or deleted, with its blob id before
@@ -80,6 +163,9 @@ type Conflict struct {
 	// MarkerSize is the size of the markers written into the file; 0 when it
 	// has none, and is resolved only by taking a side.
 	MarkerSize int `json:"marker_size,omitempty"`
+	// NoAccess says the org's version is absent because the member can no
+	// longer read the file, not because someone deleted it.
+	NoAccess bool `json:"no_access,omitempty"`
 	// Resolved is set when a side was taken. A conflict with markers is
 	// resolved by its file's content, which is checked each time.
 	Resolved bool `json:"resolved,omitempty"`
@@ -133,6 +219,7 @@ func (f Folder) Load() (State, error) {
 		return nil, clierr.Precondition("can't read %s: %v. Delete it to start over: the next pull or publish works without it, perhaps with more to resolve",
 			filepath.Join(f.dir, stateFile), err)
 	}
+	showParts(s)
 	return s, nil
 }
 
@@ -159,7 +246,7 @@ func (f Folder) Save(s State) error {
 	if err := f.ensure(); err != nil {
 		return err
 	}
-	raw, err := jsonkit.Marshal(s)
+	raw, err := jsonkit.Marshal(hideParts(s))
 	if err != nil {
 		return err
 	}

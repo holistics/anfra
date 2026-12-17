@@ -57,8 +57,8 @@ func TestRetryWhenAskedToWait(t *testing.T) {
 		Waiting:   func(_ string, d time.Duration) { told = append(told, d) },
 		Logger:    slog.New(slog.NewJSONHandler(&log, nil)),
 	})
-	files, err := c.ListFiles(context.Background(), "acme@1", true)
-	if err != nil || len(files) != 1 {
+	files, err := c.ListFiles(context.Background(), cloudapi.ListFilesIn{Revision: "acme@1", WithConfig: true})
+	if err != nil || len(files.Files) != 1 {
 		t.Fatalf("%v, %v", files, err)
 	}
 	want := []time.Duration{12 * time.Second, 2 * time.Second}
@@ -121,7 +121,7 @@ func TestReadBlobs(t *testing.T) {
 		body := `{"blobs":[{"oid":"` + in.OIDs[0] + `","content":"` + b64(in.OIDs[0]) + `"}],"omitted":` + jsonList(in.OIDs[1:]) + `}`
 		_, _ = w.Write([]byte(body))
 	}, cloudapi.ClientOptions{})
-	got, err := c.ReadBlobs(context.Background(), []string{"a", "b", "c"}, cloudapi.Limits{DownloadBlobs: 2})
+	got, err := c.ReadBlobs(context.Background(), cloudapi.GetBlobsIn{OIDs: []string{"a", "b", "c"}}, cloudapi.Limits{DownloadBlobs: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
