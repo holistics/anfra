@@ -1,5 +1,5 @@
 /**
- * The little of a query's AQL text the plugin reads: what it declares before its `explore`, and
+ * The little of a query's AQL text plugins read (view underlying data, anomalies): what it declares before its `explore`, and
  * the conditions of the explore's own `filters { }`. Not a parser (the SDK parses no AQL, docs/adr/0001):
  * a scan that knows strings, `//` comments, `@(...)` dates and bracket depth, enough to find those
  * blocks and split a block at its commas. What it can't read, it leaves out.
@@ -134,6 +134,25 @@ export function bareNames (condition: string): Set<string> {
     const following = condition.slice(after).match(/^\s*(\S)/)?.[1];
     if (condition[i - 1] !== '.' && following !== '.' && following !== '(') names.add(word[0]);
     i = after;
+  }
+  return names;
+}
+
+/**
+ * The fields a condition reads by their model (`orders.status`), outside its literals, each as
+ * `model.field`. A function (`orders.total(`) is not one.
+ */
+export function fieldNames (condition: string): Set<string> {
+  const names = new Set<string>();
+  for (let i = 0; i < condition.length;) {
+    const next = skipLiteral(condition, i);
+    if (next !== i) { i = next; continue; }
+    IDENTIFIER.lastIndex = i;
+    const model = IDENTIFIER.exec(condition);
+    if (!model || (i > 0 && /[A-Za-z0-9_.]/.test(condition[i - 1]))) { i += 1; continue; }
+    const field = condition.slice(i + model[0].length).match(/^\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)(\s*\()?/);
+    if (field && !field[2]) names.add(`${model[0]}.${field[1]}`);
+    i += model[0].length + (field ? field[0].length : 0);
   }
   return names;
 }

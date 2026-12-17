@@ -48,9 +48,10 @@ that plugin:
 | `export` | `query.export(options?)`: a query's whole result as a file | [plugins/export.md](plugins/export.md) |
 | `render` | `Anfra.render(request)`: a PNG or PDF of the app or one of its parts | [plugins/render.md](plugins/render.md) |
 | `lineage` | `Anfra.lineage(targets, options?)`: what fields are built from | [plugins/lineage.md](plugins/lineage.md) |
+| `anomalies` | `query.anomalies`: unusual values in a query over time, marked on its chart | [plugins/anomalies.md](plugins/anomalies.md) |
 | `inspect` | Nothing for the app: the host's Inspect panel reads the app's [structure](#structure) through it. | |
 
-`anfra serve` installs all four unless the repo turns one off: each plugin but `core` has a setting
+`anfra serve` installs all of them unless the repo turns one off: each plugin but `core` has a setting
 in `.anfra/config.yml` (`apps.plugins.<name>.enabled`, on by default), and an org can turn one off
 for its readers. So a plugin may be missing even on a host that has it: always check
 `Anfra.plugins.has(name)`. Another host may install fewer, or plugins of its own.

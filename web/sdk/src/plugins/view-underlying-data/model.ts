@@ -16,7 +16,7 @@ import {
   and as aqlAnd, dateRange as aqlDateRange, equals as aqlEquals, or as aqlOr, type AqlValue,
 } from '../../app/aql';
 import type { RowsTarget } from '../../common/menu';
-import { bareNames, exploreFilters, preambleOf } from './aqlText';
+import { bareNames, exploreFilters, preambleOf } from '../shared/aqlText';
 
 type Model = DatasetDescriptor['data_models'][number];
 type Field = Model['fields'][number];
