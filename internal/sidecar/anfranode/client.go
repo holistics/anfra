@@ -6,8 +6,10 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -272,6 +274,30 @@ func Violation(err error, args ArgMap) (apperr.Violation, bool) {
 	return apperr.Violation{}, false
 }
 
+// timeoutHeader is how long anfra-node lets a request run on its worker, in
+// milliseconds. Without it, anfra-node stops the request after its own default,
+// 2 minutes, which is less than some commands may take.
+const timeoutHeader = "anfra-timeout-ms"
+
+// timeoutMargin is how much longer than the caller's deadline anfra-node may run
+// a request. The caller gives up at its deadline, which stops the request, and
+// says so in its own words: anfra-node's timeout must not come first.
+const timeoutMargin = 5 * time.Second
+
+// maxTimeout is the longest timeout anfra-node takes.
+const maxTimeout = math.MaxInt32 * time.Millisecond
+
+// setTimeoutHeader lets the request run until its context's deadline, and leaves
+// anfra-node its default when there is none.
+func setTimeoutHeader(req *http.Request) {
+	deadline, ok := req.Context().Deadline()
+	if !ok {
+		return
+	}
+	timeout := min(max(time.Until(deadline), 0)+timeoutMargin, maxTimeout)
+	req.Header.Set(timeoutHeader, strconv.FormatInt(timeout.Milliseconds(), 10))
+}
+
 // Call invokes a JSON-RPC method and unmarshals the result into out (if non-nil).
 func (c *Client) Call(ctx context.Context, method string, params any, out any) error {
 	body, err := jsonkit.Marshal(rpcRequest{JSONRPC: "2.0", ID: 1, Method: method, Params: params})
@@ -283,6 +309,7 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 		return err
 	}
 	req.Header.Set("content-type", "application/json")
+	setTimeoutHeader(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return sidecar.Unreachable(ctx, Name, fmt.Errorf("rpc %s: %w", method, err))
@@ -308,6 +335,38 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 func (c *Client) Ping(ctx context.Context) (map[string]any, error) {
 	var res map[string]any
 	err := c.Call(ctx, "ping", nil, &res)
+	return res, err
+}
+
+// Info is what anfra-node reports about itself: its process and, when it runs
+// requests in worker processes, its pool of them.
+type Info struct {
+	PID int `json:"pid"`
+	// Pool is absent when anfra-node runs every request in its main process
+	// (ANFRA_WORKERS=0), and from a release from before the pool.
+	Pool *PoolInfo `json:"pool,omitempty"`
+}
+
+// PoolInfo is anfra-node's pool of worker processes at one moment.
+type PoolInfo struct {
+	// Status is "ready", or "stopping" while the pool shuts down.
+	Status string `json:"status"`
+	// MaxWorkers is the most worker processes the pool runs. It starts one,
+	// and more as requests wait.
+	MaxWorkers int `json:"maxWorkers"`
+	// Workers is the worker processes running, and Busy how many of them run
+	// a request.
+	Workers int `json:"workers"`
+	Busy    int `json:"busy"`
+	// Queued is the requests waiting for a free worker.
+	Queued int `json:"queued"`
+}
+
+// Info asks anfra-node about itself. Its main process answers, so it answers
+// while every worker is busy.
+func (c *Client) Info(ctx context.Context) (Info, error) {
+	var res Info
+	err := c.Call(ctx, "info", nil, &res)
 	return res, err
 }
 

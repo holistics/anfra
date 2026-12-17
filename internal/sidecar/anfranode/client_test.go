@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -225,4 +226,46 @@ func TestWaitReadyNamesTheLastFailure(t *testing.T) {
 	if err == nil || err.Error() != "anfra-node didn't start within 50ms" {
 		t.Errorf("spawned: %v, want it didn't start", err)
 	}
+}
+
+// anfra-node stops a request after 2 minutes unless told otherwise, so each
+// request carries its caller's deadline, with a margin.
+func TestCallSendsItsDeadline(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("anfra-timeout-ms")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+	}))
+	defer srv.Close()
+	c := NewClientHTTP(srv.URL)
+
+	for _, tc := range []struct {
+		name     string
+		timeout  time.Duration
+		min, max int64 // the header, in milliseconds
+	}{
+		{"a deadline", 5 * time.Minute, 300_000, 305_000},
+		{"a deadline past what anfra-node takes", 1000 * time.Hour, 2147483647, 2147483647},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), tc.timeout)
+			defer cancel()
+			if _, err := c.Ping(ctx); err != nil {
+				t.Fatal(err)
+			}
+			ms, err := strconv.ParseInt(got, 10, 64)
+			if err != nil || ms < tc.min || ms > tc.max {
+				t.Errorf("anfra-timeout-ms = %q, want from %d to %d", got, tc.min, tc.max)
+			}
+		})
+	}
+
+	t.Run("no deadline", func(t *testing.T) {
+		if _, err := c.Ping(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got != "" {
+			t.Errorf("anfra-timeout-ms = %q, want it unset", got)
+		}
+	})
 }
