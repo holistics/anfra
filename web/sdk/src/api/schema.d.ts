@@ -719,6 +719,33 @@ export interface components {
             parent: string;
         };
         NoInput: Record<string, never>;
+        NodePool: {
+            /**
+             * Format: int64
+             * @description how many of the workers run a request
+             */
+            busy: number;
+            /**
+             * Format: int64
+             * @description the most worker processes the pool runs. It starts one, and more as requests wait for a worker.
+             */
+            max_workers: number;
+            /**
+             * Format: int64
+             * @description the requests waiting for a free worker
+             */
+            queued: number;
+            /**
+             * @description ready, or stopping while the pool shuts down
+             * @enum {string}
+             */
+            status: "ready" | "stopping";
+            /**
+             * Format: int64
+             * @description the worker processes running
+             */
+            workers: number;
+        };
         PageLimit: {
             /** Format: int64 */
             max_bytes: number;
@@ -1225,6 +1252,8 @@ export interface components {
         };
         ServerStatus: {
             instance_id?: string;
+            /** @description anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer. */
+            node_pool?: components["schemas"]["NodePool"];
             sidecars?: components["schemas"]["SidecarHealth"];
             /** @enum {string} */
             state: "healthy" | "degraded" | "not_running";

@@ -903,6 +903,38 @@ components:
     NoInput:
       additionalProperties: false
       type: object
+    NodePool:
+      additionalProperties: false
+      properties:
+        busy:
+          description: how many of the workers run a request
+          format: int64
+          type: integer
+        max_workers:
+          description: the most worker processes the pool runs. It starts one, and more as requests wait for a worker.
+          format: int64
+          type: integer
+        queued:
+          description: the requests waiting for a free worker
+          format: int64
+          type: integer
+        status:
+          description: ready, or stopping while the pool shuts down
+          enum:
+            - ready
+            - stopping
+          type: string
+        workers:
+          description: the worker processes running
+          format: int64
+          type: integer
+      required:
+        - status
+        - max_workers
+        - workers
+        - busy
+        - queued
+      type: object
     PageLimit:
       additionalProperties: false
       properties:
@@ -1757,6 +1789,9 @@ components:
       properties:
         instance_id:
           type: string
+        node_pool:
+          $ref: "#/components/schemas/NodePool"
+          description: anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer.
         sidecars:
           $ref: "#/components/schemas/SidecarHealth"
         state:

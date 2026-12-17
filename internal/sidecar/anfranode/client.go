@@ -338,6 +338,38 @@ func (c *Client) Ping(ctx context.Context) (map[string]any, error) {
 	return res, err
 }
 
+// Info is what anfra-node reports about itself: its process and, when it runs
+// requests in worker processes, its pool of them.
+type Info struct {
+	PID int `json:"pid"`
+	// Pool is absent when anfra-node runs every request in its main process
+	// (ANFRA_WORKERS=0), and from a release from before the pool.
+	Pool *PoolInfo `json:"pool,omitempty"`
+}
+
+// PoolInfo is anfra-node's pool of worker processes at one moment.
+type PoolInfo struct {
+	// Status is "ready", or "stopping" while the pool shuts down.
+	Status string `json:"status"`
+	// MaxWorkers is the most worker processes the pool runs. It starts one,
+	// and more as requests wait.
+	MaxWorkers int `json:"maxWorkers"`
+	// Workers is the worker processes running, and Busy how many of them run
+	// a request.
+	Workers int `json:"workers"`
+	Busy    int `json:"busy"`
+	// Queued is the requests waiting for a free worker.
+	Queued int `json:"queued"`
+}
+
+// Info asks anfra-node about itself. Its main process answers, so it answers
+// while every worker is busy.
+func (c *Client) Info(ctx context.Context) (Info, error) {
+	var res Info
+	err := c.Call(ctx, "info", nil, &res)
+	return res, err
+}
+
 // CompileDataSource is the name->dialect entry the sidecar needs to compile SQL.
 // Connection/credentials are NOT part of this — they stay host-side.
 type CompileDataSource struct {
