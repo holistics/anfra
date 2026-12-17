@@ -10,8 +10,9 @@ to the database driver unchanged, so its keys must match exactly:
 - **Names to get right:** `user` (not `username`); `dbname` (not `database`), except Athena
   (`database`) and Oracle (`service_name`); Snowflake's `host` is the full account host (there is
   no `account` key).
-- **SSL/TLS options cannot be set from this file yet.** Keys such as `ssl_root_cert`, `ssl_cert`
-  and `ssl_key` are accepted but have no effect; each driver uses its default.
+- **SSL/TLS options cannot be set from this file yet, except for `prestodb`.** Keys such as
+  `ssl_root_cert`, `ssl_cert` and `ssl_key` are accepted but have no effect; each driver uses its
+  default. `prestodb` takes `ssl_root_cert` with its `require_ssl` and `verify_ssl` settings.
 
 ## By type
 
@@ -32,7 +33,8 @@ to the database driver unchanged, so its keys must match exactly:
 | `duckdb` | | `path`  |
 
 The type names are exact: `aws_athena`, `prestodb`, `oracledb` (not `athena`, `presto`, `oracle`).
-A Trino cluster is reached as `prestodb`, but through the Presto driver.
+A Trino cluster is reached as `prestodb` with `use_trino_driver: true` under `settings`. Its SSL
+settings and an example are in [Connect your data](https://anfra.ai/docs/connect-your-data#presto-and-trino).
 
 ## Examples
 
