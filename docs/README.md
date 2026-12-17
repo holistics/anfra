@@ -61,6 +61,7 @@ Plans for work being built: the steps, their order, and where each stands.
 | [`anfra console`](implementations/console.md) | The console's steps: one process running many commands, the skeleton, output for a person, modes and AQL, a warm server. |
 | [revamp query result data types](implementations/revamp-query-result-data-types.md) | Encoded values (every number a string) and each column's semantic, Arrow and database types, across canal-query, amql, the core and the SDK. |
 | [a query's input](implementations/query-input.md) | `input` holding the page, time zone and seeds, across anfra-node, the core API, the CLI, the engine's types and the SDK: what changed shape on each surface, who it affects, and the release order. |
+| [third-party notices](implementations/third-party-notices/README.md) | Every release's third-party license notices, written by anfra-canal's and anfra-node's releases and anfra's, joined, embedded and printed by `anfra licenses`: the specs per repo, the plan and the tasks. |
 
 ## Todos
 
