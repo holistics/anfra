@@ -173,6 +173,15 @@ anfra applies to the query's `explore { }` before it runs.
   `having`; a reader's choice is a control (`createFilter` + `mapControl`), never a string built
   into the query.
 
+**Compute every number the page shows in the query, not in the page's JavaScript.** The page only
+formats and draws the rows it gets. Write a share of a total, a change against an earlier period,
+a running or moving value, and a condition that drops rows in the query, with `percent_of_total`,
+`relative_period`, `running_total`, `window_avg`, `filters` or `having`. An export, a download, the
+Inspect panel and the host's plugins read the query's rows, not the page. And with `pageSize` the
+page holds only some of the rows, so a total computed there is wrong. When the rows need fixing up
+before you can draw them, such as dividing by a total, looking up another row or dropping empty
+months, change the query until they don't.
+
 Run each query before it goes in the app, so a mistake surfaces here rather than in a frame:
 
 ```sh
@@ -304,9 +313,11 @@ exception: run `anfra ingest` after an AML change, or it shows the old definitio
 the repo's problems (AML that does not compile, a data source not configured).
 
 Ask the user before you start a browser. If they agree, open the app and click every control and
-dropdown once. Each click should change the page and log no error. If they don't, ask them to click
-through it. Then read what went wrong without the browser: `anfra serve` logs the open app's
-runtime errors and console warnings, which you read with `anfra logs` in the repo it serves:
+dropdown once. Each click should change the page and log no error. If they don't agree, or no one
+can answer, start none, and don't write a script that drives one (Playwright, Puppeteer, a headless
+Chrome) either. Ask them to click through it, or say in the handover that no one did. Then read
+what went wrong without the browser: `anfra serve` logs the open app's runtime errors and console
+warnings, which you read with `anfra logs` in the repo it serves:
 
 ```sh
 anfra logs --event app --since 10m --jq '.entries[] | select(.attrs.app == "sales/overview.html")'
