@@ -457,12 +457,37 @@ describe('the Anomalies panel', () => {
       };
     };
 
+    it('names the three values that offset the change most, largest first, then how many more', async () => {
+      const panel = mountPanel(withPrevious());
+      const { root } = panel;
+      press(root, '.bucket');
+      press(root, '[data-key="break-down"]');
+      await flush();
+      press(root, '.fp .a-button[data-variant="default"]');
+      const breakdown = panel.breakdown('2026-01-12', ['orders.region']);
+      // A rise of 50,000 in A, against five values that fell by 1,000 to 5,000.
+      breakdown.results.set('orders.region', {
+        status: 'ready',
+        comparison: {
+          ...regions,
+          segments: [
+            { value: 'A', previous: 100000, current: 165000 },
+            ...[['B', 1000], ['C', 5000], ['D', 2000], ['E', 4000], ['F', 3000]].map(([value, fall]) => ({ value: String(value), previous: 10000, current: 10000 - Number(fall) })),
+          ],
+        },
+      });
+      panel.changed();
+      press(root, '[data-key="field:orders.region"]');
+      expect(text(root, '.field-notes li')[0]).toBe('C, E, F and 2 more moved the other way, offsetting part of the increase');
+    });
+
     it('states the change from the week before, then breaks it down by the fields picked, a row each', async () => {
       const panel = mountPanel(withPrevious());
       const { root, asked } = panel;
       press(root, '.bucket');
       expect(root.querySelector('.behind')?.getAttribute('role')).toBe('tabpanel');
-      expect(text(root, '.finding p')).toEqual(['↑ 21.9% week over week', 'Revenue increased from 228,322 to 278,322 between the week of 5 Jan 2026 and the week of 12 Jan 2026.']);
+      // One sentence, so no full stop.
+      expect(text(root, '.finding p')).toEqual(['↑ 21.9% week over week', 'Revenue increased from 228,322 to 278,322 between the week of 5 Jan 2026 and the week of 12 Jan 2026']);
       expect(root.querySelector('.start .prompt')?.textContent).toBe('Break down by fields to see what drove the change from the week before');
 
       press(root, '[data-key="break-down"]');
@@ -481,13 +506,18 @@ describe('the Anomalies panel', () => {
       expect(text(root, '.field-head .field-share')).toEqual(['80%']);
       expect(root.querySelector<HTMLElement>('.field-head .share-bar')?.style.width).toBe('80%');
       expect(root.querySelector('.key-finding .key')?.textContent).toBe('North accounts for 80% of the increase');
+      // The key finding takes the sentence's place, on the change's violet line.
+      expect(root.querySelector('.finding .sentence')).toBeNull();
+      expect(text(root, '.finding > .change')).toEqual(['↑ 21.9% week over week']);
+      expect(root.querySelector('.finding > .key-finding')).not.toBeNull();
       expect(root.querySelector('.fields-head .info')).toBeNull();
-      // Closed until the reader opens it: then every value, ranked, the offset last and in grey.
+      // Closed until the reader opens it: then the values after the top one, which the row's head
+      // shows, ranked, the offset last and in grey.
       expect(root.querySelector('.bar-row')).toBeNull();
       press(root, '[data-key="field:orders.region"]');
       expect(root.querySelector('[data-key="field:orders.region"]')?.getAttribute('aria-expanded')).toBe('true');
-      expect(text(root, '.bar-name')).toEqual(['North', 'South', 'East']);
-      expect([...root.querySelectorAll('.bar-row')].map((row) => row.getAttribute('data-impact'))).toEqual(['driver', 'driver', 'offset']);
+      expect(text(root, '.bar-name')).toEqual(['South', 'East']);
+      expect([...root.querySelectorAll('.bar-row')].map((row) => row.getAttribute('data-impact'))).toEqual(['driver', 'offset']);
       expect(root.querySelectorAll('.bar-row .share-bar.off')).toHaveLength(1);
       expect(text(root, '.field-notes li')).toEqual(['East moved the other way, offsetting part of the increase']);
 
@@ -500,12 +530,13 @@ describe('the Anomalies panel', () => {
       expect(root.querySelector('.fields-head .info')?.getAttribute('aria-label')).toBe('Shares are approximate');
       press(root, '[data-key="field:orders.status"]');
       const statusRows = () => root.querySelectorAll('.field-row')[1].querySelectorAll('.bar-row');
-      expect(statusRows()).toHaveLength(4);
+      // The top 4 with the head's value: 3 rows under it, then all 10 but the head's.
+      expect(statusRows()).toHaveLength(3);
       press(root, '[data-key="show-all:orders.status"]');
-      expect(statusRows()).toHaveLength(10);
+      expect(statusRows()).toHaveLength(9);
       expect(root.querySelector('[data-key="show-all:orders.status"]')?.textContent).toBe('Show top 4');
       press(root, '[data-key="show-all:orders.status"]');
-      expect(statusRows()).toHaveLength(4);
+      expect(statusRows()).toHaveLength(3);
       // Rows stay open as the view redraws, and close again.
       panel.changed();
       expect(root.querySelectorAll('.field-row[data-open]')).toHaveLength(2);
