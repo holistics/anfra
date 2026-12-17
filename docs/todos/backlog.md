@@ -44,24 +44,11 @@ anfra-node is built with `bun build --compile`, so it holds JavaScriptCore (LGPL
 
 To do: review with whoever owns licensing at Holistics, and before a customer's legal review asks.
 
-## Ship anfra-node's Windows stop
+## File names Windows can't hold
 
-anfra stops anfra-node on Windows with Ctrl-Break, which reaches it as `SIGBREAK` (`internal/sidecar/stop_windows.go`, commit "stop anfra-node with ctrl-break on windows"). The anfra-node that handles it is in holistics/holistics-core#3379 (commit `4b3059a4f`, "fix(apps.anfra-node): shut down on sigbreak", with a `patch` changeset), not yet released.
+Found while making login, publish and pull work on Windows. On Windows, pull refuses device names (`CON`, `aux.aml`…), `:` `<>"|?*`, control characters and a trailing dot or space (`internal/publish/workdir`). A repo published from Linux or macOS can still hold them, and then can't be pulled on Windows. Publish could warn about them, on every OS, so a repo stays usable by a teammate on Windows.
 
-Without the handler, Windows ends anfra-node at once on Ctrl-Break: its shutdown doesn't run and its compile cache isn't written. So, before anfra ships on Windows (`win-release`):
-
-1. Push the holistics-core branch and open its PR (done: holistics/holistics-core#3379).
-2. Release an anfra-node with it.
-3. Move anfra's pin (`manifest.yml`, `anfra_node`) to that release.
-
-Until then, only anfra built from source on Windows meets an anfra-node without the handler.
-
-## File names Windows can't keep apart, or hold
-
-Found while making login, publish and pull work on Windows.
-
-- **Names that differ only in case** (`Orders.aml`, `orders.aml`): Windows' file names ignore case, so pull on Windows writes one over the other. Pull should refuse them on Windows, naming both.
-- **Names Windows can't hold:** on Windows, pull now refuses device names (`CON`, `aux.aml`…), `:` `<>"|?*`, control characters and a trailing dot or space (`internal/publish/workdir`). A repo published from Linux or macOS can still hold them, and then can't be pulled on Windows. Publish could warn about them, on every OS, so a repo stays usable by a teammate on Windows.
+Names that differ only in case (`Orders.aml`, `orders.aml`) are a pull problem on every case-insensitive file system, macOS's as well as Windows', fixed on its own, off `main`.
 
 ## A flaky test: `TestLiveReloadWatchesOnlyWhileAStreamIsOpen`
 
