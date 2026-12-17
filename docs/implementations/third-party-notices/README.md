@@ -1,0 +1,45 @@
+# Third-party notices: how the work splits
+
+Every anfra release, on Linux, macOS and Windows, carries the license notices
+of everything inside it, and `anfra licenses` prints them. Each repo writes the
+notices for what it builds; anfra joins them.
+
+This file is the index. Each module has its own spec, named by its id.
+
+| Module id | Repo | What it does | Depends on |
+|---|---|---|---|
+| `canal-notices` | holistics/canal | Each anfra-canal release ships a notices file per target: canal's Go modules, DuckDB and its libraries, and on Windows the MinGW runtime | — |
+| `node-notices` | holistics/holistics-core | Each anfra-node release ships a notices file per target: anfra-node's npm packages and Bun | — |
+| `anfra-licenses` | holistics/anfra | Writes anfra's own notices (Go modules, web JS and fonts), joins them with the two sidecars' files, embeds the result, adds `anfra licenses` | `canal-notices`, `node-notices` |
+
+Build order: `canal-notices` and `node-notices`, in either order or together,
+then `anfra-licenses`.
+
+The notices file's format is defined once, in
+[canal-notices.md](canal-notices.md#the-notices-file); the other
+modules write and read the same format.
+
+## Decided
+
+- Each repo writes the notices for what it builds, in the same job that builds
+  it, so the notices match what ships.
+- The command is `anfra licenses`, as GitHub CLI's `gh licenses`.
+- Go modules are listed with `go-licenses` in both anfra and canal, so their
+  lists come out the same.
+- DuckDB's and Bun's notices are fixed texts, committed in the repo that pins
+  their version. Each starts with that version, and a check fails when the
+  pinned version moves without it.
+- A sidecar release without its notices file stops anfra's release, as a
+  missing binary does today.
+- holistics/anfra#172 ships no notices: its Windows-only
+  `THIRD_PARTY_NOTICES.txt` was removed (2026-12-17), so every platform gets
+  its notices together, from `anfra-licenses`.
+
+## Not in this work
+
+- Publishing anfra-node's JS bundle for JavaScriptCore's LGPL-2 (so users can
+  rebuild anfra-node with their own JavaScriptCore). Decided: not published
+  for now; the risk is accepted, to be reviewed later: holistics/anfra#172
+  replaced the notices backlog item with one for that review.
+- canal's `.licensed.yml` allowing `lgpl-3.0`: worth raising with canal's
+  owners, separately.
