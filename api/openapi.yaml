@@ -2050,34 +2050,31 @@ components:
     ShowResourceDigests:
       additionalProperties: false
       properties:
-        compiled:
-          description: a digest of what it compiles to, with its models, constants, and functions filled in. It changes whenever the SQL of some query on it could, even when its parts don't. It leaves out labels, descriptions, and formats, and what no query uses, such as permission rules. Absent when what it compiles to can't be compared, which a client must take as a change.
-          type: string
+        contents:
+          additionalProperties:
+            type: string
+          description: "a digest of each part of what it says, by the part's name. A dataset's are its own properties, as AML names them: label, description, ai_context, models, relationships, metric (all of its metrics), dimension (all of its dimensions, without their SQL), and data_source_name. Besides those, sql is the SQL written in its dimensions, and rest is everything no other part covers. A part it has nothing of is absent. A client must accept a part it does not know."
+          type: object
         id:
           description: "its id within its kind: a dataset's fully qualified name"
           type: string
         kind:
           description: what it is. For now, always dataset, but a client must accept a kind it does not know.
           type: string
-        parts:
-          additionalProperties:
-            type: string
-          description: "a digest of each of its parts, by name. A dataset's are its own properties, as AML names them: label, description, ai_context, models, relationships, metric (all of its metrics), dimension (all of its dimensions, without their SQL), and data_source_name. Besides those, sql is the SQL written in its dimensions, and rest is everything no other part covers. A part it has nothing of is absent. A client must accept a part it does not know."
-          type: object
         path:
           description: the file that defines it, relative to the repo's root
           type: string
-        uses:
-          description: what it refers to directly, by what each name resolves to. For now, only a dataset's data source. It can change while the parts don't, such as when a constant it names changes.
+        runtimeDeps:
+          description: what it reads data from when a query runs, by what each name resolves to. For now, only a dataset's data source. It can change while the contents don't, such as when a constant it names changes.
           items:
-            $ref: "#/components/schemas/ShowUse"
+            $ref: "#/components/schemas/ShowRuntimeDep"
           type: array
       required:
         - kind
         - id
         - path
-        - parts
-        - uses
+        - contents
+        - runtimeDeps
       type: object
     ShowResult:
       additionalProperties: false
@@ -2101,6 +2098,22 @@ components:
         - object
         - diagnostics
       type: object
+    ShowRuntimeDep:
+      additionalProperties: false
+      properties:
+        id:
+          description: "its id within its kind: a data source's name, whether or not it's configured"
+          type: string
+        kind:
+          description: what it is, such as data_source
+          type: string
+        usage:
+          description: a digest of how the resource uses it, and not of what it is. For a dataset's data source, that's everything the dataset compiles to, with its models, constants, and functions filled in, and the dataset's rest. So it changes whenever the SQL of some query on the dataset could. It leaves out labels, descriptions, and formats that no query uses. Absent when it can't be told, which a client must take as a change.
+          type: string
+      required:
+        - kind
+        - id
+      type: object
     ShowTag:
       additionalProperties: false
       properties:
@@ -2115,19 +2128,6 @@ components:
           type: string
       required:
         - name
-      type: object
-    ShowUse:
-      additionalProperties: false
-      properties:
-        id:
-          description: "its id within its kind: a data source's name, whether or not it's configured"
-          type: string
-        kind:
-          description: what it is, such as data_source
-          type: string
-      required:
-        - kind
-        - id
       type: object
     SidecarHealth:
       additionalProperties: false

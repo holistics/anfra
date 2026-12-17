@@ -62,6 +62,10 @@ const (
 	// .anfra/config.yml the caller may not change; its details name them
 	// (RefusedSettings). Nothing is published.
 	CodeSettingsChangeForbidden = "settings_change_forbidden"
+	// CodePublishChangesForbidden: a publish changing things in the repo the
+	// caller may not change; its details name each (RefusedChanges), and its
+	// message says them for people. Nothing is published.
+	CodePublishChangesForbidden = "publish_changes_forbidden"
 	// CodeNotFound: no such thing, or, for an op, an older server without it.
 	CodeNotFound = "not_found"
 	// CodeRateLimited: too many calls; its details say how long to wait
@@ -269,6 +273,29 @@ type RefusedSettings struct {
 type RefusedSetting struct {
 	Key        string `json:"key"`
 	Permission string `json:"permission"`
+}
+
+// RefusedChanges are a publish_changes_forbidden's details.
+type RefusedChanges struct {
+	Changes []RefusedChange `json:"changes"`
+}
+
+// RefusedChange is one thing a publish does that its publisher may not do.
+// Resource and On are absent when the publisher may not see what they name.
+type RefusedChange struct {
+	Change     string           `json:"change"`
+	Resource   *RepoResourceRef `json:"resource,omitempty"`
+	Path       string           `json:"path,omitempty"`
+	Parts      []string         `json:"parts,omitempty"`
+	Permission string           `json:"permission"`
+	On         *RepoResourceRef `json:"on,omitempty"`
+	Message    string           `json:"message"`
+}
+
+// RepoResourceRef names something in the org's repo, or a data source it uses.
+type RepoResourceRef struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
 }
 
 // CreateDataSourceIn is a new data source.

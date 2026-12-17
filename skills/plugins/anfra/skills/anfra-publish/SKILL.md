@@ -26,6 +26,11 @@ pulled or published, unless their changes are already here.
    (`settings_change_forbidden`), ask the user whether to undo the change, or to keep it on their
    machine only by moving it to `.anfra/config.local.yml`. Don't move it without asking: it changes
    what they run with.
+6. **The user may not be allowed to change everything.** `publish_changes_forbidden` lists each change
+   they don't have access for, and the access it needs. Nothing was published. Show them the list, and
+   ask whether to undo those changes, or to have someone with that access publish them. Don't undo
+   anything without asking. A change can be one they didn't make, such as a Data App that now queries
+   another dataset. The message says so, and what to ask for.
 
 ## Which workflow
 

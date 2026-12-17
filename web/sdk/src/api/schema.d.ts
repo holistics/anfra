@@ -1373,26 +1373,32 @@ export interface components {
             models?: components["schemas"]["ShowIndexEntry"][];
         };
         ShowResourceDigests: {
-            /** @description a digest of what it compiles to, with its models, constants, and functions filled in. It changes whenever the SQL of some query on it could, even when its parts don't. It leaves out labels, descriptions, and formats, and what no query uses, such as permission rules. Absent when what it compiles to can't be compared, which a client must take as a change. */
-            compiled?: string;
+            /** @description a digest of each part of what it says, by the part's name. A dataset's are its own properties, as AML names them: label, description, ai_context, models, relationships, metric (all of its metrics), dimension (all of its dimensions, without their SQL), and data_source_name. Besides those, sql is the SQL written in its dimensions, and rest is everything no other part covers. A part it has nothing of is absent. A client must accept a part it does not know. */
+            contents: {
+                [key: string]: string;
+            };
             /** @description its id within its kind: a dataset's fully qualified name */
             id: string;
             /** @description what it is. For now, always dataset, but a client must accept a kind it does not know. */
             kind: string;
-            /** @description a digest of each of its parts, by name. A dataset's are its own properties, as AML names them: label, description, ai_context, models, relationships, metric (all of its metrics), dimension (all of its dimensions, without their SQL), and data_source_name. Besides those, sql is the SQL written in its dimensions, and rest is everything no other part covers. A part it has nothing of is absent. A client must accept a part it does not know. */
-            parts: {
-                [key: string]: string;
-            };
             /** @description the file that defines it, relative to the repo's root */
             path: string;
-            /** @description what it refers to directly, by what each name resolves to. For now, only a dataset's data source. It can change while the parts don't, such as when a constant it names changes. */
-            uses: components["schemas"]["ShowUse"][];
+            /** @description what it reads data from when a query runs, by what each name resolves to. For now, only a dataset's data source. It can change while the contents don't, such as when a constant it names changes. */
+            runtimeDeps: components["schemas"]["ShowRuntimeDep"][];
         };
         ShowResult: {
             /** @description the problems in the repo that affect what is shown, such as files that don't compile, a dataset's data source that isn't configured, or a dataset that can't be shown in full. Empty when what is shown is complete. */
             diagnostics: components["schemas"]["CompileError"][];
             /** @description the object shown, by kind; a client must accept a kind it does not know */
             object: components["schemas"]["ShowRepo"] | components["schemas"]["ShowDataset"];
+        };
+        ShowRuntimeDep: {
+            /** @description its id within its kind: a data source's name, whether or not it's configured */
+            id: string;
+            /** @description what it is, such as data_source */
+            kind: string;
+            /** @description a digest of how the resource uses it, and not of what it is. For a dataset's data source, that's everything the dataset compiles to, with its models, constants, and functions filled in, and the dataset's rest. So it changes whenever the SQL of some query on the dataset could. It leaves out labels, descriptions, and formats that no query uses. Absent when it can't be told, which a client must take as a change. */
+            usage?: string;
         };
         ShowTag: {
             /** @description its color, as the Tag that declares it gives it. Absent when no Tag declares it, or the Tag gives none. */
@@ -1401,12 +1407,6 @@ export interface components {
             description?: string;
             /** @description the tag's name, as the AML writes it */
             name: string;
-        };
-        ShowUse: {
-            /** @description its id within its kind: a data source's name, whether or not it's configured */
-            id: string;
-            /** @description what it is, such as data_source */
-            kind: string;
         };
         SidecarHealth: {
             "canal-query": string;

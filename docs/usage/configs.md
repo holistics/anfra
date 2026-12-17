@@ -22,7 +22,7 @@ The repo's settings, written by hand and committed. It never holds a credential.
 
 `anfra publish` publishes `config.yml` with the repo's other files, so the org runs with the same settings, and `anfra pull` merges it as any other file. `org.url` only says where this folder publishes, so the org ignores it. On the org:
 
-- **Changing a setting is an Admin's.** A publish that changes one, as anything but an Admin, is refused with `settings_change_forbidden`, and nothing is published. Comments and formatting aren't settings, so anyone who can publish can change them.
+- **Changing a setting is an Admin's.** A publish that changes one, as anything but an Admin, is refused with `settings_change_forbidden`, and nothing is published. Comments and formatting aren't settings. Changing them takes access to edit the repo's files, as for any other file, or it's refused with `publish_changes_forbidden`.
 - **An Admin can override a setting on the org,** in its settings, without publishing. The override stays across publishes, and `anfra publish` warns when it changes a setting the org overrides, since the change takes no effect there. Overrides don't apply on your machine.
 
 | Setting | Effect |
