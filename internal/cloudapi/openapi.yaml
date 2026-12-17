@@ -85,6 +85,11 @@ components:
         name:
           description: "The kind as a heading names it, in the plural: datasets, Data Apps."
           type: string
+        to_use:
+          description: "The actions it takes, all of them, to use one from something else in the repo: a dataset in a Data App. Absent for a kind that nothing else uses."
+          items:
+            type: string
+          type: array
       required:
         - kind
         - name
@@ -200,13 +205,6 @@ components:
         - name
         - path
       type: object
-    AppInput:
-      additionalProperties: false
-      properties:
-        field:
-          description: The field a filter or date drill is on that none of the app's controls sets. Absent when the input changes something else, such as a condition.
-          type: string
-      type: object
     AppOriginsOut:
       additionalProperties: false
       properties:
@@ -217,14 +215,6 @@ components:
           type: array
       required:
         - origins
-      type: object
-    AppProblem:
-      additionalProperties: false
-      properties:
-        line:
-          description: The line of the app's file where its code failed. Absent when unknown.
-          format: int64
-          type: integer
       type: object
     AppRef:
       additionalProperties: false
@@ -422,6 +412,9 @@ components:
     BrowseOut:
       additionalProperties: false
       properties:
+        can:
+          $ref: "#/components/schemas/BrowseCan"
+          description: What the caller may do to the folder itself, the root included.
         entries:
           description: The folders in it, then its datasets, then its Data Apps, each by id.
           items:
@@ -433,6 +426,7 @@ components:
       required:
         - entries
         - more
+        - can
       type: object
     CacheCleanRequestParams:
       additionalProperties: false
@@ -673,6 +667,33 @@ components:
       required:
         - step
         - text
+      type: object
+    CountHoldersIn:
+      additionalProperties: false
+      properties:
+        actions:
+          description: "As kind.action: dataset.query. Someone is counted as able when they can do all of them. Each must be an action on every one of the resources, or for a folder, on a kind it holds."
+          items:
+            type: string
+          maxItems: 20
+          minItems: 1
+          type: array
+        recipients:
+          description: "Whom to count: members, and the members of roles and teams. Empty to ask only which resources the caller may share, and whether each is shared with everyone."
+          items:
+            $ref: "#/components/schemas/RecipientIn"
+          maxItems: 500
+          type: array
+        resources:
+          items:
+            $ref: "#/components/schemas/ResourceIn"
+          maxItems: 100
+          minItems: 1
+          type: array
+      required:
+        - recipients
+        - actions
+        - resources
       type: object
     CreateBlobsIn:
       additionalProperties: false
@@ -1129,36 +1150,6 @@ components:
         - message
         - request_id
       type: object
-    ErrorBodyAppDeclarationFailed:
-      additionalProperties: false
-      description: This app's code has an error, so it can't load its data for you. Ask the app's author to fix it.
-      properties:
-        code:
-          const: app_declaration_failed
-          type: string
-        context:
-          items:
-            $ref: "#/components/schemas/ContextEntry"
-          type: array
-        details:
-          $ref: "#/components/schemas/AppProblem"
-        message:
-          type: string
-        request_id:
-          type: string
-        scope:
-          const: user
-          type: string
-        status:
-          const: 403
-          type: integer
-      required:
-        - code
-        - scope
-        - status
-        - message
-        - request_id
-      type: object
     ErrorBodyAppUpdated:
       additionalProperties: false
       description: This app has been updated since you opened it. Reload it to continue.
@@ -1417,6 +1408,34 @@ components:
         - message
         - request_id
       type: object
+    ErrorBodyDatasetNotListedInApp:
+      additionalProperties: false
+      description: This app doesn't list that dataset, so it can't use it. Ask someone who can edit the app to add it.
+      properties:
+        code:
+          const: dataset_not_listed_in_app
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: user
+          type: string
+        status:
+          const: 403
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
     ErrorBodyEmailUnverified:
       additionalProperties: false
       description: Verify your email address to accept this invitation.
@@ -1465,6 +1484,36 @@ components:
           type: string
         status:
           const: 501
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
+    ErrorBodyFilesNotPulled:
+      additionalProperties: false
+      description: This publish changes files whose current version you haven't pulled.
+      properties:
+        code:
+          const: files_not_pulled
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        details:
+          $ref: "#/components/schemas/UnpulledFiles"
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: user
+          type: string
+        status:
+          const: 500
           type: integer
       required:
         - code
@@ -1525,36 +1574,6 @@ components:
           type: string
         status:
           const: 409
-          type: integer
-      required:
-        - code
-        - scope
-        - status
-        - message
-        - request_id
-      type: object
-    ErrorBodyInputNotAllowed:
-      additionalProperties: false
-      description: This app asked for data its controls don't offer, so you can't see it. Ask the app's author to fix it.
-      properties:
-        code:
-          const: input_not_allowed
-          type: string
-        context:
-          items:
-            $ref: "#/components/schemas/ContextEntry"
-          type: array
-        details:
-          $ref: "#/components/schemas/AppInput"
-        message:
-          type: string
-        request_id:
-          type: string
-        scope:
-          const: user
-          type: string
-        status:
-          const: 403
           type: integer
       required:
         - code
@@ -1935,34 +1954,6 @@ components:
         - message
         - request_id
       type: object
-    ErrorBodyQueryNotDeclared:
-      additionalProperties: false
-      description: This part of the app runs a query that your access to the app doesn't cover. Ask an Admin for access to the dataset it queries.
-      properties:
-        code:
-          const: query_not_declared
-          type: string
-        context:
-          items:
-            $ref: "#/components/schemas/ContextEntry"
-          type: array
-        message:
-          type: string
-        request_id:
-          type: string
-        scope:
-          const: user
-          type: string
-        status:
-          const: 403
-          type: integer
-      required:
-        - code
-        - scope
-        - status
-        - message
-        - request_id
-      type: object
     ErrorBodyQuotaExceeded:
       additionalProperties: false
       description: Your organization has reached a limit. Remove something to make room, or ask for a higher limit.
@@ -2131,34 +2122,6 @@ components:
           type: string
         status:
           const: 422
-          type: integer
-      required:
-        - code
-        - scope
-        - status
-        - message
-        - request_id
-      type: object
-    ErrorBodySeedsExpired:
-      additionalProperties: false
-      description: This result is more than a day old. Run the query again to continue.
-      properties:
-        code:
-          const: seeds_expired
-          type: string
-        context:
-          items:
-            $ref: "#/components/schemas/ContextEntry"
-          type: array
-        message:
-          type: string
-        request_id:
-          type: string
-        scope:
-          const: client
-          type: string
-        status:
-          const: 410
           type: integer
       required:
         - code
@@ -2417,6 +2380,11 @@ components:
         can:
           $ref: "#/components/schemas/AppCan"
           description: What the caller may do to it, of what its page offers.
+        datasets:
+          description: "The datasets it lists, by name: all that it may use. Whether the caller has access to them, or they exist, isn't said."
+          items:
+            type: string
+          type: array
         definition:
           description: "The Data App definition: its HTML, as written. Author code: run it only in a sandboxed frame, through a host."
           type: string
@@ -2435,6 +2403,7 @@ components:
         - revision
         - definition
         - path
+        - datasets
         - can
       type: object
     GetBlobsIn:
@@ -2445,6 +2414,9 @@ components:
           items:
             type: string
           type: array
+        revision:
+          description: The revision whose files these are. A blob that isn't of a file repos.list_files would give the caller of it is not_found. Without it, only someone who may read the whole repo gets an answer.
+          type: string
       required:
         - oids
       type: object
@@ -2766,7 +2738,7 @@ components:
           description: A member's email.
           type: string
         holds:
-          description: "A member's: the strongest actions they hold on the resource, through anything, roles included, each not covered by another: dataset.explore, or dataset.read_semantic and dataset.query where their roles bound an explore shared with them. Empty when they hold none."
+          description: "The strongest actions a member holds on the resource, through anything, roles included, each not covered by another: dataset.explore, or dataset.read_semantic and dataset.query where their roles bound an explore shared with them. For a role, what everyone in it holds through the role and what's shared with it; their other roles and shares can give them more. Empty when they hold none. Absent for a team, whose members each hold what their own roles allow."
           items:
             type: string
           type: array
@@ -2797,6 +2769,17 @@ components:
         - kind
         - name
         - through
+      type: object
+    HolderCounts:
+      additionalProperties: false
+      properties:
+        resources:
+          description: One for each resource asked about, in the same order.
+          items:
+            $ref: "#/components/schemas/ResourceHolders"
+          type: array
+      required:
+        - resources
       type: object
     Holders:
       additionalProperties: false
@@ -3190,6 +3173,9 @@ components:
     LineageInput:
       additionalProperties: false
       properties:
+        call_origin:
+          $ref: "#/components/schemas/CallOrigin"
+          description: where the call started, such as the Data App it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request.
         limit:
           description: the most upstream entities to return per target, all of them by default
           format: int64
@@ -3317,7 +3303,10 @@ components:
           description: A revision of the organization's repo, as repos.status or repos.publish answered it.
           type: string
         with_config:
-          description: "Whether to list the repo's settings, .anfra/config.yml, with its other files: send true. Without it, the settings file is left out."
+          description: "Whether to list the repo's settings, .anfra/config.yml, with its other files: send true. Without it, the settings file is left out. with_view says it too."
+          type: boolean
+        with_view:
+          description: "Whether the client handles a view: send true, and keep the view with the revision. Without it, only someone who may read the whole repo gets an answer."
           type: boolean
       required:
         - revision
@@ -3326,9 +3315,14 @@ components:
       additionalProperties: false
       properties:
         files:
-          description: "The revision's files, by path: those of an anfra repo, as a publish carries them."
+          description: "The revision's files that the caller may read, by path: those of an anfra repo, as a publish carries them."
           items:
             $ref: "#/components/schemas/ListedFile"
+          type: array
+        view:
+          description: "With with_view: the part of the repo these files are, as paths that each cover what's at or under them. They're the folders the caller may read everything in, and .anfra/config.yml. \"\" is the root, which covers the whole repo. Send it to repos.publish with the files."
+          items:
+            type: string
           type: array
       required:
         - files
@@ -3557,11 +3551,25 @@ components:
         - membership_status
         - account_status
       type: object
+    MemberCount:
+      additionalProperties: false
+      properties:
+        can:
+          format: int64
+          type: integer
+        cannot:
+          description: Both are 0 for builtin.member, whose members aren't counted, and for a role or team that no active member is in.
+          format: int64
+          type: integer
+      required:
+        - can
+        - cannot
+      type: object
     MemberGets:
       additionalProperties: false
       properties:
         already:
-          description: They can already do the action, through their roles or another share, so this share changes nothing for them now.
+          description: They can already do the action, through their roles or another share, and the share takes nothing away, so it changes nothing for them now.
           type: boolean
         bounded_by:
           $ref: "#/components/schemas/Bound"
@@ -3575,6 +3583,11 @@ components:
           type: array
         id:
           type: string
+        loses:
+          description: "The strongest actions they hold on the resource now, and wouldn't with the share given: it replaces what its recipient was given on the resource before."
+          items:
+            type: string
+          type: array
         name:
           type: string
       required:
@@ -4292,7 +4305,7 @@ components:
       additionalProperties: false
       properties:
         base:
-          description: "The revision these files were built on: the one last pulled or published. When it is no longer the published revision, the publish is refused with base_outdated, and nothing is published. Without it, the publish replaces whatever is published."
+          description: "Always send it: a publish without it is refused. The revision these files were built on: the one last pulled or published. When it is no longer the published revision, the publish is refused with base_outdated, and nothing is published."
           type: string
         files:
           description: "Every file of the repo, as it is to be published: a file not listed is deleted. At most limits.files."
@@ -4302,8 +4315,13 @@ components:
         message:
           description: What the publish is, for the repo's history.
           type: string
+        view:
+          description: "The part of base that these files are, as repos.list_files answered it when they were pulled. Files are then every file in it: one not listed is deleted, and base's files outside it are kept: one listed with other content is refused with files_not_pulled. Without it, files are the whole repo, which only someone who may read all of it can publish."
+          items:
+            type: string
+          type: array
         with_config:
-          description: "Whether files hold the repo's settings, .anfra/config.yml: send true. Then a file not listed is deleted, the settings file too. Without it, .anfra/config.yml may not be listed, and the published one is kept."
+          description: "Whether files hold the repo's settings, .anfra/config.yml: send true. Then a file not listed is deleted, the settings file too. Without it, .anfra/config.yml may not be listed, and the published one is kept. A view says it too."
           type: boolean
       required:
         - files
@@ -4555,7 +4573,7 @@ components:
           description: "how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."
         call_origin:
           $ref: "#/components/schemas/CallOrigin"
-          description: "where the call started, such as the Data App and which of its queries it's for, as the caller says it. It changes nothing about the export or its cache: anfra logs it with the request."
+          description: where the call started, such as the Data App and which of its queries it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request.
         data_source:
           description: the data source a SQL query runs against
           type: string
@@ -4781,7 +4799,7 @@ components:
           description: how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached.
         call_origin:
           $ref: "#/components/schemas/CallOrigin"
-          description: "where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. It changes nothing about the run or its cache: anfra logs it with the request."
+          description: where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request.
         data_source:
           description: the data source a SQL query runs against
           type: string
@@ -5186,7 +5204,7 @@ components:
           type: string
         "on":
           $ref: "#/components/schemas/RepoResourceRef"
-          description: What the action is needed on. Absent when it's a dataset that the publisher may not see.
+          description: What the action is needed on. Absent when it's something that the publisher may not see.
         parts:
           description: The parts of resource that were edited and need this action, such as sql or metric for a dataset. "rest" is everything without a part of its own.
           items:
@@ -5200,7 +5218,7 @@ components:
           type: string
         resource:
           $ref: "#/components/schemas/RepoResourceRef"
-          description: What changed. Absent when the publisher neither edited it nor may see it.
+          description: What changed. Absent when the publisher neither wrote it nor may see it.
       required:
         - change
         - permission
@@ -5357,12 +5375,38 @@ components:
       required:
         - filePath
       type: object
+    ResourceHolders:
+      additionalProperties: false
+      properties:
+        members:
+          $ref: "#/components/schemas/MemberCount"
+          description: "When counted: everyone among the recipients, each once."
+        recipients:
+          description: "When counted: each recipient's own, in the order asked."
+          items:
+            $ref: "#/components/schemas/MemberCount"
+          type: array
+        resource:
+          $ref: "#/components/schemas/ResourceIn"
+        shared_with_everyone:
+          description: "When counted: what's shared with builtin.member, on it or on a folder holding it, gives all of the actions. Each member gets them as far as their roles allow."
+          type: boolean
+        status:
+          description: "counted: the counts are there. not_shareable: the caller may not share it, so it isn't said who can, nor whether it exists. missing: there's none, which is said only to someone who could share it. A client must accept a status it doesn't know."
+          enum:
+            - counted
+            - not_shareable
+            - missing
+          type: string
+      required:
+        - resource
+        - status
+      type: object
     ResourceIn:
       additionalProperties: false
       properties:
         id:
-          description: "A data source's name; a dataset's name; a Data App's path from the repo's root (apps/sales/board.html); a folder's path (finance/eu). The repo's root folder can't be shared: give a role instead."
-          minLength: 1
+          description: A data source's name; a dataset's name; a Data App's path from the repo's root (apps/sales/board.html); a folder's path (finance/eu). Empty for the repo's root folder, which holds everything in the repo, now and later.
           type: string
         kind:
           enum:
@@ -5731,6 +5775,9 @@ components:
     ShareOptions:
       additionalProperties: false
       properties:
+        default:
+          description: "The action to offer first, as shares.put takes it: what people usually share one of these for. Absent when there's no usual choice, or the caller may not give it."
+          type: string
         kinds:
           description: "What the caller may give, by the kind each action is on: the resource's own first, then, on a folder, each kind it holds. Only the actions a share can give that they can do there themselves. A kind with none isn't listed."
           items:
@@ -5900,7 +5947,7 @@ components:
       properties:
         call_origin:
           $ref: "#/components/schemas/CallOrigin"
-          description: "where the call started, such as the Data App whose page it's for, as the caller says it. It changes nothing about what's shown: anfra logs it with the request."
+          description: where the call started, such as the Data App whose page it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request.
         detail:
           default: full
           description: "how much to show of each object. \"full\": a dataset's models, fields and metrics. \"index\": only its fqn, name and the file that defines it, and for the repo, its models too."
@@ -5960,13 +6007,14 @@ components:
       additionalProperties: false
       properties:
         can_query:
-          description: "false: the caller may run only the Data App's own queries on the dataset, not queries of their own. Absent means true."
+          description: "false: the caller can't query the dataset, so any query on it fails. Absent means true."
           type: boolean
         read:
-          description: "partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. Absent means full."
+          description: "partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. none: the caller may not see what the dataset holds, so only its name is here. Absent means full."
           enum:
             - full
             - partial
+            - none
           type: string
       type: object
     ShowRelationship:
@@ -6177,10 +6225,14 @@ components:
         revision:
           description: "The published revision. Opaque: show it, do not parse it."
           type: string
+        views:
+          description: "Always true: the server takes with_view on repos.list_files, revision on repos.get_blobs, and view on repos.publish. A server from before them leaves it out, and refuses those fields."
+          type: boolean
       required:
         - revision
         - published_at
         - limits
+        - views
         - publish
       type: object
     StreamEnd:
@@ -6339,6 +6391,17 @@ components:
         - label
         - fields
         - settings
+      type: object
+    UnpulledFiles:
+      additionalProperties: false
+      properties:
+        paths:
+          description: The files that the publish changes, and that the view it names doesn't cover.
+          items:
+            type: string
+          type: array
+      required:
+        - paths
       type: object
     UnshareIn:
       additionalProperties: false
@@ -6575,9 +6638,155 @@ info:
   version: "0"
 openapi: 3.1.0
 paths:
+  /access.count_holders:
+    post:
+      description: "Answers, for each resource, how many of the recipients can do all of the actions on it now, through their roles or anything shared: in all, and of each recipient. Every member (builtin.member) isn't counted. It counts only for a resource the caller may share, and otherwise says they may not. To see who they are, and what a share would give them, use shares.preview."
+      operationId: access.count_holders
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+        - description: "The revision of the organization's repo the client read what it shows at, as apps.get or repos.status answered it. Optional. A call never runs at it and is never allowed because of it: it runs at the live revision. An op may use it only to say that a refusal comes from a publish since then, as core.query does with app_updated."
+          in: header
+          name: Anfra-Repo-Revision
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CountHoldersIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HolderCounts"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyForbidden"
+                      - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
+                required:
+                  - error
+                type: object
+          description: forbidden, quota_exceeded
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      servers:
+        - url: /api/o/{org}
+          variables:
+            org:
+              default: my-org
+              description: The organization the request acts in, by its slug.
+      summary: Count who among some recipients can do something on each of some resources.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
   /access.list_actions:
     post:
-      description: "Answers each kind of resource, and each action on it: what it lets someone do, what it includes, and on which resources the role may be given it. What a role may be given differs for Member and Link, which only change their defaults, and Admin, Analyst, Explorer and Viewer, which can't change."
+      description: "Answers each kind of resource, and each action on it: what it lets someone do, what it includes, and on which resources the role may be given it. What a role may be given differs for Member and Link, which only change their defaults, and Admin, Analyst and Explorer, which can't change."
       operationId: access.list_actions
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -8719,7 +8928,10 @@ paths:
         - all
   /core.lineage:
     post:
-      description: Trace each field through the local catalog to the fields, models, and sources it is built from. Name a field by its parent (a model or a dataset) and its name in it. Leave out the name to trace the whole model or dataset, with every field in it. Return each target's lineage as a diagram to draw, with cards in layers from upstream to downstream, and the links between them.
+      description: |-
+        Trace each field through the local catalog to the fields, models, and sources it is built from. Name a field by its parent (a model or a dataset) and its name in it. Leave out the name to trace the whole model or dataset, with every field in it. Return each target's lineage as a diagram to draw, with cards in layers from upstream to downstream, and the links between them.
+
+        From a Data App (`call_origin.data_app`), it traces only what's in the datasets the app lists.
       operationId: core.lineage
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -8781,10 +8993,11 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyForbidden"
                       - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
+                      - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
                 required:
                   - error
                 type: object
-          description: forbidden, quota_exceeded
+          description: forbidden, quota_exceeded, dataset_not_listed_in_app
           headers:
             WWW-Authenticate:
               description: Only insufficient-scope denials include error=insufficient_scope and the complete required scope set; role denials do not include a challenge.
@@ -8801,6 +9014,17 @@ paths:
                   - error
                 type: object
           description: not_found
+        "409":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyAppUpdated"
+                required:
+                  - error
+                type: object
+          description: app_updated
         "412":
           content:
             application/json:
@@ -8882,7 +9106,7 @@ paths:
 
         Over HTTP, a request that accepts application/x-ndjson gets the result as the query runs: its phase, its SQL, its columns, then its rows in batches. Without input.pagination, that's every row, up to the server's maximum.
 
-        Querying a dataset needs access to it. Querying a data source directly in SQL (`data_source` with `lang: sql`) needs access to the data source, which only admins have. A query from a Data App (`call_origin.data_app`) also runs for a member who may use the app's data without access to the dataset, when the app declares it as sent. A query answers its SQL only to who may read the dataset's SQL.
+        Querying a dataset needs access to it. Querying a data source directly in SQL (`data_source` with `lang: sql`) needs access to the data source, which only admins have. A query from a Data App (`call_origin.data_app`) also needs the app to list the dataset, whoever runs it, and can't be in SQL. A query answers its SQL only to who may read the dataset's SQL.
       operationId: core.query
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -8968,13 +9192,11 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyForbidden"
                       - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
-                      - $ref: "#/components/schemas/ErrorBodyQueryNotDeclared"
-                      - $ref: "#/components/schemas/ErrorBodyInputNotAllowed"
-                      - $ref: "#/components/schemas/ErrorBodyAppDeclarationFailed"
+                      - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
                 required:
                   - error
                 type: object
-          description: forbidden, quota_exceeded, query_not_declared, input_not_allowed, app_declaration_failed
+          description: forbidden, quota_exceeded, dataset_not_listed_in_app
           headers:
             WWW-Authenticate:
               description: Only insufficient-scope denials include error=insufficient_scope and the complete required scope set; role denials do not include a challenge.
@@ -9006,17 +9228,6 @@ paths:
                   - error
                 type: object
           description: cache_disabled, app_updated
-        "410":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodySeedsExpired"
-                required:
-                  - error
-                type: object
-          description: seeds_expired
         "412":
           content:
             application/json:
@@ -9271,7 +9482,7 @@ paths:
       description: |-
         Export a query's whole result as a file, and return a link to download it once the file is ready.
 
-        Querying a dataset needs access to it. Querying a data source directly in SQL (`data_source` with `lang: sql`) needs access to the data source, which only admins have. A query from a Data App (`call_origin.data_app`) also runs for a member who may use the app's data without access to the dataset, when the app declares it as sent. A query answers its SQL only to who may read the dataset's SQL.
+        Querying a dataset needs access to it. Querying a data source directly in SQL (`data_source` with `lang: sql`) needs access to the data source, which only admins have. A query from a Data App (`call_origin.data_app`) also needs the app to list the dataset, whoever runs it, and can't be in SQL. A query answers its SQL only to who may read the dataset's SQL.
       operationId: core.query.export
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -9333,13 +9544,11 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyForbidden"
                       - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
-                      - $ref: "#/components/schemas/ErrorBodyQueryNotDeclared"
-                      - $ref: "#/components/schemas/ErrorBodyInputNotAllowed"
-                      - $ref: "#/components/schemas/ErrorBodyAppDeclarationFailed"
+                      - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
                 required:
                   - error
                 type: object
-          description: forbidden, quota_exceeded, query_not_declared, input_not_allowed, app_declaration_failed
+          description: forbidden, quota_exceeded, dataset_not_listed_in_app
           headers:
             WWW-Authenticate:
               description: Only insufficient-scope denials include error=insufficient_scope and the complete required scope set; role denials do not include a challenge.
@@ -9367,17 +9576,6 @@ paths:
                   - error
                 type: object
           description: app_updated
-        "410":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodySeedsExpired"
-                required:
-                  - error
-                type: object
-          description: seeds_expired
         "412":
           content:
             application/json:
@@ -9786,7 +9984,7 @@ paths:
 
         Problems that affect the result come with it as diagnostics, such as a file that doesn't compile, or a data source the repo doesn't configure.
 
-        Showing a dataset needs access to query it. Showing the repo shows only the datasets you may query, and the models in folders whose contents you may read. For a Data App's page (`call_origin.data_app`) whose data you may use, it also shows the other datasets its queries use, cut down to what the app names and marked so (`permissions`). Diagnostics are shown only to members who may validate the repo; others get none.
+        Showing a dataset needs access to read its fields and metrics. Showing the repo shows only the datasets whose fields and metrics you may read, and the models in folders whose contents you may read. For a Data App's page (`call_origin.data_app`), it shows the datasets the app lists instead, and no models. One whose fields and metrics you may not read has only its name, and `permissions.read` is `none`. A dataset you may not query has `permissions.can_query` false. Diagnostics are shown only to members who may validate the repo; others get none.
       operationId: core.show
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -9848,10 +10046,11 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyForbidden"
                       - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
+                      - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
                 required:
                   - error
                 type: object
-          description: forbidden, quota_exceeded
+          description: forbidden, quota_exceeded, dataset_not_listed_in_app
           headers:
             WWW-Authenticate:
               description: Only insufficient-scope denials include error=insufficient_scope and the complete required scope set; role denials do not include a challenge.
@@ -9868,6 +10067,17 @@ paths:
                   - error
                 type: object
           description: not_found
+        "409":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyAppUpdated"
+                required:
+                  - error
+                type: object
+          description: app_updated
         "412":
           content:
             application/json:
@@ -18064,7 +18274,7 @@ paths:
         - all
   /repos.list_files:
     post:
-      description: Name the published revision (repos.status), or one this client pulled or published before, to merge from. Read the content of the blobs it lacks with repos.get_blobs, batched by size within limits.download_bytes. A revision of another organization's repo, or none, is not_found.
+      description: "Name the published revision (repos.status), or one this client pulled or published before, to merge from. It gives only the files the caller may read now: those in each folder where they hold read_any_item, and .anfra/config.yml. view says which part of the repo that is. Read the content of the blobs it lacks with repos.get_blobs, batched by size within limits.download_bytes. A revision of another organization's repo, or none, is not_found."
       operationId: repos.list_files
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -18361,7 +18571,7 @@ paths:
         - all
   /repos.publish:
     post:
-      description: "List every file, as path and blob id: a file not listed is deleted. Upload the content first; blobs_missing names any that is not. Files that fail validation are refused with repo_invalid, carrying the engine's problems, and nothing is published. Name the files' base, so that someone else's publish since is refused with base_outdated rather than replaced unseen; without one, the last publish wins. A publish that changes a setting in .anfra/config.yml the caller may not change is refused with settings_change_forbidden, naming each. Everything else a publish changes needs access too, such as edit on a dataset or create_datasets on a folder: publish_changes_forbidden names each change the caller isn't allowed, and the action it needs. The answer says what it replaced, and the shares that went with the datasets and Data Apps it removed."
+      description: "List every file, as path and blob id: a file not listed is deleted. Someone who pulled part of the repo lists every file of that part, and sends its view: the rest is kept. Upload the content first; blobs_missing names any that is not. Files that fail validation are refused with repo_invalid, carrying the engine's problems, and nothing is published. Name the files' base, so that a publish that would replace someone else's since is refused with base_outdated. A publish that changes a setting in .anfra/config.yml the caller may not change is refused with settings_change_forbidden, naming each. Everything else a publish changes needs access too, such as edit on a dataset or create_datasets on a folder: publish_changes_forbidden names each change the caller isn't allowed, and the action it needs. The answer says what it replaced, and the shares that went with the datasets and Data Apps it removed."
       operationId: repos.publish
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -18499,11 +18709,13 @@ paths:
               schema:
                 properties:
                   error:
-                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                      - $ref: "#/components/schemas/ErrorBodyFilesNotPulled"
                 required:
                   - error
                 type: object
-          description: internal_server_error
+          description: internal_server_error, files_not_pulled
         "503":
           content:
             application/json:
@@ -18521,7 +18733,7 @@ paths:
             org:
               default: my-org
               description: The organization the request acts in, by its slug.
-      summary: Publish files as the whole of the organization's repo, once they pass validation.
+      summary: Publish files as the organization's repo, once they pass validation.
       x-destructive: true
       x-idempotent: true
       x-read-only: false
@@ -19666,7 +19878,7 @@ paths:
         - sessionCookie: []
   /shares.preview:
     post:
-      description: Answers, for each member among the recipients, and each member of a role or team among them, what they would hold on the resource with the action shared, and which of their roles hold them below it. Every member (builtin.member) isn't expanded. Gives nothing. Given a group already shared with and its share's action, it says what each of its members gets. Needs share on the resource or a folder holding it.
+      description: Answers, for each member among the recipients, and each member of a role or team among them, what they would hold on the resource with the action shared, what they hold now that it would take away, and which of their roles hold them below it. Every member (builtin.member) isn't expanded. Gives nothing. Given a group already shared with and its share's action, it says what each of its members gets. Needs share on the resource or a folder holding it.
       operationId: shares.preview
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -20218,4 +20430,4 @@ paths:
         - sessionCookie: []
 servers:
   - url: /api
-x-anfra-compat: 13
+x-anfra-compat: 14

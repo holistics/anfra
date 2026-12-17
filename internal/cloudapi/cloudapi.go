@@ -103,6 +103,12 @@ type StatusOut struct {
 	// Limits are read from the root: the server's deprecated publish.limits,
 	// the same values, is for CLIs from before pull.
 	Limits Limits `json:"limits"`
+	// Views is whether the server takes views: with_view on repos.list_files,
+	// revision on repos.get_blobs, and view on repos.publish. A server from
+	// before them leaves it out, and refuses those fields.
+	//
+	// TEMPORARY: it goes once every supported server takes them.
+	Views bool `json:"views"`
 }
 
 // Limits are the server's bounds on the repo ops, which the client batches by.
@@ -161,14 +167,17 @@ type PublishIn struct {
 	Message string `json:"message,omitempty"`
 	// Base is the revision the files were built on: the one last pulled or
 	// published. When it's no longer the published revision, the server
-	// refuses with base_outdated. Empty, the publish replaces whatever is
-	// published.
-	Base string `json:"base,omitempty"`
+	// refuses with base_outdated. The server refuses a publish without one.
+	Base string `json:"base"`
 	// WithConfig says Files hold the repo's settings, .anfra/config.yml: a
 	// file not listed is deleted, the settings too. Without it, the server
 	// refuses the settings file, and keeps the one published. Sent to a server
 	// that has repo_config.get (Client.RepoConfig).
 	WithConfig bool `json:"with_config,omitempty"`
+	// View is the part of Base that the folder holds, as ListFilesOut.View
+	// answered it: a file in it that Files lacks is deleted, and Base's files
+	// outside it are kept. Needs Base. Sent to a server that takes views.
+	View []string `json:"view,omitempty"`
 }
 
 // ListFilesIn names a revision of the org's repo.
@@ -176,16 +185,25 @@ type ListFilesIn struct {
 	Revision string `json:"revision"`
 	// WithConfig lists the repo's settings file with its other files.
 	WithConfig bool `json:"with_config,omitempty"`
+	// WithView lists the files that the caller may read, and answers the view.
+	// Sent to a server that takes views.
+	WithView bool `json:"with_view,omitempty"`
 }
 
 // ListFilesOut is a revision's files, as a publish carries them, by path.
 type ListFilesOut struct {
 	Files []File `json:"files"`
+	// View is the part of the repo that Files are, with WithView: paths, each
+	// covering what's at or under it. "" is the whole repo.
+	View []string `json:"view,omitempty"`
 }
 
 // GetBlobsIn is blob ids to read.
 type GetBlobsIn struct {
 	OIDs []string `json:"oids"`
+	// Revision is the revision whose files the blobs are: only those that the
+	// caller may read are answered. Sent to a server that takes views.
+	Revision string `json:"revision,omitempty"`
 }
 
 // GetBlobsOut is the blobs' content, in the order named, and the ids that

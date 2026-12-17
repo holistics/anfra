@@ -7,6 +7,7 @@ import (
 
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cloudapi"
+	"github.com/holistics/anfra/internal/publish/syncstate"
 	"github.com/holistics/anfra/internal/publish/workdir"
 	"github.com/holistics/anfra/shared/treemerge"
 )
@@ -18,38 +19,85 @@ type comparison struct {
 	status cloudapi.StatusOut
 	// base is the revision compared from: "" when there's none, or the org
 	// no longer has it, so everything is compared from nothing.
-	base     string
-	baseTree treemerge.Tree
-	live     treemerge.Tree
-	local    workdir.Tree
-	paths    []treemerge.PathResult // the classification, by path
+	base string
+	// baseTree is the base as the folder was given it. baseReadable is the
+	// base's blobs that the server still gives the member.
+	baseTree     treemerge.Tree
+	baseReadable map[string]bool
+	live         treemerge.Tree
+	// view is the part of the published revision that live is: what the member
+	// may read now. copied is live as the sync state keeps it.
+	view   syncstate.View
+	copied *syncstate.Copy
+	local  workdir.Tree
+	paths  []treemerge.PathResult // the classification, by path
+	// baseUnknown says that what the folder held of the base can't be known:
+	// an older anfra recorded it without its files, and the server lists only
+	// some of them to this member now.
+	baseUnknown bool
 }
 
-// compare lists the published revision's files, and the base's when it
-// differs, and classifies every path, the settings file among them when the
-// org's server takes it (orgSettings.scope).
-func compare(ctx context.Context, client *cloudapi.Client, settings orgSettings, status cloudapi.StatusOut, base string, local workdir.Tree) (comparison, error) {
-	c := comparison{status: status, base: base, local: settings.scope(local)}
-	var err error
-	if c.live, err = listTree(ctx, client, status.Revision, settings.supported); err != nil {
-		return comparison{}, err
+// lastSync is what a folder last had from an org: a revision, and what it
+// holds of it, nil when that wasn't recorded.
+type lastSync struct {
+	revision string
+	copied   *syncstate.Copy
+}
+
+// lastOf is what the folder last had from the org whose state s is.
+func lastOf(s *syncstate.Org) lastSync {
+	if s == nil {
+		return lastSync{}
 	}
-	switch {
-	case base == status.Revision:
-		c.baseTree = c.live
-	case base != "":
-		if c.baseTree, err = listTree(ctx, client, base, settings.supported); err != nil {
+	return lastSync{s.Base, s.Copy}
+}
+
+// compare classifies every path, the settings file among them when the org's
+// server takes it (orgSettings.scope), from live, what the server gives of the
+// published revision. It lists the base too when the base differs, to learn
+// whether the org still has it, and what of it the server still gives.
+func compare(ctx context.Context, client *cloudapi.Client, settings orgSettings, live syncstate.Copy, last lastSync, local workdir.Tree) (comparison, error) {
+	status := settings.status
+	c := comparison{status: status, base: last.revision, live: live.Files, view: live.View, copied: settings.record(live), local: settings.scope(local)}
+	base := live
+	if c.base != "" && c.base != status.Revision {
+		var err error
+		if base, err = settings.list(ctx, client, c.base); err != nil {
 			if !cloudapi.IsCode(err, "not_found") {
 				return comparison{}, err
 			}
 			c.base = ""
 		}
 	}
-	if c.base == "" {
+	switch {
+	case c.base == "":
 		c.baseTree = treemerge.Tree{}
+	case last.copied != nil:
+		c.baseTree = last.copied.Files
+	default:
+		c.baseTree = base.Files
+		c.baseUnknown = !base.View.Covers("")
+	}
+	c.baseReadable = map[string]bool{}
+	for _, oid := range base.Files {
+		c.baseReadable[oid] = true
 	}
 	c.paths = treemerge.Classify(c.baseTree, c.local.Files(), c.live)
 	return c, nil
+}
+
+// refusal is why these versions can't be compared safely, if they can't.
+func (c comparison) refusal(v verb, org cloudapi.Org) error {
+	if c.baseUnknown {
+		return clierr.Precondition("%s, because you can now read only part of the repo on %s, and this folder has no record of the files it got from there before, so anfra can't tell which ones you changed. Pull into a new folder: run `anfra init` there, then `anfra pull --set-org %s`. Then copy your changes into it.", v.not, org, org)
+	}
+	return c.unselected(v)
+}
+
+// noAccess says whether the org's version of the file at p is absent because
+// the member can't read it, though this folder was given it before.
+func (c comparison) noAccess(p string) bool {
+	return c.baseTree[p] != "" && !c.view.Covers(p)
 }
 
 // unselected refuses a file on disk at a path the base or the org has, that

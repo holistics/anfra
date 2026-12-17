@@ -134,7 +134,7 @@ func settle(dir string, sync syncstate.Folder, state syncstate.State, org clouda
 	if err != nil || !settled {
 		return err
 	}
-	s.Base, s.Pending = s.Pending.Revision, nil
+	s.Base, s.Copy, s.Pending = s.Pending.Revision, s.Pending.Copy, nil
 	if err := sync.Save(state); err != nil {
 		return err
 	}
@@ -237,18 +237,31 @@ func (pl *puller) pull(ctx context.Context, org cloudapi.Org, configured, setOrg
 		res.PublishedAt = &at
 	}
 	s := pl.org(org)
-	if s.Base == status.Revision {
-		res.Message = fmt.Sprintf("This folder already has everything published to %s.", ref.shown())
+	if s.Base == status.Revision && !status.Views {
+		res.Message = upToDate(ref, wholeRepo)
 		return res, nil
 	}
 
-	settings, err := loadOrgSettings(ctx, client)
+	settings, err := loadOrgSettings(ctx, client, status)
 	if err != nil {
 		return PullResult{}, err
 	}
+	live, err := settings.list(ctx, client, status.Revision)
+	if err != nil {
+		return PullResult{}, err
+	}
+	if !live.View.Covers("") {
+		res.Hints = append(res.Hints, partialHint(ref))
+	}
+	// What the member may read can change with no publish, so the same revision
+	// is up to date only with the same view.
+	if s.Base == status.Revision && s.Copy != nil && s.Copy.View.Same(live.View) {
+		res.Message = upToDate(ref, live.View)
+		return res, nil
+	}
 	orgURL := ""
 	if s.Base == "" && settings.supported {
-		if orgURL, err = adoptOrgConfig(ctx, client, pl.dir, status.Revision); err != nil {
+		if orgURL, err = adoptOrgConfig(ctx, client, pl.dir, status, live); err != nil {
 			return PullResult{}, err
 		}
 	}
@@ -256,21 +269,21 @@ func (pl *puller) pull(ctx context.Context, org cloudapi.Org, configured, setOrg
 	if err != nil {
 		return PullResult{}, err
 	}
-	c, err := compare(ctx, client, settings, status, s.Base, local)
+	c, err := compare(ctx, client, settings, live, lastOf(s), local)
 	if err != nil {
 		return PullResult{}, err
 	}
-	if err := c.unselected(verbPull); err != nil {
+	if err := c.refusal(verbPull, org); err != nil {
 		return PullResult{}, err
 	}
 	if !c.pullWouldChange() {
 		// The org's changes since the base, if any, are all here already:
 		// the published revision is the base.
-		s.Base = status.Revision
+		s.Base, s.Copy = status.Revision, c.copied
 		if err := pl.sync.Save(pl.state); err != nil {
 			return PullResult{}, err
 		}
-		res.Message = fmt.Sprintf("This folder already has everything published to %s.", ref.shown())
+		res.Message = upToDate(ref, live.View)
 		return res, nil
 	}
 	res.Base = c.base
@@ -287,8 +300,14 @@ func (pl *puller) pull(ctx context.Context, org cloudapi.Org, configured, setOrg
 	}
 
 	res.Message = fmt.Sprintf("Pulled the changes published to %s.", ref.shown())
-	if res.PublishedBy != "" {
+	switch {
+	case c.base == status.Revision:
+		res.Message = fmt.Sprintf("Updated this folder to the files you can read on %s now. Nobody has published since you last pulled or published.", ref.shown())
+	case res.PublishedBy != "":
 		res.Message = fmt.Sprintf("Pulled the changes %s published on %s.", res.PublishedBy, res.PublishedAt.Local().Format("2006-01-02 at 15:04"))
+	}
+	if n := len(merged.noAccess); n > 0 {
+		res.Hints = append(res.Hints, noAccessText(n))
 	}
 	// Only a folder that had files could have one that differs, or one
 	// deleted on purpose: a folder fresh from `anfra init` has neither.
@@ -319,6 +338,9 @@ func (pl *puller) pull(ctx context.Context, org cloudapi.Org, configured, setOrg
 type merged struct {
 	changes   []FileChange
 	conflicts []syncstate.Conflict
+	// noAccess are the files deleted because the member can no longer read
+	// them on the org.
+	noAccess []string
 }
 
 // merge merges the published revision of c into the folder, keeping a copy of
@@ -326,25 +348,43 @@ type merged struct {
 // its conflicts left to resolve. The caller holds the folder's lock.
 func (pl *puller) merge(ctx context.Context, client *cloudapi.Client, org cloudapi.Org, c comparison) (merged, error) {
 	s := pl.org(org)
-	s.Base = c.base // "" when the org no longer has it: merged from nothing
+	if c.base == "" {
+		s.Base, s.Copy = "", nil // the org no longer has it: merged from nothing
+	}
 	status, local := c.status, c.local
 	var out merged
 
 	// Read only the content the merge needs, that the folder doesn't have.
-	need := map[string]bool{}
+	fromLive, fromBase, withheld := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	here := map[string]bool{}
+	for _, oid := range local.Files() {
+		here[oid] = true
+	}
 	for _, r := range c.paths {
+		both := r.Outcome == treemerge.NeedsMerge ||
+			r.Conflict != nil && (r.Conflict.Kind == treemerge.ModifyDelete || r.Conflict.Kind == treemerge.DeleteModify)
+		if r.Theirs != "" && (both || r.Outcome == treemerge.Theirs) {
+			fromLive[r.Theirs] = true
+		}
 		switch {
-		case r.Outcome == treemerge.Theirs, r.Outcome == treemerge.NeedsMerge,
-			r.Conflict != nil && (r.Conflict.Kind == treemerge.ModifyDelete || r.Conflict.Kind == treemerge.DeleteModify):
-			need[r.Base], need[r.Theirs] = true, true
+		case !both || r.Base == "":
+		case c.baseReadable[r.Base]:
+			fromBase[r.Base] = true
+		case !here[r.Base]:
+			withheld[r.Base] = true
 		}
 	}
-	delete(need, "")
-	blobs, err := client.ReadBlobs(ctx, slices.Sorted(maps.Keys(need)), status.Limits)
-	if err != nil {
-		return merged{}, err
+	reader := blobReader{local: local, fetched: map[string][]byte{}, withheld: withheld}
+	for _, from := range []struct {
+		revision string
+		need     map[string]bool
+	}{{status.Revision, fromLive}, {c.base, fromBase}} {
+		blobs, err := client.ReadBlobs(ctx, blobsOf(status, from.revision, slices.Sorted(maps.Keys(from.need))), status.Limits)
+		if err != nil {
+			return merged{}, err
+		}
+		maps.Copy(reader.fetched, blobs)
 	}
-	reader := blobReader{local: local, fetched: blobs}
 
 	// Markers name the sides as people know them: who published the org's
 	// version, and when. Revisions are long and opaque, so they stay in the
@@ -372,7 +412,9 @@ func (pl *puller) merge(ctx context.Context, client *cloudapi.Client, org clouda
 	for _, r := range m.Paths {
 		if r.Conflict != nil && !seen[r.Conflict] {
 			seen[r.Conflict] = true
-			conflicts = append(conflicts, fromConflictInfo(*r.Conflict))
+			cf := fromConflictInfo(*r.Conflict)
+			cf.NoAccess = r.Conflict.Kind == treemerge.ModifyDelete && c.noAccess(r.Path)
+			conflicts = append(conflicts, cf)
 		}
 		if r.Result == r.Ours {
 			continue
@@ -386,12 +428,15 @@ func (pl *puller) merge(ctx context.Context, client *cloudapi.Client, org clouda
 		changes = append(changes, ch)
 		if r.Conflict == nil {
 			out.changes = append(out.changes, FileChange{Path: r.Path, Change: changeOf(r)})
+			if ch.Delete && c.noAccess(r.Path) {
+				out.noAccess = append(out.noAccess, r.Path)
+			}
 		}
 	}
 
 	if len(changes) > 0 {
 		err := workdir.Apply(pl.dir, pl.sync.BackupDir(), changes, func(before map[string]string) error {
-			s.Pending = &syncstate.Pending{Revision: status.Revision, Stage: syncstate.Writing, Conflicts: conflicts, Before: before}
+			s.Pending = &syncstate.Pending{Revision: status.Revision, Copy: c.copied, Stage: syncstate.Writing, Conflicts: conflicts, Before: before}
 			return pl.sync.Save(pl.state)
 		})
 		if err != nil {
@@ -399,11 +444,11 @@ func (pl *puller) merge(ctx context.Context, client *cloudapi.Client, org clouda
 		}
 	}
 	if len(conflicts) == 0 {
-		s.Base, s.Pending = status.Revision, nil
+		s.Base, s.Copy, s.Pending = status.Revision, c.copied, nil
 		_ = os.RemoveAll(pl.sync.BackupDir())
 	} else {
 		if s.Pending == nil { // conflicts that wrote nothing: kept by the folder's versions
-			s.Pending = &syncstate.Pending{Revision: status.Revision, Conflicts: conflicts, Before: map[string]string{}}
+			s.Pending = &syncstate.Pending{Revision: status.Revision, Copy: c.copied, Conflicts: conflicts, Before: map[string]string{}}
 		}
 		s.Pending.Stage = syncstate.Conflicted
 	}
@@ -482,7 +527,7 @@ func (pl *puller) take(ctx context.Context, org cloudapi.Org, configured bool, o
 				}
 			}
 		}
-		blobs, err := client.ReadBlobs(ctx, ids, status.Limits)
+		blobs, err := client.ReadBlobs(ctx, blobsOf(status, s.Pending.Revision, ids), status.Limits)
 		if err != nil {
 			return PullResult{}, err
 		}
@@ -606,11 +651,18 @@ func (r OrgRef) shown() string {
 type blobReader struct {
 	local   workdir.Tree
 	fetched map[string][]byte
+	// withheld are the base's blobs that the folder doesn't have, and the
+	// server no longer gives the member. They read as empty, so a conflict
+	// shows its file with no base.
+	withheld map[string]bool
 }
 
 func (b blobReader) ReadBlob(ctx context.Context, id string) ([]byte, error) {
 	if c, ok := b.fetched[id]; ok {
 		return c, nil
+	}
+	if b.withheld[id] {
+		return nil, nil
 	}
 	return b.local.ReadBlob(ctx, id)
 }
@@ -624,16 +676,29 @@ func content(ctx context.Context, m treemerge.Result, r blobReader, id string) (
 	return r.ReadBlob(ctx, id)
 }
 
-func listTree(ctx context.Context, c *cloudapi.Client, revision string, withConfig bool) (treemerge.Tree, error) {
-	files, err := c.ListFiles(ctx, revision, withConfig)
-	if err != nil {
-		return nil, err
+// upToDate says that a pull has nothing to bring, to a folder holding view.
+func upToDate(ref OrgRef, view syncstate.View) string {
+	return fmt.Sprintf("This folder already has %s.", everything(ref, view))
+}
+
+// everything is all that the member can have from the org: everything
+// published, or what they can read of it.
+func everything(ref OrgRef, view syncstate.View) string {
+	if view.Covers("") {
+		return "everything published to " + ref.shown()
 	}
-	t := make(treemerge.Tree, len(files))
-	for _, f := range files {
-		t[f.Path] = f.OID
-	}
-	return t, nil
+	return "everything you can read on " + ref.shown()
+}
+
+// partialHint says that the org may have files this folder doesn't. It names
+// none: the member can't see them.
+func partialHint(ref OrgRef) string {
+	return fmt.Sprintf("You can read only part of the repo on %s, so files in its other folders weren't pulled. If `anfra validate` says that something doesn't exist, it may be in one of them. Ask for access to the folder it's in.", ref.shown())
+}
+
+// noAccessText says why n files a pull deleted are gone.
+func noAccessText(n int) string {
+	return fmt.Sprintf("%d %s deleted from this folder because you can no longer read %s on the org.", n, pick(n, "file was", "files were"), itThem(n))
 }
 
 func union(trees ...treemerge.Tree) treemerge.Tree {
@@ -694,6 +759,9 @@ func conflictMessage(c syncstate.Conflict, noBase bool) string {
 		}
 		return fmt.Sprintf("You and the org both added %s, with different content.", p)
 	case treemerge.ModifyDelete:
+		if c.NoAccess {
+			return fmt.Sprintf("You changed %s, and you can no longer read it on the org.", p)
+		}
 		return fmt.Sprintf("You changed %s, and the org deleted it.", p)
 	case treemerge.DeleteModify:
 		return fmt.Sprintf("You deleted %s, and the org changed it.", p)

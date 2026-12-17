@@ -32,6 +32,14 @@ pulled or published, unless their changes are already here.
    anything without asking. A change can be one they didn't make, such as a Data App that now queries
    another dataset. The message says so, and what to ask for.
 
+7. **The user may be able to read only part of the repo.** The pull's hints say so. Then an error that
+   something doesn't exist can mean that it's in a folder they can't read. Don't recreate it. Tell the
+   user, and suggest they ask for access to that folder. A conflict on a file they can no longer read
+   means they lost access to it: ask them what to do with their changes. `files_not_pulled` names files
+   that differ from the org's version, which they haven't pulled. Run `anfra pull`. If that doesn't bring
+   them, the user can't read their folders. Tell them to ask for access, or to have someone who has it
+   publish those files. Don't delete the files: in a git repo, that would delete them for the team.
+
 ## Which workflow
 
 How the team shares its work decides how it publishes. If the folder is a git repo with a remote,

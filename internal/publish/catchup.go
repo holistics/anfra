@@ -26,6 +26,9 @@ type publishSync struct {
 	// base is the revision this publish is built on, once catchUp has
 	// checked it: the server refuses the publish if it's no longer published.
 	base string
+	// view is the part of base that this folder holds, which the publish
+	// names too, so the server keeps the rest.
+	view syncstate.View
 	// settings are the org's repo settings, which say whether the folder's
 	// settings file is compared and sent (orgSettings.scope).
 	settings orgSettings
@@ -62,14 +65,26 @@ func (sc *publishSync) catchUp(ctx context.Context, client *cloudapi.Client, org
 	if status.Revision == "" {
 		return nil, nil
 	}
-	base := sc.lastBase(org)
+	last := lastOf(sc.state[org.String()])
+	base := last.revision
 	var pulled *Pulled
-	if base != status.Revision {
-		c, err := compare(ctx, client, sc.settings, status, base, local)
+	switch {
+	case base == status.Revision && !sc.settings.views:
+		sc.view = wholeRepo
+	case base == status.Revision && last.copied != nil:
+		// What the member may read can have changed since. The folder still
+		// holds what it was given, so that's what the publish names.
+		sc.view = last.copied.View
+	default:
+		live, err := sc.settings.list(ctx, client, status.Revision)
 		if err != nil {
 			return nil, err
 		}
-		if err := c.unselected(verbPublish); err != nil {
+		c, err := compare(ctx, client, sc.settings, live, last, local)
+		if err != nil {
+			return nil, err
+		}
+		if err := c.refusal(verbPublish, org); err != nil {
 			return nil, err
 		}
 		switch {
@@ -79,10 +94,11 @@ func (sc *publishSync) catchUp(ctx context.Context, client *cloudapi.Client, org
 			}
 		case c.pullWouldChange():
 			return nil, pullRequired(org, liveOf(status), base != "")
-		case status.PublishedBy != nil:
+		case status.PublishedBy != nil && base != status.Revision:
 			sc.p.Success("%s published to %s on %s, and their changes are already in this folder.",
 				who(status.PublishedBy), org, status.PublishedAt.Local().Format("2006-01-02 15:04"))
 		}
+		sc.view = c.view
 	}
 	sc.base = status.Revision
 	return pulled, nil
@@ -116,6 +132,9 @@ func (sc *publishSync) pull(ctx context.Context, client *cloudapi.Client, org cl
 		out.PublishedAt = &at
 	}
 	sc.p.Success("Pulled %s: %s.", whose, countChanges(m.changes))
+	if n := len(m.noAccess); n > 0 {
+		sc.p.Step("%s", noAccessText(n))
+	}
 	return out, nil
 }
 
@@ -138,28 +157,33 @@ func countChanges(changes []FileChange) string {
 	return strings.Join(parts, ", ")
 }
 
-// lastBase is the revision this folder last pulled or published to org, ""
-// when there's none.
-func (sc *publishSync) lastBase(org cloudapi.Org) string {
-	if s := sc.state[org.String()]; s != nil {
-		return s.Base
-	}
-	return ""
-}
-
 func liveOf(status cloudapi.StatusOut) cloudapi.LiveRevision {
 	return cloudapi.LiveRevision{Revision: status.Revision, PublishedBy: status.PublishedBy, PublishedAt: status.PublishedAt}
 }
 
-// record makes revision the folder's base for org. Best-effort: without it,
-// the next publish asks the org whether a pull would change anything.
-func (sc *publishSync) record(org cloudapi.Org, revision string) {
+// record makes revision, which published files, the folder's base for org.
+// Best-effort: without it, the next publish asks the org whether a pull would
+// change anything.
+//
+// A file published outside the view isn't recorded: the server may not list it
+// to this member, and a pull would take it for one they lost access to, and
+// delete it here.
+func (sc *publishSync) record(org cloudapi.Org, revision string, files map[string]string) {
 	s := sc.state[org.String()]
 	if s == nil {
 		s = &syncstate.Org{}
 		sc.state[org.String()] = s
 	}
-	s.Base = revision
+	s.Base, s.Copy = revision, nil
+	if sc.view != nil {
+		c := syncstate.Copy{View: sc.view, Files: map[string]string{}}
+		for p, oid := range files {
+			if sc.view.Covers(p) {
+				c.Files[p] = oid
+			}
+		}
+		s.Copy = sc.settings.record(c)
+	}
 	_ = sc.sync.Save(sc.state)
 }
 

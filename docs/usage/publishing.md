@@ -100,7 +100,7 @@ or config writes: the preflight, which checks more as it grows. It was `--list`,
 
 ## Publishing with others
 
-A publish replaces everything the org has. So when several members publish to one org, each brings
+A publish replaces everything you can read on the org. So when several members publish to one org, each brings
 in the others' changes first, and anfra makes sure of it: a publish stops with `pull_required` when
 someone published since this folder last pulled or published, unless their changes are already
 here. Nothing a colleague published is removed unseen.
@@ -170,6 +170,12 @@ uses that `.anfra/data_sources.yml` doesn't have yet, with their types.
 **What pull writes.** Only the files a publish sends. It keeps a copy of each file it changes in
 `.anfra/publish/`, a git-ignored folder that also records what this folder last pulled or
 published. Two pulls or publishes can't run at once in one folder.
+
+**If you can read only part of the repo.** Your organization may give you access to some of the
+repo's folders. Then a pull brings only those, with `.anfra/config.yml`, and a publish changes only
+those and keeps the rest. When you're given another folder, `anfra pull` adds it. When you lose one,
+`anfra pull` deletes its files from this folder, and leaves a conflict for each one you had changed.
+If `anfra validate` says that something doesn't exist, it may be in a folder you can't read.
 
 `anfra pull`, `anfra publish`, and `anfra publish status` take `--yaml` or `--json` for their full
 result. A pull with conflicts exits 0, since its conflicts are its result.
