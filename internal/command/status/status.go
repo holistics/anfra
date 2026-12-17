@@ -17,6 +17,7 @@ import (
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/querycache"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
 
 // Version prints the anfra version and, given the version of the anfra skills
@@ -210,6 +211,16 @@ type ServerStatus struct {
 	InstanceID string         `json:"instance_id,omitempty"`
 	Version    string         `json:"version,omitempty"`
 	Sidecars   *SidecarHealth `json:"sidecars,omitempty"`
+	NodePool   *NodePool      `json:"node_pool,omitempty" doc:"anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer."`
+}
+
+// NodePool is anfra-node's pool of worker processes at one moment.
+type NodePool struct {
+	Status     string `json:"status" enum:"ready,stopping" doc:"ready, or stopping while the pool shuts down"`
+	MaxWorkers int    `json:"max_workers" doc:"the most worker processes the pool runs. It starts one, and more as requests wait for a worker."`
+	Workers    int    `json:"workers" doc:"the worker processes running"`
+	Busy       int    `json:"busy" doc:"how many of the workers run a request"`
+	Queued     int    `json:"queued" doc:"the requests waiting for a free worker"`
 }
 
 // State is the warm server's state.
@@ -259,6 +270,10 @@ func checkStatus(ctx context.Context, c command.Clients) ServerStatus {
 	} else if _, err := c.Node.Ping(ctx); err != nil {
 		sc.Node = err.Error()
 	}
+	var pool *NodePool
+	if sc.Node == "ok" {
+		pool = nodePool(ctx, c.Node)
+	}
 	if c.CanalQuery == nil {
 		sc.CanalQuery = "unavailable"
 	} else if err := c.CanalQuery.Health(ctx); err != nil {
@@ -268,7 +283,18 @@ func checkStatus(ctx context.Context, c command.Clients) ServerStatus {
 	if sc.Node != "ok" || sc.CanalQuery != "ok" {
 		state = StateDegraded
 	}
-	return ServerStatus{State: state, Sidecars: sc}
+	return ServerStatus{State: state, Sidecars: sc, NodePool: pool}
+}
+
+// nodePool is anfra-node's pool, or nil when it has none, or doesn't say: its
+// health is Ping's to report.
+func nodePool(ctx context.Context, n *anfranode.Client) *NodePool {
+	info, err := n.Info(ctx)
+	if err != nil || info.Pool == nil {
+		return nil
+	}
+	p := info.Pool
+	return &NodePool{Status: p.Status, MaxWorkers: p.MaxWorkers, Workers: p.Workers, Busy: p.Busy, Queued: p.Queued}
 }
 
 // repoStatus is r's id and, for a local repo, its log file.

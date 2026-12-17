@@ -2,8 +2,10 @@ package status
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/holistics/anfra/internal/querycache"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/shared/jsonkit"
 )
 
 // status answers its verdict as state: not_running without a warm server,
@@ -63,6 +66,48 @@ func TestFailingSidecars(t *testing.T) {
 		if got := h.failing(); got != want {
 			t.Errorf("%+v: %q, want %q", h, got, want)
 		}
+	}
+}
+
+// status reports anfra-node's pool as its info says, and none when info has no
+// pool: anfra-node runs requests in its main process, or is from before the
+// pool.
+func TestNodePool(t *testing.T) {
+	canal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer canal.Close()
+	for _, tc := range []struct {
+		name string
+		info string
+		want *NodePool
+	}{
+		{"a pool", `{"pid":1,"pool":{"status":"ready","maxWorkers":4,"workers":2,"busy":1,"queued":3}}`, &NodePool{Status: "ready", MaxWorkers: 4, Workers: 2, Busy: 1, Queued: 3}},
+		{"no pool", `{"pid":1}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					ID     any    `json:"id"`
+					Method string `json:"method"`
+				}
+				_ = jsonkit.UnmarshalRead(r.Body, &req)
+				result := `{"pong":true}`
+				if req.Method == "info" {
+					result = tc.info
+				}
+				fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%v,"result":%s}`, req.ID, result)
+			}))
+			defer node.Close()
+			got := checkStatus(context.Background(), command.Clients{
+				Node:       anfranode.NewClientHTTP(node.URL),
+				CanalQuery: canalquery.NewClient(canal.URL, false),
+			})
+			if got.State != StateHealthy {
+				t.Fatalf("state = %s (%+v)", got.State, got.Sidecars)
+			}
+			if !reflect.DeepEqual(got.NodePool, tc.want) {
+				t.Errorf("node_pool = %+v, want %+v", got.NodePool, tc.want)
+			}
+		})
 	}
 }
 
