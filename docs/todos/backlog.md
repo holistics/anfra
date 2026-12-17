@@ -48,8 +48,6 @@ To do: review with whoever owns licensing at Holistics, and before a customer's 
 
 Found while making login, publish and pull work on Windows. On Windows, pull refuses device names (`CON`, `aux.aml`…), `:` `<>"|?*`, control characters and a trailing dot or space (`internal/publish/workdir`). A repo published from Linux or macOS can still hold them, and then can't be pulled on Windows. Publish could warn about them, on every OS, so a repo stays usable by a teammate on Windows.
 
-Names that differ only in case (`Orders.aml`, `orders.aml`) are a pull problem on every case-insensitive file system, macOS's as well as Windows', fixed on its own, off `main`.
-
 ## A flaky test: `TestLiveReloadWatchesOnlyWhileAStreamIsOpen`
 
 `internal/appserve`'s test gives the file watcher 2 seconds to stop after the last stream closes. Under `-race` in CI it can take longer: it failed once on holistics/anfra#172 ("Close ended the streams, and the repo is still watched", `appserve_test.go:486`) with no change to `appserve`, and passed when run again. Wait for the watcher to stop, rather than for a fixed time, or give it longer under `-race`.
