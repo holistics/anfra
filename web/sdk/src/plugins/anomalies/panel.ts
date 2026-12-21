@@ -18,7 +18,7 @@
  *
  * Drawn in the frame body, so a frame loads it only once a reader opens the panel.
  */
-import type { InspectedApp } from '../../common/types';
+import type { AnomalyStatus, InspectedApp } from '../../common/types';
 import {
   h, icon, popover, replace, tip, tooltips, STYLES as SHARED_STYLES, type Children,
 } from '../inspect/view';
@@ -767,6 +767,11 @@ export interface ChartPlace {
 export interface PanelInput {
   /** The chart's findings now; undefined once its detection stopped. */
   findings: () => Findings | undefined;
+  /**
+   * Where the chart's check is: `checking` while it runs again (a filter or a refresh changed the
+   * chart), `failed` with why, `ready` when the findings are the chart's as it is now.
+   */
+  status: () => { status: AnomalyStatus, message?: string };
   /** Where the chart is: its query, and the date field its series is by. */
   chart: ChartPlace;
   /** The chart's app as it is now, for the filters it runs with. */
@@ -1013,14 +1018,31 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
 
   const draw = (): Children => {
     const findings = input.findings();
-    // A bucket no longer unusual (a filter changed the check) goes back to the list.
-    const bucket = findings?.unusual.find((b) => b.at === state.selected);
-    if (!bucket) state.selected = undefined;
-    current = findings && bucket ? { findings, bucket } : undefined;
-    queueMicrotask(() => highlight(current ? current.bucket.at : null));
     if (!findings) {
+      state.selected = undefined;
+      current = undefined;
+      queueMicrotask(() => highlight(null));
       return h(doc, 'div', { class: 'page' }, scroll('list', [label(), h(doc, 'p', { class: 'line' }, 'Detection is off for this chart')]));
     }
+    // The findings are the last check's: while the chart is checked again, or when that check
+    // failed, they no longer match the chart, so the panel says so instead of showing them. The
+    // open bucket stays chosen, and shows again if the new check still flags it.
+    const { status, message } = input.status();
+    if (status === 'checking' || status === 'failed') {
+      current = undefined;
+      queueMicrotask(() => highlight(null));
+      return h(doc, 'div', { class: 'page' }, scroll('list', [
+        label(),
+        status === 'checking'
+          ? h(doc, 'p', { class: 'line', role: 'status' }, 'Detecting… The chart changed, so it is being checked again')
+          : h(doc, 'p', { class: 'line', role: 'alert' }, `Couldn't detect anomalies. ${message ?? 'The check failed.'}`),
+      ]));
+    }
+    // A bucket no longer unusual (a filter changed the check) goes back to the list.
+    const bucket = findings.unusual.find((b) => b.at === state.selected);
+    if (!bucket) state.selected = undefined;
+    current = bucket ? { findings, bucket } : undefined;
+    queueMicrotask(() => highlight(current ? current.bucket.at : null));
     const filters = filtersOf(input.app(), input.chart);
     if (bucket) {
       return h(doc, 'div', { class: 'page bucket-page' }, scroll('bucket', bucketView(doc, filters, findings, bucket, ordered(findings, state.sort, state.filter, bucket.at), {
@@ -1050,7 +1072,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
 
   redraw = () => {
     // The picker belongs to its bucket's Breakdown: another bucket or tab closes it.
-    if (picker && (picker.at !== state.selected || state.tab !== 'breakdown')) closePicker({ draw: false });
+    if (picker && (picker.at !== state.selected || state.tab !== 'breakdown' || input.status().status !== 'ready')) closePicker({ draw: false });
     // Each scrolling part keeps its place, as long as it is the same part: the list, the side panel, or a bucket's page.
     const scrolled = new Map([...container.querySelectorAll<HTMLElement>('[data-scroll]')].map((part) => [part.dataset.scroll, part.scrollTop]));
     const focused = (root.activeElement as HTMLElement | null)?.closest?.<HTMLElement>('[data-key]')?.dataset.key;

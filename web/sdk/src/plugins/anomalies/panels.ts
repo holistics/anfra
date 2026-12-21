@@ -208,6 +208,10 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     const record = records.of(query);
     return {
       findings: () => records.watchOf(query)?.checks.get(measure)?.findings,
+      status: () => {
+        const watch = records.watchOf(query);
+        return { status: watch?.status ?? 'off', ...(watch?.error ? { message: watch.error.message } : {}) };
+      },
       chart: { query: query.name, timeField: records.watchOf(query)?.checks.get(measure)?.plan.time },
       app: () => {
         try { return app.toInspectJSON(); } catch { return undefined; }
@@ -251,5 +255,10 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     if (shown?.target.query === query) shown.close();
   }
 
-  return { open, checked, stopped };
+  /** A check of the query started or failed: the panel draws its status. */
+  function statusChanged (query: Query): void {
+    redraw(query);
+  }
+
+  return { open, checked, stopped, statusChanged };
 }

@@ -31,6 +31,8 @@ export const MAX_MEASURES = 5;
 export interface DetectionHooks {
   /** A check of the query finished: the panel showing it draws it again. */
   checked: (query: Query, watch: Watch) => void;
+  /** A check of the query started, or failed: the panel showing it draws its status in place of the last findings. */
+  statusChanged: (query: Query) => void;
   /** Detection on the query went off: the panel showing it closes. */
   stopped: (query: Query) => void;
 }
@@ -69,6 +71,7 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
     watch.error = error;
     watch.waiting.splice(0).forEach(({ reject }) => reject(error));
     notify(query);
+    hooks.statusChanged(query);
   }
 
   /** Set the chart's annotations: every measure's unusual buckets, and the expected range of the measure the panel shows. */
@@ -169,6 +172,7 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
     }
     watch.status = 'checking';
     notify(query);
+    hooks.statusChanged(query);
     const stamp = { app: app.index, query: query.name, variant: VARIANT };
     const current = () => !controller.signal.aborted && records.watchOf(query) === watch && watch.checked === result;
     const request = combinedDetectionRequest(planned.map(({ plan }) => plan));

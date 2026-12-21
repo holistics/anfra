@@ -29,6 +29,7 @@ export default function setup (kernel: FrameKernel): void {
   const detections = createDetections(kernel, records, {
     checked: (query, watch) => panelsHeard?.checked(query, watch),
     stopped: (query) => panelsHeard?.stopped(query),
+    statusChanged: (query) => panelsHeard?.statusChanged(query),
   });
   const panels = createPanels(kernel, records, detections);
   panelsHeard = panels;

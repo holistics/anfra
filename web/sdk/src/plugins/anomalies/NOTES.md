@@ -33,7 +33,7 @@ This note records where the `anomalies` plugin differs from its design, what is 
 |---|---|---|
 | Rebounds folded under their event | A rebound sits under the week before it, with its tag | The list is flat |
 | Re-run from Query & data | The query can be run again | Shows the rows, AQL and SQL only |
-| Money and units | "$X", and changes in points for a rate | Plain numbers. The plugin doesn't read the measure's format yet |
+| Money and units | "$X", and changes in points for a rate | Plain numbers. The plugin doesn't read the measure's format yet. The plan is [value formats](../../../../../docs/implementations/value-formats.md) |
 | Default breakdown fields | The app's own list (`BD_DIMS`) when the catalog has none | No API for an app to supply fields |
 
 ## 3. Smaller UI differences from the prototype
@@ -42,21 +42,18 @@ The panel was compared with the prototype's code on 27 Nov 2026. These differenc
 
 | Item | Prototype | Plugin | What it needs |
 |---|---|---|---|
-| A re-run in the panel | "Detecting…" shows while the check runs again after a filter change | The old findings show until the new ones arrive | The watch's status, which the panel can read now that both are in the frame |
-| A failed check in the panel | "Couldn't detect anomalies: <message>" | The panel keeps the last findings. Only the app's count button says "Couldn't detect" | The same status as the row above |
 | Row hover | Hovering or focusing a row highlights its point on the chart | No link from a row to the chart | An annotation state the app draws, set from the panel (both are in the frame now) |
 | Filters (i) | "Dashboard filters applied", one row per filter with its name and value, "All" when not set, at most 3 values then "+N more", and "Not" for an exclusion | "Filters applied", a list of the filters that are set | A small change in `filtersTip` |
-| The step charts in Details | ECharts minis with axes, gridlines and tooltips, in the app's chart colours | Plain SVG with no axes or hover | A chart library in the frame body, or richer SVG |
-| Step 1 legend | Two keys, the previous and this week, in two columns | A third key for the expected value's dashed line | A copy and layout decision |
+| The step charts in Details | ECharts minis with axes, gridlines and tooltips, over the whole history ("The 79 week-to-week changes before this week") | Plain SVG with no axes or hover, over the last 24 buckets (`CHART_BUCKETS` in `explain.ts`), though the average and the usual swing use the whole history | Richer SVG: axis labels in HTML around the plot, as the value gauge is built. Open: how much history to draw, and whether the axes wait for the measure's format |
 | Query & data columns | "Low", "High", "× off" | "Lower bound", "Upper bound", "Usual swings off" | Kept on purpose: these read more plainly |
-| A rate's change | "↑ 1.2 points week over week" | A % change of the value | The measure's format |
+| A rate's change | "↑ 1.2 points week over week" | A % change of the value | The measure's format ([value formats](../../../../../docs/implementations/value-formats.md)) |
 | Key finding extras | "The increase is spread across …: no single one dominates" | Not shown. "Also concentrated in …" is | The skill's "spread" rule has no threshold (section 4); the prototype's own is a guess for the logic owner to confirm |
 | The count button | Clicking it again closes the panel, with `aria-expanded` | It only opens the panel | A way for the app to know whether the panel is open |
 
 Aligned in the same pass:
 - **List:** Sort shows only with 2 or more weeks, and the row gauges reach at least 6 usual swings. A row's Rebound tag is quiet text.
 - **Details view:** the header gives way to the back link, and the week line reads "Week of …". The finding sits in a grey card with text-only Details and Query & data. The pager's tooltips also show on disabled arrows, and the tooltip copy follows the prototype.
-- **Details modal:** step 1's and step 3's copy follow the prototype.
+- **Details:** step 1's and step 3's copy follow the prototype.
 - **Breakdown:**
   - The section folds, with no rule above it.
   - The key finding names the value only.
@@ -80,9 +77,9 @@ Fixed, so they now match the prototype and the anfra-design tokens:
 | Counts, list heading, week line, "What's behind the change?" | Weight 400 or 600 | Weight 500, the `label` token |
 | Row values | Weight 500 | Weight 600, then 400 on 16 Dec (below) |
 | Usual swing, gauge labels, prompt | `fg-weak` colour | `muted`, as the prototype has |
-| Verdict line, change sentence, Details and Query & data, the Details modal's paragraphs | `fg-weak` colour | `fg` |
+| Verdict line, change sentence, Details and Query & data, the Details modal's paragraphs | `fg-weak` colour | `fg`. Since 17 Dec 2026, Details' explanations are `muted` again, as the testers asked |
 | Gaps | The label to the period was 32px, and the back link to the week 37px | 52px and 56px |
-| Details modal | A 220px step list with a violet selected step, and no chart titles | A 264px step list on a sunken column, a white selected step, and titles such as "Revenue over time, up to this week" |
+| Details | A 220px step list with a violet selected step, and no chart titles | Chart titles such as "Revenue over time, up to this week". The 264px step list on a sunken column was replaced when Details became a tab (4 Dec 2026): a 160px list of steps on a line, the open step's number violet |
 | Query & data | 12px rows, plain verdicts, a bold selected row, no footer | 14px rows, verdict badges, a plain selected row, and a footer such as "Ran at 4:51 PM · 130 rows · 0.5 s" |
 | Picker footer | 28px buttons, a black Break down | 32px buttons, the accent colour for Break down |
 
@@ -92,7 +89,6 @@ Left for a decision:
 |---|---|---|---|
 | The count ("6 unusual weeks") and the value in the details view | 24/36, the count in violet | 20/28, both in ink | 24/36 isn't on anfra-design's type scale. `AGENTS.md` says to add a size to the design package before using it. Ink for the count was decided earlier |
 | The shared panel's base size | Not applicable | 13px on a 1.45 line height, in `inspect/view.ts` | Every inspect tab uses it, and it isn't on the scale either. The Anomalies panel draws with the same stylesheet and sets 14/20 for itself. Changing the shared base would change every tab |
-| Modal head | A mono label, a 20px title, a subtitle, no rule | A 14px title, weight 600, in a bordered bar | The kernel's shared modal (section 3) |
 
 ### Testing feedback, 15 Dec 2026
 
@@ -102,10 +98,10 @@ From the Testing page of the plugin's feedback in Notion, the items marked red:
 - **The early-history note** ("Checked Revenue from … onward") is gone from the list. Limitations says the same under Early data points. The in-progress and no-data notes stay.
 - **Method & limitations:** its label sits on the list's 28px label row, its title and tabs on one line beside the list's title, and its first line where the list's head is.
 - **The week's value card:** 16px between the verdict and the gauge, and a tick at each end of the range.
-- **Breakdown:** the change line at body weight, the sentence muted and ending in a full stop, and the prompt above the Break down button.
+- **Breakdown:** the change line at body weight, the sentence muted and ending in a full stop, and the prompt above the Break down button. The 17 Dec round changed the first two: the change line is at the label role, and the sentence has no full stop.
 - **Details:** a step's number on the line's colour.
 
-On 16 Dec 2026 every text in the panel was measured against `DESIGN.md` and brought onto its roles: numbers that aren't names (row values, shares, the key finding, sums, "3.9×") at body weight, the dates line and the pager count at body, "See method & limitations" as the label role, the selected step in Details as the current nav item (500, in ink), Query & data's rows at body, the pager's arrows as chevron icons, tabular numbers in Details' legend, menu items' corners concentric with their menu, motion at hover's 160ms on `--anfra-ease-out`, and gaps on the 4px grid. Left for a decision: a type role for code (the code box borrows mono-label at 18px leading), the shared tooltip's 12px/1.45 type, focus rings' 3px offset, and violet used as decoration (the bar beside the change and key finding, the list title).
+On 16 Dec 2026 every text in the panel was measured against `DESIGN.md` and brought onto its roles: numbers that aren't names (row values, shares, the key finding, sums, "3.9×") at body weight (the 17 Dec round put the sums' answers and "3.9×" at 600, and the key finding at 500), the dates line and the pager count at body, "See method & limitations" as the label role, the selected step in Details as the current nav item (500, in ink), Query & data's rows at body, the pager's arrows as chevron icons, tabular numbers in Details' legend, menu items' corners concentric with their menu, motion at hover's 160ms on `--anfra-ease-out`, and gaps on the 4px grid. Left for a decision: a type role for code (the code box borrows mono-label at 18px leading), the shared tooltip's 12px/1.45 type, focus rings' 3px offset, and violet used as decoration (the bar beside the change and key finding, the list title).
 
 Not taken from the expected screenshots:
 
@@ -133,6 +129,15 @@ Not taken from the expected screenshots:
 | Details' charts | Axes with labelled values | No axes | The charts are plain SVG at a fixed size. Axes are a bigger change, left for a decision |
 | A value's tooltip | Dark, "Week of 2 Feb 2026" | Light, "2 Feb 2026" | The item asked for the rules only. The tooltip's look is shared with the inspect tabs |
 | "3.9×" in the Flag step | Bold | 600, as the sums' answers | `DESIGN.md` has no inline emphasis. 600 is the heading role's weight |
+
+### Re-runs and failures in the panel, 21 Dec 2026
+
+From section 3, where the prototype differed:
+
+- **A check running again** (a filter or a refresh changed the chart): the panel shows "Detecting… The chart changed, so it is being checked again" in place of the last check's weeks, and the chart highlights none. Before, the last check's weeks showed as if they were the chart's. The week open stays chosen, and its page opens again when the new check still flags it. The field picker closes.
+- **A failed check:** the panel shows "Couldn't detect anomalies." and the error's message, in place of the last check's weeks. Before, only the app's count button said so.
+
+The detection controller now tells the panel controller when a check starts or fails (`statusChanged`), not only when one finishes.
 
 ## 4. Open questions that need an owner
 
@@ -185,4 +190,5 @@ Not taken from the expected screenshots:
 - monthly orders with a yearly pattern;
 - a flat plan price;
 - a new product with too little history;
-- revenue by country, with Country and date filters for the breakdown.
+- revenue by country, with Country and date filters for the breakdown;
+- sales by week or by hour: by hour the check fails, as detection can't group by hours. Switch to it with the panel open to see the failure there.

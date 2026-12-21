@@ -263,6 +263,36 @@ describe('query.anomalies', () => {
     expect(panel()).toBeUndefined();
   });
 
+  it('shows "Detecting…" in the open panel while a new result is checked, then why the check failed', async () => {
+    let answer: (value: unknown) => void = () => {};
+    const { app, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [
+      () => skillAnswer(SPIKY, SPIKES),
+      () => new Promise((resolve) => { answer = resolve; }),
+      () => { throw Object.assign(new Error('boom'), { name: 'DataAppError', code: 'query_failed', scope: 'server', message: 'The warehouse timed out.' }); },
+    ]);
+    await app.execute();
+    await anomalies().detect();
+    await anomalies().showDetails();
+    await flush();
+    expect(panel()?.querySelectorAll('.bucket')).toHaveLength(2);
+    // A refresh: the check runs again, and the panel stops showing the last one's weeks.
+    const refreshed = app.refresh();
+    await flush();
+    expect(anomalies().status).toBe('checking');
+    expect(panel()?.querySelector('.bucket')).toBeNull();
+    expect(panel()?.querySelector('[role="status"]')?.textContent).toMatch(/^Detecting…/);
+    answer(skillAnswer(SPIKY, SPIKES));
+    await refreshed;
+    await flush();
+    expect(panel()?.querySelectorAll('.bucket')).toHaveLength(2);
+    // The next check fails: the panel says why, rather than showing the weeks of a result it couldn't check.
+    await app.refresh();
+    await flush();
+    expect(anomalies().status).toBe('failed');
+    expect(panel()?.querySelector('.bucket')).toBeNull();
+    expect(panel()?.querySelector('[role="alert"]')?.textContent).toBe("Couldn't detect anomalies. The warehouse timed out.");
+  });
+
   it('fails when the check fails, and detect() retries', async () => {
     const { app, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [
       () => { throw Object.assign(new Error('boom'), { name: 'DataAppError', code: 'query_failed', scope: 'server', message: 'The warehouse timed out.' }); },

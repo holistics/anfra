@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { salesApp } from '../inspect/tabs/testSupport';
 import { anomaliesPlugin } from '.';
 import { drawPanel, filtersOf, gaugeReach } from './panel';
+import type { AnomalyStatus } from '../../common/types';
 import type { Findings } from './findings';
 import { panelState, type Breakdown } from './state';
 import type { Comparison } from './breakdown';
@@ -55,6 +56,7 @@ const findings = (query: string, overrides: Partial<Findings> = {}): Findings =>
 /** The panel drawn with a stand-in for the frame half: what it was asked, and a way to report a new check. */
 function mountPanel (initial: Findings | undefined, measures: { measure: string, label: string }[] = [{ measure: 'revenue', label: 'Revenue' }]) {
   let current = initial;
+  let status: { status: AnomalyStatus, message?: string } = { status: 'ready' };
   const listeners = new Set<() => void>();
   const state = panelState();
   const asked = {
@@ -66,6 +68,7 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
   const changed = () => listeners.forEach((listener) => listener());
   const dispose = drawPanel(root, {
     findings: () => current,
+    status: () => status,
     chart: { query: 'revenue', timeField: undefined },
     app: () => undefined,
     state,
@@ -104,6 +107,12 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
     changed,
     report: (next: Findings | undefined) => {
       current = next;
+      status = { status: 'ready' };
+      changed();
+    },
+    /** The check running again, or failed, as the frame half reports it: the findings stay the last check's. */
+    reportStatus: (next: { status: AnomalyStatus, message?: string }) => {
+      status = next;
       changed();
     },
     /** Start a breakdown as the frame half does, each field loading. */
@@ -425,6 +434,41 @@ describe('the Anomalies panel', () => {
       expect(panel.root.querySelectorAll('.bucket')).toHaveLength(2);
       expect(panel.root.querySelector('.hero')).toBeNull();
       expect(panel.state.selected).toBeUndefined();
+    });
+
+    it('says the chart is being checked again instead of showing the last check, and comes back to the bucket open', async () => {
+      const panel = mountPanel(findings('revenue'));
+      press(panel.root, '.bucket');
+      panel.reportStatus({ status: 'checking' });
+      // The last check's weeks don't match the chart any more: none shows, and the chart highlights none.
+      expect(panel.root.querySelector('.hero')).toBeNull();
+      expect(panel.root.querySelector('.bucket')).toBeNull();
+      expect(panel.root.querySelector('[role="status"]')?.textContent).toBe('Detecting… The chart changed, so it is being checked again');
+      await Promise.resolve();
+      expect(panel.asked.highlight.at(-1)).toBeNull();
+      // The new check still flags the week: its page opens again.
+      panel.report(findings('revenue'));
+      expect(panel.root.querySelector('.week')?.textContent).toContain('12 Jan 2026');
+      expect(panel.root.querySelector('[role="status"]')).toBeNull();
+    });
+
+    it('says why the check failed instead of showing the last check\'s findings', () => {
+      const panel = mountPanel(findings('revenue'));
+      panel.reportStatus({ status: 'failed', message: 'The query timed out.' });
+      expect(panel.root.querySelector('.bucket')).toBeNull();
+      expect(panel.root.querySelector('[role="alert"]')?.textContent).toBe("Couldn't detect anomalies. The query timed out.");
+      panel.report(findings('revenue'));
+      expect(panel.root.querySelectorAll('.bucket')).toHaveLength(3);
+    });
+
+    it('closes the field picker when the chart is checked again', async () => {
+      const panel = mountPanel(findings('revenue', { unusual: findings('revenue').unusual.map((bucket, at) => (at === 0 ? { ...bucket, previousAt: '2026-01-05', previous: 228322 } : bucket)) }));
+      press(panel.root, '.bucket');
+      press(panel.root, '[data-key="break-down"]');
+      await flush();
+      expect(panel.root.querySelector('.fp')).not.toBeNull();
+      panel.reportStatus({ status: 'checking' });
+      expect(panel.root.querySelector('.fp')).toBeNull();
     });
 
     // 12 Jan 2026 rose by 50,000 from the week before: North drove 80% of it, South 30%, and East offset 10%.
