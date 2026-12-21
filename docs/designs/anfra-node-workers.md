@@ -1,6 +1,6 @@
 # anfra-node workers
 
-> Status: proposal, 2026-12-02. The [implementation plan](#implementation-plan) tracks what is built. Where a question is not settled, it says so in place (`> Open:`).
+> Status: proposal, 2026-12-02. Where a question is not settled, it says so in place (`> Open:`).
 
 anfra-node runs every request on one JavaScript thread. A compile of a large repo holds the CPU for as long as it runs, and every other request waits behind it, even a health check. This doc proposes a pool of worker processes inside anfra-node. The parent process keeps the HTTP server and answers health checks, and each compile runs in a worker process. Requests then run in parallel, one org's compile can't take down another org's requests, and a compile that runs too long can be stopped.
 
@@ -127,16 +127,3 @@ A host that runs anfra-node as a service sets `ANFRA_WORKERS` to match the cores
 - **More anfra-node processes instead of a pool.** It needs the host to route by repo, a busy process still can't answer its health check, and nothing can stop a compile without killing the whole process.
 - **Forking workers with copy-on-write.** Neither Bun nor Node can `fork()` without `exec`, and a forked JS heap shares little once the GC runs. At most it would share an idle worker's 36 MB.
 - **Node instead of Bun.** Node's `resourceLimits` stops a worker that fills its JS heap without killing the process. But it doesn't count native memory, `terminate()` still can't stop native code, and Node's single executables are more limited than `bun build --compile`.
-
-## Implementation plan
-
-- [x] **Worker mode.** `--worker` starts the worker loop instead of the server, a worker refuses to start a pool, and a worker exits when its parent goes away.
-- [x] **Pool.** One queue of at most 100 requests, the first free worker, a new worker for one that exits, and a shutdown that lets running requests finish.
-- [x] **Parent.** `dispatch` answers `ping`, `info` and `GET /health` itself, and sends every other method to the pool. `ANFRA_WORKERS=0` keeps the single-process path.
-- [x] **Bounded programs waiting to be written.** A program waits at most 10 s to be written, so the programs waiting don't grow under steady load.
-- [x] **Shared disk cache.** The clear marker, the check that the newer entry wins, and the 10 s limit on a write's wait.
-- [x] **Timeout.** `ANFRA_WORKER_TIMEOUT`, with the kill and the error.
-- [x] **Logs and traces.** The worker's index and pid on each line, and the trace context across the boundary.
-- [x] **anfra.** `ANFRA_WORKERS=1` in anfra-node's `DefaultEnv`, and each request's deadline in `anfra-timeout-ms`.
-- [ ] **Checks.** A smoke test of the built binary with two workers on Linux and macOS, and a test that one worker's out-of-memory error leaves the others running.
-- [ ] **Measure.** The pool as a server, taking a queue of mixed requests over HTTP, catalog methods among them, with large results over IPC, and two orgs compiling at once with and without workers.
