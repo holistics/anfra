@@ -78,6 +78,9 @@ apps/anfra-node/scripts/notices/chrono.txt
 apps/anfra-node/package.json            → a `notices` script, as `build_binary`
 .github/workflows/anfra_node_build_release.yml
                                         → runs it once, uploads the file
+.github/workflows/anfra_node_licenses.yml
+                                        → runs it with --check on PRs that
+                                          change pnpm-lock.yaml or anfra-node
 .changeset/<name>.md                    → a patch changeset, so the next
                                           release carries the notices
 ```
@@ -109,6 +112,16 @@ code never imports). Listing too many is safe; listing too few isn't. The
 bundle's own list would be too few: a workspace package's prebuilt dist holds
 packages Bun never sees as such, as `@holistics/date-parser`'s holds chrono
 and strftime (checked 2026-12-21 on anfra-node v0.22.0's unminified binary).
+
+**The license check.** anfra-node had none. With `--check`, the script
+checks the same packages against an allowed list, anfra's own (MIT, ISC,
+BSD-2/3-Clause, Apache-2.0, 0BSD, BlueOak-1.0.0, CC0-1.0, Python-2.0,
+Unlicense, WTFPL, Zlib, MIT-0; one side of an OR is enough, every side of an
+AND is needed), skips Bun, and writes nothing. `anfra_node_licenses.yml` runs
+it on PRs that change `pnpm-lock.yaml` (every dependency change does) or
+`apps/anfra-node/**`. A license outside the list, GPL, AGPL or LGPL among
+them, fails the PR for a person to decide; writing the notices refuses it
+too. Only anfra-node's packages are judged, so other teams' PRs aren't.
 
 In the workflow's build job, for `linux-x64` only, after the two
 `build_binary` runs:

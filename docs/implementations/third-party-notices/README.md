@@ -31,8 +31,10 @@ modules write and read the same format.
   pinned version moves without it.
 - A sidecar release without its notices file stops anfra's release, as a
   missing binary does today.
-- No new license check: anfra's `dependency-review` job and canal's
-  `licensed` check already refuse licenses outside their allowed lists.
+- License checks on PRs: anfra's `dependency-review` job and canal's
+  `licensed` check already refuse licenses outside their allowed lists;
+  anfra-node had none, so `node-notices` adds one, scoped to the packages
+  anfra-node ships (`notices.mjs --check`, with anfra's allowed list).
 - holistics/anfra#172 ships no notices: its Windows-only
   `THIRD_PARTY_NOTICES.txt` was removed (2026-12-17), so every platform gets
   its notices together, from `anfra-licenses`.
