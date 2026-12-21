@@ -15,7 +15,7 @@ What's inside anfra-node, so what the file must cover:
 | Part | Why it's inside | Source of the notice |
 |---|---|---|
 | npm packages anfra-node runs, and the ones they pull in (lodash, winston, yaml, cacache, js-sha256 through `@holistics/amql`, …) | `bun build --compile` bundles them into the binary | `pnpm licenses list --prod` for `@holistics/anfra-node...` (with the workspace packages it uses), run in the build job, after the install |
-| chrono, as `@holistics/chrono` | A Holistics fork of `wanasit/chrono` (MIT) that dropped the license; built into `@holistics/date-parser`'s dist, which amql uses | a fixed text, committed: chrono's MIT license at v1.4.8 |
+| chrono, as `@holistics/chrono` | A Holistics fork of `wanasit/chrono` (MIT) that dropped the license; built into `@holistics/date-parser`'s dist, which amql uses | the original's `LICENSE.txt` (MIT), read from `wanasit/chrono` at the tag of the fork's version (`v1.4.8`), when the notices are written |
 | Bun, and the libraries built into it (JavaScriptCore, BoringSSL, ICU, tinycc, …) | `bun build --compile` copies the whole Bun program into the binary | Bun's `LICENSE.md`, read from Bun's repo at the version that builds the binary (`bun --version`), when the notices are written |
 | Holistics' own packages (`@holistics/*`, including `@holistics/aml` from GitHub Packages) | anfra-node's own code | nothing: not third-party, but for forks (chrono) |
 
@@ -64,8 +64,6 @@ pnpm licenses list --prod --json --filter '@holistics/anfra-node...'
 ```
 apps/anfra-node/scripts/notices.mjs     → writes the notices file (Node: it
                                           reads pnpm's JSON)
-apps/anfra-node/scripts/notices/chrono.txt
-                                        → chrono's fixed text
 
 apps/anfra-node/package.json            → a `notices` script, as `build_binary`
 .github/workflows/anfra_node_build_release.yml
@@ -85,7 +83,8 @@ apps/anfra-node/package.json            → a `notices` script, as `build_binary
    anfra-node and the workspace packages it uses, whose own dependencies
    (`js-sha256`, through `@holistics/amql`) `--filter @holistics/anfra-node`
    alone leaves out. Leaves out `@holistics/*`, Holistics' own, but for forks
-   of others' code with a fixed text (chrono), and the packages in
+   of others' code that dropped the original's license (chrono), whose
+   license is read from the original's repo at the fork's version, and the packages in
    `notShipped`, each with why (ag-grid's, which `@holistics/design-system`
    brings and anfra-node never imports). For each package, copies its
    LICENSE (and NOTICE) files; for a package with none, what its
