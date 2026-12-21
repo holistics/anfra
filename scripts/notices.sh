@@ -4,7 +4,7 @@ set -euo pipefail
 # Writes the third-party notices one target's anfra embeds, which `anfra
 # licenses` prints: anfra's own (Go, its modules, and the JS and fonts of its
 # pages and the SDK), then anfra-canal's and anfra-node's files as their
-# releases ship them (docs/implementations/third-party-notices/).
+# releases ship them (docs/implementations/third-party-notices.md).
 #
 #   scripts/notices.sh linux-x64 0.40.0 sidecars internal/licenses/files/THIRD_PARTY_NOTICES.txt
 #
