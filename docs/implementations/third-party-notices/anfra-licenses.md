@@ -58,9 +58,8 @@ cloud.google.com/go/compute/metadata (v0.9.0) - Apache-2.0 - https://...
 - A CLI-only command, as `anfra logs` is: it needs no repo and no server, and
   isn't part of the core API, so the API contract and the SDK's types don't
   change.
-- A build without the notices (`go build` without `-tags embed_sidecar`, as in
-  development) says so and fails, as anfra already does for its missing
-  pages: `This anfra was built without its third-party notices; a released
+- A build without the notices (any build the release script didn't run
+  before: from source, or `make build`) says so and fails: `This anfra was built without its third-party notices; a released
   anfra has them.` Its wording follows
   [readable prose](../../designs/readable-prose.md).
 
@@ -77,27 +76,27 @@ cloud.google.com/go/compute/metadata (v0.9.0) - Apache-2.0 - https://...
 ```sh
 # The release's step, per target: anfra's part and the two sidecars' files,
 # into the file the binary embeds:
-scripts/notices.sh linux-x64 0.40.0 sidecars internal/notices/THIRD_PARTY_NOTICES.txt
+scripts/notices.sh linux-x64 0.40.0 sidecars internal/licenses/files/THIRD_PARTY_NOTICES.txt
 
 # Build and run a release-like binary locally:
-GOMAXPROCS=4 GOFLAGS=-p=2 go build -tags embed_sidecar -o /tmp/anfra ./cmd/anfra
+GOMAXPROCS=4 GOFLAGS=-p=2 go build -o /tmp/anfra ./cmd/anfra
 /tmp/anfra licenses | head
 
 # Checks (one at a time):
-GOMAXPROCS=4 GOFLAGS=-p=2 go test ./internal/notices ./cmd/anfra
+GOMAXPROCS=4 GOFLAGS=-p=2 go test ./internal/licenses ./cmd/anfra
 shellcheck scripts/notices.sh
 ```
 
 ## Project structure
 
 ```
-internal/notices/notices.go           → Text(): the embedded notices, and
-                                        whether this build has them
-internal/notices/notices_release.go   → //go:build embed_sidecar: embeds
-                                        THIRD_PARTY_NOTICES.txt by its exact
-                                        path, so a release can't build without it
-internal/notices/THIRD_PARTY_NOTICES.txt
+internal/licenses/licenses.go         → Text(): the embedded notices, and
+                                        whether this build has them; embeds
+                                        files/ as the pages' dist/ is
+internal/licenses/files/.gitkeep      → keeps the embed pattern valid
+internal/licenses/files/THIRD_PARTY_NOTICES.txt
                                       → written by the release; git-ignored
+scripts/notices/modules.tmpl          → go-licenses' template, as canal's
 cmd/anfra/licenses.go                 → the anfra licenses command
 cmd/anfra/main.go                     → adds it to the root
 scripts/notices.sh                    → writes one target's joined notices
@@ -114,12 +113,16 @@ docs/designs/release.md, docs/implementations/windows.md
 file one target's binary embeds:
 
 1. `go-licenses report ./cmd/anfra` with the target's `GOOS` and `GOARCH`,
-   with the templates canal uses (summary lines, then full texts), ignoring
-   `github.com/holistics/anfra`.
+   with the template canal uses, ignoring `github.com/holistics/anfra`.
+   go-licenses is built for the machine running it first: `go tool` under the
+   target's `GOOS` would build it for the target. Go's own license is
+   `$(go env GOROOT)/LICENSE`; each module's NOTICE files go with it.
 2. `pnpm licenses list --prod --json`, for `anfra-appserve` (web/appserve) and
    `@holistics/anfra-sdk` and what they pull in (`@holistics/anfra-design`
    with its fonts), leaving out `@holistics/*`. Each package's LICENSE (and
-   NOTICE) copied from its folder.
+   NOTICE) copied from its folder; for a package with none, what its
+   `package.json` says: the license's SPDX id, with a link to its text, and
+   the author.
 3. Fails on a Go module or npm package whose license or license file it
    can't find: the notices would be incomplete. Which licenses are allowed is
    `dependency-review`'s job, on the PR.
@@ -134,7 +137,7 @@ file one target's binary embeds:
   already matches them) and `anfra-node-NOTICES.txt` (one more `-p`), and the
   missing-files check names all six.
 - *Cross-build every target:* before each `go build`, runs the script for that
-  target into `internal/notices/THIRD_PARTY_NOTICES.txt`.
+  target into `internal/licenses/files/THIRD_PARTY_NOTICES.txt`.
 
 **Docs:**
 
@@ -163,7 +166,7 @@ func newLicensesCmd() *cobra.Command {
 		Short: "Show the licenses of the third-party code inside anfra",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			text, ok := notices.Text()
+			text, ok := licenses.Text()
 			if !ok {
 				return errors.New("this anfra was built without its third-party notices; a released anfra has them")
 			}
@@ -182,7 +185,7 @@ written.
 ## Testing strategy
 
 - **Go tests:** `cmd/anfra`: `anfra licenses` in a test build (no notices)
-  fails with the message above. `internal/notices`: nothing to test beyond
+  fails with the message above. `internal/licenses`: nothing to test beyond
   that; the release check below covers the embed.
 - **The script, locally,** with the pinned sidecar releases' notices
   downloaded (`gh release download`), for `linux-x64` and `windows-x64`: the
@@ -190,7 +193,7 @@ written.
   `vue` and the Inter font; the Windows one has a module the Linux one
   doesn't, or the two match if none differs. With one sidecar file removed,
   it fails naming it.
-- **A release-like build:** `go build -tags embed_sidecar` after the script, then
+- **A release-like build:** `go build` after the script, then
   `anfra licenses` prints the file; on Windows, from the zip the workflow
   builds, the same, with `ANFRA_NO_UPDATE_NOTIFIER=1`.
 - **The release workflow** on the branch, without publishing: every target
@@ -213,7 +216,7 @@ written.
    (after `canal-notices` and `node-notices` are released).
 2. Pin go-licenses; write `scripts/notices.sh`; check anfra's part locally
    for two targets.
-3. Add `internal/notices` and `anfra licenses`, with the test for a build
+3. Add `internal/licenses` and `anfra licenses`, with the test for a build
    without notices.
 4. Use the script in `build_release.yml`, with the sidecars' notices.
 5. Update `release.md` and `windows.md`.
