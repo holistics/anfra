@@ -102,15 +102,16 @@ workspace packages and how `@holistics/*` packages appear.
 
 **Estimated scope:** XS
 
-## Task 5: Write anfra-node's notices for one target, locally
+## Task 5: Write anfra-node's notices, locally
 
-**Description:** Write `bun.txt` (Bun v1.4.4's `LICENSE.md`),
-`scripts/notices.sh` and the `notices` package script; produce `linux-x64`'s
-file locally.
+**Description:** Write `bun.txt` (Bun v1.4.4's `LICENSE.md`, then
+JavaScriptCore's and tinycc's LGPL texts), `scripts/notices.sh` and the
+`notices` package script; produce the file locally.
 
 **Acceptance criteria:**
 - [ ] The file has a line for each direct dependency outside `@holistics/*`,
-      for `js-sha256`, no `@holistics/` line, and Bun's section.
+      for `js-sha256`, no `@holistics/` line, and Bun's section with both
+      LGPL texts.
 - [ ] It fails on a Bun version mismatch, naming both versions.
 - [ ] It fails on a package with no license or no license file.
 
@@ -127,20 +128,20 @@ file locally.
 
 **Estimated scope:** S
 
-## Task 6: Write them in the release, for every target
+## Task 6: Write them in the release
 
-**Description:** Run the script in `anfra_node_build_release.yml`'s build job,
-upload the file as its own artifact, and add a patch changeset.
+**Description:** Run the script in `anfra_node_build_release.yml`'s linux-x64
+build job, upload the file as its own artifact, and add a patch changeset.
 
 **Acceptance criteria:**
-- [ ] A run on the branch, `release` off, gives `anfra-node-<target>-notices`
-      for all five targets.
+- [ ] A run on the branch, `release` off, gives one `anfra-node-notices`
+      artifact holding `anfra-node-NOTICES.txt`.
 - [ ] The binaries' artifacts and the `docker` job are unchanged.
 - [ ] A patch changeset is added (ask first: merging it starts a release).
 
 **Verification:**
 - [ ] The workflow run (ask first).
-- [ ] commitlint on the branch's commits.
+- [ ] commitlint on the branch's commits, by its exit code.
 
 **Dependencies:** Task 5
 
@@ -155,18 +156,21 @@ upload the file as its own artifact, and add a patch changeset.
 
 ## Phase 3: anfra
 
-## Task 7: Write anfra's own notices, with the allowed list
+## Task 7: Write anfra's own notices
 
 **Description:** Pin go-licenses in `tools/go.mod`; write
-`scripts/notices.sh own`: Go modules per target, web JS and fonts, in the
-shared format, failing on a license outside the allowed list.
+`scripts/notices.sh <target> <version> <sidecars dir> <out>`: anfra's Go
+modules for the target, its web JS and fonts, in the shared format, then the
+sidecars' files appended. No allowed list: `dependency-review` checks
+licenses on the PR.
 
 **Acceptance criteria:**
-- [ ] `own linux-x64` and `own windows-x64` write the file, with
-      `golang.org/x/sys`, `vue` and the Inter font, and no `@holistics/` or
+- [ ] For `linux-x64` and `windows-x64`, with two sample sidecar files, it
+      writes the three titles in order; anfra's part has `golang.org/x/sys`,
+      `vue` and the Inter font, and no `@holistics/` or
       `github.com/holistics/anfra` line.
-- [ ] A package given a GPL license, in a scratch copy of pnpm's JSON, fails
-      it.
+- [ ] It fails naming a missing sidecar file, and on a package with no
+      license file.
 
 **Verification:**
 - [ ] Manual check: the two points above.
@@ -180,31 +184,7 @@ shared format, failing on a license outside the allowed list.
 
 **Estimated scope:** M
 
-## Task 8: Check anfra's own notices on PRs
-
-**Description:** A `notices` area in `scripts/ci-areas.sh` and its job in
-`continuous_integration.yml`, running `own` for Linux and Windows when
-dependencies change.
-
-**Acceptance criteria:**
-- [ ] The area matches `go.mod`, `go.sum`, `pnpm-lock.yaml`,
-      `web/*/package.json` and `scripts/notices.sh`.
-- [ ] The job is in the CI summary's `needs` and `allowed-skips`, as the
-      other areas' jobs are.
-
-**Verification:**
-- [ ] `make ci` passes.
-- [ ] The PR's CI runs the job.
-
-**Dependencies:** Task 7
-
-**Files likely touched:**
-- `scripts/ci-areas.sh`
-- `.github/workflows/continuous_integration.yml`
-
-**Estimated scope:** S
-
-## Task 9: Add `anfra licenses`
+## Task 8: Add `anfra licenses`
 
 **Description:** `internal/notices` (the shared file and the
 `embed_sidecar`-only embed) and the `anfra licenses` command, with the test
@@ -218,7 +198,7 @@ for a build without notices.
 - [ ] `THIRD_PARTY_NOTICES.txt` under `internal/notices/` is git-ignored.
 
 **Verification:**
-- [ ] `GOMAXPROCS=4 GOFLAGS=-p=2 go test ./cmd/anfra`
+- [ ] `GOMAXPROCS=4 GOFLAGS=-p=2 go test ./cmd/anfra ./internal/notices`
 - [ ] Manual check: a local `-tags embed_sidecar` build with a sample file.
 
 **Dependencies:** None
@@ -231,32 +211,32 @@ for a build without notices.
 **Estimated scope:** M
 
 ### Checkpoint: anfra's own part
-- [ ] Tests, `shellcheck` and `make ci` pass; review before the release work
+- [ ] The changed packages' tests and lint, and `shellcheck`, pass; review
+      before the release work
 
-## Task 10: Join the sidecars' notices in the release
+## Task 9: Join the sidecars' notices in the release
 
-**Description:** Pin the sidecar releases that ship notices; write `join`;
-download and check the ten notices files in `build_release.yml` and join per
-target before each `go build`.
+**Description:** Pin the sidecar releases that ship notices; in
+`build_release.yml`, download canal's five notices files and anfra-node's
+one, check them, and run the script per target before each `go build`.
 
 **Acceptance criteria:**
-- [ ] `join` writes the three titles in order, and fails naming a missing
-      sidecar file.
-- [ ] The release workflow's missing-files check names the notices files.
+- [ ] The release workflow's missing-files check names the six notices files.
+- [ ] The script, run locally on the pinned releases' files, writes each
+      target's notices.
 
 **Verification:**
-- [ ] Manual check: `join` locally, with the pinned releases downloaded.
+- [ ] Manual check: the script locally, with the pinned releases downloaded.
 
-**Dependencies:** Tasks 3, 6, 7, 9; holistics/anfra#172 merged
+**Dependencies:** Tasks 3, 6, 7, 8; holistics/anfra#172 merged
 
 **Files likely touched:**
 - `manifest.yml`
-- `scripts/notices.sh`
 - `.github/workflows/build_release.yml`
 
-**Estimated scope:** M
+**Estimated scope:** S
 
-## Task 11: Update the docs
+## Task 10: Update the docs
 
 **Description:** `release.md`'s build step and `windows.md`'s notice decision
 and Licenses section say the notices are embedded and printed by
@@ -269,7 +249,7 @@ backlog item.)
 **Verification:**
 - [ ] `git grep -n "follow-up" docs/designs/release.md docs/implementations/windows.md` finds no notices line.
 
-**Dependencies:** Task 10
+**Dependencies:** Task 9
 
 **Files likely touched:**
 - `docs/designs/release.md`
@@ -277,7 +257,7 @@ backlog item.)
 
 **Estimated scope:** XS
 
-## Task 12: Dry-run the release; check `anfra licenses` on Linux and Windows
+## Task 11: Dry-run the release; check `anfra licenses` on Linux and Windows
 
 **Description:** Run the release workflow on the branch without publishing,
 then run `anfra licenses` from the built Linux binary and from the Windows
@@ -293,12 +273,8 @@ zip.
 - [ ] Manual check on Windows, with `ANFRA_NO_UPDATE_NOTIFIER=1`, after
       checking free memory; no anfra process left after.
 
-**Dependencies:** Tasks 10, 11
+**Dependencies:** Tasks 9, 10
 
 **Files likely touched:** none
 
 **Estimated scope:** S
-
-### Checkpoint: complete
-- [ ] Every success criterion of the three module specs met
-- [ ] PR ready for review (ask before opening)

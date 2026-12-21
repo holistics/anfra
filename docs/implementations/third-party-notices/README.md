@@ -9,7 +9,7 @@ This file is the index. Each module has its own spec, named by its id.
 | Module id | Repo | What it does | Depends on |
 |---|---|---|---|
 | `canal-notices` | holistics/canal | Each anfra-canal release ships a notices file per target: canal's Go modules, DuckDB and its libraries, and on Windows the MinGW runtime | — |
-| `node-notices` | holistics/holistics-core | Each anfra-node release ships a notices file per target: anfra-node's npm packages and Bun | — |
+| `node-notices` | holistics/holistics-core | Each anfra-node release ships one notices file: anfra-node's npm packages and Bun (the same on every target) | — |
 | `anfra-licenses` | holistics/anfra | Writes anfra's own notices (Go modules, web JS and fonts), joins them with the two sidecars' files, embeds the result, adds `anfra licenses` | `canal-notices`, `node-notices` |
 
 Build order: `canal-notices` and `node-notices`, in either order or together,
@@ -31,6 +31,8 @@ modules write and read the same format.
   pinned version moves without it.
 - A sidecar release without its notices file stops anfra's release, as a
   missing binary does today.
+- No new license check: anfra's `dependency-review` job and canal's
+  `licensed` check already refuse licenses outside their allowed lists.
 - holistics/anfra#172 ships no notices: its Windows-only
   `THIRD_PARTY_NOTICES.txt` was removed (2026-12-17), so every platform gets
   its notices together, from `anfra-licenses`.

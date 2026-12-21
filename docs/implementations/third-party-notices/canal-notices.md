@@ -32,9 +32,11 @@ Success:
 
 The format every sidecar writes and anfra reads.
 
-- **Name:** the binary's name without `.exe`, plus `-NOTICES.txt`. For example
-  `anfra-canal-linux-x64-NOTICES.txt`, `anfra-canal-windows-x64-NOTICES.txt`.
-  One per target, since a Windows binary holds parts a Linux one doesn't.
+- **Name:** the sidecar's name, its target if the file is per target, then
+  `-NOTICES.txt`. anfra-canal's are per target, since a Windows binary holds
+  parts a Linux one doesn't: `anfra-canal-linux-x64-NOTICES.txt`,
+  `anfra-canal-windows-x64-NOTICES.txt`. anfra-node's is one for every
+  target: `anfra-node-NOTICES.txt`.
 - **Encoding:** UTF-8, LF line breaks.
 - **Content,** in this order:
 
@@ -60,7 +62,8 @@ DuckDB
 ...
 ```
 
-  1. A title line: the component, its version, the target.
+  1. A title line: the component, its version, and its target for a file
+     per target.
   2. A summary: one line per part, `name (version) - license - url`, the
      format `go-licenses report` writes with GitHub CLI's template.
   3. Each part's full texts, under a banner of `=` lines and its name.
