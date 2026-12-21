@@ -260,7 +260,7 @@ target before each `go build`.
 
 **Description:** `release.md`'s build step and `windows.md`'s notice decision
 and Licenses section say the notices are embedded and printed by
-`anfra licenses`, instead of "a follow-up". (#172 already replaced the
+`anfra licenses`, instead of "a follow-up". (#172 already removed the
 backlog item.)
 
 **Acceptance criteria:**

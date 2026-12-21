@@ -39,7 +39,7 @@ modules write and read the same format.
 
 - Publishing anfra-node's JS bundle for JavaScriptCore's LGPL-2 (so users can
   rebuild anfra-node with their own JavaScriptCore). Decided: not published
-  for now; the risk is accepted, to be reviewed later: holistics/anfra#172
-  replaced the notices backlog item with one for that review.
+  for now; the risk is accepted, to be reviewed later
+  ([plan, Pending](plan.md#pending-javascriptcores-lgpl-2-in-anfra-node)).
 - canal's `.licensed.yml` allowing `lgpl-3.0`: worth raising with canal's
   owners, separately.
