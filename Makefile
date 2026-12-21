@@ -212,7 +212,7 @@ skills-runtime:
 
 manifest-static:
 	@release="$$(sed -n 's/^version: *//p' manifest.yml)" && \
-		for pkg in web/sdk web/design; do \
+		for pkg in web/sdk; do \
 			version="$$(jq -r .version "$$pkg/package.json")"; \
 			test "$$version" = "$$release" \
 				|| { echo "$$pkg/package.json version $$version != manifest.yml version $$release: pnpm bump sets them all" >&2; exit 1; }; \

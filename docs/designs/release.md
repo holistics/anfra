@@ -6,7 +6,7 @@ Each release starts as a release candidate (rc), such as `0.23.0-rc.1`. anfra Cl
 
 ## Why releases start as rcs
 
-anfra Cloud runs anfra core as a Go module, and its web app uses anfra's SDK and design packages from npm. All three come from an anfra release, so a new anfra feature reaches anfra Cloud only after anfra has released it. Users have the release by then, because `anfra update` installs it as soon as it's out, so they could run a feature that anfra Cloud doesn't have yet:
+anfra Cloud runs anfra core as a Go module, and its web app uses anfra's SDK from npm. Both come from an anfra release, so a new anfra feature reaches anfra Cloud only after anfra has released it. Users have the release by then, because `anfra update` installs it as soon as it's out, so they could run a feature that anfra Cloud doesn't have yet:
 
 ```mermaid
 sequenceDiagram
@@ -57,7 +57,7 @@ Two pull requests make a release:
 
 For `0.23.0`, after `0.22.0`:
 
-1. **The daily job opens the rc PR.** It sets the version in `manifest.yml`, `web/sdk/package.json` and `web/design/package.json`, and adds the rc's section to the changelogs. Edit the notes there if they need it, and merge it.
+1. **The daily job opens the rc PR.** It sets the version in `manifest.yml` and `web/sdk/package.json`, and adds the rc's section to the changelogs. Edit the notes there if they need it, and merge it.
 2. **`tag_and_release.yml` tags `v0.23.0-rc.1`,** and `build_release.yml` publishes it as a prerelease. Its build then opens the release PR.
 3. **anfra Cloud releases with the rc:** `make bump-anfra REF=0.23.0-rc.1` there, then its own release and rollout. Check that the new features work on anfra Cloud.
 4. **Merge the release PR once anfra Cloud runs the rc it names.** Nothing checks this, so the person merging decides.

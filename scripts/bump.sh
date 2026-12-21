@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Bump anfra to a release candidate (rc), or to the release an rc leads to, in manifest.yml,
-# web/sdk/package.json and web/design/package.json, and write the changelogs to match
+# Bump anfra to a release candidate (rc), or to the release an rc leads to, in manifest.yml
+# and web/sdk/package.json, and write the changelogs to match
 # (docs/designs/release.md). Review + commit the result and merge to main; tag_and_release.yml
 # then tags it, and build_release.yml publishes it.
 #
@@ -52,8 +52,6 @@ set_versions() {
   sed -i.bak -E "s/^version: .*/version: ${version}/" manifest.yml && rm -f manifest.yml.bak
   # The SDK is published with each release, at its version (build_release.yml checks they agree).
   (cd web/sdk && npm pkg set version="$version")
-  # So is the design package, which hosts take the tokens and rules from.
-  (cd web/design && npm pkg set version="$version")
   # Only a release has `promoted_from`.
   sed -i.bak -E '/^promoted_from: /d' manifest.yml && rm -f manifest.yml.bak
 }
@@ -80,7 +78,7 @@ if [ "$version" != "$release" ]; then
       -i skills/CHANGELOG.md -s -t v --commit-path skills
     skills_note=" and skills/CHANGELOG.md"
   fi
-  echo "Bumped manifest.yml, web/sdk/package.json and web/design/package.json -> ${version}, and added its section to CHANGELOG.md${skills_note}."
+  echo "Bumped manifest.yml and web/sdk/package.json -> ${version}, and added its section to CHANGELOG.md${skills_note}."
   echo "Review them, edit the notes if they need it, commit, and merge to main to cut v${version}."
   exit 0
 fi
@@ -112,5 +110,5 @@ for f in CHANGELOG.md skills/CHANGELOG.md; do
   cat "$tmp/out" > "$f"
 done
 
-echo "Bumped manifest.yml, web/sdk/package.json and web/design/package.json -> ${release}, from ${rc}, and merged its rc sections in CHANGELOG.md and skills/CHANGELOG.md."
+echo "Bumped manifest.yml and web/sdk/package.json -> ${release}, from ${rc}, and merged its rc sections in CHANGELOG.md and skills/CHANGELOG.md."
 echo "Commit, and merge to main to release ${rc}'s commit as v${release}."

@@ -16,9 +16,9 @@
 # rc's sections of the changelogs into the release's, as the release PR did on main
 # (docs/designs/release.md). After an rc, it opens the release PR, which releases it.
 #
-# A release also publishes the SDK and the design package to npm, as @holistics/anfra-sdk and
-# @holistics/anfra-design at the same version (the sdk job), and the anfra skills to their
-# facade, holistics/anfra-skills, when they changed (the skills job).
+# A release also publishes the SDK to npm, as @holistics/anfra-sdk at the same version (the sdk
+# job), and the anfra skills to their facade, holistics/anfra-skills, when they changed (the skills
+# job). The design package, @holistics/anfra-design, is published from holistics/anfra-ui.
 #
 # A prerelease, a version with a `-` such as 0.23.0-rc.1, is published so it can be installed
 # by its version, but nothing that finds the latest version picks it: its GitHub release is
@@ -252,9 +252,9 @@ jobs:
           path: release/anfra-*
           if-no-files-found: error
 
-  # The SDK and the design package, published to npm as @holistics/anfra-sdk and
-  # @holistics/anfra-design at the release's version, once the release is out. Any other build
-  # only packs them, so a broken package shows before a release does.
+  # The SDK, published to npm as @holistics/anfra-sdk at the release's version, once the release
+  # is out. Any other build only packs it, so a broken package shows before a release does.
+  # @holistics/anfra-design is published from holistics/anfra-ui, not from here.
   #
   # npm takes the publish from this workflow over OIDC, with no token (trusted publishing), and
   # records the package's provenance. npm checks the workflow that started the run, so the
@@ -284,11 +284,11 @@ jobs:
       - name: Set the packages' version
         if: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: |
-          for pkg in web/sdk web/design; do (cd "$pkg" && npm pkg set version="${GITHUB_REF_NAME#v}"); done
+          for pkg in web/sdk; do (cd "$pkg" && npm pkg set version="${GITHUB_REF_NAME#v}"); done
       - run: pnpm build:sdk
-      - name: Publish the SDK and the design package, or pack them
+      - name: Publish the SDK, or pack it
         run: |
-          for pkg in web/sdk web/design; do
+          for pkg in web/sdk; do
             (
               cd "$pkg"
               if [ "$IS_RELEASE" != true ]; then npm pack --dry-run; exit 0; fi
