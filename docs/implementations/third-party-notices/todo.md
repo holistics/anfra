@@ -105,7 +105,8 @@ workspace packages and how `@holistics/*` packages appear.
 ## Task 5: Write anfra-node's notices, locally
 
 **Description:** Write `scripts/notices.mjs` (with Bun's `LICENSE.md`
-fetched at the version that builds the binary, and chrono's fixed text) and
+fetched at the version that builds the binary, and chrono's original
+license, fetched at the fork's version) and
 the `notices` package script; produce the file locally.
 
 **Acceptance criteria:**
@@ -123,7 +124,6 @@ the `notices` package script; produce the file locally.
 
 **Files likely touched:**
 - `apps/anfra-node/scripts/notices.mjs`
-- `apps/anfra-node/scripts/notices/chrono.txt`
 - `apps/anfra-node/package.json`
 
 **Estimated scope:** S
