@@ -83,6 +83,26 @@ This adds to the SDK's public types without breaking them. No API contract chang
 2. **Check that a metric's format comes through.** `ShowField` covers fields and metrics alike. Confirm on a dataset metric, which is what the demo charts use (`measures { revenue: revenue }`).
 3. **Read the reference formatter's tests** in the holistics repo, if it has any, for the edge cases Holistics already handles.
 
+## What the wire carries
+
+Checked on 21 Dec 2026 with anfra 0.24.0 and the pinned anfra-node (0.17.0), on a copy of `anfra-demo-data`:
+
+- **A pattern comes through as it is**, on a model's dimension and on a dataset's metric alike: `format: '[$$]#,###0'` on the metric `revenue` shows as `"format": "[$$]#,###0"`.
+- **The full form is dropped.** AML writes it as a block, `format { pattern: '#,###0.0' groupSeparator: ' ' decimalSeparator: ',' }` (not `format: { … }`, which fails to compile). It compiles, but `anfra show` has no `format` for that field or metric. So until anfra-node passes it on, a field in the full form shows as if it had no format. The SDK reads the full form already, so nothing in the SDK changes when the core starts sending it.
+
+- **A measure the query writes isn't always marked `adhoc`.** `measures { revenue: sum(daily_metrics.revenue) }` comes back with `adhoc: false`, `modelId: daily_metrics` and `fieldName: revenue`: the dimension inside it. So the plugin takes a column's format only when its `expression` is the field's name and nothing more (`daily_metrics.revenue_k`, or `revenue` for a metric). Otherwise a query-written measure would inherit its field's format, which step 3 rules out.
+
+## How the formatter reads a pattern
+
+`numberFormatter` follows Holistics' reference formatter (`toNumberFormat.ts`, `formatNumber.ts`), and its tests take their cases from Holistics' own:
+
+- Every number has its thousands grouped, with `#,###` in the pattern or not, as Holistics does.
+- A pattern with neither an integer part nor decimals (`[$$]` alone) has two decimals.
+- A percent shows no currency. A negative number's sign goes before the currency: `-$1,234`.
+- Rounding is half up on the decimal the value is written as (`1.005` to two decimals is `1.01`), as Holistics' BigNumber rounds, not on the binary fraction near it.
+- `none` writes the number as it is, ungrouped.
+- Where it differs: the whole pattern must match, where Holistics reads what it can from the start and ignores the rest. A pattern with a part it doesn't know (a conditional section, a date pattern, two styles such as `\\%,"K"`) gives no formatter, and the caller writes the number its own way.
+
 ## Open questions
 
 | Question | Who decides | Note |
@@ -95,9 +115,9 @@ This adds to the SDK's public types without breaking them. No API contract chang
 
 | Piece | Where | State |
 |---|---|---|
-| The core returns `format` in `core.show` | anfra, `internal/sidecar/anfranode/show.go` | Done |
-| The SDK's descriptor carries it | anfra, `web/sdk/src/common/types.ts`, `api/datasets.ts` | Not started |
-| A shared number-pattern formatter | anfra, `web/sdk/src/common/` | Not started |
-| The anomalies plugin formats by the measure's format | anfra, `web/sdk/src/plugins/anomalies/` | Not started |
-| Formats on the demo repo's revenue metrics | anfra-demo-data | Not started |
+| The core returns `format` in `core.show` | anfra, `internal/sidecar/anfranode/show.go` | Done for a pattern. The full form is dropped (see "What the wire carries") |
+| The SDK's descriptor carries it | anfra, `web/sdk/src/common/types.ts`, `api/datasets.ts` | Done |
+| A shared number-pattern formatter | anfra, `web/sdk/src/common/numberFormat.ts`: `numberFormatter`, exported from `@holistics/anfra-sdk/common` | Done |
+| The anomalies plugin formats by the measure's format | anfra, `web/sdk/src/plugins/anomalies/` (`MeasureFormat` in `findings.ts`) | Done |
+| Formats on the demo repo's revenue metrics | anfra-demo-data | Done: every metric of `anomaly_samples` has one, and the samples page has two cards for it (Revenue in thousands, a model measure's `[$$]#,###0.0,"K"`; Revenue written in the query, with none) |
 | anfra Cloud's provisioner passes `format` | anfra-cloud | Not started. Needed only for apps on anfra Cloud. |

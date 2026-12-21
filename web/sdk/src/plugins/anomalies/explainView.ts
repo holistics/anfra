@@ -6,7 +6,7 @@
 import { h } from '../inspect/view';
 import type { Explanation } from './explain';
 import {
-  formatChange, formatValue, grainWord, periodLabel, swingMultiple,
+  grainWord, periodLabel, swingMultiple,
 } from './findings';
 
 // Colours an SVG attribute reads: each a theme token, with anfra's own value when the theme has none.
@@ -104,8 +104,8 @@ function valuesChart (doc: Document, explanation: Explanation): HTMLElement {
   svg.append(svgElement(doc, 'circle', { cx: x(last), cy: y(explanation.actual), r: 5, fill: DANGER }));
   const one = grainWord(explanation.grain);
   return h(doc, 'div', { class: 'chart' }, h(doc, 'p', { class: 'chart-title' }, `${explanation.measureLabel} over time, up to this ${one}`), svg as unknown as Node, legend(doc, [
-    ['dot', MUTED, `Previous ${one}`, formatValue(explanation.previous)],
-    ['dot', DANGER, `This ${one}`, formatValue(explanation.actual)],
+    ['dot', MUTED, `Previous ${one}`, explanation.format.value(explanation.previous)],
+    ['dot', DANGER, `This ${one}`, explanation.format.value(explanation.actual)],
   ]));
 }
 
@@ -152,6 +152,7 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
   const one = grainWord(explanation.grain);
   const many = grainWord(explanation.grain, 2);
   const measure = explanation.measureLabel.toLowerCase();
+  const { format } = explanation;
   const lower = explanation.nonNegative ? Math.max(0, explanation.lower) : explanation.lower;
   const allowed = explanation.k * explanation.swing;
   const nav = h(doc, 'div', { class: 'cd-nav', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': `How this ${one} was flagged` });
@@ -180,28 +181,28 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
   addStep('Expected value', `Where this ${one} should land`,
     h(doc, 'p', {}, `The previous ${one}'s ${measure} plus the average ${ADVERB[explanation.grain]} change`),
     calc(doc, [
-      ['', `Previous ${one}'s ${measure}`, formatValue(explanation.previous)],
-      [explanation.averageChange < 0 ? '−' : '+', `Average ${ADVERB[explanation.grain]} change`, formatValue(Math.abs(explanation.averageChange))],
-      ['=', 'Expected value', formatValue(explanation.expected), 'result'],
+      ['', `Previous ${one}'s ${measure}`, format.value(explanation.previous)],
+      [explanation.averageChange < 0 ? '−' : '+', `Average ${ADVERB[explanation.grain]} change`, format.value(Math.abs(explanation.averageChange))],
+      ['=', 'Expected value', format.value(explanation.expected), 'result'],
     ]),
     valuesChart(doc, explanation));
   addStep('Expected range', `How far ${many} usually move`,
     h(doc, 'p', {}, `Expected value ± ${explanation.k} usual swings. A usual swing (standard deviation) is how far ${many} usually land from expected.`),
     calc(doc, [
-      ['', 'Usual swing', `± ${formatValue(explanation.swing)}`],
+      ['', 'Usual swing', `± ${format.value(explanation.swing)}`],
       ['×', String(explanation.k), ''],
-      ['=', 'Allowed', `± ${formatValue(allowed)}`, 'result'],
-      ['', 'Expected range', `${formatValue(lower)} to ${formatValue(explanation.upper)}`, 'strong'],
+      ['=', 'Allowed', `± ${format.value(allowed)}`, 'result'],
+      ['', 'Expected range', `${format.value(lower)} to ${format.value(explanation.upper)}`, 'strong'],
     ]),
     changesChart(doc, explanation));
   addStep('Flag', `How far off this ${one} landed`,
-    h(doc, 'p', {}, `A usual ${one} is off by about ${formatValue(explanation.swing)} from expected. This ${one} was `,
+    h(doc, 'p', {}, `A usual ${one} is off by about ${format.value(explanation.swing)} from expected. This ${one} was `,
       h(doc, 'b', {}, `${swingMultiple(explanation.swings)}×`), ` that, outside the allowed expected range of ${explanation.k}×.`),
     calc(doc, [
-      ['', 'Actual', formatValue(explanation.actual)],
-      ['−', 'Expected value', formatValue(explanation.expected)],
-      ['=', 'Delta', formatChange(explanation.delta), 'result'],
-      ['÷', 'Usual swing', formatValue(explanation.swing)],
+      ['', 'Actual', format.value(explanation.actual)],
+      ['−', 'Expected value', format.value(explanation.expected)],
+      ['=', 'Delta', format.change(explanation.delta), 'result'],
+      ['÷', 'Usual swing', format.value(explanation.swing)],
       ['=', 'Usual swings off', `${swingMultiple(explanation.swings)}×`, 'result'],
     ]));
   pick(Math.max(0, Math.min(items.length - 1, step)));

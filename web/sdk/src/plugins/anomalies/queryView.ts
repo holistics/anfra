@@ -4,7 +4,7 @@
  * to, and when it ran.
  */
 import { h, highlighted, icon } from '../inspect/view';
-import { formatValue } from './findings';
+import { plainNumber } from './findings';
 import type { CodeTab } from './state';
 
 export const QUERY_STYLES = `
@@ -119,7 +119,7 @@ export function queryView (doc: Document, data: QueryData, code: CodeTab, onCode
     return h(doc, 'tr', on ? { class: 'on' } : {}, ...row.map((cell, at) => h(doc, 'td', {},
       cell === null || cell === undefined ? ''
         : data.columns[at]?.name === 'verdict' ? h(doc, 'span', { class: 'a-badge verdict', 'data-variant': String(cell) === 'unusual' ? 'destructive' : 'secondary', 'data-verdict': String(cell) }, String(cell))
-          : at === 0 ? data.label(String(cell)) : typeof cell === 'number' || /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(String(cell)) ? formatValue(Number(cell)) : String(cell))));
+          : at === 0 ? data.label(String(cell)) : typeof cell === 'number' || /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(String(cell)) ? plainNumber(Number(cell)) : String(cell))));
   });
   const table = h(doc, 'div', { class: 'qd-rows', 'data-key': 'rows' }, h(doc, 'table', {}, h(doc, 'thead', {}, head), h(doc, 'tbody', {}, ...rows)));
   // Once it is in the page: scroll only the rows' own box to the bucket's row, as scrollIntoView would move the page too.

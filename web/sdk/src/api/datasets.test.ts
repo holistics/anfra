@@ -68,6 +68,26 @@ describe('toDescriptor', () => {
       { name: 'cutoff', type: 'date', is_custom_measure: false, is_param: true },
     ]);
   });
+
+  it('keeps a field\'s and a metric\'s format, a pattern or the full form, and drops one of another shape', () => {
+    const [model] = sales.models!;
+    const descriptor = toDescriptor({
+      ...sales,
+      models: [{
+        ...model,
+        fields: [
+          { fqn: 'shop.orders.total', name: 'total', role: 'measure', type: 'number', hidden: false, format: { pattern: '#,###0.00', groupSeparator: '.', decimalSeparator: ',' } },
+          { fqn: 'shop.orders.rate', name: 'rate', role: 'dimension', type: 'number', hidden: false, format: 42 },
+        ],
+      }],
+      metrics: [{ fqn: 'shop.sales.revenue', name: 'revenue', role: 'metric', type: 'number', hidden: false, format: '[$$]#,###0' }],
+    });
+    expect(descriptor.data_models[0].fields).toEqual([
+      { name: 'total', type: 'number', is_custom_measure: true, format: { pattern: '#,###0.00', groupSeparator: '.', decimalSeparator: ',' } },
+      { name: 'rate', type: 'number', is_custom_measure: false },
+    ]);
+    expect(descriptor.metrics).toEqual([{ name: 'revenue', type: 'number', format: '[$$]#,###0' }]);
+  });
 });
 
 describe('toDescriptor permissions', () => {

@@ -5,7 +5,7 @@
  */
 import type { AnnotationInput, AnomalySummary, UnusualBucket } from '../../common/types';
 import { periodTime, shownLower, type Detection } from './detect';
-import { statusLabel, unusualDetail, type Findings } from './findings';
+import { statusLabel, unusualDetail, type Findings, type MeasureFormat } from './findings';
 
 /** One measure's detection, as the summary reads it: its column, what was found, and its values in the chart's rows. */
 export interface MeasureDetection {
@@ -82,13 +82,14 @@ export function annotationsFor (detection: Detection, period: string, measure: s
 }
 
 /** What the panel shows of one measure's detection: the series judged, its notes and its unusual buckets. */
-export function findingsOf (detection: Detection, measure: { name: string, label: string }): Findings {
+export function findingsOf (detection: Detection, measure: { name: string, label: string, format: MeasureFormat }): Findings {
   const { buckets } = detection;
   const last = buckets[buckets.length - 1];
   const flatValue = detection.unjudged === 'flat' ? buckets.find((bucket) => bucket.actual !== null)?.actual : undefined;
   return {
     measure: measure.name,
     measureLabel: measure.label,
+    format: measure.format,
     grain: detection.grain,
     from: buckets[0]?.at ?? '',
     to: last?.at ?? '',

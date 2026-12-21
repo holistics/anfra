@@ -155,7 +155,7 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
   function explanationOf (target: ChartMeasure, at: string): Explanation | undefined {
     const check = checkOf(target);
     return explain(check.rows, at, {
-      grain: check.plan.grain, measureLabel: check.findings.measureLabel, k: check.detection.k, nonNegative: check.detection.nonNegative,
+      grain: check.plan.grain, measureLabel: check.findings.measureLabel, format: check.findings.format, k: check.detection.k, nonNegative: check.detection.nonNegative,
     });
   }
 

@@ -3,7 +3,7 @@ import { salesApp } from '../inspect/tabs/testSupport';
 import { anomaliesPlugin } from '.';
 import { drawPanel, filtersOf, gaugeReach } from './panel';
 import type { AnomalyStatus } from '../../common/types';
-import type { Findings } from './findings';
+import { measureFormat, type Findings } from './findings';
 import { panelState, type Breakdown } from './state';
 import type { Comparison } from './breakdown';
 import type { Explanation } from './explain';
@@ -11,7 +11,7 @@ import type { QueryData } from './queryView';
 
 /** How a bucket was flagged, as the frame half works it out for Details. */
 const explanationOf = (at: string): Explanation => ({
-  at, grain: 'week', measureLabel: 'Revenue', k: 3, actual: 140, previousAt: '2026-01-05', previous: 100, averageChange: 4, expected: 104, swing: 5,
+  at, grain: 'week', measureLabel: 'Revenue', format: measureFormat(undefined), k: 3, actual: 140, previousAt: '2026-01-05', previous: 100, averageChange: 4, expected: 104, swing: 5,
   lower: 89, upper: 119, delta: 36, swings: 7.2, nonNegative: true,
   values: [{ at: '2026-01-05', value: 100 }, { at, value: 140 }],
   changes: [{ at: '2026-01-05', change: 10 }, { at, change: 40 }],
@@ -31,6 +31,7 @@ const queryDataOf = (at: string): QueryData => ({
 const findings = (query: string, overrides: Partial<Findings> = {}): Findings => ({
   measure: query,
   measureLabel: query === 'revenue' ? 'Revenue' : 'Orders',
+  format: measureFormat(undefined),
   grain: 'week',
   from: '2025-11-24',
   to: '2026-11-16',
@@ -79,7 +80,8 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
     highlight: (at) => { asked.highlight.push(at); },
     explanation: (at) => {
       asked.explanation.push(at);
-      return explanationOf(at);
+      // As the frame half builds it: in the findings' measure's format.
+      return { ...explanationOf(at), format: current!.format };
     },
     queryData: (at) => {
       asked.queryData.push(at);
@@ -500,6 +502,18 @@ describe('the Anomalies panel', () => {
         unusual: base.unusual.map((bucket, at) => (at === 0 ? { ...bucket, previousAt: '2026-01-05', previous: 228322 } : bucket)),
       };
     };
+
+    it('writes the measure\'s numbers in its field\'s format: the list, the card, the breakdown and Details', () => {
+      const { root } = mountPanel(withPrevious({ format: measureFormat('[$$]#,###0') }));
+      expect(text(root, '.bucket .value')).toEqual(['$278,322', '$226,341', '$176,828']);
+      press(root, '.bucket');
+      expect(root.querySelector('.hero')?.textContent).toBe('$278,322');
+      expect(root.querySelector('.verdict')?.textContent).toBe('↑ $23,322 above the expected range');
+      expect(text(root, '.value-gauge .edge')).toEqual(['$205,000', '$255,000']);
+      expect(root.querySelector('.finding .sentence')?.textContent).toBe('Revenue increased from $228,322 to $278,322 between the week of 5 Jan 2026 and the week of 12 Jan 2026');
+      press(root, '[data-key="tab:details"]');
+      expect(text(root, '.calc-row')).toEqual(expect.arrayContaining(['Expected range$89 to $119', '=Delta+$36', '÷Usual swing$5']));
+    });
 
     it('names the three values that offset the change most, largest first, then how many more', async () => {
       const panel = mountPanel(withPrevious());

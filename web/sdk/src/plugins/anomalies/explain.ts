@@ -6,12 +6,15 @@
  * `k`. Pure.
  */
 import type { Grain, SkillRow } from './detect';
+import type { MeasureFormat } from './findings';
 
 export interface Explanation {
   /** The bucket, as the chart's rows name it. */
   at: string;
   grain: Grain;
   measureLabel: string;
+  /** How the measure's values and changes are written. */
+  format: MeasureFormat;
   k: number;
   actual: number;
   /** The bucket before it in the series, and its value. */
@@ -38,7 +41,7 @@ export interface Explanation {
 export const CHART_BUCKETS = 24;
 
 /** The explanation of the bucket at `at` among the skill's rows (oldest first), or undefined when it has no judgement to explain. */
-export function explain (rows: readonly SkillRow[], at: string, options: { grain: Grain, measureLabel: string, k: number, nonNegative: boolean }): Explanation | undefined {
+export function explain (rows: readonly SkillRow[], at: string, options: { grain: Grain, measureLabel: string, format: MeasureFormat, k: number, nonNegative: boolean }): Explanation | undefined {
   const index = rows.findIndex((row) => row.bucket === at);
   const row = rows[index];
   const before = rows[index - 1];
@@ -58,6 +61,7 @@ export function explain (rows: readonly SkillRow[], at: string, options: { grain
     at,
     grain: options.grain,
     measureLabel: options.measureLabel,
+    format: options.format,
     k: options.k,
     actual: row.actual,
     previousAt: before.bucket,
