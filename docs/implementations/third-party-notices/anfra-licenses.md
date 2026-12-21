@@ -109,8 +109,8 @@ tools/go.mod, tools/go.sum            → the go-licenses pin
                                         per target
 .github/workflows/continuous_integration.yml, scripts/ci-areas.sh
                                       → the PR check of anfra's own part
-docs/designs/release.md, docs/implementations/windows.md,
-docs/todos/backlog.md                 → updated (below)
+docs/designs/release.md, docs/implementations/windows.md
+                                      → updated (below)
 ```
 
 ## How it works
@@ -159,7 +159,8 @@ needs no secrets, so it runs on forks' PRs too.
   PR's work: `anfra licenses`.
 
 holistics/anfra#172 already removed the backlog item "Third-party license
-notices in releases" and added "JavaScriptCore's LGPL-2 in anfra-node".
+notices in releases"; the LGPL question it carried is in the
+[plan](plan.md#pending-javascriptcores-lgpl-2-in-anfra-node).
 
 ## Code style
 

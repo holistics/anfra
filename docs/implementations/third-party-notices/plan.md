@@ -41,7 +41,7 @@ holistics/anfra#172 merged ─────────────────�
 - anfra commits nothing generated: the release joins and embeds per target,
   behind `embed_sidecar`, as the sidecars and the declaration bundle are.
 - anfra-node's JS bundle isn't published (LGPL-2 risk accepted, reviewed
-  later through a backlog item).
+  later: [Pending](#pending-javascriptcores-lgpl-2-in-anfra-node)).
 
 ## Task list
 
@@ -97,3 +97,21 @@ releases and #172 merged.
 ## Open questions
 
 None.
+
+## Pending: JavaScriptCore's LGPL-2 in anfra-node
+
+anfra-node is built with `bun build --compile`, so it holds JavaScriptCore
+(LGPL-2) and tinycc (LGPL-2.1), linked into the binary. LGPL-2 asks that a
+user can rebuild the program with their own version of the library: for
+anfra-node, that means publishing its JS bundle with each release. Not done
+for now (decided 2026-12-17): enforcement is rare, and publishing is a small
+change in anfra-node's release if it's needed. anfra itself needs no change:
+a released anfra already uses an anfra-node the user runs, through
+`ANFRA_NODE_URL`, so a user can rebuild Bun with their own JavaScriptCore,
+run the published bundle on it, and point anfra at it.
+
+The notices still carry what LGPL asks for besides that: the notice, and
+JavaScriptCore's and tinycc's license texts ([node-notices](node-notices.md)).
+
+To do: review with whoever owns licensing at Holistics, and before a
+customer's legal review asks.
