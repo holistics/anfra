@@ -146,7 +146,7 @@ See [designs/sidecars.md](../designs/sidecars.md).
 
 #### Running anfra-node (the sidecar, not anfra) yourself
 
-A platform that runs **anfra-node** as a service, rather than letting anfra spawn it, configures it with these. They are the sidecar's own settings, read by anfra-node, not by anfra. For the anfra-node that anfra spawns, set them with the `ANFRA_NODE_ENV_` prefix, such as `ANFRA_NODE_ENV_ANFRA_WORKERS=2`: anfra passes no `ANFRA_*` variable to its sidecars. The socket and the cache path stay as anfra sets them.
+A platform that runs **anfra-node** as a service, rather than letting anfra spawn it, configures it with these. They are the sidecar's own settings, read by anfra-node, not by anfra:
 
 | Setting | Effect |
 |---|---|
