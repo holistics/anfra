@@ -1,9 +1,4 @@
-## [0.27.0-rc.2](https://github.com/holistics/anfra/compare/v0.27.0-rc.1...v0.27.0-rc.2) (2026-12-21)
-
-### Build
-
-* anfra-node 0.24.0 ([da5c95a](https://github.com/holistics/anfra/commit/da5c95a782bbcb4a4f3643d51f137ed5ff15d136))
-## [0.27.0-rc.1](https://github.com/holistics/anfra/compare/v0.26.0-rc.1...v0.27.0-rc.1) (2026-12-21)
+## [0.27.0](https://github.com/holistics/anfra/compare/v0.26.0...v0.27.0) (2026-12-21)
 
 ### ⚠ BREAKING CHANGES
 
@@ -17,6 +12,10 @@
 ### Bug Fixes
 
 * **appserve:** let Close end an event stream that is just opening ([f67052b](https://github.com/holistics/anfra/commit/f67052bf34c116127bdac8d6c36672a438596a98))
+
+### Build
+
+* anfra-node 0.24.0 ([da5c95a](https://github.com/holistics/anfra/commit/da5c95a782bbcb4a4f3643d51f137ed5ff15d136))
 
 ### Miscellaneous Chores
 
