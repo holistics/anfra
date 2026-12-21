@@ -18,7 +18,7 @@ What a release binary holds, so what its notices cover:
 | anfra's Go modules, and Go itself | `go-licenses`, per target (a Windows binary has modules a Linux one doesn't) |
 | The JS and fonts of `anfra serve`'s pages (`web/appserve`, `web/design`) and the SDK's declaration bundle (`web/sdk`) | `pnpm licenses list --prod` |
 | anfra-canal, with DuckDB and, on Windows, `duckdb.dll` | `anfra-canal-<target>-NOTICES.txt` from the pinned canal release |
-| anfra-node, with Bun | `anfra-node-<target>-NOTICES.txt` from the pinned anfra-node release |
+| anfra-node, with Bun | `anfra-node-NOTICES.txt` from the pinned anfra-node release (one for every target) |
 
 Success:
 
@@ -27,8 +27,10 @@ Success:
 - A Go module or npm package added to or removed from anfra changes the
   notices with no one editing them.
 - A pinned sidecar release without its notices file stops the release.
-- A PR that adds a dependency with a license outside the allowed list fails
-  CI.
+
+A license outside the allowed list is already caught on the PR, by CI's
+`dependency-review` job (`.github/dependency-review-config.yml`), for every
+runtime Go and npm dependency a PR adds; this module adds no check of its own.
 
 ## The notices
 
@@ -68,18 +70,14 @@ cloud.google.com/go/compute/metadata (v0.9.0) - Apache-2.0 - https://...
 - `github.com/google/go-licenses/v2` v2.0.1, pinned in `tools/go.mod`'s
   `tool` block, as golangci-lint and sqlc are.
 - pnpm 10 (`pnpm licenses`), Node, Bash.
-- `.github/workflows/build_release.yml`, `.github/workflows/continuous_integration.yml`,
-  `scripts/ci-areas.sh`.
+- `.github/workflows/build_release.yml`.
 
 ## Commands
 
 ```sh
-# anfra's own part, for one target (what CI checks, and the release's first step):
-scripts/notices.sh own linux-x64 0.0.0 /tmp/own.txt
-
-# The release's step: anfra's part joined with the two sidecars' files, into
-# the file the binary embeds:
-scripts/notices.sh join linux-x64 0.40.0 sidecars internal/notices/THIRD_PARTY_NOTICES.txt
+# The release's step, per target: anfra's part and the two sidecars' files,
+# into the file the binary embeds:
+scripts/notices.sh linux-x64 0.40.0 sidecars internal/notices/THIRD_PARTY_NOTICES.txt
 
 # Build and run a release-like binary locally:
 GOMAXPROCS=4 GOFLAGS=-p=2 go build -tags embed_sidecar -o /tmp/anfra ./cmd/anfra
@@ -88,7 +86,6 @@ GOMAXPROCS=4 GOFLAGS=-p=2 go build -tags embed_sidecar -o /tmp/anfra ./cmd/anfra
 # Checks (one at a time):
 GOMAXPROCS=4 GOFLAGS=-p=2 go test ./internal/notices ./cmd/anfra
 shellcheck scripts/notices.sh
-make ci
 ```
 
 ## Project structure
@@ -103,19 +100,18 @@ internal/notices/THIRD_PARTY_NOTICES.txt
                                       → written by the release; git-ignored
 cmd/anfra/licenses.go                 → the anfra licenses command
 cmd/anfra/main.go                     → adds it to the root
-scripts/notices.sh                    → `own` and `join`
+scripts/notices.sh                    → writes one target's joined notices
 tools/go.mod, tools/go.sum            → the go-licenses pin
-.github/workflows/build_release.yml   → downloads the sidecars' notices, joins
-                                        per target
-.github/workflows/continuous_integration.yml, scripts/ci-areas.sh
-                                      → the PR check of anfra's own part
+.github/workflows/build_release.yml   → downloads the sidecars' notices, runs
+                                        the script per target
 docs/designs/release.md, docs/implementations/windows.md
                                       → updated (below)
 ```
 
 ## How it works
 
-**`scripts/notices.sh own <target> <version> <out>`** writes anfra's part:
+**`scripts/notices.sh <target> <version> <sidecars dir> <out>`** writes the
+file one target's binary embeds:
 
 1. `go-licenses report ./cmd/anfra` with the target's `GOOS` and `GOARCH`,
    with the templates canal uses (summary lines, then full texts), ignoring
@@ -124,30 +120,21 @@ docs/designs/release.md, docs/implementations/windows.md
    `@holistics/anfra-sdk` and what they pull in (`@holistics/anfra-design`
    with its fonts), leaving out `@holistics/*`. Each package's LICENSE (and
    NOTICE) copied from its folder.
-3. Fails on a Go module or npm package whose license isn't on the allowed
-   list: MIT, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, OFL-1.1,
-   MPL-2.0, Unlicense, CC0-1.0, Python-2.0, BlueOak-1.0.0, Zlib. A license it
-   can't recognise fails it too. GPL, AGPL and LGPL aren't on it: one needs
-   a person's decision first.
-
-**`scripts/notices.sh join <target> <version> <sidecars dir> <out>`** runs
-`own`, then appends `<sidecars dir>/anfra-canal-<target>-NOTICES.txt` and
-`anfra-node-<target>-NOTICES.txt`. A missing one fails it.
+3. Fails on a Go module or npm package whose license or license file it
+   can't find: the notices would be incomplete. Which licenses are allowed is
+   `dependency-review`'s job, on the PR.
+4. Appends `<sidecars dir>/anfra-canal-<target>-NOTICES.txt` and
+   `<sidecars dir>/anfra-node-NOTICES.txt`, as they are. A missing one fails
+   it.
 
 **The release** (`build_release.yml`):
 
-- *Collect sidecar binaries:* also downloads `anfra-canal-*-NOTICES.txt` and
-  `anfra-node-*-NOTICES.txt` (the existing `-p 'anfra-canal-*'` already
-  matches canal's; anfra-node's list of patterns gets one per target), and
-  the missing-files check names all ten.
-- *Cross-build every target:* before each `go build`, runs `join` for that
+- *Collect sidecar binaries:* also downloads canal's five
+  `anfra-canal-<target>-NOTICES.txt` (the existing `-p 'anfra-canal-*'`
+  already matches them) and `anfra-node-NOTICES.txt` (one more `-p`), and the
+  missing-files check names all six.
+- *Cross-build every target:* before each `go build`, runs the script for that
   target into `internal/notices/THIRD_PARTY_NOTICES.txt`.
-
-**CI on a PR:** a new `notices` area in `scripts/ci-areas.sh`, for changes to
-`go.mod`, `go.sum`, `pnpm-lock.yaml`, `web/*/package.json` and
-`scripts/notices.sh`. Its job runs `own` for `linux-x64` and `windows-x64`,
-so a license outside the allowed list fails the PR, not the release. It
-needs no secrets, so it runs on forks' PRs too.
 
 **Docs:**
 
@@ -197,14 +184,13 @@ written.
 - **Go tests:** `cmd/anfra`: `anfra licenses` in a test build (no notices)
   fails with the message above. `internal/notices`: nothing to test beyond
   that; the release check below covers the embed.
-- **The script, locally:** `own` for `linux-x64` and `windows-x64` writes the
-  file; it has `golang.org/x/sys`, `vue`, and the Inter font; the Windows one
-  has a module the Linux one doesn't, or the two match if none differs. A
-  package given a GPL license in a scratch copy of the JSON fails it.
-- **`join`, locally,** with the pinned sidecar releases downloaded
-  (`gh release download`): the file has the three titles in order; with one
-  sidecar file removed, it fails naming it.
-- **A release-like build:** `go build -tags embed_sidecar` after `join`, then
+- **The script, locally,** with the pinned sidecar releases' notices
+  downloaded (`gh release download`), for `linux-x64` and `windows-x64`: the
+  file has the three titles in order; anfra's part has `golang.org/x/sys`,
+  `vue` and the Inter font; the Windows one has a module the Linux one
+  doesn't, or the two match if none differs. With one sidecar file removed,
+  it fails naming it.
+- **A release-like build:** `go build -tags embed_sidecar` after the script, then
   `anfra licenses` prints the file; on Windows, from the zip the workflow
   builds, the same, with `ANFRA_NO_UPDATE_NOTIFIER=1`.
 - **The release workflow** on the branch, without publishing: every target
@@ -213,11 +199,11 @@ written.
 ## Boundaries
 
 - **Always:** keep Linux's and macOS's behaviour outside this feature as on
-  `main`; run Go with `GOMAXPROCS=4 GOFLAGS=-p=2`, one check at a time;
-  conventional commits; `make ci` before finishing.
+  `main`; run Go with `GOMAXPROCS=4 GOFLAGS=-p=2`, one check at a time, on
+  the changed packages; conventional commits.
 - **Ask first:** pushing, opening the PR, running a workflow or a release;
-  pinning new sidecar versions in `manifest.yml`; adding a license to the
-  allowed list.
+  pinning new sidecar versions in `manifest.yml`; `make ci` or any run over
+  the whole repo.
 - **Never:** commit a generated notices file; hand-edit a sidecar's notices
   file.
 
@@ -225,18 +211,17 @@ written.
 
 1. Pin the first sidecar releases that ship notices in `manifest.yml`
    (after `canal-notices` and `node-notices` are released).
-2. Pin go-licenses; write `scripts/notices.sh own`, with the allowed list;
-   check it locally for two targets.
-3. Add the `notices` CI area and job.
-4. Add `internal/notices` and `anfra licenses`, with the test for a build
+2. Pin go-licenses; write `scripts/notices.sh`; check anfra's part locally
+   for two targets.
+3. Add `internal/notices` and `anfra licenses`, with the test for a build
    without notices.
-5. Write `join`; use it in `build_release.yml`.
-6. Update `release.md` and `windows.md`.
-7. Run the release workflow on the branch without publishing; check
+4. Use the script in `build_release.yml`, with the sidecars' notices.
+5. Update `release.md` and `windows.md`.
+6. Run the release workflow on the branch without publishing; check
    `anfra licenses` on Linux and on Windows.
 
-Tasks 2–4 don't need the new sidecar releases, so they can start before
-task 1; task 5 needs task 1.
+Tasks 2 and 3 don't need the new sidecar releases, so they can start before
+task 1; task 4 needs task 1.
 
 ## Success criteria
 
@@ -245,8 +230,6 @@ task 1; task 5 needs task 1.
 - [ ] A development build's `anfra licenses` fails with the message above.
 - [ ] The release workflow fails when a pinned sidecar release has no notices
       file.
-- [ ] A PR adding a dependency outside the allowed list fails the `notices`
-      job.
 
 ## Open questions
 
