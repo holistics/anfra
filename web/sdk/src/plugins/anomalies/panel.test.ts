@@ -421,6 +421,27 @@ describe('the Anomalies panel', () => {
       expect(asked.highlight).toEqual([null, '2026-01-12', '2026-01-19', null]);
     });
 
+    it('has the chart highlight the list row under the pointer or focus, and none once it leaves', async () => {
+      const { root, asked } = mountPanel(findings('revenue'));
+      await settle();
+      const rows = () => root.querySelectorAll<HTMLElement>('.bucket');
+      rows()[1].dispatchEvent(new Event('pointerenter'));
+      expect(asked.highlight.at(-1)).toBe('2026-01-19');
+      rows()[1].dispatchEvent(new Event('pointerleave'));
+      expect(asked.highlight.at(-1)).toBeNull();
+      rows()[2].dispatchEvent(new FocusEvent('focus'));
+      expect(asked.highlight.at(-1)).toBe('2026-06-01');
+      rows()[2].dispatchEvent(new FocusEvent('blur'));
+      expect(asked.highlight.at(-1)).toBeNull();
+      // A row's leave after its click opened it keeps the open bucket highlighted.
+      const row = rows()[0];
+      row.dispatchEvent(new Event('pointerenter'));
+      row.click();
+      row.dispatchEvent(new Event('pointerleave'));
+      await settle();
+      expect(asked.highlight.at(-1)).toBe('2026-01-12');
+    });
+
     it('opens at the bucket its state names, as showDetails({ at }) sets it', () => {
       const panel = mountPanel(undefined);
       panel.state.selected = '2026-06-01';

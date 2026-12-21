@@ -227,7 +227,8 @@ function gauge (doc: Document, findings: Findings, bucket: FlaggedBucket, reach:
   ]);
 }
 
-function row (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: number, open: (at: string) => void): HTMLElement {
+function row (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: number, nav: Pick<ListNav, 'open' | 'point'>): HTMLElement {
+  const { open, point } = nav;
   return h(doc, 'li', {
     class: 'bucket',
     'data-key': `bucket:${bucket.at}`,
@@ -243,6 +244,10 @@ function row (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: n
       event.preventDefault();
       open(bucket.at);
     },
+    onpointerenter: () => point(bucket.at),
+    onpointerleave: () => point(null),
+    onfocus: () => point(bucket.at),
+    onblur: () => point(null),
   },
     h(doc, 'div', { class: 'when' },
       periodLabel(bucket.at, findings.grain),
@@ -443,6 +448,8 @@ interface ListNav {
   sorts: ListMenu;
   filters: ListMenu;
   open: (at: string) => void;
+  /** The row under the pointer or focus, or null once it leaves: the chart highlights it, as it does the bucket open. */
+  point: (at: string | null) => void;
 }
 
 function listView (doc: Document, filters: readonly string[], findings: Findings, nav: ListNav): Children {
@@ -461,7 +468,7 @@ function listView (doc: Document, filters: readonly string[], findings: Findings
       h(doc, 'div', { class: 'list-tools' },
         shown.length > 1 && iconMenu(doc, nav.sorts, 'sort', `Sort: ${sortName}`),
         iconMenu(doc, nav.filters, 'filter', `Filter: ${filterName(nav.filter, findings.grain)}`, nav.filter !== 'all'))),
-    unusual.length > 0 && h(doc, 'ol', { class: 'rows' }, shown.map((bucket) => row(doc, findings, bucket, reach, nav.open))),
+    unusual.length > 0 && h(doc, 'ol', { class: 'rows' }, shown.map((bucket) => row(doc, findings, bucket, reach, nav))),
   ];
 }
 
@@ -972,6 +979,8 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
       sort: state.sort,
       filter: state.filter,
       open,
+      // Leaving a row gives the highlight back to the bucket open, should a row's leave come after its click opened one.
+      point: (at) => highlight(at ?? current?.bucket.at ?? null),
       measures: measures.length > 1 ? {
         key: 'metric',
         open: menu === 'metric',
