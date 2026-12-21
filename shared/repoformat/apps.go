@@ -173,20 +173,26 @@ const appDatasetsMeta = "anfra-datasets"
 // A host lets the app use only these. They're read from the definition's text, without running it,
 // so its code can't decide what they are. A definition that lists none uses none, and one with
 // several of the <meta> uses what they all list.
-//
-// TODO: have anfra validate check them, such as that each is a dataset of the repo.
 func AppDatasets(content []byte) []string {
-	var datasets []string
+	datasets, _ := AppDatasetList(content)
+	return datasets
+}
+
+// AppDatasetList is AppDatasets, and whether the definition has the <meta> at all. An app that
+// queries nothing says so with an empty one; one without it has most likely not been given its
+// list yet.
+func AppDatasetList(content []byte) (datasets []string, listed bool) {
 	z := html.NewTokenizer(bytes.NewReader(content))
 	for {
 		switch z.Next() {
 		case html.ErrorToken: // the end
 			slices.Sort(datasets)
-			return slices.Compact(datasets)
+			return slices.Compact(datasets), listed
 		case html.StartTagToken, html.SelfClosingTagToken:
 			t := z.Token()
 			if t.Data == "meta" && strings.EqualFold(strings.TrimSpace(attr(t, "name")), appDatasetsMeta) {
 				datasets = append(datasets, strings.Fields(attr(t, "content"))...)
+				listed = true
 			}
 		}
 	}

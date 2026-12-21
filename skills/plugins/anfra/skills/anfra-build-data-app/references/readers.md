@@ -16,6 +16,8 @@ An app can use only the datasets that its file lists, in a `<meta>` in its `<hea
   need access to. It also limits what a script can read, if one the app loads is ever tampered with.
 - **Change it together with the queries.** When a change makes the app use another dataset, tell the
   user, since its readers then need access to that dataset too.
+- **Keep it even when the app queries nothing,** with an empty `content=""`. `anfra validate` warns
+  about an app with no list, and about each name on it that isn't a dataset in the repo.
 
 Everyone is held to the list, the author and Admins included, in `anfra serve` and in an org.
 `Anfra.datasets` has only the listed datasets. Creating a query or filter on another one throws

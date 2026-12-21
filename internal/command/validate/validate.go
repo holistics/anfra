@@ -51,7 +51,7 @@ var Validate = command.Define(command.Def[ValidateInput, aml.RepoValidation]{
 		var apps []string
 		if isLocal {
 			apps = dataApps(local.Dir)
-			res.Reports = append(res.Reports, appReports(local.Dir, apps, in.Globs)...)
+			res.Reports = append(res.Reports, appReports(local.Dir, apps, in.Globs, func() map[string]bool { return repoDatasets(ctx, cc) })...)
 		}
 		if err := unmatched(in.Globs, res.Unmatched, apps, isLocal); err != nil {
 			return aml.RepoValidation{}, err
@@ -146,11 +146,23 @@ func dataApps(dir string) []string {
 	return apps
 }
 
-// appReports are what in the repo's Data Apps will not work in a host (repoformat.CheckApp), as
-// warnings: they never make the repo invalid. Only the apps the globs select, when there are any:
-// a glob matching the app's path, or a folder holding it.
-func appReports(dir string, apps, globs []string) []anfranode.ValidationReport {
+// appReports are what in the repo's Data Apps will not work in a host, as warnings: they never
+// make the repo invalid. That's what repoformat.CheckApp finds, and a list of datasets
+// (repoformat.AppDatasetList) that's missing, or names what isn't a dataset of the repo. A copy may
+// hold only part of the repo, so a dataset it lacks is a warning too. Only the apps the globs
+// select, when there are any: a glob matching the app's path, or a folder holding it.
+//
+// datasets is the repo's datasets, by fqn, read only when an app lists one, or nil when they
+// can't be read, as when the repo doesn't compile, which validate already says.
+func appReports(dir string, apps, globs []string, datasets func() map[string]bool) []anfranode.ValidationReport {
 	var reports []anfranode.ValidationReport
+	var known map[string]bool
+	read := false
+	warn := func(rel, msg string) {
+		reports = append(reports, anfranode.ValidationReport{
+			Validator: "data_app", FilePath: rel, Type: "data_app", Severity: "warning", Message: msg,
+		})
+	}
 	for _, rel := range apps {
 		if !selected(rel, globs) {
 			continue
@@ -160,12 +172,40 @@ func appReports(dir string, apps, globs []string) []anfranode.ValidationReport {
 			continue // gone since the walk saw it
 		}
 		for _, issue := range repoformat.CheckApp(content) {
-			reports = append(reports, anfranode.ValidationReport{
-				Validator: "data_app", FilePath: rel, Type: "data_app", Severity: "warning", Message: issue.String(),
-			})
+			warn(rel, issue.String())
+		}
+		listed, ok := repoformat.AppDatasetList(content)
+		if !ok {
+			warn(rel, `It doesn't list the datasets it uses, so it can't query any. List them in its <head>, by their full names: <meta name="anfra-datasets" content="sales finance">. If it queries none, leave the content empty`)
+			continue
+		}
+		if len(listed) > 0 && !read {
+			known, read = datasets(), true
+		}
+		for _, fqn := range listed {
+			if known != nil && !known[fqn] {
+				warn(rel, fmt.Sprintf(`It lists %q, which isn't a dataset in this folder, so querying it fails. Fix the name, or remove it from <meta name="anfra-datasets">`, fqn))
+			}
 		}
 	}
 	return reports
+}
+
+// repoDatasets is the repo's datasets, by fqn, or nil when they can't be read.
+func repoDatasets(ctx context.Context, cc command.CommandContext) map[string]bool {
+	sources, err := cc.ResolveDataSources()
+	if err != nil {
+		return nil
+	}
+	res, err := aml.Show(ctx, cc.Clients.Node, cc.Repo, sources, anfranode.ShowRequest{Detail: "index"})
+	if err != nil || res.Object.Repo == nil || len(res.Diagnostics) > 0 {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, d := range res.Object.Repo.Datasets {
+		out[d.Fqn] = true
+	}
+	return out
 }
 
 func selected(rel string, globs []string) bool {

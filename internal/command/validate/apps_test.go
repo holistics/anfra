@@ -6,18 +6,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
 )
 
+// none is the list of an app that queries no dataset.
+const none = `<meta name="anfra-datasets" content="">`
+
 func TestAppReports(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
-		"apps/sales.html":         `<script src="chart.js"></script>`,
-		"apps/team/overview.html": `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/a@1/a.css">`,
-		"apps/clean.html":         `<title>Clean</title>`,
+		"apps/sales.html":         none + `<script src="chart.js"></script>`,
+		"apps/team/overview.html": none + `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/a@1/a.css">`,
+		"apps/clean.html":         none + `<title>Clean</title>`,
 		"apps/logo.png":           "png",
 		"apps/.hidden/x.html":     `<img src="x.png">`,
 	} {
@@ -32,7 +36,7 @@ func TestAppReports(t *testing.T) {
 
 	files := func(globs ...string) map[string]int {
 		got := map[string]int{}
-		for _, r := range appReports(dir, dataApps(dir), globs) {
+		for _, r := range appReports(dir, dataApps(dir), globs, func() map[string]bool { return nil }) {
 			if r.Severity != "warning" || r.Validator != "data_app" {
 				t.Errorf("report %+v: want a data_app warning", r)
 			}
@@ -120,5 +124,54 @@ func TestLooksLikeQuery(t *testing.T) {
 		if got := looksLikeQuery(g); got != want {
 			t.Errorf("looksLikeQuery(%q) = %v, want %v", g, got, want)
 		}
+	}
+}
+
+// An app's list: missing, or naming what isn't a dataset of the repo, is a
+// warning. The repo's datasets are read only when an app lists one.
+func TestAppDatasetReports(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"apps/unlisted.html": `<script>app.createQuery('q', { dataset: 'sales' })</script>`,
+		"apps/none.html":     none,
+		"apps/listed.html":   `<meta name="anfra-datasets" content="sales slaes">`,
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := 0
+	known := func(datasets map[string]bool) func() map[string]bool {
+		return func() map[string]bool { reads++; return datasets }
+	}
+	messages := func(datasets map[string]bool, globs ...string) map[string][]string {
+		got := map[string][]string{}
+		for _, r := range appReports(dir, dataApps(dir), globs, known(datasets)) {
+			got[r.FilePath] = append(got[r.FilePath], r.Message)
+		}
+		return got
+	}
+
+	got := messages(map[string]bool{"sales": true})
+	if len(got) != 2 || len(got["apps/unlisted.html"]) != 1 || !strings.Contains(got["apps/unlisted.html"][0], "doesn't list the datasets it uses") {
+		t.Errorf("an app with no list: %q", got)
+	}
+	if len(got["apps/listed.html"]) != 1 || !strings.Contains(got["apps/listed.html"][0], `It lists "slaes", which isn't a dataset`) {
+		t.Errorf("an app listing a name that isn't a dataset: %q", got["apps/listed.html"])
+	}
+	if reads != 1 {
+		t.Errorf("the repo's datasets were read %d times, want once", reads)
+	}
+
+	reads = 0
+	if got := messages(nil, "apps/none.html", "apps/unlisted.html"); reads != 0 || len(got) != 1 {
+		t.Errorf("no app listing a dataset: read %d times, reports %q", reads, got)
+	}
+	if got := messages(nil, "apps/listed.html"); len(got) != 0 {
+		t.Errorf("datasets that can't be read: %q, want no report", got)
 	}
 }

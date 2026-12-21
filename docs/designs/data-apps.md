@@ -94,7 +94,7 @@ The app can use only those, whoever opens it. The list narrows what an app can u
 - It keeps the app from using a dataset by mistake.
 - It limits what malicious code in the page can reach, such as a tampered library.
 
-**anfra reads the list from the definition's text**, without running it (`repoformat.AppDatasets`), so `anfra serve` and a platform read the same list, and a script can't add to it.
+**anfra reads the list from the definition's text**, without running it (`repoformat.AppDatasets`), so `anfra serve` and a platform read the same list, and a script can't add to it. `anfra validate` warns about an app with no list, which can't query anything, and about each name on it that isn't a dataset of the repo. An app that queries nothing has an empty list, so that it isn't warned about.
 
 **The server holds each call to it.** The page's host names the Data App in `call_origin.data_app` on every call it makes for the frame: `show`, `query`, `query.export` and `lineage`. App code can't change the name, since it reaches the server only through the host. `anfra serve` (`cmd/anfra/appdatasetlimit.go`) reads that Data App's file at each call, so an edit applies at once:
 
