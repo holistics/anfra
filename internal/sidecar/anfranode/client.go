@@ -294,7 +294,9 @@ func setTimeoutHeader(req *http.Request) {
 	if !ok {
 		return
 	}
-	timeout := min(max(time.Until(deadline), 0)+timeoutMargin, maxTimeout)
+	// Capped before the margin is added: a deadline as far as a duration goes
+	// would otherwise overflow.
+	timeout := min(max(time.Until(deadline), 0), maxTimeout-timeoutMargin) + timeoutMargin
 	req.Header.Set(timeoutHeader, strconv.FormatInt(timeout.Milliseconds(), 10))
 }
 

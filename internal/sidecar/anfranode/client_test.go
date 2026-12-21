@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -246,6 +247,7 @@ func TestCallSendsItsDeadline(t *testing.T) {
 	}{
 		{"a deadline", 5 * time.Minute, 300_000, 305_000},
 		{"a deadline past what anfra-node takes", 1000 * time.Hour, 2147483647, 2147483647},
+		{"a deadline as far as a duration goes", math.MaxInt64, 2147483647, 2147483647},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), tc.timeout)
