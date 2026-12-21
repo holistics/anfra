@@ -37,14 +37,14 @@ host (anfra, or a platform)
   │  JSON-RPC over HTTP (Unix socket or TCP)
   ▼
 parent process ── GET /health, ping, info ──► answered here
-  │  pool: one queue, workers, memory and time limits
+  │  pool: one queue, workers, a timeout per request
   │
   ├──► worker 0 (anfra-node --worker) ── its programs, catalogs, blobs
   ├──► worker 1
   └──► worker N-1
 ```
 
-The parent answers `GET /health`, `ping` and `info` itself, and puts every other request into one queue. The first free worker takes the oldest request ([Choosing a worker](#choosing-a-worker)). While a request runs, the parent watches its time and the workers' memory, and kills a worker that crosses a limit, failing only its request ([Limits](#limits)).
+The parent answers `GET /health`, `ping` and `info` itself, and puts every other request into one queue. The first free worker takes the oldest request ([Choosing a worker](#choosing-a-worker)). When a request runs past its timeout, the parent kills its worker, failing only that request ([Timeout](#timeout)).
 
 ### Choosing a worker
 
@@ -84,26 +84,17 @@ write│      │load             write│      │load
 
 > Open: what calls `aml.prune_cache`. When a repo's files change, the program of the previous version stays on disk, until a prune deletes the old versions. anfra-node never prunes by itself.
 
-### Limits
+### Timeout
 
-The pool enforces its own limits, so anfra-node behaves the same on a laptop, in Docker and in Kubernetes. The platform's limit stays as the last resort, which the pool should never reach.
+A request that runs longer than its timeout fails with a timeout error. The pool SIGKILLs its worker, which stops it even inside the Rust compiler, and starts a new worker. The timeout is the request's `anfra-timeout-ms` header, or else `ANFRA_WORKER_TIMEOUT`.
 
-| Limit | Setting | When it's crossed | What the pool does |
-|---|---|---|---|
-| A request's time | `ANFRA_WORKER_TIMEOUT` | The request runs longer than the timeout | SIGKILL the worker, fail the request with a timeout error, start a new worker |
-| One worker's memory | `ANFRA_WORKER_MEMORY_LIMIT` | The worker's memory is over its limit | SIGKILL the worker, fail its request with an error that names the limit, start a new worker |
-| All of anfra-node's memory | `ANFRA_MEMORY_LIMIT` | The parent and all workers together are over the budget | SIGKILL the largest busy worker and fail its request. Above 80% of the budget, stop handing out requests, so they wait in the queue. |
-
-- **Memory is the worker's own.** The pool reads `RssAnon` from `/proc/<pid>/status` every 100–250 ms. That counts what the worker allocated, including native memory from the Rust compiler, and leaves out the binary's pages that every worker shares. The pool never reads `smaps_rollup` or PSS: on a worker holding gigabytes, one read blocks the parent for about 65 ms, where `status` takes 0.1 ms.
-- **Headroom covers the gap between samples.** A compile can grow between two reads. The x40 test repo grew by about 1.2 GB over 14 s, under 100 MB per sample.
-
-> Open: macOS has no `/proc`. The pool needs another way to read a worker's memory there, or it skips the memory limits on macOS, where anfra runs one worker for one user.
+The pool sets no memory limit. The platform's limit, such as a container's, is the only one. A worker that runs out of memory itself dies alone, and fails only its request. When the platform's limit is reached, the kernel picks which process to kill, and that may be the parent.
 
 ### Sizing
 
 - **Workers.** A compile uses 1.5–2.8 cores, because of the engine's GC and JIT threads. So the default is about half the cores the process may use, and at least 1.
 - **Headroom under a CPU limit.** The parent shares a container's CPU quota with its workers. If the workers' bursts use it up, the kernel pauses the parent too, and `GET /health` waits: 55–61 ms stalls with 4 workers under an 8-core cap, against 2–3 ms with room to spare. The default worker count leaves that room.
-- **Memory.** Each worker holds its own programs, catalogs and blobs. Workers can't share a kept program, as threads or as processes. An idle worker uses about 36 MB. With the JS compiler, a real repo of 1.5 MB of AML peaks at 1.1 GB and keeps 0.9 GB. With the Rust compiler, the same repo peaks at 0.35 GB. Operators size workers by memory first: the budget divided by a large repo's peak, plus the programs each worker keeps.
+- **Memory.** Each worker holds its own programs, catalogs and blobs. Workers can't share a kept program, as threads or as processes. An idle worker uses about 36 MB. With the JS compiler, a real repo of 1.5 MB of AML peaks at 1.1 GB and keeps 0.9 GB. With the Rust compiler, the same repo peaks at 0.35 GB. Operators size workers by memory first: the memory anfra-node has, divided by a large repo's peak plus the programs each worker keeps.
 - **Programs waiting to be written stay bounded under load.** With the JS compiler, a program is held until it's written to the disk cache, even after it leaves the kept set, and it waits at most 10 s ([Sharing programs](#sharing-programs-between-workers)). So a busy worker holds `ANFRA_PROGRAM_MEMORY_SIZE` programs plus every repo it served in the last 10 s.
 - **Cache limits apply per worker.** `ANFRA_PROGRAM_MEMORY_SIZE` (programs kept), `MAX_CATALOGS` (16) and the blob cache's byte limit (64 MB) each apply to every worker.
 
@@ -117,7 +108,7 @@ anfra sets `ANFRA_WORKERS=1` for the anfra-node it spawns (`ProcSpec.DefaultEnv`
 
 anfra sends each request's deadline, plus 5 s, in the `anfra-timeout-ms` header, because some commands may run longer than `ANFRA_WORKER_TIMEOUT`'s default of 2 minutes: `validate` may take 5. The 5 s let the caller give up first, so the user sees the command's own timeout error.
 
-A host that runs anfra-node as a service sets `ANFRA_WORKERS` and `ANFRA_MEMORY_LIMIT` to match the cores and memory it gives anfra-node.
+A host that runs anfra-node as a service sets `ANFRA_WORKERS` to match the cores and memory it gives anfra-node.
 
 ## Later
 
@@ -125,6 +116,7 @@ A host that runs anfra-node as a service sets `ANFRA_WORKERS` and `ANFRA_MEMORY_
 - **A fast lane.** A separate pool for short requests. anfra-node may need one if short methods, such as `aql.validate`, wait too long behind compiles.
 - **One GC marker per worker.** With `BUN_JSC_numberOfGCMarkers=1`, a compile used 10–20% less CPU at about the same speed. Its effect on peak memory isn't measured, and Bun doesn't document the setting, so workers run with Bun's default. If workers compete for CPU in production, measure memory with it, then make it the default.
 - **CPU per worker.** If one worker's compile slows the others too much, the pool can pin each worker to its own cores on Linux (`sched_setaffinity`). Or it can start workers with the concurrent JIT off, which holds a compile to one core but makes it 5–40% slower.
+- **Memory limits.** The pool could read each worker's memory (`RssAnon` in `/proc/<pid>/status`, which counts the Rust compiler's native memory too), and kill a worker over its limit, failing only its request. With a budget for all of anfra-node, it could also stop handing out requests before the platform's limit is reached. macOS has no `/proc`, so it needs another way to read a worker's memory.
 - **Cancelling inside the compiler.** If the Rust compiler checks a cancel flag in its main loops, a request can be stopped without killing its worker, and the worker keeps its programs.
 
 ## Alternatives considered
@@ -144,7 +136,6 @@ A host that runs anfra-node as a service sets `ANFRA_WORKERS` and `ANFRA_MEMORY_
 - [x] **Bounded programs waiting to be written.** A program waits at most 10 s to be written, so the programs waiting don't grow under steady load.
 - [x] **Shared disk cache.** The clear marker, the check that the newer entry wins, and the 10 s limit on a write's wait.
 - [x] **Timeout.** `ANFRA_WORKER_TIMEOUT`, with the kill and the error.
-- [ ] **Memory limits.** The per-worker limit, the budget for all of anfra-node, and `worker.killed` with their reasons.
 - [x] **Logs and traces.** The worker's index and pid on each line, and the trace context across the boundary.
 - [x] **anfra.** `ANFRA_WORKERS=1` in anfra-node's `DefaultEnv`, and each request's deadline in `anfra-timeout-ms`.
 - [ ] **Checks.** A smoke test of the built binary with two workers on Linux and macOS, and a test that one worker's out-of-memory error leaves the others running.
