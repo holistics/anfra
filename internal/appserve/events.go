@@ -17,8 +17,9 @@ type Event struct {
 
 // broadcaster fans events out to every open event stream.
 type broadcaster struct {
-	mu   sync.Mutex
-	subs map[chan Event]struct{}
+	mu     sync.Mutex
+	subs   map[chan Event]struct{}
+	closed bool // closeAll ran: a stream opened since ends at once
 }
 
 func newBroadcaster() *broadcaster { return &broadcaster{subs: map[chan Event]struct{}{}} }
@@ -37,23 +38,23 @@ func (b *broadcaster) publish(e Event) {
 func (b *broadcaster) closeAll() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.closed = true
 	for ch := range b.subs {
 		close(ch)
 		delete(b.subs, ch)
 	}
 }
 
-// serve streams events (Server-Sent Events) until the client goes or the server closes.
+// serve streams events (Server-Sent Events) until the client goes or the server closes. The
+// stream subscribes before it says it is connected, so a client that has heard ": connected"
+// hears every event after, and Close ends its stream.
 func (b *broadcaster) serve(w http.ResponseWriter, r *http.Request) {
-	rc := http.NewResponseController(w)
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
-	if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil || rc.Flush() != nil {
-		return
-	}
-
 	ch := make(chan Event, 16)
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return
+	}
 	b.subs[ch] = struct{}{}
 	b.mu.Unlock()
 	defer func() {
@@ -61,6 +62,13 @@ func (b *broadcaster) serve(w http.ResponseWriter, r *http.Request) {
 		delete(b.subs, ch)
 		b.mu.Unlock()
 	}()
+
+	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil || rc.Flush() != nil {
+		return
+	}
 
 	for {
 		select {
