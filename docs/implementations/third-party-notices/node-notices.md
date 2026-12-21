@@ -14,9 +14,10 @@ What's inside anfra-node, so what the file must cover:
 
 | Part | Why it's inside | Source of the notice |
 |---|---|---|
-| npm packages anfra-node runs, and the ones they pull in (lodash, winston, yaml, cacache, js-sha256 through `@holistics/amql`, …) | `bun build --compile` bundles them into the binary | `pnpm licenses list --prod`, run in the build job, after the install |
+| npm packages anfra-node runs, and the ones they pull in (lodash, winston, yaml, cacache, js-sha256 through `@holistics/amql`, …) | `bun build --compile` bundles them into the binary | `pnpm licenses list --prod` for `@holistics/anfra-node...` (with the workspace packages it uses), run in the build job, after the install |
+| chrono, as `@holistics/chrono` | A Holistics fork of `wanasit/chrono` (MIT) that dropped the license; built into `@holistics/date-parser`'s dist, which amql uses | a fixed text, committed: chrono's MIT license at v1.4.8 |
 | Bun, and the libraries built into it (JavaScriptCore, BoringSSL, ICU, tinycc, …) | `bun build --compile` copies the whole Bun program into the binary | a fixed text, committed |
-| Holistics' own packages (`@holistics/*`, including `@holistics/aml` from GitHub Packages) | anfra-node's own code | nothing: not third-party |
+| Holistics' own packages (`@holistics/*`, including `@holistics/aml` from GitHub Packages) | anfra-node's own code | nothing: not third-party, but for forks (chrono) |
 
 Success:
 
@@ -56,19 +57,24 @@ anfra-node:
 pnpm --filter @holistics/anfra-node run notices "$PWD/release/anfra-node-NOTICES.txt"
 
 # What the script reads:
-pnpm licenses list --prod --json --filter @holistics/anfra-node
+pnpm licenses list --prod --json --filter '@holistics/anfra-node...'
 
-# Lint the script:
-shellcheck apps/anfra-node/scripts/notices.sh
+# Bun's notice, after a Bun bump:
+apps/anfra-node/scripts/notices/bun.sh 1.4.5
 ```
 
 ## Project structure
 
 ```
-apps/anfra-node/scripts/notices.sh      → writes the notices file
+apps/anfra-node/scripts/notices.mjs     → writes the notices file (Node: it
+                                          reads pnpm's JSON)
 apps/anfra-node/scripts/notices/bun.txt → Bun's fixed text: its LICENSE.md,
                                           then the LGPL texts of JavaScriptCore
                                           and tinycc, at the Bun version used
+apps/anfra-node/scripts/notices/bun.sh  → writes bun.txt for a Bun version
+apps/anfra-node/scripts/notices/chrono.txt
+                                        → chrono's fixed text
+
 apps/anfra-node/package.json            → a `notices` script, as `build_binary`
 .github/workflows/anfra_node_build_release.yml
                                         → runs it once, uploads the file
@@ -78,13 +84,20 @@ apps/anfra-node/package.json            → a `notices` script, as `build_binary
 
 ## How it works
 
-`scripts/notices.sh <out>`:
+`scripts/notices.mjs <out>`:
 
-1. Runs `pnpm licenses list --prod --json` for `@holistics/anfra-node`, which
-   reads the packages the install put in place. Leaves out `@holistics/*`.
-   For each package, takes its name, version, license and folder, and copies
-   the LICENSE (and NOTICE) file from that folder. A package with no license,
-   or with no license file, fails the script, never skipped.
+1. Runs `pnpm licenses list --prod --json` for `@holistics/anfra-node...`:
+   anfra-node and the workspace packages it uses, whose own dependencies
+   (`js-sha256`, through `@holistics/amql`) `--filter @holistics/anfra-node`
+   alone leaves out. Leaves out `@holistics/*`, Holistics' own, but for forks
+   of others' code with a fixed text (chrono), and the packages in
+   `notShipped`, each with why (ag-grid's, which `@holistics/design-system`
+   brings and anfra-node never imports). For each package, copies its
+   LICENSE (and NOTICE) files; for a package with none, what its
+   `package.json` says: the license's SPDX id, with a link to its text, and
+   the author. A package
+   with no license anfra-node can pass on (Unknown, Commercial) fails the
+   script, never skipped.
 2. Reads the Bun version the build used (`bun --version`). Fails if
    `scripts/notices/bun.txt`'s first line isn't `Bun v<that version>`.
 3. Writes the title, the summary lines (npm packages sorted by name, then
@@ -92,7 +105,10 @@ apps/anfra-node/package.json            → a `notices` script, as `build_binary
 
 `pnpm licenses list` lists every package the install put in place for
 anfra-node, which can be more than `bun build` bundles (it leaves out what the
-code never imports). Listing too many is safe; listing too few isn't.
+code never imports). Listing too many is safe; listing too few isn't. The
+bundle's own list would be too few: a workspace package's prebuilt dist holds
+packages Bun never sees as such, as `@holistics/date-parser`'s holds chrono
+and strftime (checked 2026-12-21 on anfra-node v0.22.0's unminified binary).
 
 In the workflow's build job, for `linux-x64` only, after the two
 `build_binary` runs:
@@ -107,16 +123,9 @@ The `release` job already downloads every `anfra-node-*` artifact and uploads
 
 ## Code style
 
-As `scripts/build-sidecar.sh` already is: `set -euo pipefail`, `HERE` for the
-app folder, quoted variables, comments only for the why. The script fails
-loudly; nothing is swallowed with `|| true`.
-
-```bash
-# The Bun the build used, not the one bun.txt was written for, is what ships.
-bun_version="$(bun --version)"
-head -n1 "$HERE/scripts/notices/bun.txt" | grep -qx "Bun v$bun_version" \
-  || { echo "scripts/notices/bun.txt is not for Bun v$bun_version: update it" >&2; exit 1; }
-```
+As holistics-core's other Node scripts: ES modules, `node:` imports, no new
+dependency, comments only for the why. The script fails loudly, saying how to
+fix it: a stale fixed text names the command that rewrites it.
 
 ## Testing strategy
 
@@ -126,8 +135,10 @@ head -n1 "$HERE/scripts/notices/bun.txt" | grep -qx "Bun v$bun_version" \
   `picomatch`, `winston`, `yaml`, `@opentelemetry/api`) and for the packages
   of workspace packages, e.g. `js-sha256`; no `@holistics/` line; Bun's
   section is there.
-- **The version check:** with `bun.txt`'s first line edited to another
-  version, the script fails and names both versions.
+- **The version check:** with another Bun on PATH, the script fails, names
+  both versions, and says to run `scripts/notices/bun.sh`.
+- **A license it can't pass on:** with ag-grid taken off `notShipped`, the
+  script fails naming it.
 - **The workflow, on a branch,** with `release` off: there's one
   `anfra-node-notices` artifact; the `docker` job is unaffected.
 - No unit tests: a short script, checked by running it.
@@ -143,9 +154,11 @@ head -n1 "$HERE/scripts/notices/bun.txt" | grep -qx "Bun v$bun_version" \
 
 ## Tasks
 
-1. Check `pnpm licenses list --prod --json --filter @holistics/anfra-node`
-   locally: it includes packages pulled in through workspace packages, and
-   how `@holistics/*` packages appear, so the script can leave them out.
+1. Check `pnpm licenses list` locally. Done 2026-12-21: `--filter
+   @holistics/anfra-node` misses `js-sha256`; `@holistics/anfra-node...`
+   has it, and also ag-grid's (Commercial, not shipped) and
+   `@holistics/chrono` (a fork with no license); 15 packages have no license
+   file.
 2. Write `scripts/notices/bun.txt`: `Bun v1.4.4` on its first line, then:
    - Bun v1.4.4's `LICENSE.md` as it is (from Bun's repo at the tag
      `bun-v1.4.4`). It names the libraries built into Bun, with links; their
@@ -157,7 +170,7 @@ head -n1 "$HERE/scripts/notices/bun.txt" | grep -qx "Bun v$bun_version" \
    LGPL asks that the program come with a copy of the license, which Bun's
    `LICENSE.md` names but doesn't hold. Each text is the file its project
    ships, so no one picks a version.
-3. Write `scripts/notices.sh` and the `notices` package script; check it
+3. Write `scripts/notices.mjs` and the `notices` package script; check it
    locally.
 4. Run it in `anfra_node_build_release.yml`'s linux-x64 job, with its own
    artifact.
@@ -166,7 +179,7 @@ head -n1 "$HERE/scripts/notices/bun.txt" | grep -qx "Bun v$bun_version" \
 
 ## Success criteria
 
-- [ ] `scripts/notices.sh` writes a file in the shared format, and fails on
+- [x] `scripts/notices.mjs` writes a file in the shared format, and fails on
       a package with no license or a Bun version mismatch.
 - [ ] The workflow, run on the branch, produces `anfra-node-NOTICES.txt`, in
       its own artifact.

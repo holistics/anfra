@@ -89,12 +89,12 @@ to `.licensed.yml`.
 workspace packages and how `@holistics/*` packages appear.
 
 **Acceptance criteria:**
-- [ ] `js-sha256` (through `@holistics/amql`) is listed, or the script's
+- [x] `js-sha256` (through `@holistics/amql`) is listed, or the script's
       approach is changed in node-notices.md before task 5.
-- [ ] How to leave out `@holistics/*` is known.
+- [x] How to leave out `@holistics/*` is known.
 
 **Verification:**
-- [ ] Manual check of the JSON.
+- [x] Manual check of the JSON.
 
 **Dependencies:** None
 
@@ -109,15 +109,16 @@ JavaScriptCore's and tinycc's LGPL texts), `scripts/notices.sh` and the
 `notices` package script; produce the file locally.
 
 **Acceptance criteria:**
-- [ ] The file has a line for each direct dependency outside `@holistics/*`,
+- [x] The file has a line for each direct dependency outside `@holistics/*`,
       for `js-sha256`, no `@holistics/` line, and Bun's section with both
       LGPL texts.
-- [ ] It fails on a Bun version mismatch, naming both versions.
-- [ ] It fails on a package with no license or no license file.
+- [x] It fails on a Bun version mismatch, naming both versions.
+- [x] It fails on a package with no license; one with no license file gets
+      its license's SPDX id and author.
 
 **Verification:**
-- [ ] Manual check: the three points above, run locally.
-- [ ] `shellcheck apps/anfra-node/scripts/notices.sh` passes.
+- [x] Manual check: the three points above, run locally.
+- [x] `node scripts/notices.mjs` runs (a Node script: no shellcheck).
 
 **Dependencies:** Task 4
 
@@ -136,7 +137,7 @@ build job, upload the file as its own artifact, and add a patch changeset.
 **Acceptance criteria:**
 - [ ] A run on the branch, `release` off, gives one `anfra-node-notices`
       artifact holding `anfra-node-NOTICES.txt`.
-- [ ] The binaries' artifacts and the `docker` job are unchanged.
+- [x] The binaries' artifacts and the `docker` job are unchanged.
 - [ ] A patch changeset is added (ask first: merging it starts a release).
 
 **Verification:**
@@ -165,16 +166,16 @@ sidecars' files appended. No allowed list: `dependency-review` checks
 licenses on the PR.
 
 **Acceptance criteria:**
-- [ ] For `linux-x64` and `windows-x64`, with two sample sidecar files, it
+- [x] For `linux-x64` and `windows-x64`, with two sample sidecar files, it
       writes the three titles in order; anfra's part has `golang.org/x/sys`,
       `vue` and the Inter font, and no `@holistics/` or
       `github.com/holistics/anfra` line.
-- [ ] It fails naming a missing sidecar file, and on a package with no
-      license file.
+- [x] It fails naming a missing sidecar file; a package with no license
+      file gets its license's SPDX id and author.
 
 **Verification:**
-- [ ] Manual check: the two points above.
-- [ ] `shellcheck scripts/notices.sh` passes.
+- [x] Manual check: the two points above.
+- [ ] `shellcheck scripts/notices.sh` passes (not installed here: `bash -n` only).
 
 **Dependencies:** None
 
@@ -191,15 +192,15 @@ licenses on the PR.
 for a build without notices.
 
 **Acceptance criteria:**
-- [ ] A development build's `anfra licenses` fails with "this anfra was built
+- [x] A development build's `anfra licenses` fails with "this anfra was built
       without its third-party notices; a released anfra has them".
-- [ ] With a notices file in place and `-tags embed_sidecar`, it prints the
+- [x] With a notices file in place and `-tags embed_sidecar`, it prints the
       file.
-- [ ] `THIRD_PARTY_NOTICES.txt` under `internal/notices/` is git-ignored.
+- [x] `THIRD_PARTY_NOTICES.txt` under `internal/notices/` is git-ignored.
 
 **Verification:**
-- [ ] `GOMAXPROCS=4 GOFLAGS=-p=2 go test ./cmd/anfra ./internal/notices`
-- [ ] Manual check: a local `-tags embed_sidecar` build with a sample file.
+- [x] `GOMAXPROCS=4 GOFLAGS=-p=2 go test ./cmd/anfra ./internal/notices`
+- [x] Manual check: a local `-tags embed_sidecar` build with a sample file.
 
 **Dependencies:** None
 
