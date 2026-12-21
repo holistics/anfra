@@ -51,8 +51,8 @@ chart split by a second dimension, or one by category, can't be checked.
   on that measure, and `showDetails()` on the first measure with an unusual bucket. The panel's
   title names the measure, and lets the reader switch to another. Still offer each measure from your
   controls, so a reader can reach it before the panel is open: see [The controls](#the-controls).
-- `query.anomalies.selected` is the unusual bucket the reader has open in the panel, one of
-  `summary.unusual`, or `undefined`.
+- `query.anomalies.selected` is the unusual bucket the reader has open in the panel, or points at
+  in its list, one of `summary.unusual`, or `undefined`.
   Draw it highlighted: see [Highlight the open bucket](#highlight-the-open-bucket).
 - `await query.anomalies.showDetails({ at })` opens the panel at one unusual bucket's page: its
   value against its expected range, then three tabs. Breakdown, which it opens on, shows its change
@@ -267,11 +267,13 @@ Call it in the chart's render too, after `drawAnnotations`. Mark the controls
 
 ## Highlight the open bucket
 
-While the reader has an unusual bucket open in the Anomalies panel, `query.anomalies.selected` is
-that bucket: its `measure`, and its period `at`, as the rows carry it. Otherwise it's `undefined`.
-Draw that bucket highlighted, so the reader sees which one the panel explains: shade its column, put
-its period and the measure's value above it, and draw its mark on the measure's series larger. It changes as the reader steps through the buckets, goes back to the list or closes the
-panel, and `subscribe()` hears each change.
+While the reader has an unusual bucket open in the Anomalies panel, or points at one in its list
+(hover or keyboard focus), `query.anomalies.selected` is that bucket: its `measure`, and its period
+`at`, as the rows carry it. Otherwise it's `undefined`. Draw that bucket highlighted, so the reader
+sees which one the panel explains: shade its column, put its period and the measure's value above
+it, and draw its mark on the measure's series larger. It changes as the reader points at rows,
+steps through the buckets, goes back to the list or closes the panel, and `subscribe()` hears each
+change.
 
 ```js
 // The unusual bucket open in the Anomalies panel (query.anomalies.selected), highlighted on the chart:

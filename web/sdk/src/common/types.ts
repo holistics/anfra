@@ -1106,10 +1106,10 @@ export interface QueryAnomalies {
    */
   showDetails: (options?: { at?: string, measure?: string }) => Promise<boolean>;
   /**
-   * The unusual bucket the reader has open in the Anomalies panel, one of `summary.unusual`: its
-   * measure, and its period as the rows carry it. Undefined while none is. Draw it highlighted on
-   * the chart (its column shaded, its mark on the measure's series larger), so the reader sees which
-   * bucket the panel explains.
+   * The unusual bucket the reader has open in the Anomalies panel, or points at in its list, one of
+   * `summary.unusual`: its measure, and its period as the rows carry it. Undefined while none is.
+   * Draw it highlighted on the chart (its column shaded, its mark on the measure's series larger), so
+   * the reader sees which bucket the panel explains.
    */
   readonly selected: UnusualBucket | undefined;
   /** Hear each change of `status`, `summary`, `error` or `selected`, to draw the app's controls and the highlight again. Returns the function that stops it. */
