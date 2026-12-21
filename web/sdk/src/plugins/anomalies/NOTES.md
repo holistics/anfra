@@ -44,7 +44,7 @@ The panel was compared with the prototype's code on 27 Nov 2026. These differenc
 |---|---|---|---|
 | Row hover | Hovering or focusing a row highlights its point on the chart | No link from a row to the chart | An annotation state the app draws, set from the panel (both are in the frame now) |
 | Filters (i) | "Dashboard filters applied", one row per filter with its name and value, "All" when not set, at most 3 values then "+N more", and "Not" for an exclusion | "Filters applied", a list of the filters that are set | A small change in `filtersTip` |
-| The step charts in Details | ECharts minis with axes, gridlines and tooltips, over the whole history ("The 79 week-to-week changes before this week") | Plain SVG with no axes or hover, over the last 24 buckets (`CHART_BUCKETS` in `explain.ts`), though the average and the usual swing use the whole history | Richer SVG: axis labels in HTML around the plot, as the value gauge is built. Open: how much history to draw, and whether the axes wait for the measure's format |
+| The step charts in Details | ECharts minis with axes, gridlines and tooltips, over the whole history ("The 79 week-to-week changes before this week") | SVG marks under HTML axes: the values in the measure's format with a gridline each, the first and last buckets named, and a tooltip per bucket. They draw the last 60 buckets at most (`CHART_BUCKETS` in `explain.ts`), more than a year of weeks. 120, then 80, made the bars too thin and the bucket explained too hard to see, so the design's 79 weekly changes are cut. A chart cut short says so in its title ("The last 59 of 912 day-to-day changes …"), since the average and the usual swing use the whole history | Built 21 Dec 2026, without ECharts, which the SDK doesn't ship. The values chart starts at zero for a measure that can't go below it |
 | Query & data columns | "Low", "High", "× off" | "Lower bound", "Upper bound", "Usual swings off" | Kept on purpose: these read more plainly |
 | A rate's change | "↑ 1.2 points week over week" | A % change of the value | The measure's format ([value formats](../../../../../docs/implementations/value-formats.md)) |
 | Key finding extras | "The increase is spread across …: no single one dominates" | Not shown. "Also concentrated in …" is | The skill's "spread" rule has no threshold (section 4); the prototype's own is a guess for the logic owner to confirm |
@@ -125,7 +125,6 @@ Not taken from the expected screenshots:
 
 | What | Expected | Plugin | Why |
 |---|---|---|---|
-| Details' charts | Axes with labelled values | No axes | The charts are plain SVG at a fixed size. Axes are a bigger change, left for a decision |
 | A value's tooltip | Dark, "Week of 2 Feb 2026" | Light, "2 Feb 2026" | The item asked for the rules only. The tooltip's look is shared with the inspect tabs |
 | "3.9×" in the Flag step | Bold | 600, as the sums' answers | `DESIGN.md` has no inline emphasis. 600 is the heading role's weight |
 

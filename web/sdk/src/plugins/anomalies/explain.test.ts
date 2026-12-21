@@ -43,14 +43,24 @@ describe('explain', () => {
     });
   });
 
-  it('draws at most the last buckets up to the one explained', () => {
-    const rows = Array.from({ length: 40 }, (_, at) => row(`b${String(at).padStart(2, '0')}`, 100 + at, {
+  it('draws at most the last buckets up to the one explained, and counts the whole history', () => {
+    const rows = Array.from({ length: 200 }, (_, at) => row(`b${String(at).padStart(3, '0')}`, 100 + at, {
       expected: 100 + at, lower: 90 + at, upper: 110 + at, z: 0,
     }));
-    const explanation = explain(rows, 'b30', OPTIONS)!;
+    const explanation = explain(rows, 'b150', OPTIONS)!;
     expect(explanation.values).toHaveLength(CHART_BUCKETS);
-    expect(explanation.values.at(-1)?.at).toBe('b30');
-    expect(explanation.changes.at(-1)?.at).toBe('b30');
+    expect(explanation.values.at(-1)?.at).toBe('b150');
+    expect(explanation.changes.at(-1)?.at).toBe('b150');
+    expect(explanation.totals).toEqual({ values: 151, changes: 150 });
+  });
+
+  it('draws the whole history when it fits, counting no change across a missing value', () => {
+    const rows = [row('a', 100), row('b', null), row('c', 110), row('d', 100), row('e', 140, {
+      expected: 104, lower: 89, upper: 119, z: 7.2,
+    })];
+    const explanation = explain(rows, 'e', OPTIONS)!;
+    expect(explanation.values).toHaveLength(4);
+    expect(explanation.totals).toEqual({ values: 4, changes: 2 });
   });
 
   it('explains nothing without a judgement: no previous bucket, no range, or no swing', () => {

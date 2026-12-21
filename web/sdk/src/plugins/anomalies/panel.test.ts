@@ -15,6 +15,7 @@ const explanationOf = (at: string): Explanation => ({
   lower: 89, upper: 119, delta: 36, swings: 7.2, nonNegative: true,
   values: [{ at: '2026-01-05', value: 100 }, { at, value: 140 }],
   changes: [{ at: '2026-01-05', change: 10 }, { at, change: 40 }],
+  totals: { values: 2, changes: 2 },
 });
 
 /** The check's query and rows, as the frame half hands them to Query & data. */
