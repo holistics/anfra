@@ -654,6 +654,37 @@ describe('the Anomalies panel', () => {
       expect(picker()).toBeNull();
     });
 
+    it('takes the breakdown off when the reader clears every field, by the button or a press outside', async () => {
+      const { root, asked, breakdown } = mountPanel(withPrevious());
+      const button = () => root.querySelector<HTMLButtonElement>('.fp .a-button[data-variant="default"]')!;
+      press(root, '.bucket');
+      breakdown('2026-01-12', ['orders.region']);
+      press(root, '[data-key="change-fields"]');
+      await flush();
+      expect(button().textContent).toBe('Break down');
+      press(root, '.fp-clear');
+      expect(button().textContent).toBe('Remove breakdown');
+      expect(button().disabled).toBe(false);
+      press(root, '.fp .a-button[data-variant="default"]');
+      expect(asked.breakDown).toEqual([['2026-01-12', []]]);
+      expect(root.querySelector('.fp')).toBeNull();
+
+      // Cleared, then a press outside: the clear stands.
+      press(root, '[data-key="change-fields"]');
+      await flush();
+      press(root, '.fp-clear');
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+      expect(root.querySelector('.fp')).toBeNull();
+      expect(asked.breakDown).toEqual([['2026-01-12', []], ['2026-01-12', []]]);
+
+      // Other changes to the ticks go with a press outside, as before.
+      press(root, '[data-key="change-fields"]');
+      await flush();
+      root.querySelector<HTMLInputElement>('.fp input[value="orders.status"]')!.click();
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+      expect(asked.breakDown).toHaveLength(2);
+    });
+
     it('says why a field couldn\'t be compared', () => {
       const panel = mountPanel(withPrevious());
       press(panel.root, '.bucket');

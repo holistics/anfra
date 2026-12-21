@@ -195,10 +195,14 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     };
   }
 
-  /** Break the bucket down by the fields the reader picked, and keep them, first, as the reader's picks for the dataset. */
+  /**
+   * Break the bucket down by the fields the reader picked, and keep them, first, as the reader's
+   * picks for the dataset. None (the reader cleared them) takes the breakdown off, and forgets the picks.
+   */
   function breakDown (target: ChartMeasure, at: string, fields: string[]): void {
     breakdowns.picksOf(checkOf(target).plan.scope.dataset, fields).catch(() => {});
-    breakdowns.run(target, at, fields);
+    if (fields.length === 0) breakdowns.clear(target, at);
+    else breakdowns.run(target, at, fields);
   }
 
   /** What the panel is given for one measure of a chart: its findings and state, and these actions on them. */

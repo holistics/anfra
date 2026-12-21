@@ -91,9 +91,20 @@ export function createBreakdowns (kernel: FrameKernel, records: QueryRecords, ho
     }
   }
 
+  /** Take the bucket's breakdown off the panel, which offers Break down again. */
+  function clear (target: ChartMeasure, at: string): void {
+    const state = records.panelStateOf(target.query, target.measure);
+    if (state.breakdown?.at !== at) return;
+    state.breakdown.controller.abort();
+    state.breakdown = undefined;
+    state.opened.clear();
+    state.expanded.clear();
+    hooks.redraw(target);
+  }
+
   /** The reader's last picks for the dataset, which the host keeps; with `fields`, kept first. None when the host can't say. */
   const picksOf = (dataset: string, fields?: string[]) => kernel.call<unknown>('anomalies.picks', { dataset, ...(fields ? { fields } : {}) })
     .then((answer) => (Array.isArray(answer) ? answer.filter((id): id is string => typeof id === 'string') : []), () => []);
 
-  return { run, picksOf, catalogOf };
+  return { run, clear, picksOf, catalogOf };
 }

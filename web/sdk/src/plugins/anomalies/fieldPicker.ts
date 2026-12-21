@@ -2,6 +2,10 @@
  * "Break down by", the field picker Break down opens: a popover under the button, not a modal. The
  * dataset's models as a folded tree with a search and a count of the fields picked in each, then
  * the count picked, Clear and Break down. The panel places it and closes it (./panel.ts).
+ *
+ * Clearing every field is a pick too: with a breakdown on the page, the button reads Remove
+ * breakdown and takes it off; and a press outside, which drops other changes to the ticks, keeps
+ * this one, as the reader emptied the list to have nothing.
  */
 import { h, icon } from '../inspect/view';
 import type { FieldGroup } from './breakdown';
@@ -55,9 +59,22 @@ export interface FieldChoice {
   picked: string[];
 }
 
-/** The picker on `choice`; `done` hears the fields picked, in the order they were ticked, on Break down. */
-export function fieldPicker (doc: Document, choice: FieldChoice, done: (fields: string[]) => void): HTMLElement {
+/** The field picker, and what the panel calls when a press outside closes it. */
+export interface FieldPicker {
+  element: HTMLElement;
+  /** Closed by a press outside: hands `done` no fields when the reader cleared them all, and nothing else. */
+  dismiss: () => void;
+}
+
+/**
+ * The picker on `choice`; `done` hears the fields picked, in the order they were ticked, on Break
+ * down, or none once the reader cleared them. `shown`: the bucket has a breakdown on the page, which
+ * no fields takes off.
+ */
+export function fieldPicker (doc: Document, choice: FieldChoice, shown: boolean, done: (fields: string[]) => void): FieldPicker {
   const picked = [...choice.picked];
+  /** No fields ticked, where there were some or a breakdown shows: done hears none. */
+  const cleared = () => picked.length === 0 && (choice.picked.length > 0 || shown);
   const search = h(doc, 'input', { type: 'search', class: 'a-input', placeholder: 'Search fields', 'aria-label': 'Search fields' }) as HTMLInputElement;
   const list = h(doc, 'div', { class: 'fp-list' });
   const count = h(doc, 'span', { class: 'picked' });
@@ -71,7 +88,9 @@ export function fieldPicker (doc: Document, choice: FieldChoice, done: (fields: 
   const refresh = () => {
     count.textContent = `${picked.length} selected`;
     clear.hidden = picked.length === 0;
-    run.disabled = picked.length === 0;
+    const remove = shown && picked.length === 0;
+    run.textContent = remove ? 'Remove breakdown' : 'Break down';
+    run.disabled = picked.length === 0 && !remove;
     for (const { group, element } of counts) {
       const n = group.fields.filter((field) => picked.includes(field.id)).length;
       element.textContent = n ? String(n) : '';
@@ -138,5 +157,10 @@ export function fieldPicker (doc: Document, choice: FieldChoice, done: (fields: 
     list,
     h(doc, 'div', { class: 'fp-foot' }, count, clear, h(doc, 'span', { class: 'gap' }), run));
   refresh();
-  return picker;
+  return {
+    element: picker,
+    dismiss: () => {
+      if (cleared()) done([]);
+    },
+  };
 }

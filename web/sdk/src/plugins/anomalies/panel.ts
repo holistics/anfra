@@ -788,7 +788,7 @@ export interface PanelInput {
   queryData: (at: string) => QueryData;
   /** What the field picker offers: the dataset's fields by model, ticked as the reader last picked them. */
   fields: () => Promise<FieldChoice>;
-  /** Break the bucket down by the fields the reader picked, and keep them as the reader's picks. */
+  /** Break the bucket down by the fields the reader picked, and keep them as the reader's picks; none takes its breakdown off. */
   breakDown: (at: string, fields: string[]) => void;
   /** Break the bucket down by these fields, afresh. */
   run: (at: string, fields: string[]) => void;
@@ -815,7 +815,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
    * part a redraw replaces, so the reader's ticks and search outlast one. It follows its button
    * every frame (the page scrolls, the reader drags the panel), and closes when the button goes.
    */
-  let picker: { at: string, key: string, element: HTMLElement, frame: number } | undefined;
+  let picker: { at: string, key: string, element: HTMLElement, dismiss: () => void, frame: number } | undefined;
   /** The last picker asked for, while its fields load: a newer ask, or a close, drops it. */
   let asked: object | undefined;
   const view = doc.defaultView ?? globalThis;
@@ -859,12 +859,12 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     input.fields().then((choice) => {
       if (asked !== mine || state.selected !== at) return;
       asked = undefined;
-      const element = fieldPicker(doc, choice, (fields) => {
+      const { element, dismiss } = fieldPicker(doc, choice, state.breakdown?.at === at, (fields) => {
         closePicker({ refocus: true });
-        if (fields.length > 0) input.breakDown(at, fields);
+        input.breakDown(at, fields);
       });
       root.append(element);
-      picker = { at, key, element, frame: 0 };
+      picker = { at, key, element, dismiss, frame: 0 };
       redraw();
       placePicker();
       element.querySelector('input')?.focus({ preventScroll: true });
@@ -1113,7 +1113,11 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     if (picker) {
       const path = event.composedPath();
       const button = container.querySelector(`[data-key="${picker.key}"]`);
-      if (!path.includes(picker.element) && !(button && path.includes(button))) closePicker();
+      if (!path.includes(picker.element) && !(button && path.includes(button))) {
+        const { dismiss } = picker;
+        closePicker();
+        dismiss();
+      }
     }
     if (menu === undefined || event.composedPath().some((target) => (target as Element).classList?.contains('menu-wrap'))) return;
     menu = undefined;
