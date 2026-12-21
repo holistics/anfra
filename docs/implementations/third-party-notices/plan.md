@@ -50,7 +50,7 @@ holistics/anfra#172 merged ─────────────────�
 ## Task list
 
 ### Phase 1: canal (anfra-canal's notices)
-- [ ] T1: Check what the Windows binary links
+- [x] T1: Check what the Windows binary links
 - [ ] T2: Write anfra-canal's notices for one target, locally
 - [ ] T3: Write them in the release, for every target, and check anfra-canal's licenses
 

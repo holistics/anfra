@@ -13,13 +13,13 @@ whether the toolchain archive the workflow downloads carries its license
 files. Decides the Windows-only section of canal's notices.
 
 **Acceptance criteria:**
-- [ ] The DLLs the binary imports are listed (`objdump -p`), from the
+- [x] The DLLs the binary imports are listed (`objdump -p`), from the
       `anfra-canal-v1.3.0` release asset.
-- [ ] The answer, and where the license text comes from, is written into
+- [x] The answer, and where the license text comes from, is written into
       canal-notices.md.
 
 **Verification:**
-- [ ] Manual check: the import list shows no `libwinpthread-1.dll` /
+- [x] Manual check: the import list shows no `libwinpthread-1.dll` /
       `libstdc++-6.dll` (linked in) or shows them (not linked in).
 
 **Dependencies:** None
