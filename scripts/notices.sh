@@ -6,7 +6,7 @@ set -euo pipefail
 # pages and the SDK), then anfra-canal's and anfra-node's files as their
 # releases ship them (docs/implementations/third-party-notices/).
 #
-#   scripts/notices.sh linux-x64 0.40.0 sidecars internal/notices/THIRD_PARTY_NOTICES.txt
+#   scripts/notices.sh linux-x64 0.40.0 sidecars internal/licenses/files/THIRD_PARTY_NOTICES.txt
 #
 # Which licenses are allowed is the dependency-review job's to check, on the
 # PR; this fails only where a notice can't be written.

@@ -8,6 +8,8 @@ node_modules/
 # The appserve frontend, built into the binary (pnpm build:web); the placeholder stays.
 /internal/appserve/dist/*
 !/internal/appserve/dist/.gitkeep
+/internal/licenses/files/*
+!/internal/licenses/files/.gitkeep
 
 # Local builds and air's.
 /bin/
