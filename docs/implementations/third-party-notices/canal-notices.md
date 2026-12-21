@@ -99,10 +99,12 @@ shellcheck scripts/notices.sh
 scripts/notices.sh            → writes one target's notices file
 scripts/notices/duckdb.txt    → DuckDB's fixed text: its LICENSE and each
                                 third_party/*/LICENSE, at the version pinned
+scripts/notices/duckdb.sh     → writes duckdb.txt from DuckDB's source at a
+                                version, for each DuckDB bump
 scripts/notices/mingw-w64.txt → the MinGW-w64 runtime's fixed text, for
                                 Windows, at the toolchain's runtime version
-scripts/notices/report.tmpl   → go-licenses' template for the summary lines
-scripts/notices/texts.tmpl    → go-licenses' template for the full texts
+scripts/notices/modules.tmpl  → go-licenses' template: each module's name,
+                                version, license, URL and license file
 tools/go.mod, tools/go.sum    → the go-licenses pin
 .licensed.yml                 → adds app/anfra-canal to the apps it checks
 .github/workflows/build_and_release_binaries.yml
@@ -113,13 +115,16 @@ tools/go.mod, tools/go.sum    → the go-licenses pin
 
 `scripts/notices.sh <app> <target> <version> <out>`:
 
-1. Runs `go-licenses report ./app/<app>` twice, with the two templates, in the
+1. Runs `go-licenses report ./app/<app>` with `modules.tmpl`, in the
    environment of the build that just ran, ignoring canal's own module
    (`--ignore h_canal`). A module whose license go-licenses can't find or
-   recognise fails the script, never skipped.
+   recognise fails the script, never skipped. Go itself isn't a module: its
+   license is `$(go env GOROOT)/LICENSE`, the Go that built. Each module's
+   NOTICE files, beside its license file, go with it (Apache Arrow has one).
 2. Reads DuckDB's version from `go.mod`'s `duckdb-go-bindings` line:
    `v0.1MMPP.0` is DuckDB `1.MM.PP` (`v0.10506.0` → `1.5.6`). Fails if
-   `scripts/notices/duckdb.txt`'s first line isn't `DuckDB v<that version>`.
+   `scripts/notices/duckdb.txt`'s first line isn't `DuckDB v<that version>`,
+   saying to run `scripts/notices/duckdb.sh <version>`.
 3. On a Windows target, adds `scripts/notices/mingw-w64.txt`. Fails if its
    first line, `mingw-w64 v<major>`, doesn't match the `-rt_v<major>-` of the
    toolchain the workflow downloads (`MINGW_URL` in
