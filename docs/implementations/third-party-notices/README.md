@@ -26,9 +26,10 @@ modules write and read the same format.
 - The command is `anfra licenses`, as GitHub CLI's `gh licenses`.
 - Go modules are listed with `go-licenses` in both anfra and canal, so their
   lists come out the same.
-- DuckDB's and Bun's notices are fixed texts, committed in the repo that pins
-  their version. Each starts with that version, and a check fails when the
-  pinned version moves without it.
+- DuckDB's notice is a fixed text, committed in canal, starting with its
+  version; a check fails when the pinned version moves without it. Bun's is
+  fetched from Bun's repo at the version that builds anfra-node, so it can't
+  go stale.
 - A sidecar release without its notices file stops anfra's release, as a
   missing binary does today.
 - License checks on PRs: anfra's `dependency-review` job and canal's

@@ -104,15 +104,14 @@ workspace packages and how `@holistics/*` packages appear.
 
 ## Task 5: Write anfra-node's notices, locally
 
-**Description:** Write `bun.txt` (Bun v1.4.4's `LICENSE.md`, then
-JavaScriptCore's and tinycc's LGPL texts), `scripts/notices.sh` and the
-`notices` package script; produce the file locally.
+**Description:** Write `scripts/notices.mjs` (with Bun's `LICENSE.md`
+fetched at the version that builds the binary, and chrono's fixed text) and
+the `notices` package script; produce the file locally.
 
 **Acceptance criteria:**
 - [x] The file has a line for each direct dependency outside `@holistics/*`,
-      for `js-sha256`, no `@holistics/` line, and Bun's section with both
-      LGPL texts.
-- [x] It fails on a Bun version mismatch, naming both versions.
+      for `js-sha256`, no `@holistics/` line, and Bun's `LICENSE.md`.
+- [x] It fails when Bun's license can't be fetched, naming the URL.
 - [x] It fails on a package with no license; one with no license file gets
       its license's SPDX id and author.
 
@@ -123,8 +122,8 @@ JavaScriptCore's and tinycc's LGPL texts), `scripts/notices.sh` and the
 **Dependencies:** Task 4
 
 **Files likely touched:**
-- `apps/anfra-node/scripts/notices.sh`
-- `apps/anfra-node/scripts/notices/bun.txt`
+- `apps/anfra-node/scripts/notices.mjs`
+- `apps/anfra-node/scripts/notices/chrono.txt`
 - `apps/anfra-node/package.json`
 
 **Estimated scope:** S

@@ -16,7 +16,7 @@ What's inside anfra-node, so what the file must cover:
 |---|---|---|
 | npm packages anfra-node runs, and the ones they pull in (lodash, winston, yaml, cacache, js-sha256 through `@holistics/amql`, …) | `bun build --compile` bundles them into the binary | `pnpm licenses list --prod` for `@holistics/anfra-node...` (with the workspace packages it uses), run in the build job, after the install |
 | chrono, as `@holistics/chrono` | A Holistics fork of `wanasit/chrono` (MIT) that dropped the license; built into `@holistics/date-parser`'s dist, which amql uses | a fixed text, committed: chrono's MIT license at v1.4.8 |
-| Bun, and the libraries built into it (JavaScriptCore, BoringSSL, ICU, tinycc, …) | `bun build --compile` copies the whole Bun program into the binary | a fixed text, committed |
+| Bun, and the libraries built into it (JavaScriptCore, BoringSSL, ICU, tinycc, …) | `bun build --compile` copies the whole Bun program into the binary | Bun's `LICENSE.md`, read from Bun's repo at the version that builds the binary (`bun --version`), when the notices are written |
 | Holistics' own packages (`@holistics/*`, including `@holistics/aml` from GitHub Packages) | anfra-node's own code | nothing: not third-party, but for forks (chrono) |
 
 Success:
@@ -36,12 +36,10 @@ anfra-node:
   and Bun are the same on each.
 - **Title line:** `anfra-node 0.23.0 third-party notices`, with no target.
 - **Summary lines:** `name (version) - license - url`, one per npm package,
-  then Bun's three:
-  `Bun (v1.4.4) - MIT - https://github.com/oven-sh/bun/blob/bun-v1.4.4/LICENSE.md`,
-  `JavaScriptCore (in Bun v1.4.4) - LGPL-2.0-or-later - https://github.com/oven-sh/WebKit`,
-  `tinycc (in Bun v1.4.4) - LGPL-2.1 - https://github.com/TinyCC/tinycc`.
+  then Bun's:
+  `Bun (v1.4.4) - MIT, and its built-in libraries' licenses, in its LICENSE.md - https://github.com/oven-sh/bun/blob/bun-v1.4.4/LICENSE.md`.
 - **Full texts:** each package's LICENSE file (and NOTICE, if it has one), then
-  Bun's fixed text.
+  Bun's `LICENSE.md`.
 
 ## Tech stack
 
@@ -59,8 +57,6 @@ pnpm --filter @holistics/anfra-node run notices "$PWD/release/anfra-node-NOTICES
 # What the script reads:
 pnpm licenses list --prod --json --filter '@holistics/anfra-node...'
 
-# Bun's notice, after a Bun bump:
-apps/anfra-node/scripts/notices/bun.sh 1.4.5
 ```
 
 ## Project structure
@@ -68,10 +64,6 @@ apps/anfra-node/scripts/notices/bun.sh 1.4.5
 ```
 apps/anfra-node/scripts/notices.mjs     → writes the notices file (Node: it
                                           reads pnpm's JSON)
-apps/anfra-node/scripts/notices/bun.txt → Bun's fixed text: its LICENSE.md,
-                                          then the LGPL texts of JavaScriptCore
-                                          and tinycc, at the Bun version used
-apps/anfra-node/scripts/notices/bun.sh  → writes bun.txt for a Bun version
 apps/anfra-node/scripts/notices/chrono.txt
                                         → chrono's fixed text
 
@@ -101,8 +93,11 @@ apps/anfra-node/package.json            → a `notices` script, as `build_binary
    the author. A package
    with no license anfra-node can pass on (Unknown, Commercial) fails the
    script, never skipped.
-2. Reads the Bun version the build used (`bun --version`). Fails if
-   `scripts/notices/bun.txt`'s first line isn't `Bun v<that version>`.
+2. Reads the Bun version the build uses (`bun --version`), and fetches Bun's
+   `LICENSE.md` at that tag (`raw.githubusercontent.com/oven-sh/bun/bun-v<version>/LICENSE.md`):
+   Bun's download holds no license file. So it always matches the Bun that
+   ships, with no copy to keep and nothing to do on a Bun upgrade. A failed
+   fetch fails the script.
 3. Writes the title, the summary lines (npm packages sorted by name, then
    Bun), then the full texts, to `<out>`.
 
@@ -138,7 +133,7 @@ The `release` job already downloads every `anfra-node-*` artifact and uploads
 
 As holistics-core's other Node scripts: ES modules, `node:` imports, no new
 dependency, comments only for the why. The script fails loudly, saying how to
-fix it: a stale fixed text names the command that rewrites it.
+fix it.
 
 ## Testing strategy
 
@@ -148,8 +143,8 @@ fix it: a stale fixed text names the command that rewrites it.
   `picomatch`, `winston`, `yaml`, `@opentelemetry/api`) and for the packages
   of workspace packages, e.g. `js-sha256`; no `@holistics/` line; Bun's
   section is there.
-- **The version check:** with another Bun on PATH, the script fails, names
-  both versions, and says to run `scripts/notices/bun.sh`.
+- **Bun's license:** fetched for the Bun on PATH; with a Bun version that
+  doesn't exist, the script fails, naming the URL and the HTTP status.
 - **A license it can't pass on:** with ag-grid taken off `notShipped`, the
   script fails naming it.
 - **The workflow, on a branch,** with `release` off: there's one
@@ -172,17 +167,12 @@ fix it: a stale fixed text names the command that rewrites it.
    has it, and also ag-grid's (Commercial, not shipped) and
    `@holistics/chrono` (a fork with no license); 15 packages have no license
    file.
-2. Write `scripts/notices/bun.txt`: `Bun v1.4.4` on its first line, then:
-   - Bun v1.4.4's `LICENSE.md` as it is (from Bun's repo at the tag
-     `bun-v1.4.4`). It names the libraries built into Bun, with links; their
-     texts aren't copied, as Bun's own releases don't;
-   - JavaScriptCore's `Source/JavaScriptCore/COPYING.LIB` (LGPL 2.0), from
-     Bun's WebKit (`oven-sh/WebKit`) at the version Bun v1.4.4 pins;
-   - tinycc's `COPYING` (LGPL 2.1), at the version Bun v1.4.4 pins.
-
-   LGPL asks that the program come with a copy of the license, which Bun's
-   `LICENSE.md` names but doesn't hold. Each text is the file its project
-   ships, so no one picks a version.
+2. Bun's notice: its `LICENSE.md`, fetched at the version that builds the
+   binary, as above. It names the libraries built into Bun and their
+   licenses, JavaScriptCore's and tinycc's LGPL among them, with links; their
+   texts aren't copied, as Bun's own download doesn't (decided 2026-12-21:
+   it holds no license file at all). LGPL asks for a copy of its text with
+   the program; that's part of the LGPL question in the plan.
 3. Write `scripts/notices.mjs` and the `notices` package script; check it
    locally.
 4. Run it in `anfra_node_build_release.yml`'s linux-x64 job, with its own
@@ -193,7 +183,7 @@ fix it: a stale fixed text names the command that rewrites it.
 ## Success criteria
 
 - [x] `scripts/notices.mjs` writes a file in the shared format, and fails on
-      a package with no license or a Bun version mismatch.
+      a package with no license, or when Bun's license can't be fetched.
 - [ ] The workflow, run on the branch, produces `anfra-node-NOTICES.txt`, in
       its own artifact.
 - [ ] The next anfra-node release has the file.
