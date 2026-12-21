@@ -58,13 +58,13 @@ func TestStatusState(t *testing.T) {
 // A degraded server's hint names the sidecars that don't answer, with their
 // verb.
 func TestFailingSidecars(t *testing.T) {
-	for h, want := range map[SidecarHealth]string{
-		{Node: "down", CanalQuery: "ok"}:          "anfra-node isn't",
-		{Node: "ok", CanalQuery: "unavailable"}:   "canal-query isn't",
-		{Node: "down", CanalQuery: "unavailable"}: "anfra-node and canal-query aren't",
+	for s, want := range map[SidecarsStatus]string{
+		{Node: NodeStatus{Health: "down"}, CanalQuery: SidecarStatus{Health: "ok"}}:          "anfra-node isn't",
+		{Node: NodeStatus{Health: "ok"}, CanalQuery: SidecarStatus{Health: "unavailable"}}:   "canal-query isn't",
+		{Node: NodeStatus{Health: "down"}, CanalQuery: SidecarStatus{Health: "unavailable"}}: "anfra-node and canal-query aren't",
 	} {
-		if got := h.failing(); got != want {
-			t.Errorf("%+v: %q, want %q", h, got, want)
+		if got := s.failing(); got != want {
+			t.Errorf("%+v: %q, want %q", s, got, want)
 		}
 	}
 }
@@ -104,8 +104,8 @@ func TestNodePool(t *testing.T) {
 			if got.State != StateHealthy {
 				t.Fatalf("state = %s (%+v)", got.State, got.Sidecars)
 			}
-			if !reflect.DeepEqual(got.NodePool, tc.want) {
-				t.Errorf("node_pool = %+v, want %+v", got.NodePool, tc.want)
+			if pool := got.Sidecars.Node.Pool; !reflect.DeepEqual(pool, tc.want) {
+				t.Errorf("sidecars.node.pool = %+v, want %+v", pool, tc.want)
 			}
 		})
 	}

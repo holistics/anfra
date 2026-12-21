@@ -204,14 +204,30 @@ type RepoStatus struct {
 }
 
 // ServerStatus is the warm server's state and, when it is running, where it is,
-// its version and its sidecars' health.
+// its version and its sidecars' status.
 type ServerStatus struct {
-	State      State          `json:"state" enum:"healthy,degraded,not_running"`
-	URL        string         `json:"url,omitempty"`
-	InstanceID string         `json:"instance_id,omitempty"`
-	Version    string         `json:"version,omitempty"`
-	Sidecars   *SidecarHealth `json:"sidecars,omitempty"`
-	NodePool   *NodePool      `json:"node_pool,omitempty" doc:"anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer."`
+	State      State           `json:"state" enum:"healthy,degraded,not_running"`
+	URL        string          `json:"url,omitempty"`
+	InstanceID string          `json:"instance_id,omitempty"`
+	Version    string          `json:"version,omitempty"`
+	Sidecars   *SidecarsStatus `json:"sidecars,omitempty"`
+}
+
+// SidecarsStatus is the status of each of the server's sidecars.
+type SidecarsStatus struct {
+	Node       NodeStatus    `json:"node" doc:"anfra-node, which compiles AML and AQL"`
+	CanalQuery SidecarStatus `json:"canal-query" doc:"canal-query, which runs queries"`
+}
+
+// SidecarStatus is a sidecar's health.
+type SidecarStatus struct {
+	Health string `json:"health" doc:"\"ok\" when the sidecar answers. Otherwise why it doesn't: \"unavailable\" when the server has no connection to it, or the error it gave."`
+}
+
+// NodeStatus is anfra-node's health, and its pool of worker processes.
+type NodeStatus struct {
+	Health string    `json:"health" doc:"\"ok\" when anfra-node answers. Otherwise why it doesn't: \"unavailable\" when the server has no connection to it, or the error it gave."`
+	Pool   *NodePool `json:"pool,omitempty" doc:"anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer."`
 }
 
 // NodePool is anfra-node's pool of worker processes at one moment.
@@ -235,20 +251,14 @@ const (
 	StateNotRunning State = "not_running"
 )
 
-// SidecarHealth is each sidecar's health: "ok" or the error message.
-type SidecarHealth struct {
-	Node       string `json:"node"`
-	CanalQuery string `json:"canal-query"`
-}
-
 // failing names the sidecars that don't answer, with their verb: "anfra-node
 // isn't", "canal-query isn't", or both "aren't".
-func (h *SidecarHealth) failing() string {
+func (s *SidecarsStatus) failing() string {
 	var names []string
-	if h.Node != "ok" {
+	if s.Node.Health != "ok" {
 		names = append(names, "anfra-node")
 	}
-	if h.CanalQuery != "ok" {
+	if s.CanalQuery.Health != "ok" {
 		names = append(names, "canal-query")
 	}
 	if len(names) == 2 {
@@ -264,26 +274,25 @@ func checkStatus(ctx context.Context, c command.Clients) ServerStatus {
 	if c.Node == nil && c.CanalQuery == nil {
 		return ServerStatus{State: StateNotRunning}
 	}
-	sc := &SidecarHealth{Node: "ok", CanalQuery: "ok"}
+	node := NodeStatus{Health: "ok"}
 	if c.Node == nil {
-		sc.Node = "unavailable"
+		node.Health = "unavailable"
 	} else if _, err := c.Node.Ping(ctx); err != nil {
-		sc.Node = err.Error()
+		node.Health = err.Error()
+	} else {
+		node.Pool = nodePool(ctx, c.Node)
 	}
-	var pool *NodePool
-	if sc.Node == "ok" {
-		pool = nodePool(ctx, c.Node)
-	}
+	canal := SidecarStatus{Health: "ok"}
 	if c.CanalQuery == nil {
-		sc.CanalQuery = "unavailable"
+		canal.Health = "unavailable"
 	} else if err := c.CanalQuery.Health(ctx); err != nil {
-		sc.CanalQuery = err.Error()
+		canal.Health = err.Error()
 	}
 	state := StateHealthy
-	if sc.Node != "ok" || sc.CanalQuery != "ok" {
+	if node.Health != "ok" || canal.Health != "ok" {
 		state = StateDegraded
 	}
-	return ServerStatus{State: state, Sidecars: sc, NodePool: pool}
+	return ServerStatus{State: state, Sidecars: &SidecarsStatus{Node: node, CanalQuery: canal}}
 }
 
 // nodePool is anfra-node's pool, or nil when it has none, or doesn't say: its

@@ -935,6 +935,18 @@ components:
         - busy
         - queued
       type: object
+    NodeStatus:
+      additionalProperties: false
+      properties:
+        health:
+          description: "\"ok\" when anfra-node answers. Otherwise why it doesn't: \"unavailable\" when the server has no connection to it, or the error it gave."
+          type: string
+        pool:
+          $ref: "#/components/schemas/NodePool"
+          description: anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer.
+      required:
+        - health
+      type: object
     PageLimit:
       additionalProperties: false
       properties:
@@ -1789,11 +1801,8 @@ components:
       properties:
         instance_id:
           type: string
-        node_pool:
-          $ref: "#/components/schemas/NodePool"
-          description: anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer.
         sidecars:
-          $ref: "#/components/schemas/SidecarHealth"
+          $ref: "#/components/schemas/SidecarsStatus"
         state:
           enum:
             - healthy
@@ -2168,13 +2177,24 @@ components:
       required:
         - name
       type: object
-    SidecarHealth:
+    SidecarStatus:
+      additionalProperties: false
+      properties:
+        health:
+          description: "\"ok\" when the sidecar answers. Otherwise why it doesn't: \"unavailable\" when the server has no connection to it, or the error it gave."
+          type: string
+      required:
+        - health
+      type: object
+    SidecarsStatus:
       additionalProperties: false
       properties:
         canal-query:
-          type: string
+          $ref: "#/components/schemas/SidecarStatus"
+          description: canal-query, which runs queries
         node:
-          type: string
+          $ref: "#/components/schemas/NodeStatus"
+          description: anfra-node, which compiles AML and AQL
       required:
         - node
         - canal-query

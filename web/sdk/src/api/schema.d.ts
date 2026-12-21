@@ -746,6 +746,12 @@ export interface components {
              */
             workers: number;
         };
+        NodeStatus: {
+            /** @description "ok" when anfra-node answers. Otherwise why it doesn't: "unavailable" when the server has no connection to it, or the error it gave. */
+            health: string;
+            /** @description anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer. */
+            pool?: components["schemas"]["NodePool"];
+        };
         PageLimit: {
             /** Format: int64 */
             max_bytes: number;
@@ -1252,9 +1258,7 @@ export interface components {
         };
         ServerStatus: {
             instance_id?: string;
-            /** @description anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer. */
-            node_pool?: components["schemas"]["NodePool"];
-            sidecars?: components["schemas"]["SidecarHealth"];
+            sidecars?: components["schemas"]["SidecarsStatus"];
             /** @enum {string} */
             state: "healthy" | "degraded" | "not_running";
             url?: string;
@@ -1439,9 +1443,15 @@ export interface components {
             /** @description the tag's name, as the AML writes it */
             name: string;
         };
-        SidecarHealth: {
-            "canal-query": string;
-            node: string;
+        SidecarStatus: {
+            /** @description "ok" when the sidecar answers. Otherwise why it doesn't: "unavailable" when the server has no connection to it, or the error it gave. */
+            health: string;
+        };
+        SidecarsStatus: {
+            /** @description canal-query, which runs queries */
+            "canal-query": components["schemas"]["SidecarStatus"];
+            /** @description anfra-node, which compiles AML and AQL */
+            node: components["schemas"]["NodeStatus"];
         };
         SkillsResult: {
             checked?: string;
