@@ -59,8 +59,8 @@ mkdir "$npm"
 # The pages' and the SDK's packages, as pnpm installed them: the summary lines
 # to $npm/summary, the texts to $npm/texts.
 (cd "$root" && pnpm licenses list --prod --json --filter 'anfra-appserve...' --filter '@holistics/anfra-sdk...') |
-  NOTICES="$notices" OUT="$npm" node --input-type=module -e '
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+  OUT="$npm" node --input-type=module -e '
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const listed = JSON.parse(readFileSync(0, "utf8"));
 const banner = (t) => `\n${"=".repeat(80)}\n${t}\n${"=".repeat(80)}\n\n`;
@@ -72,16 +72,14 @@ for (const [license, entries] of Object.entries(listed)) for (const p of entries
 }
 if (bad.length) { console.error(`No license anfra can pass on, for: ${bad.join(", ")}`); process.exit(1); }
 packages.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
-// A package with no license file gets the standard text of its license, with
-// its author as the holder: the license still asks for its text to go along.
+// A package with no license file gets what its package.json says: the
+// license, by its SPDX id, and the author.
 function texts(p) {
   const files = readdirSync(p.dir).filter((f) => /^(licen[cs]e|copying|notice)/i.test(f)).sort();
   if (files.length) return files.map((f) => readFileSync(join(p.dir, f), "utf8")).join("\n");
-  const standard = join(process.env.NOTICES, "standard", `${p.license}.txt`);
-  if (!existsSync(standard)) { console.error(`${p.name}@${p.version} has no license file, and there is no standard text for ${p.license} in scripts/notices/standard/`); process.exit(1); }
   const pkg = JSON.parse(readFileSync(join(p.dir, "package.json"), "utf8"));
   const author = typeof pkg.author === "string" ? pkg.author : pkg.author?.name;
-  return `${p.name} ships no license file; its package.json says ${p.license}, whose text follows.\n\n${readFileSync(standard, "utf8").replace("<copyright holders>", author || `the authors of ${p.name}`)}`;
+  return `${p.name} ships no license file. Its package.json says: ${p.license}${author ? `, by ${author}` : ""} (https://spdx.org/licenses/${p.license}.html).\n`;
 }
 writeFileSync(join(process.env.OUT, "summary"), packages.map((p) => `${p.name} (${p.version}) - ${p.license} - ${p.url}\n`).join(""));
 writeFileSync(join(process.env.OUT, "texts"), packages.map((p) => banner(`${p.name} ${p.version}`) + texts(p)).join(""));
