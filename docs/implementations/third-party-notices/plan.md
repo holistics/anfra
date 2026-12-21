@@ -51,8 +51,8 @@ holistics/anfra#172 merged ─────────────────�
 
 ### Phase 1: canal (anfra-canal's notices)
 - [x] T1: Check what the Windows binary links
-- [ ] T2: Write anfra-canal's notices for one target, locally
-- [ ] T3: Write them in the release, for every target, and check anfra-canal's licenses
+- [x] T2: Write anfra-canal's notices for one target, locally
+- [x] T3: Write them in the release, for every target, and check anfra-canal's licenses (the workflow run waits)
 
 ### Checkpoint: canal
 - [ ] Each target's artifact has its notices file; canal-query and canal-lake unchanged

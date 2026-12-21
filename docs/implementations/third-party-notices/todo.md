@@ -34,15 +34,15 @@ files. Decides the Windows-only section of canal's notices.
 fixed text and `scripts/notices.sh`, and produce `linux-x64`'s file locally.
 
 **Acceptance criteria:**
-- [ ] `scripts/notices.sh anfra-canal linux-x64 0.0.0 /tmp/n.txt` writes the
+- [x] `scripts/notices.sh anfra-canal linux-x64 0.0.0 /tmp/n.txt` writes the
       shared format, with a line per module `go list -deps ./app/anfra-canal`
       reports outside the standard library and `h_canal`, and DuckDB's section.
-- [ ] It fails on a DuckDB version mismatch, naming both versions.
-- [ ] It fails on a module whose license it can't find.
+- [x] It fails on a DuckDB version mismatch, naming both versions.
+- [x] It fails on a module whose license it can't find.
 
 **Verification:**
-- [ ] Manual check: the three points above, run locally.
-- [ ] `shellcheck scripts/notices.sh` passes.
+- [x] Manual check: the three points above, run locally.
+- [ ] `shellcheck scripts/notices.sh` passes (not installed here: `bash -n` only).
 
 **Dependencies:** Task 1 (for the Windows section only; Linux can start first)
 
@@ -62,7 +62,7 @@ to `.licensed.yml`.
 **Acceptance criteria:**
 - [ ] A `workflow_dispatch` run on the branch, `release` off, gives each of
       the five targets' artifacts its `-NOTICES.txt`.
-- [ ] canal-query's and canal-lake's builds are unchanged.
+- [x] canal-query's and canal-lake's builds are unchanged.
 - [ ] The PR's license check lists `Anfra Canal` and passes.
 
 **Verification:**
