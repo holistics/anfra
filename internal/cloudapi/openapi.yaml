@@ -1513,7 +1513,7 @@ components:
           const: user
           type: string
         status:
-          const: 500
+          const: 409
           type: integer
       required:
         - code
@@ -18664,10 +18664,11 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyBlobsMissing"
                       - $ref: "#/components/schemas/ErrorBodyBaseOutdated"
+                      - $ref: "#/components/schemas/ErrorBodyFilesNotPulled"
                 required:
                   - error
                 type: object
-          description: blobs_missing, base_outdated
+          description: blobs_missing, base_outdated, files_not_pulled
         "412":
           content:
             application/json:
@@ -18709,13 +18710,11 @@ paths:
               schema:
                 properties:
                   error:
-                    oneOf:
-                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
-                      - $ref: "#/components/schemas/ErrorBodyFilesNotPulled"
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
                 required:
                   - error
                 type: object
-          description: internal_server_error, files_not_pulled
+          description: internal_server_error
         "503":
           content:
             application/json:
