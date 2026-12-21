@@ -16,7 +16,7 @@ What's inside anfra-canal, so what the file must cover:
 | canal's Go modules (drivers, Arrow, gRPC, …) and Go itself | every target | `go-licenses`, run in the build job, with the build's tags |
 | ODPI-C, inside godror | every target | godror's `LICENSE.md`, which already includes ODPI-C's notice: nothing extra |
 | DuckDB and its built-in libraries (brotli, ICU, re2, zstd, …) | linked in on Linux and macOS (`duckdb-go-bindings`); `duckdb.dll` on Windows | a fixed text, committed |
-| MinGW-w64 runtime (winpthreads and the C runtime's start-up code) | Windows only, if linked into `anfra-canal-windows-x64.exe` | the toolchain archive's own license files, copied at build time |
+| MinGW-w64 runtime (the C runtime's start-up code) | Windows only: linked into `anfra-canal-windows-x64.exe` (checked 2026-12-21, below) | a fixed text, committed: mingw-w64's `COPYING.MinGW-w64-runtime.txt` |
 
 Success:
 
@@ -99,6 +99,8 @@ shellcheck scripts/notices.sh
 scripts/notices.sh            → writes one target's notices file
 scripts/notices/duckdb.txt    → DuckDB's fixed text: its LICENSE and each
                                 third_party/*/LICENSE, at the version pinned
+scripts/notices/mingw-w64.txt → the MinGW-w64 runtime's fixed text, for
+                                Windows, at the toolchain's runtime version
 scripts/notices/report.tmpl   → go-licenses' template for the summary lines
 scripts/notices/texts.tmpl    → go-licenses' template for the full texts
 tools/go.mod, tools/go.sum    → the go-licenses pin
@@ -118,10 +120,10 @@ tools/go.mod, tools/go.sum    → the go-licenses pin
 2. Reads DuckDB's version from `go.mod`'s `duckdb-go-bindings` line:
    `v0.1MMPP.0` is DuckDB `1.MM.PP` (`v0.10506.0` → `1.5.6`). Fails if
    `scripts/notices/duckdb.txt`'s first line isn't `DuckDB v<that version>`.
-3. On a Windows target: copies the MinGW-w64 runtime's license files from the
-   toolchain the build used (the `mingw64/licenses` folder of the archive the
-   workflow already downloads, if it has one). Only if the binary links the
-   runtime in; checked once in task 1, not at every build.
+3. On a Windows target, adds `scripts/notices/mingw-w64.txt`. Fails if its
+   first line, `mingw-w64 v<major>`, doesn't match the `-rt_v<major>-` of the
+   toolchain the workflow downloads (`MINGW_URL` in
+   `build_and_release_binaries.yml`).
 4. Writes the title, the summary lines (Go modules, then DuckDB, then
    MinGW-w64), then the full texts, to `<out>`.
 
@@ -152,7 +154,7 @@ duckdb="1.$((10#${b:4:2})).$((10#${b:6:2}))"
   `Anfra Canal` and passes.
 - **The workflow, on a branch,** with `workflow_dispatch` and `release`
   unchecked: every target's artifact holds its `-NOTICES.txt`; the Windows
-  one has the MinGW-w64 section if task 1 found the runtime linked in.
+  one has the MinGW-w64 section.
 - No Go tests: nothing here is Go code.
 
 ## Boundaries
@@ -168,9 +170,19 @@ duckdb="1.$((10#${b:4:2})).$((10#${b:6:2}))"
 
 ## Tasks
 
-1. Check what the Windows binary links: `objdump -p anfra-canal-windows-x64.exe`
-   (the DLLs it imports) and the toolchain archive's `licenses` folder.
-   Decide the MinGW-w64 section from that.
+1. Check what the Windows binary links. Done 2026-12-21, on
+   `anfra-canal-v1.3.0`'s `anfra-canal-windows-x64.exe`:
+   - it imports `KERNEL32.dll`, the `api-ms-win-crt-*` DLLs (Windows' own C
+     runtime) and `duckdb.dll`, and no MinGW DLL (`libwinpthread-1.dll`,
+     `libstdc++-6.dll`, `libgcc_s_seh-1.dll`);
+   - it holds no winpthreads or C++ runtime code (DuckDB's C++ is in
+     `duckdb.dll`), but its `GCC: (… MinGW-Builds project) 14.2.0` marks
+     show MinGW's C runtime start-up code, statically linked;
+   - the toolchain is `rt_v12`, so the runtime is mingw-w64 v12.0.0, whose
+     `COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt` is written for
+     this case: "statically linked against the MinGW-w64 runtime … notices
+     are included when distributing the code in binary form". It becomes
+     `scripts/notices/mingw-w64.txt`.
 2. Write `scripts/notices/duckdb.txt` from DuckDB v1.5.6's sources (its `LICENSE`
    and each `third_party/*/LICENSE`).
 3. Pin go-licenses in `tools/go.mod`; write the templates and
