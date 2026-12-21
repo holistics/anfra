@@ -46,6 +46,7 @@ no_job_reads() {
   Dockerfile | install.sh | install.ps1 | commitlint.config.mjs) return 0 ;; # the release build; commitlint always runs
   .github/workflows/* | .github/dependency-review-config.yml) return 0 ;; # other workflows; dependencies reads these
   scripts/release-pr.sh | scripts/release-notes.sh | scripts/dev-serve.sh | scripts/cloudapi.sh) return 0 ;;
+  scripts/notices.sh | scripts/notices/*) return 0 ;; # the release's
   esac
   return 1
 }
