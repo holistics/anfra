@@ -1,3 +1,21 @@
+## [0.27.0-rc.1](https://github.com/holistics/anfra/compare/v0.26.0-rc.1...v0.27.0-rc.1) (2026-12-21)
+
+### ⚠ BREAKING CHANGES
+
+* restrict data apps to using declared datasets only
+
+### Features
+
+* **appserve:** make sidebar apps links, so Ctrl/Cmd-click opens a new tab ([1ca4c6c](https://github.com/holistics/anfra/commit/1ca4c6cfac5370107342111839ff8c915d1a4c8b))
+* **cli:** pull and publish only the part of the repo its member can read ([c48d68f](https://github.com/holistics/anfra/commit/c48d68fb4df0ef2af64d5e9be6af8c094f23c7a2))
+
+### Bug Fixes
+
+* **appserve:** let Close end an event stream that is just opening ([f67052b](https://github.com/holistics/anfra/commit/f67052bf34c116127bdac8d6c36672a438596a98))
+
+### Miscellaneous Chores
+
+* restrict data apps to using declared datasets only ([89c8e78](https://github.com/holistics/anfra/commit/89c8e785eb47f6fc1fd8778c8939a412425e94c0))
 ## [0.26.0](https://github.com/holistics/anfra/compare/v0.25.1...v0.26.0) (2026-12-15)
 
 ### ⚠ BREAKING CHANGES

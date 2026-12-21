@@ -1,3 +1,16 @@
+## [0.27.0-rc.1](https://github.com/holistics/anfra/compare/v0.26.0-rc.1...v0.27.0-rc.1) (2026-12-21)
+
+### ⚠ BREAKING CHANGES
+
+* restrict data apps to using declared datasets only
+
+### Features
+
+* **cli:** pull and publish only the part of the repo its member can read ([c48d68f](https://github.com/holistics/anfra/commit/c48d68fb4df0ef2af64d5e9be6af8c094f23c7a2))
+
+### Miscellaneous Chores
+
+* restrict data apps to using declared datasets only ([89c8e78](https://github.com/holistics/anfra/commit/89c8e785eb47f6fc1fd8778c8939a412425e94c0))
 ## [0.26.0](https://github.com/holistics/anfra/compare/v0.25.1...v0.26.0) (2026-12-15)
 
 ### Features
