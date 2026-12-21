@@ -37,7 +37,10 @@ anfra-node:
   sidecars the same way.
 - **Title line:** `anfra-node 0.23.0 (linux-x64) third-party notices`.
 - **Summary lines:** `name (version) - license - url`, one per npm package,
-  then `Bun (v1.4.4) - MIT - https://github.com/oven-sh/bun/blob/bun-v1.4.4/LICENSE.md`.
+  then Bun's three:
+  `Bun (v1.4.4) - MIT - https://github.com/oven-sh/bun/blob/bun-v1.4.4/LICENSE.md`,
+  `JavaScriptCore (in Bun v1.4.4) - LGPL-2.0-or-later - https://github.com/oven-sh/WebKit`,
+  `tinycc (in Bun v1.4.4) - LGPL-2.1 - https://github.com/TinyCC/tinycc`.
 - **Full texts:** each package's LICENSE file (and NOTICE, if it has one), then
   Bun's fixed text.
 
@@ -65,8 +68,9 @@ shellcheck apps/anfra-node/scripts/notices.sh
 
 ```
 apps/anfra-node/scripts/notices.sh      → writes one target's notices file
-apps/anfra-node/scripts/notices/bun.txt → Bun's fixed text: its LICENSE.md
-                                          at the Bun version used, as Bun ships it
+apps/anfra-node/scripts/notices/bun.txt → Bun's fixed text: its LICENSE.md,
+                                          then the LGPL texts of JavaScriptCore
+                                          and tinycc, at the Bun version used
 apps/anfra-node/package.json            → a `notices` script, as `build_binary`
 .github/workflows/anfra_node_build_release.yml
                                         → runs it per target, uploads the file
@@ -143,11 +147,17 @@ head -n1 "$HERE/scripts/notices/bun.txt" | grep -qx "Bun v$bun_version" \
 1. Check `pnpm licenses list --prod --json --filter @holistics/anfra-node`
    locally: it includes packages pulled in through workspace packages, and
    how `@holistics/*` packages appear, so the script can leave them out.
-2. Write `scripts/notices/bun.txt`: `Bun v1.4.4` on its first line, then Bun
-   v1.4.4's `LICENSE.md` as it is (from Bun's repo at the tag `bun-v1.4.4`).
-   Bun's `LICENSE.md`
-   names the libraries built into Bun, with links; their texts aren't copied,
-   as Bun's own releases don't.
+2. Write `scripts/notices/bun.txt`: `Bun v1.4.4` on its first line, then:
+   - Bun v1.4.4's `LICENSE.md` as it is (from Bun's repo at the tag
+     `bun-v1.4.4`). It names the libraries built into Bun, with links; their
+     texts aren't copied, as Bun's own releases don't;
+   - JavaScriptCore's `Source/JavaScriptCore/COPYING.LIB` (LGPL 2.0), from
+     Bun's WebKit (`oven-sh/WebKit`) at the version Bun v1.4.4 pins;
+   - tinycc's `COPYING` (LGPL 2.1), at the version Bun v1.4.4 pins.
+
+   LGPL asks that the program come with a copy of the license, which Bun's
+   `LICENSE.md` names but doesn't hold. Each text is the file its project
+   ships, so no one picks a version.
 3. Write `scripts/notices.sh` and the `notices` package script; check it
    locally.
 4. Run it in `anfra_node_build_release.yml`, with its own artifact.
