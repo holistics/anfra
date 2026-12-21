@@ -18417,7 +18417,7 @@ paths:
         - all
   /repos.list_missing_blobs:
     post:
-      description: Compute each file's git blob id locally and name them all; upload only what is listed, with repos.create_blobs. A repeat publish of a small edit uploads one blob.
+      description: Compute each file's git blob id locally and name them all; upload only what is listed, with repos.create_blobs. It leaves out content the caller uploaded in the last day, and content of the published files they may read. Anything else is listed, whether or not the repo has it. A repeat publish of a small edit uploads one blob.
       operationId: repos.list_missing_blobs
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -18560,7 +18560,7 @@ paths:
             org:
               default: my-org
               description: The organization the request acts in, by its slug.
-      summary: "Which of the given blob ids the organization's repo does not have yet: the content to upload before publishing."
+      summary: Which of the given blob ids the caller has to upload before publishing them.
       x-destructive: false
       x-idempotent: true
       x-read-only: true
@@ -18571,7 +18571,7 @@ paths:
         - all
   /repos.publish:
     post:
-      description: "List every file, as path and blob id: a file not listed is deleted. Someone who pulled part of the repo lists every file of that part, and sends its view: the rest is kept. Upload the content first; blobs_missing names any that is not. Files that fail validation are refused with repo_invalid, carrying the engine's problems, and nothing is published. Name the files' base, so that a publish that would replace someone else's since is refused with base_outdated. A publish that changes a setting in .anfra/config.yml the caller may not change is refused with settings_change_forbidden, naming each. Everything else a publish changes needs access too, such as edit on a dataset or create_datasets on a folder: publish_changes_forbidden names each change the caller isn't allowed, and the action it needs. The answer says what it replaced, and the shares that went with the datasets and Data Apps it removed."
+      description: "List every file, as path and blob id: a file not listed is deleted. Someone who pulled part of the repo lists every file of that part, and sends its view: the rest is kept. Upload the content first; blobs_missing names any that is not, as repos.list_missing_blobs does. Files that fail validation are refused with repo_invalid, carrying the engine's problems, and nothing is published. Name the files' base, so that a publish that would replace someone else's since is refused with base_outdated. A publish that changes a setting in .anfra/config.yml the caller may not change is refused with settings_change_forbidden, naming each. Everything else a publish changes needs access too, such as edit on a dataset or create_datasets on a folder: publish_changes_forbidden names each change the caller isn't allowed, and the action it needs. The answer says what it replaced, and the shares that went with the datasets and Data Apps it removed."
       operationId: repos.publish
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
