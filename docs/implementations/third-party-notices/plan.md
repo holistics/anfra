@@ -53,7 +53,7 @@ holistics/anfra#172 merged ─────────────────�
 ### Phase 1: canal (anfra-canal's notices)
 - [x] T1: Check what the Windows binary links
 - [x] T2: Write anfra-canal's notices for one target, locally
-- [x] T3: Write them in the release, for every target, and check anfra-canal's licenses (the workflow run waits)
+- [x] T3: Write them in the release, for every target, and check anfra-canal's licenses (holistics/canal#146; run 50728690953 passed)
 
 ### Checkpoint: canal
 - [ ] Each target's artifact has its notices file; canal-query and canal-lake unchanged
@@ -62,7 +62,7 @@ holistics/anfra#172 merged ─────────────────�
 ### Phase 2: holistics-core (anfra-node's notices)
 - [x] T4: Check what `pnpm licenses` reports for anfra-node
 - [x] T5: Write anfra-node's notices, locally
-- [x] T6: Write them in the release (the workflow run and the changeset wait)
+- [x] T6: Write them in the release (holistics/holistics-core#3411; run 50728694734 passed)
 
 ### Checkpoint: holistics-core
 - [ ] One `anfra-node-notices` artifact; the Docker image unchanged

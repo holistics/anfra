@@ -60,10 +60,10 @@ step for anfra-canal, so the file lands in `release/`; add `app/anfra-canal`
 to `.licensed.yml`.
 
 **Acceptance criteria:**
-- [ ] A `workflow_dispatch` run on the branch, `release` off, gives each of
+- [x] A `workflow_dispatch` run on the branch, `release` off, gives each of
       the five targets' artifacts its `-NOTICES.txt`.
 - [x] canal-query's and canal-lake's builds are unchanged.
-- [ ] The PR's license check lists `Anfra Canal` and passes.
+- [ ] The PR's license check lists `Anfra Canal` and passes (runs when go.mod or .licensed.yml changes).
 
 **Verification:**
 - [ ] The workflow run (ask first), and the PR's `license-check.yml` run.
@@ -135,10 +135,10 @@ JavaScriptCore's and tinycc's LGPL texts), `scripts/notices.sh` and the
 build job, upload the file as its own artifact, and add a patch changeset.
 
 **Acceptance criteria:**
-- [ ] A run on the branch, `release` off, gives one `anfra-node-notices`
+- [x] A run on the branch, `release` off, gives one `anfra-node-notices`
       artifact holding `anfra-node-NOTICES.txt`.
 - [x] The binaries' artifacts and the `docker` job are unchanged.
-- [ ] A patch changeset is added (ask first: merging it starts a release).
+- [x] A patch changeset is added (ask first: merging it starts a release).
 
 **Verification:**
 - [ ] The workflow run (ask first).
