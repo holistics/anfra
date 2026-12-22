@@ -1,3 +1,13 @@
+## [0.28.0-rc.1](https://github.com/holistics/anfra/compare/v0.27.0-rc.2...v0.28.0-rc.1) (2026-12-22)
+
+### Features
+
+* **skills:** say how to install and query anfra on windows ([8b3ee2a](https://github.com/holistics/anfra/commit/8b3ee2af9235d3e251b62866b6cd200156cef38c))
+
+### Bug Fixes
+
+* **skills:** read windows paths in the hooks as windows writes them ([7dc8d04](https://github.com/holistics/anfra/commit/7dc8d04fb4032b4f71c35da74e6c292915133540))
+* **skills:** read json-escaped paths in the hooks on windows only ([2efa938](https://github.com/holistics/anfra/commit/2efa938ba5d4f4fc41725199934c87563c7cef44))
 ## [0.27.0](https://github.com/holistics/anfra/compare/v0.26.0...v0.27.0) (2026-12-21)
 
 ### ⚠ BREAKING CHANGES
