@@ -570,6 +570,8 @@ installs:
 | `anfra template new <folder> [--example]` | Add a template to a templates repo. |
 | `anfra template release <folder> [<version> \| --bump patch\|minor\|major] [--yes] [--id owner/repo]` | Check, tag, push, upload and index a release. |
 
+`<install>` is the install's name, or, when only one install has it, its template or a folder its apps are in (`apps/ecommerce-overview`).
+
 **add.** In a terminal, it first shows the parts as a checklist. All apps start ticked. Modeling and data start ticked when the repo has no datasets, since there's nothing to map onto. Data needs modeling: unticking modeling unticks data, and the checklist refuses data alone or modeling alone (phase 2). Without a terminal, the part flags pick, and refuse the same selections, naming the flag to change. Then, for apps alone, it asks for the dataset (ranked by coverage), then each field (top three, the best preselected, unmatched fields first, or an AQL expression typed in), then each value.
 
 | Part flag | Default | Notes |
@@ -603,7 +605,7 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 | ours | The files in the repo, where `Locate` finds them |
 | theirs | `Apply(recorded commit, new parts, new mapping)` |
 
-Both `Apply`s use the install's name, so the markers match, and the folder of its first app (or `apps/<install>`). `Changeset.Placed` then moves each base and theirs file to where the record's file of the same identity is now, so a renamed or moved app is merged in place; a new app goes into that folder. Copies and files gone are left out of the merge.
+Both `Apply`s use the install's name, so the markers match, and the folder of its first app (or `apps/<install>`). `Changeset.Placed` then moves each base and theirs file to where the record's file of the same identity is now, so a renamed or moved app is merged in place; a new app goes into that folder. Copies, data absent from the clone and files gone are left out of the merge; the copies and absent data stay in the record, the files gone are dropped from it (`Located.Placed`).
 
 Its part flags pick the parts anew: once any of `--apps`, `--modeling` or `--data` is given, modeling and data are the flags', and the apps are `--apps`', or the recorded ones without it. So `map --apps all` with mapping flags takes a whole-stack install onto the user's datasets, and `map --modeling --data` takes a mapped install back to the template's own data. With no part flag, the recorded parts are kept, or asked again in a terminal. A part dropped is removed by `remove`'s rules. While it plans, a map that drops modeling hides the datasets that modeling declares, and refuses a mapping onto one of them. A part added is resolved against the repo as in `add`, and its data sources added.
 
