@@ -16,7 +16,6 @@ import {
   columnSuffix, combinedDetectionRequest, detectionPlan, skillRows, type MeasurePlan,
 } from './request';
 import { annotationsFor, findingsOf, summaryOf } from './report';
-import { columnFormat, measureFormat } from './findings';
 import { timeSeriesOf } from './series';
 import type {
   MeasureCheck, QueryRecords, Watch,
@@ -120,11 +119,7 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
       rows,
       detection,
       values,
-      findings: findingsOf(detection, {
-        name: measure.name,
-        label: measure.label || measure.name,
-        format: measureFormat(columnFormat(kernel.sdk.datasets[plan.scope.dataset], measure)),
-      }),
+      findings: findingsOf(detection, { name: measure.name, label: measure.label || measure.name }),
     };
   }
 

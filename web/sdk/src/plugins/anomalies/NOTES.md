@@ -33,7 +33,7 @@ This note records where the `anomalies` plugin differs from its design, what is 
 |---|---|---|
 | Rebounds folded under their event | A rebound sits under the week before it, with its tag | The list is flat |
 | Re-run from Query & data | The query can be run again | Shows the rows, AQL and SQL only |
-| Changes in points for a rate | "↑ 1.2 points" for a rate's change | A % change of the value. Money and units are built: the panel writes the measure's values in its field's or metric's AML `format` ([value formats](../../../../../docs/implementations/value-formats.md)) |
+| Money and units | "$X", and changes in points for a rate | Plain numbers. The plugin doesn't read the measure's format yet. The plan is [value formats](../../../../../docs/implementations/value-formats.md) |
 | Default breakdown fields | The app's own list (`BD_DIMS`) when the catalog has none | No API for an app to supply fields |
 
 ## 3. Smaller UI differences from the prototype
@@ -106,6 +106,7 @@ Not taken from the expected screenshots:
 
 | What | Expected | Plugin | Why |
 |---|---|---|---|
+| Values | `$278,322`, rounded | `278,322.17`, as the rows carry them | The SDK doesn't know a field's format. A currency or a rounding rule needs the field's format from the core |
 | The side panel's label | "Method" | "Method & limitations" | The panel has both tabs; the label names it whichever is open |
 | The Break down prompt | "… the change over the period" | "… the change from the week before" | The change broken down is from the week before, not over the chart's period |
 

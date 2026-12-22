@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SkillRow } from './detect';
 import { CHART_BUCKETS, explain } from './explain';
-import { measureFormat } from './findings';
 
 const row = (bucket: string, actual: number | null, judged?: { expected: number, lower: number, upper: number, z: number }): SkillRow => ({
   bucket,
@@ -14,7 +13,7 @@ const row = (bucket: string, actual: number | null, judged?: { expected: number,
 });
 
 const OPTIONS = {
-  grain: 'week' as const, measureLabel: 'Revenue', format: measureFormat(undefined), k: 3, nonNegative: true,
+  grain: 'week' as const, measureLabel: 'Revenue', k: 3, nonNegative: true,
 };
 
 describe('explain', () => {

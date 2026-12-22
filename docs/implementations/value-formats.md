@@ -4,6 +4,8 @@ A field or metric in AML can declare how its values display: `format: "[$$]#,###
 
 It's written as a handoff: what exists, what is missing, the order to build it in, and what to check before starting.
 
+**Status (22 Dec 2026): built, then reverted.** Steps 1 to 3 were built in `70837e56` and reverted from the anomalies branch, while how an app sets a format of its own (see "Next: a format the app sets") is decided first: a reader of AML's patterns that only the anomalies panel uses may not be the right base. The SDK drops the format again, and the panel writes plain numbers. The plan, what the wire carries and how the reader worked stay below as the record; `git show 70837e56` has the code.
+
 ## Why
 
 - **The anomalies panel shows money as bare numbers.** Its testers' expected screenshots show `$178,540`, `± $52,311` and `$0 … $300,000` on chart axes. The plugin shows `178,540.37`, because all it has is the number. The gap is logged in [the plugin's notes](../../web/sdk/src/plugins/anomalies/NOTES.md), under "Not taken from the expected screenshots".
@@ -128,8 +130,8 @@ Two more were weighed, as ways to avoid a pattern reader in the SDK that only on
 - **Before step 3, an app couldn't make the panel follow its format.** What the app draws did follow it: the chart's marks, the expected range in its tooltips (`drawAnnotations`'s `format`), the highlighted bucket's label (`drawSelected`'s `format`) and its own controls. The panel showed "54,624.31" beside a chart that said "$54,624". The only ways round it were rewriting the panel's text in its shadow root, which breaks on every redraw, or drawing a list of its own from `summary.unusual`, which loses everything only the panel has.
 - **`Intl.NumberFormatOptions` is a JavaScript built-in,** not something anfra added. Plugins used it inside with fixed options (the anomalies plugin's plain numbers, view-underlying-data's values), and apps write their charts with it. No SDK API has taken it from an app.
 - **Step 2's reader is small:** 89 lines in `common/numberFormat.ts` that read the common grammar and hand the writing to `Intl.NumberFormat`, giving up on a pattern they can't fully read. The anomalies panel is its only user.
-- **View-underlying-data has the same gap.** Its table writes every number with `Intl.NumberFormat(undefined, { maximumFractionDigits: 20 })`, so a revenue shows "278,322.17" and a rate "0.123", though the dataset descriptor it reads now carries the field's format. Export writes raw values on purpose, for other tools; inspect is a developer's view; render pictures what the app drew.
-- **`app-design.md` is out of date on one point:** it says the SDK doesn't carry a measure's format. The descriptor does now; an app still writes its own `Intl.NumberFormat` from it, so the advice stands, but not its reason.
+- **View-underlying-data has the same gap.** Its table writes every number with `Intl.NumberFormat(undefined, { maximumFractionDigits: 20 })`, so a revenue shows "278,322.17" and a rate "0.123". Export writes raw values on purpose, for other tools; inspect is a developer's view; render pictures what the app drew.
+- **`app-design.md` says the SDK doesn't carry a measure's format.** With step 1 reverted that is true again; it goes out of date when the descriptor carries the format.
 
 ### Suggested: approach 1, with `Intl.NumberFormatOptions`
 
@@ -146,7 +148,7 @@ query.anomalies.detect({
 - **The app's format, then AML's, then a plain number.** Step 2's reader stays as the fallback, so a page that passes nothing still gets the modeler's format. Approach 6 could later replace the reader without losing AML's formats.
 - **On `detect()` for now.** The query (approach 2) is the better home once view-underlying-data takes formats too. Give the option the same shape now, so the move changes where it is passed, not what it says.
 
-Effort: half a day to a day, with tests and docs. Step 3 left one place where a measure's format is decided (`detection.ts`, where each measure's findings take `measureFormat(columnFormat(...))`), and everything the panel and Details write goes through `findings.format`. The work:
+Effort: half a day to a day, with tests and docs, on top of step 3 (reverted; see Status). Step 3 left one place where a measure's format is decided (`detection.ts`, where each measure's findings take `measureFormat(columnFormat(...))`), and everything the panel and Details write goes through `findings.format`. The work:
 
 1. The type: `detect(options?: { measures?, formats?: Record<string, Intl.NumberFormatOptions & { locale?: string }> })`.
 2. `detect()` rejects `invalid_request` for a key that isn't a measure, or for options `Intl.NumberFormat` throws on (`style: 'currency'` with no `currency`).
@@ -180,9 +182,9 @@ Concerns:
 | Piece | Where | State |
 |---|---|---|
 | The core returns `format` in `core.show` | anfra, `internal/sidecar/anfranode/show.go` | Done for a pattern. The full form is dropped (see "What the wire carries") |
-| The SDK's descriptor carries it | anfra, `web/sdk/src/common/types.ts`, `api/datasets.ts` | Done |
-| A shared number-pattern formatter | anfra, `web/sdk/src/common/numberFormat.ts`: `numberFormatter`, exported from `@holistics/anfra-sdk/common` | Done |
-| The anomalies plugin formats by the measure's format | anfra, `web/sdk/src/plugins/anomalies/` (`MeasureFormat` in `findings.ts`) | Done |
+| The SDK's descriptor carries it | anfra, `web/sdk/src/common/types.ts`, `api/datasets.ts` | Reverted (built in `70837e56`) |
+| A shared number-pattern formatter | anfra, `web/sdk/src/common/numberFormat.ts`: `numberFormatter`, exported from `@holistics/anfra-sdk/common` | Reverted (built in `70837e56`) |
+| The anomalies plugin formats by the measure's format | anfra, `web/sdk/src/plugins/anomalies/` (`MeasureFormat` in `findings.ts`) | Reverted (built in `70837e56`): the panel writes plain numbers |
 | Formats on the demo repo's revenue metrics | anfra-demo-data | Done: every metric of `anomaly_samples` has one, and the samples page has two cards for it (Revenue in thousands, a model measure's `[$$]#,###0.0,"K"`; Revenue written in the query, with none) |
 | anfra Cloud's provisioner passes `format` | anfra-cloud | Not started. Needed only for apps on anfra Cloud. |
 | A format the app sets for the panel (`detect({ formats })`) | anfra, `web/sdk/src/plugins/anomalies/` | Not started. Suggested in "Next: a format the app sets" |

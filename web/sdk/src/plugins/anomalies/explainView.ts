@@ -7,7 +7,7 @@
 import { h, icon, tip, type Children } from '../inspect/view';
 import type { Explanation } from './explain';
 import {
-  grainWord, periodLabel, swingMultiple,
+  formatChange, formatValue, grainWord, periodLabel, swingMultiple,
 } from './findings';
 
 // Colours an SVG attribute reads: each a theme token, with anfra's own value when the theme has none.
@@ -176,7 +176,7 @@ const chartTip = (doc: Document, explanation: Explanation, at: string, number: s
 
 /** The Expected value step's chart: the series up to this bucket, the previous one and this one marked. */
 function valuesChart (doc: Document, explanation: Explanation): HTMLElement {
-  const { values, format } = explanation;
+  const { values } = explanation;
   const one = grainWord(explanation.grain);
   const many = grainWord(explanation.grain, 2);
   const all = values.map((v) => v.value);
@@ -189,7 +189,7 @@ function valuesChart (doc: Document, explanation: Explanation): HTMLElement {
     ats: values.map((v) => v.at),
     // From zero for a measure that can't go below it, so the line's height reads as its size.
     span: [explanation.nonNegative ? Math.min(0, ...all) : Math.min(...all), Math.max(...all)],
-    tick: format.value,
+    tick: formatValue,
     draw: (svg, area, { x, y }) => {
       svg.append(svgElement(doc, 'polyline', {
         points: values.map((v, i) => `${x(i)},${y(v.value)}`).join(' '), fill: 'none', stroke: ACCENT, 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
@@ -198,17 +198,17 @@ function valuesChart (doc: Document, explanation: Explanation): HTMLElement {
       if (last >= 1) area.append(dot(doc, { x, y }, last - 1, explanation.previous, MUTED));
       area.append(dot(doc, { x, y }, last, explanation.actual, DANGER));
     },
-    tipOf: (index) => chartTip(doc, explanation, values[index].at, format.value(values[index].value)),
+    tipOf: (index) => chartTip(doc, explanation, values[index].at, formatValue(values[index].value)),
     legend: legend(doc, [
-      ['dot', MUTED, `Previous ${one}`, format.value(explanation.previous)],
-      ['dot', DANGER, `This ${one}`, format.value(explanation.actual)],
+      ['dot', MUTED, `Previous ${one}`, formatValue(explanation.previous)],
+      ['dot', DANGER, `This ${one}`, formatValue(explanation.actual)],
     ]),
   });
 }
 
 /** The Expected range step's chart: each bucket's change, this one's in red, the average change, and ± k usual swings around it. */
 function changesChart (doc: Document, explanation: Explanation): HTMLElement {
-  const { changes, format } = explanation;
+  const { changes } = explanation;
   const one = grainWord(explanation.grain);
   const top = explanation.averageChange + explanation.k * explanation.swing;
   const bottom = explanation.averageChange - explanation.k * explanation.swing;
@@ -222,7 +222,7 @@ function changesChart (doc: Document, explanation: Explanation): HTMLElement {
     label: `Each ${one}'s change up to ${periodLabel(explanation.at, explanation.grain)}`,
     ats: changes.map((c) => c.at),
     span: [Math.min(...all), Math.max(...all)],
-    tick: (value) => (value === 0 ? format.value(0) : format.change(value)),
+    tick: (value) => (value === 0 ? formatValue(0) : formatChange(value)),
     draw: (svg, _area, { x, y }) => {
       const width = 70 / Math.max(1, changes.length);
       changes.forEach((c, i) => {
@@ -238,7 +238,7 @@ function changesChart (doc: Document, explanation: Explanation): HTMLElement {
       });
       svg.append(rule(explanation.averageChange, false), rule(top, true), rule(bottom, true));
     },
-    tipOf: (index) => chartTip(doc, explanation, changes[index].at, format.change(changes[index].change)),
+    tipOf: (index) => chartTip(doc, explanation, changes[index].at, formatChange(changes[index].change)),
     legend: legend(doc, [
       ['bar', ACCENT_LIGHT, `Each ${one}'s change`],
       ['bar', DANGER, `This ${one}'s change`],
@@ -259,7 +259,6 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
   const one = grainWord(explanation.grain);
   const many = grainWord(explanation.grain, 2);
   const measure = explanation.measureLabel.toLowerCase();
-  const { format } = explanation;
   const lower = explanation.nonNegative ? Math.max(0, explanation.lower) : explanation.lower;
   const allowed = explanation.k * explanation.swing;
   const nav = h(doc, 'div', { class: 'cd-nav', role: 'tablist', 'aria-orientation': 'horizontal', 'aria-label': `How this ${one} was flagged` });
@@ -288,28 +287,28 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
   addStep('Expected value',
     h(doc, 'p', {}, `The previous ${one}'s ${measure} plus the average ${ADVERB[explanation.grain]} change`),
     calc(doc, [
-      ['', `Previous ${one}'s ${measure}`, format.value(explanation.previous)],
-      [explanation.averageChange < 0 ? '−' : '+', `Average ${ADVERB[explanation.grain]} change`, format.value(Math.abs(explanation.averageChange))],
-      ['=', 'Expected value', format.value(explanation.expected), 'result'],
+      ['', `Previous ${one}'s ${measure}`, formatValue(explanation.previous)],
+      [explanation.averageChange < 0 ? '−' : '+', `Average ${ADVERB[explanation.grain]} change`, formatValue(Math.abs(explanation.averageChange))],
+      ['=', 'Expected value', formatValue(explanation.expected), 'result'],
     ]),
     valuesChart(doc, explanation));
   addStep('Expected range',
     h(doc, 'p', {}, `Expected value ± ${explanation.k} usual swings, where a usual swing (standard deviation) is how far ${many} usually land from expected`),
     calc(doc, [
-      ['', 'Usual swing', `± ${format.value(explanation.swing)}`],
+      ['', 'Usual swing', `± ${formatValue(explanation.swing)}`],
       ['×', String(explanation.k), ''],
-      ['=', 'Allowed', `± ${format.value(allowed)}`, 'result'],
-      ['', 'Expected range', `${format.value(lower)} to ${format.value(explanation.upper)}`, 'strong'],
+      ['=', 'Allowed', `± ${formatValue(allowed)}`, 'result'],
+      ['', 'Expected range', `${formatValue(lower)} to ${formatValue(explanation.upper)}`, 'strong'],
     ]),
     changesChart(doc, explanation));
   addStep('Flag',
-    h(doc, 'p', {}, `A usual ${one} is off by about ${format.value(explanation.swing)} from expected. This ${one} was `,
+    h(doc, 'p', {}, `A usual ${one} is off by about ${formatValue(explanation.swing)} from expected. This ${one} was `,
       h(doc, 'b', {}, `${swingMultiple(explanation.swings)}×`), ` that, outside the allowed expected range of ${explanation.k}×.`),
     calc(doc, [
-      ['', 'Actual', format.value(explanation.actual)],
-      ['−', 'Expected value', format.value(explanation.expected)],
-      ['=', 'Delta', format.change(explanation.delta), 'result'],
-      ['÷', 'Usual swing', format.value(explanation.swing)],
+      ['', 'Actual', formatValue(explanation.actual)],
+      ['−', 'Expected value', formatValue(explanation.expected)],
+      ['=', 'Delta', formatChange(explanation.delta), 'result'],
+      ['÷', 'Usual swing', formatValue(explanation.swing)],
       ['=', 'Usual swings off', `${swingMultiple(explanation.swings)}×`, 'result'],
     ]));
   pick(Math.max(0, Math.min(items.length - 1, step)));

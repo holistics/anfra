@@ -3,24 +3,12 @@
  * its unusual buckets. Also the words the chart's annotations and the panel both write about it, so
  * they say the same thing.
  */
-import type { ColumnMeta, DatasetDescriptor, ValueFormat } from '../../common/types';
-import { numberFormatter } from '../../common/numberFormat';
 import { periodTime, type FlaggedBucket, type Grain } from './detect';
-
-/** How the panel writes a measure's numbers: its values, and the changes between them. */
-export interface MeasureFormat {
-  /** A value, in the measure's format when its field declares one it can read: "$278,322", else "278,322.17". */
-  value: (value: number) => string;
-  /** A change, its sign first: "+$1,234", "−56.5". */
-  change: (value: number) => string;
-}
 
 export interface Findings {
   /** The measure judged: its column, and its label. */
   measure: string;
   measureLabel: string;
-  /** How its values and changes are written. */
-  format: MeasureFormat;
   grain?: Grain;
   /** The first and the last bucket of the series. */
   from: string;
@@ -82,30 +70,11 @@ export function periodLabel (at: string, grain: Grain | undefined): string {
   return grain === 'month' ? `${month} ${year}` : `${date.getUTCDate()} ${month} ${year}`;
 }
 
-/** A number with its thousands separated, to at most two decimals: "278,322", "3.42". How a number with no format of its own is written. */
-export const plainNumber = (value: number): string => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
+/** A value with its thousands separated, to at most two decimals: "278,322", "3.42". */
+export const formatValue = (value: number): string => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
 
-/**
- * The format the dataset declares for a measure's column: its field's, or its metric's. None for
- * a measure the query writes itself (`sum(orders.amount)`): taking the format of a field inside it
- * would be a guess. The core names the field inside such a measure as its `fieldName`, and doesn't
- * always mark it `adhoc`, so the column must name the field and nothing more.
- */
-export function columnFormat (dataset: DatasetDescriptor | undefined, column: ColumnMeta): ValueFormat | undefined {
-  if (!dataset || column.adhoc) return undefined;
-  const field = column.modelId ? `${column.modelId}.${column.fieldName}` : column.fieldName;
-  if (column.expression !== undefined && column.expression.trim() !== field) return undefined;
-  if (column.modelId) {
-    return dataset.data_models.find((model) => model.name === column.modelId)?.fields.find((field) => field.name === column.fieldName)?.format;
-  }
-  return dataset.metrics.find((metric) => metric.name === column.fieldName)?.format;
-}
-
-/** How a measure's numbers are written in the format: as `plainNumber` writes them when there is none, or one that can't be read. */
-export function measureFormat (format: ValueFormat | undefined): MeasureFormat {
-  const value = (format === undefined ? undefined : numberFormatter(format)) ?? plainNumber;
-  return { value, change: (change) => `${change < 0 ? '−' : '+'}${value(Math.abs(change))}` };
-}
+/** A change with its sign, as `formatValue` writes the value: "+1,234", "−56.5". */
+export const formatChange = (value: number): string => `${value < 0 ? '−' : '+'}${formatValue(Math.abs(value))}`;
 
 /** A multiple of the usual swing, to one decimal with no trailing ".0": "5.6", "7". */
 export const swingMultiple = (z: number): string => String(Math.round(Math.abs(z) * 10) / 10);

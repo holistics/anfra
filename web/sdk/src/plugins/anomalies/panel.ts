@@ -31,7 +31,7 @@ import { LEAD_IN, type FlaggedBucket, type Grain } from './detect';
 import type { Explanation } from './explain';
 import { EXPLAIN_STYLES, explainView } from './explainView';
 import {
-  grainWord, periodLabel, statusLabel, swingMultiple, type Findings,
+  formatChange, formatValue, grainWord, periodLabel, statusLabel, swingMultiple, type Findings,
 } from './findings';
 import { METHOD_STYLES, methodView } from './methodView';
 import { QUERY_STYLES, queryView, type QueryData } from './queryView';
@@ -214,7 +214,7 @@ const at = (swings: number, reach: number) => `${(((swings + reach) / (2 * reach
 /** A row's gauge: the expected range (k swings either side), the expected value, and the bucket's value, in usual swings. */
 function gauge (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: number): HTMLElement {
   const lower = findings.nonNegative ? Math.max(0, bucket.lower) : bucket.lower;
-  const range = `${findings.format.value(lower)} to ${findings.format.value(bucket.upper)}`;
+  const range = `${formatValue(lower)} to ${formatValue(bucket.upper)}`;
   const side = bucket.z > 0 ? 'above' : 'below';
   return tip(h(doc, 'div', {
     class: 'gauge',
@@ -227,7 +227,7 @@ function gauge (doc: Document, findings: Findings, bucket: FlaggedBucket, reach:
   h(doc, 'span', { class: 'actual', style: `left: ${at(bucket.z, reach)}` })),
   () => [
     h(doc, 'div', {}, `${bucket.z > 0 ? '↑' : '↓'} ${swingMultiple(bucket.z)}× usual swing`),
-    h(doc, 'div', {}, `Expected range ${range}, around ${findings.format.value(bucket.expected)}`),
+    h(doc, 'div', {}, `Expected range ${range}, around ${formatValue(bucket.expected)}`),
   ]);
 }
 
@@ -238,7 +238,7 @@ function row (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: n
     'data-key': `bucket:${bucket.at}`,
     role: 'button',
     tabindex: 0,
-    'aria-label': `${periodLabel(bucket.at, findings.grain)}: ${findings.format.value(bucket.actual)}, ${swingMultiple(bucket.z)} times the usual swing ${bucket.z > 0 ? 'above' : 'below'}. Show details`,
+    'aria-label': `${periodLabel(bucket.at, findings.grain)}: ${formatValue(bucket.actual)}, ${swingMultiple(bucket.z)} times the usual swing ${bucket.z > 0 ? 'above' : 'below'}. Show details`,
     onclick: (event: Event) => {
       if (!(event.target as Element).closest('.rebound-tag')) open(bucket.at);
     },
@@ -258,7 +258,7 @@ function row (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: n
       bucket.rebound && tip(h(doc, 'span', { class: 'rebound-tag', tabindex: 0 }, 'Rebound'),
         () => [`A swing back after the unusual ${grainWord(findings.grain)} before it. The method measures change, so the return looks like a jump too.`])),
     gauge(doc, findings, bucket, reach),
-    h(doc, 'div', { class: 'value' }, findings.format.value(bucket.actual)));
+    h(doc, 'div', { class: 'value' }, formatValue(bucket.actual)));
 }
 
 /**
@@ -305,7 +305,7 @@ function summaryLine (doc: Document, findings: Findings): Children {
     return h(doc, 'p', { class: 'line' }, `Detection needs at least ${LEAD_IN + 1} ${many} in a row, and the chart has ${findings.assessed + findings.notAssessed}. Widen its date range to check it.`);
   }
   if (findings.unjudged === 'flat') {
-    const value = findings.flatValue !== undefined ? ` at ${findings.format.value(findings.flatValue)}` : '';
+    const value = findings.flatValue !== undefined ? ` at ${formatValue(findings.flatValue)}` : '';
     return h(doc, 'p', { class: 'line' }, `${findings.measureLabel} stayed${value} every ${one}, so there is no usual swing to compare with`);
   }
   if (findings.unusual.length === 0) return h(doc, 'p', { class: 'line' }, `Every ${one} moved in line with the trend`);
@@ -495,17 +495,17 @@ function valueGauge (doc: Document, findings: Findings, bucket: FlaggedBucket): 
   return h(doc, 'div', {
     class: 'value-gauge',
     role: 'img',
-    'aria-label': `${findings.format.value(bucket.actual)} is ${side} the expected range of ${findings.format.value(lower)} to ${findings.format.value(bucket.upper)}`,
+    'aria-label': `${formatValue(bucket.actual)} is ${side} the expected range of ${formatValue(lower)} to ${formatValue(bucket.upper)}`,
   },
-  right - left > 24 && h(doc, 'span', { class: 'mid', style: `left: ${(left + right) / 2}%` }, `Expected ${findings.format.value(bucket.expected)}`),
+  right - left > 24 && h(doc, 'span', { class: 'mid', style: `left: ${(left + right) / 2}%` }, `Expected ${formatValue(bucket.expected)}`),
   h(doc, 'span', { class: 'track' }),
   h(doc, 'span', { class: 'range', style: `left: ${left}%; width: ${right - left}%` }),
   h(doc, 'span', { class: 'end', style: `left: ${left}%` }),
   h(doc, 'span', { class: 'end', style: `left: ${right}%` }),
   h(doc, 'span', { class: 'tick', style: `left: ${along(bucket.expected, from, to)}%` }),
   h(doc, 'span', { class: 'dot', style: `left: ${along(bucket.actual, from, to)}%` }),
-  h(doc, 'span', { class: 'edge', style: `left: ${left}%` }, findings.format.value(lower)),
-  h(doc, 'span', { class: 'edge', style: `left: ${right}%` }, findings.format.value(bucket.upper)));
+  h(doc, 'span', { class: 'edge', style: `left: ${left}%` }, formatValue(lower)),
+  h(doc, 'span', { class: 'edge', style: `left: ${right}%` }, formatValue(bucket.upper)));
 }
 
 interface BreakdownNav {
@@ -568,11 +568,11 @@ function shareBar (doc: Document, value: ValueChange): HTMLElement {
 
 /** What a value's row shows on hover or focus: its two buckets' values, the change, and its share of it. */
 function valueTip (doc: Document, findings: Findings, value: ValueChange, comparison: { previousAt: string, at: string }, change: string): HTMLElement {
-  const cell = (number: number | null) => (number === null ? 'No rows' : findings.format.value(number));
+  const cell = (number: number | null) => (number === null ? 'No rows' : formatValue(number));
   return h(doc, 'table', { class: 'bar-tip' }, h(doc, 'caption', {}, valueName(value)), h(doc, 'tbody', {},
     h(doc, 'tr', {}, h(doc, 'th', {}, periodLabel(comparison.previousAt, findings.grain)), h(doc, 'td', {}, cell(value.previous))),
     h(doc, 'tr', { class: 'before-rule' }, h(doc, 'th', {}, periodLabel(comparison.at, findings.grain)), h(doc, 'td', {}, cell(value.current))),
-    h(doc, 'tr', { class: 'rule' }, h(doc, 'th', {}, 'Change'), h(doc, 'td', {}, findings.format.change(value.delta))),
+    h(doc, 'tr', { class: 'rule' }, h(doc, 'th', {}, 'Change'), h(doc, 'td', {}, formatChange(value.delta))),
     h(doc, 'tr', {}, h(doc, 'th', {}, `Share of the ${change}`), h(doc, 'td', {}, shareCell(value.share)))));
 }
 
@@ -667,11 +667,11 @@ function breakdownView (doc: Document, findings: Findings, bucket: FlaggedBucket
   const rising = net.delta > 0;
   const change = rising ? 'increase' : 'drop';
   const over = findings.grain ? OVER[findings.grain] : `from the ${one} before`;
-  const headline = h(doc, 'p', { class: 'change' }, `${rising ? '↑' : '↓'} ${net.previous === 0 ? findings.format.value(Math.abs(net.delta)) : `${net.percent.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`} ${over}`);
+  const headline = h(doc, 'p', { class: 'change' }, `${rising ? '↑' : '↓'} ${net.previous === 0 ? formatValue(Math.abs(net.delta)) : `${net.percent.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`} ${over}`);
   if (!breakdown) {
     // Before a run, the change in words under it; after, the key finding takes its place on the same violet line.
     section.append(h(doc, 'div', { class: 'finding' }, h(doc, 'div', { class: 'finding-head' }, headline,
-      h(doc, 'p', { class: 'sentence' }, `${findings.measureLabel} ${rising ? 'increased' : 'dropped'} from ${findings.format.value(net.previous)} to ${findings.format.value(net.current)} between ${before} and ${now}`))));
+      h(doc, 'p', { class: 'sentence' }, `${findings.measureLabel} ${rising ? 'increased' : 'dropped'} from ${formatValue(net.previous)} to ${formatValue(net.current)} between ${before} and ${now}`))));
     section.append(h(doc, 'div', { class: 'start' },
       h(doc, 'p', { class: 'prompt' }, `Break down by fields to see what drove the change from the ${one} before`),
       h(doc, 'button', {
@@ -760,8 +760,8 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
           pagerButton(1, `Next unusual ${one}`)))));
   return { head, body: [
     h(doc, 'div', { class: 'finding-card' },
-      h(doc, 'p', { class: 'hero' }, findings.format.value(bucket.actual)),
-      h(doc, 'p', { class: 'verdict' }, `${below ? '↓' : '↑'} ${findings.format.value(gap)} ${below ? 'below' : 'above'} the expected range`),
+      h(doc, 'p', { class: 'hero' }, formatValue(bucket.actual)),
+      h(doc, 'p', { class: 'verdict' }, `${below ? '↓' : '↑'} ${formatValue(gap)} ${below ? 'below' : 'above'} the expected range`),
       valueGauge(doc, findings, bucket)),
     h(doc, 'div', { class: 'a-tabs bucket-tabs', 'data-size': 'sm', role: 'tablist', 'aria-label': `What to show for this ${one}` },
       BUCKET_TABS.map(([id, label]) => h(doc, 'button', {

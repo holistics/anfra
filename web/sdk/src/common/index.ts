@@ -9,7 +9,6 @@ export {
 } from './errors';
 export { FILTER_AGGREGATIONS } from './aggregations';
 export { suggest } from './suggest';
-export { numberFormatter, valueFormatOf } from './numberFormat';
 export type { AppErrorEvent, AppErrorKind, AppConsoleEvent } from './runtimeErrors';
 export { PROVISION_ELEMENT_ID } from './bridge';
 export {

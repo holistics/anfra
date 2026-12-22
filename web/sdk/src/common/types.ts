@@ -41,16 +41,12 @@ export interface DatasetDescriptor {
       is_hidden?: boolean;
       /** A param: a value a query passes in, not a column of the model. */
       is_param?: boolean;
-      /** How its values display, as the AML declares it. See `ValueFormat`. */
-      format?: ValueFormat;
     }[];
   }[];
   metrics: {
     name: string;
     label?: string;
     type: string;
-    /** How its values display, as the AML declares it. See `ValueFormat`. */
-    format?: ValueFormat;
   }[];
   /** The relationships between its models. */
   relationships?: DatasetRelationship[];
@@ -89,19 +85,6 @@ export interface DatasetPermissions {
    */
   can_query: boolean;
 }
-
-/**
- * How a field's or metric's values display, as its AML `format` declares it: a pattern such as
- * `[$$]#,###0` or `#,###0.00%`, or the full form, a pattern with the separators to write it with.
- * A number's pattern is read by `numberFormatter`. A date field's format is a date pattern instead.
- */
-export type ValueFormat = string | {
-  pattern: string;
-  /** Between each group of three digits: `,` unless given. */
-  groupSeparator?: ',' | '.' | ' ';
-  /** Before the decimals: `.` unless given. */
-  decimalSeparator?: ',' | '.';
-};
 
 /** A relationship between two of a dataset's models: the field of one that joins to the field of the other. */
 export interface DatasetRelationship {

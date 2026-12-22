@@ -1,19 +1,11 @@
 import { DataAppError } from '../common/errors';
-import { valueFormatOf } from '../common/numberFormat';
-import type { DatasetDescriptor, ValueFormat } from '../common/types';
+import type { DatasetDescriptor } from '../common/types';
 import type { CoreClient } from './client';
 import type { components } from './schema';
 import { toSdkError, type ApiErrorBody } from './errors';
 
 type ShowDataset = components['schemas']['ShowDataset'];
 type CompileError = components['schemas']['CompileError'];
-type ShowField = components['schemas']['ShowField'];
-
-/** A field's or metric's format, when the AML declares one of a shape the SDK knows. */
-function formatOf (field: ShowField): { format?: ValueFormat } {
-  const format = valueFormatOf(field.format);
-  return format === undefined ? {} : { format };
-}
 
 /**
  * A dataset as the SDK takes it, from `core.show`'s. A dataset and a model are named by their fqn,
@@ -36,14 +28,12 @@ export function toDescriptor (dataset: ShowDataset): DatasetDescriptor {
         ...(field.definedInDataset ? { defined_in_dataset: true } : {}),
         ...(field.hidden ? { is_hidden: true } : {}),
         ...(field.role === 'param' ? { is_param: true } : {}),
-        ...formatOf(field),
       })),
     })),
     metrics: (dataset.metrics ?? []).map((metric) => ({
       name: metric.name,
       ...(metric.label ? { label: metric.label } : {}),
       type: metric.type,
-      ...formatOf(metric),
     })),
     relationships: (dataset.relationships ?? []).map((relationship) => ({
       ...(relationship.name ? { name: relationship.name } : {}),

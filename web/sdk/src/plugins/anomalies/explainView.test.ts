@@ -4,7 +4,6 @@ import {
 import { tooltips } from '../inspect/view';
 import type { Explanation } from './explain';
 import { explainView, niceTicks } from './explainView';
-import { measureFormat } from './findings';
 
 /** A weekly bucket's date, `weeks` after 5 Jan 2026. */
 const week = (weeks: number) => new Date(Date.UTC(2026, 0, 5 + 7 * weeks)).toISOString().slice(0, 10);
@@ -15,7 +14,7 @@ function explanationOf (drawn: number, total: number): Explanation {
   values[drawn - 1].value = 260000;
   const changes = values.slice(1).map((v, i) => ({ at: v.at, change: v.value - values[i].value }));
   return {
-    at: values[drawn - 1].at, grain: 'week', measureLabel: 'Revenue', format: measureFormat('[$$]#,###0'), k: 3,
+    at: values[drawn - 1].at, grain: 'week', measureLabel: 'Revenue', k: 3,
     actual: 260000, previousAt: values[drawn - 2].at, previous: values[drawn - 2].value, averageChange: 10000, expected: values[drawn - 2].value + 10000, swing: 5000,
     lower: 125000, upper: 155000, delta: 120000, swings: 24, nonNegative: true,
     values, changes, totals: { values: total, changes: total - 1 },
@@ -54,11 +53,11 @@ describe('niceTicks', () => {
 });
 
 describe('Details\' step charts', () => {
-  it('label the axis in the measure\'s format, from zero for a measure that can\'t go below it, and name the first and last buckets', () => {
+  it('label the axis, from zero for a measure that can\'t go below it, and name the first and last buckets', () => {
     const root = mount(explanationOf(5, 5), 0);
     const chart = shown(root).querySelector('.chart')!;
     expect(chart.querySelector('.chart-title')?.textContent).toBe('Revenue over time, up to this week');
-    expect(texts(chart, '.y-tick')).toEqual(['$0', '$100,000', '$200,000', '$300,000']);
+    expect(texts(chart, '.y-tick')).toEqual(['0', '100,000', '200,000', '300,000']);
     expect(texts(chart, '.x-axis span')).toEqual(['5 Jan 2026', '2 Feb 2026']);
     // A gridline a value, and a dot for the previous week and this one.
     expect(chart.querySelectorAll('svg line')).toHaveLength(4);
@@ -69,8 +68,8 @@ describe('Details\' step charts', () => {
     const root = mount(explanationOf(5, 5), 1);
     const chart = shown(root).querySelector('.chart')!;
     expect(chart.querySelector('.chart-title')?.textContent).toBe('The 3 week-to-week changes before this week');
-    expect(texts(chart, '.y-tick')).toContain('+$100,000');
-    expect(texts(chart, '.y-tick')).toContain('$0');
+    expect(texts(chart, '.y-tick')).toContain('+100,000');
+    expect(texts(chart, '.y-tick')).toContain('0');
     expect(chart.querySelectorAll('svg rect')).toHaveLength(4);
     expect(chart.querySelectorAll('.hit')).toHaveLength(4);
   });
@@ -82,7 +81,7 @@ describe('Details\' step charts', () => {
     expect(shown(changes).querySelector('.chart-title')?.textContent).toBe('The last 3 of 298 week-to-week changes before this week');
   });
 
-  it('show a bucket\'s name and number in the measure\'s format on hover', () => {
+  it('show a bucket\'s name and number on hover', () => {
     vi.useFakeTimers();
     const root = mount(explanationOf(5, 5), 1);
     const hit = shown(root).querySelectorAll('.hit')[3];
@@ -90,6 +89,6 @@ describe('Details\' step charts', () => {
     vi.advanceTimersByTime(300);
     const box = root.querySelector<HTMLElement>('.tooltip')!;
     expect(box.hidden).toBe(false);
-    expect(box.textContent).toBe('2 Feb 2026+$130,000');
+    expect(box.textContent).toBe('2 Feb 2026+130,000');
   });
 });
