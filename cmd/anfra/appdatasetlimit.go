@@ -9,7 +9,7 @@ import (
 	"github.com/holistics/anfra/internal/appserve"
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/command"
-	"github.com/holistics/anfra/internal/command/catalog"
+	catalogcmd "github.com/holistics/anfra/internal/command/catalog"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
@@ -58,7 +58,7 @@ func (l appDatasetLimit) checkDataset(fqn string, origin *command.CallOrigin) er
 
 // checkLineage refuses to trace, for a Data App, a target whose parent is
 // neither a dataset it lists nor a model in one.
-func (l appDatasetLimit) checkLineage(ctx context.Context, cc command.CommandContext, in catalog.LineageInput) error {
+func (l appDatasetLimit) checkLineage(ctx context.Context, cc command.CommandContext, in catalogcmd.LineageInput) error {
 	datasets, limited, err := l.datasets(in.CallOrigin)
 	if err != nil || !limited {
 		return err

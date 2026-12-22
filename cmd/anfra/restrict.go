@@ -11,7 +11,7 @@ import (
 
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/command"
-	"github.com/holistics/anfra/internal/command/catalog"
+	catalogcmd "github.com/holistics/anfra/internal/command/catalog"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/command/show"
 	"github.com/holistics/anfra/internal/errcode"
@@ -176,8 +176,8 @@ func mountServed(into, all *apikit.Registry[command.CommandContext, command.Comm
 				return limit.trim(served.trim(out), in.CallOrigin)
 			}), withErrors)
 	case command.OpName("lineage"):
-		mountChecked(into, all, apikit.OpRef[catalog.LineageInput]{Name: name},
-			func(ctx context.Context, cc command.CommandContext, in catalog.LineageInput) error {
+		mountChecked(into, all, apikit.OpRef[catalogcmd.LineageInput]{Name: name},
+			func(ctx context.Context, cc command.CommandContext, in catalogcmd.LineageInput) error {
 				if err := served.checkLineage(in.Targets); err != nil {
 					return err
 				}
