@@ -99,8 +99,18 @@ type Mapping struct {
 	// Listed are the repo's datasets the apps of a template without modeling
 	// list as the ones they use, which the user picked: those apps query
 	// whatever datasets they are given.
-	Listed []string `yaml:"listed,omitempty,flow"`
+	Listed DatasetList `yaml:"listed,omitempty,flow"`
 }
+
+// DatasetList is a list of the repo's datasets the user picked. nil is no
+// pick at all; an empty list is a pick of none, which the record keeps as
+// listed: [], so the next pick starts from it rather than from every
+// dataset.
+type DatasetList []string
+
+// IsZero tells the record's encoder to leave out a list only when there was
+// no pick.
+func (l DatasetList) IsZero() bool { return l == nil }
 
 var hashRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 

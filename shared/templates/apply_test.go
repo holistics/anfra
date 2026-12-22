@@ -131,7 +131,36 @@ func TestApplyListsTheDatasetsPickedForAnAppsOnlyTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := string(cs.Files[app]); !strings.Contains(got, `<meta name="anfra-datasets" content="">`) {
-		t.Errorf("with none picked, the app lists:\n%s", got)
+		t.Errorf("with no pick, the app lists:\n%s", got)
+	}
+	if got := string(templates.Record{Installs: map[string]templates.Install{"catalog": cs.Install}}.Format()); strings.Contains(got, "listed") {
+		t.Errorf("with no pick, the record has a list:\n%s", got)
+	}
+}
+
+// A pick of no datasets leaves the template's empty list, and the record
+// keeps it as listed: [], so the next pick starts from none rather than
+// from every dataset.
+func TestApplyKeepsAPickOfNoDatasets(t *testing.T) {
+	const catalog = "<!doctype html>\n<html>\n<head><meta name=\"anfra-datasets\" content=\"\"><title>Catalog</title></head>\n<body></body>\n</html>\n"
+	tpl := templates.Template{ID: "acme/anfra-templates/catalog", Version: "1.0.0", Files: map[string][]byte{"apps/catalog.html": []byte(catalog)}}
+	cs, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Parts{Apps: []string{"catalog.html"}}, templates.Mapping{Listed: templates.DatasetList{}}, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(cs.Files[target.Folder+"/catalog.html"]); !strings.Contains(got, `<meta name="anfra-datasets" content="">`) {
+		t.Errorf("the app lists:\n%s", got)
+	}
+	formatted := templates.Record{Installs: map[string]templates.Install{"catalog": cs.Install}}.Format()
+	if !strings.Contains(string(formatted), "listed: []") {
+		t.Errorf("the record leaves out the pick:\n%s", formatted)
+	}
+	r, err := templates.Parse(formatted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Installs["catalog"].Mapping.Listed; got == nil || len(got) != 0 {
+		t.Errorf("read back, the pick is %#v, want an empty list", got)
 	}
 }
 

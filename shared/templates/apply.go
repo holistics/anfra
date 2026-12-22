@@ -154,12 +154,15 @@ func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 }
 
 // listed is the datasets mapping lists for the apps of a template that
-// ships shipped: none for one with modeling, whose apps list their own.
-func listed(shipped Parts, mapping Mapping) []string {
-	if shipped.Modeling || len(mapping.Listed) == 0 {
+// ships shipped: none for one with modeling, whose apps list their own. An
+// empty list, a pick of none, stays empty rather than nil.
+func listed(shipped Parts, mapping Mapping) DatasetList {
+	if shipped.Modeling || mapping.Listed == nil {
 		return nil
 	}
-	return slices.Compact(slices.Sorted(slices.Values(mapping.Listed)))
+	picked := slices.Clone(mapping.Listed)
+	slices.Sort(picked)
+	return slices.Compact(picked)
 }
 
 // Marker is what an app's anfra-template meta says: the install's name and
