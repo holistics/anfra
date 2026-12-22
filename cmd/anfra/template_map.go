@@ -113,7 +113,8 @@ func newTemplateMapCmd() *cobra.Command {
 		Use:   "map <install>",
 		Short: "Map an installed template again, keeping your edits to its apps",
 		Example: "  anfra template map ecommerce-overview --field revenue=gross_revenue\n" +
-			"  anfra template map ecommerce-overview --apps all",
+			"  anfra template map ecommerce-overview --apps all\n" +
+			"  anfra template map metric-catalog --datasets all",
 		Long: "Map an installed template again, from the version it was installed at, keeping your edits to its apps.\n" +
 			"It fetches that version as add does, through the index.json of the template's repo. A template added\n" +
 			"from a folder on disk is read from that folder again, as it is now, and map fails if it is gone. Its\n" +
@@ -128,7 +129,8 @@ func newTemplateMapCmd() *cobra.Command {
 			"parts anew: once any is given, the modeling and data are the flags', and the apps --apps's, else the\n" +
 			"recorded ones. A part left out is removed as remove removes it. A part added is written, and the apps\n" +
 			"are mapped when they are installed without the modeling. So --apps all, with the mapping flags, moves\n" +
-			"a template you tried on its own data onto yours.\n\n" +
+			"a template you tried on its own data onto yours. For a template without modeling, --datasets changes\n" +
+			"the datasets its apps may use, such as --datasets all after you add a dataset.\n\n" +
 			"Your edits are merged, as anfra pull merges: an app you didn't edit is replaced; one you edited is\n" +
 			"merged, with conflict markers where your edits and the re-map overlap.\n\n" +
 			"Its result is the files written, deleted and kept, and those in conflict.",

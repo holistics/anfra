@@ -47,10 +47,12 @@ func newTemplateCheckCmd() *cobra.Command {
 			"    other content\n" +
 			"  - an app loads a file of the template with <script src>, or uses the SDK in an inline handler\n" +
 			"  - with modeling: an app that isn't strict, uses aql.raw, writes a string in a hole, or has a\n" +
-			"    fragment that doesn't read; two datasets defining the same bare field name; a startup query that\n" +
-			"    doesn't validate against the template's own modeling and data, or has a column without an\n" +
-			"    alias; a metric the apps use without a description in the manifest's fields\n" +
-			"  - without modeling: an app that names a dataset or a field\n" +
+			"    fragment that doesn't read; an app whose <meta name=\"anfra-datasets\"> doesn't list exactly the\n" +
+			"    datasets its Anfra.dataset calls name; two datasets defining the same bare field name; a startup\n" +
+			"    query that doesn't validate against the template's own modeling and data, or has a column\n" +
+			"    without an alias; a metric the apps use without a description in the manifest's fields\n" +
+			"  - without modeling: an app that names a dataset or a field, or that lacks\n" +
+			"    <meta name=\"anfra-datasets\" content=\"\">, an empty list, which add fills in with the user's datasets\n" +
 			"  - the manifest's fields describe a field no query uses\n\n" +
 			"The repo is the nearest folder above <dir> with featured.json or .git. Startup queries are read by\n" +
 			"running each app as anfra serve does, against the template's modeling, in a sandbox.",

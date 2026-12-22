@@ -418,6 +418,7 @@ func newTemplateAddCmd() *cobra.Command {
 			"  anfra template add <owner>/anfra-templates/ecommerce-overview --modeling --data\n" +
 			"  anfra template add <owner>/anfra-templates/ecommerce-overview --plan --json\n" +
 			"  anfra template add ../anfra-templates/ecommerce-overview --modeling --data\n" +
+			"  anfra template add <owner>/anfra-templates/metric-catalog --datasets all\n" +
 			"  anfra template add <owner>/anfra-templates/ecommerce-overview \\\n" +
 			"    --dataset ecommerce=sales \\\n" +
 			"    --field revenue=net_revenue \\\n" +
@@ -454,7 +455,12 @@ func newTemplateAddCmd() *cobra.Command {
 			"they use maps onto a dataset of yours, several onto the same one if need be. Each field they use maps\n" +
 			"onto a field of yours or an AQL expression, once for the whole install, and each value their AQL\n" +
 			"compares a field with onto one of your data's values. The apps' AQL is rewritten with the mapping once,\n" +
-			"at install, and every target is checked in your datasets.\n\n" +
+			"at install, and every target is checked in your datasets. Each app's <meta name=\"anfra-datasets\">,\n" +
+			"the datasets it may use, then lists the datasets of yours it was mapped onto.\n\n" +
+			"A template without modeling has apps that build their queries from whatever datasets they are given.\n" +
+			"In a terminal, add asks which of your datasets they may use, with every one ticked. Without a\n" +
+			"terminal, --datasets names them, or --datasets all takes every dataset the repo has now, written out:\n" +
+			"a dataset added later isn't listed until `anfra template map <install> --datasets all`.\n\n" +
 			"In a terminal, add asks: first which parts to install (modeling and data start ticked when your repo\n" +
 			"has no datasets), then, for the apps alone, a dataset of yours for each template dataset, ranked by\n" +
 			"how many of its fields it covers, then a target for each field (the best match first, fields with no\n" +
@@ -465,9 +471,9 @@ func newTemplateAddCmd() *cobra.Command {
 			"After the install, check the values the apps' filter controls set (check_after_install): no mapping\n" +
 			"rewrites them.\n\n" +
 			"Its result is the install: its name, the template, the files written and reused, and the data\n" +
-			"sources added. With --plan, it is the plan: the parts with their files, the dataset ranking per\n" +
-			"template dataset, each field's candidates with their scores and reasons and its values' matches, the\n" +
-			"fields with no match, and the values to check after install.",
+			"sources added. With --plan, it is the plan: the parts with their files, each app with the datasets it\n" +
+			"will list, the dataset ranking per template dataset, each field's candidates with their scores and\n" +
+			"reasons and its values' matches, the fields with no match, and the values to check after install.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			local := isTemplatePath(args[0])
