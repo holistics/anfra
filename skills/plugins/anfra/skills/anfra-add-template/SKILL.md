@@ -167,8 +167,9 @@ resolve them as [](../anfra-publish/) describes.
 
 Each installed app carries `<meta name="anfra-template" content="<install>/apps/<file>">`. The user
 may rename, move or edit an installed app, model or dataset, and delete an app they don't want:
-`add`, `map`, `remove` and `anfra validate` find each file again, by the app's meta, a model's or
-dataset's name, or the data's data source, and update the paths in `.anfra/templates.yml`. `map`
+`add`, `map` and `remove` find each file again, by the app's meta, a model's or dataset's name, or
+the data's data source, and update the paths in `.anfra/templates.yml`; `anfra validate` only
+reports the moves. `map`
 doesn't bring a deleted app back unless `--apps` names it. Never remove the meta. When a command
 warns that two files carry the same meta, the user copied an app: ask which is the install's, and
 delete the meta of the other. When it warns that a model or dataset is found nowhere, it was
