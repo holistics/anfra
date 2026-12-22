@@ -11,12 +11,19 @@ import (
 	"github.com/holistics/anfra/shared/templates"
 )
 
+// move moves the file from to to, each relative to dir unless absolute.
 func move(t *testing.T, dir, from, to string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, to)), 0o750); err != nil {
+	at := func(p string) string {
+		if filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(dir, p)
+	}
+	if err := os.MkdirAll(filepath.Dir(at(to)), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(filepath.Join(dir, from), filepath.Join(dir, to)); err != nil {
+	if err := os.Rename(at(from), at(to)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -225,5 +232,51 @@ func TestTemplateMapUnmarksAKeptApp(t *testing.T) {
 	}
 	if got := readFile(t, dir, kept); got != unmarked(edited, "apps/overview.html") {
 		t.Errorf("map kept %s as:\n%s", kept, got)
+	}
+}
+
+// A teammate's clone has neither the template's data nor its data source,
+// as a pull brings neither. map there keeps the data in the record, so the
+// author's remove, after a publish and a pull, still deletes both.
+func TestTemplateMapInACloneWithoutTheDataKeepsItRecorded(t *testing.T) {
+	dir := newRepo(t, map[string]map[string][]byte{templateID: fixtureFiles(t)})
+	if _, stderr, code := anfra(t, "template", "add", templateID, "--modeling", "--data"); code != 0 {
+		t.Fatalf("add failed: %s", stderr)
+	}
+	var data string
+	for p, f := range readRecord(t, dir).Installs[templateInstall].Files {
+		if f.DataSource != "" {
+			data = p
+		}
+	}
+	aside := t.TempDir()
+	unpulled := append(dataSourceFiles(), data)
+	for _, p := range unpulled {
+		move(t, dir, p, filepath.Join(aside, p))
+	}
+
+	if _, stderr, code := anfra(t, "template", "map", templateInstall); code != 0 {
+		t.Fatalf("map failed: %s", stderr)
+	}
+	if !recorded(t, dir, data) {
+		t.Fatalf("map dropped %s from the record: %v", data, readRecord(t, dir).Installs[templateInstall].Files)
+	}
+	if _, err := os.Stat(filepath.Join(dir, data)); err == nil {
+		t.Errorf("map wrote %s without its data source", data)
+	}
+
+	for _, p := range unpulled {
+		move(t, dir, filepath.Join(aside, p), filepath.Join(dir, p))
+	}
+	if _, stderr, code := anfra(t, "template", "remove", templateInstall); code != 0 {
+		t.Fatalf("remove failed: %s", stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, data)); err == nil {
+		t.Errorf("remove left %s", data)
+	}
+	for _, p := range dataSourceFiles() {
+		if content := readFile(t, dir, p); strings.Contains(content, data) {
+			t.Errorf("remove left %s's data source in %s:\n%s", data, p, content)
+		}
 	}
 }

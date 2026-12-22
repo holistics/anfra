@@ -548,7 +548,8 @@ installs:
   - An app whose marker is found nowhere was deleted on purpose: the record drops it, from its files and its parts, so `map` doesn't write it again unless `--apps` asks for it, and `remove` skips it.
   - An app whose marker the user removed is still found at its recorded path; a file there marked as another's, or none, counts as deleted.
   - Two apps with the same marker (a copy): every command warns, naming both, and uses neither, leaving both files and the entry as they are, until one's marker is removed or changed. They don't guess.
-  - A model or dataset whose objects are no longer declared together in one file (renamed or deleted), or data whose data source is gone: `validate`, `add` and `remove` warn and keep it; the next `map` drops it from the record.
+  - A model or dataset whose objects are no longer declared together in one file (renamed or deleted), or data whose data source points out of the repo: `validate`, `add` and `remove` warn and keep it; the next `map` of its install drops it from the record.
+  - Data whose data source the repo doesn't list is absent, not gone: a teammate's clone has neither, as a pull brings neither the data nor `data_sources.yml`. Every command keeps it in the record at its path, without a warning, and `map` doesn't write it, so the author's `remove` still deletes the data and its data source after the teammate publishes.
 - `mapping` is the whole install's: `datasets` maps each template dataset the apps use to a user dataset, several to the same one if need be, and `fields` and `values` key each field once, by `model.field` or a bare dataset-level name. So a model two template datasets share can't map its field differently per user dataset.
 - A field target is AQL text. A bare field name is AQL too; the rewrite puts anything else in parentheses.
 - An install with modeling and data has an empty `mapping`.

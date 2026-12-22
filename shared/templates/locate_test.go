@@ -1,6 +1,7 @@
 package templates_test
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -121,17 +122,54 @@ func TestLocateRefusesToGuessBetweenCopies(t *testing.T) {
 func TestLocateKeepsModelingItCantFind(t *testing.T) {
 	repo := shopRepo()
 	repo.Files["models/orders.model.aml"] = []byte("Model sales_orders {\n}\n")
-	repo.DataSources = nil
 	loc := templates.Locate(shopRecord(), repo)
-	want := []templates.Missing{{Install: "shop", Path: "example-data/shop.duckdb"}, {Install: "shop", Path: "models/orders.model.aml"}}
-	if !slices.Equal(loc.Gone, want) {
+	if want := []templates.Missing{{Install: "shop", Path: "models/orders.model.aml"}}; !slices.Equal(loc.Gone, want) {
 		t.Errorf("gone %+v, want %+v", loc.Gone, want)
 	}
 	if string(loc.Record.Format()) != string(shopRecord().Format()) {
 		t.Errorf("the record changed:\n%s", loc.Record.Format())
 	}
-	if in := loc.WithoutGone().Installs["shop"]; len(in.Files) != 4 {
-		t.Errorf("without what's gone: %+v", in.Files)
+}
+
+// A teammate's clone lists neither the template's data nor its data source,
+// as a pull brings neither: its data is absent there, not gone, and stays
+// recorded at its path.
+func TestLocateKeepsDataAbsentInAClone(t *testing.T) {
+	for _, sources := range []string{"", "data_sources:\n  ours:\n    type: duckdb\n    connection:\n      path: ours.duckdb\n"} {
+		repo := shopRepo()
+		repo.DataSources = []byte(sources)
+		loc := templates.Locate(shopRecord(), repo)
+		if want := []templates.Missing{{Install: "shop", Path: "example-data/shop.duckdb"}}; !slices.Equal(loc.Absent, want) || len(loc.Gone)+len(loc.Moved) != 0 {
+			t.Errorf("%q: absent %+v, gone %+v, moved %+v", sources, loc.Absent, loc.Gone, loc.Moved)
+		}
+		if string(loc.Record.Format()) != string(shopRecord().Format()) {
+			t.Errorf("the record changed:\n%s", loc.Record.Format())
+		}
+	}
+}
+
+// A re-map keeps the absent data in its record without writing it, and
+// drops the files gone.
+func TestLocatedPlacedKeepsAbsentDataAndDropsGoneFiles(t *testing.T) {
+	repo := shopRepo()
+	repo.DataSources = nil
+	repo.Files["models/orders.model.aml"] = []byte("Model sales_orders {\n}\n")
+	loc := templates.Locate(shopRecord(), repo)
+	recorded := shopRecord().Installs["shop"].Files
+	cs := templates.Changeset{Files: map[string][]byte{}, Install: templates.Install{Files: map[string]templates.InstalledFile{}}}
+	for _, p := range []string{"example-data/shop.duckdb", "models/orders.model.aml", "datasets/shop.dataset.aml"} {
+		cs.Files[p] = []byte("new " + p)
+		cs.Install.Files[p] = templates.InstalledFile{Hash: templates.Hash(cs.Files[p]), Objects: recorded[p].Objects, DataSource: recorded[p].DataSource}
+	}
+	placed := loc.Placed(cs, "shop")
+	if want := []string{"datasets/shop.dataset.aml"}; !slices.Equal(slices.Sorted(maps.Keys(placed.Files)), want) {
+		t.Errorf("writes %v, want %v", slices.Sorted(maps.Keys(placed.Files)), want)
+	}
+	if got := placed.Install.Files["example-data/shop.duckdb"]; !reflect.DeepEqual(got, recorded["example-data/shop.duckdb"]) {
+		t.Errorf("the absent data is recorded as %+v", got)
+	}
+	if _, ok := placed.Install.Files["models/orders.model.aml"]; ok {
+		t.Errorf("the gone model is still recorded")
 	}
 }
 

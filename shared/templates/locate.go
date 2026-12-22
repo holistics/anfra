@@ -25,9 +25,13 @@ type Located struct {
 	// the record, its files and its parts.
 	Deleted []Missing
 	// Gone are the modeling and data files whose models, datasets or data
-	// source are gone: renamed or deleted. Record keeps them; WithoutGone
-	// drops them.
+	// source are gone: renamed or deleted, or a data source pointing out of
+	// the repo. Record keeps them, and a map of their install drops them.
 	Gone []Missing
+	// Absent are the data files whose data source the repo doesn't list, as
+	// in a teammate's clone: a pull brings neither the data nor its data
+	// source. Record keeps them at their path, and commands leave them alone.
+	Absent []Missing
 	// Copies are the apps found in more than one file. Record keeps them at
 	// their path, and commands use none of the files until the copies'
 	// markers tell them apart.
@@ -102,9 +106,12 @@ func Locate(r Record, repo Repo) Located {
 				}
 			case f.DataSource != "":
 				i := slices.IndexFunc(sources, func(ds DataSource) bool { return ds.Name == f.DataSource })
-				if i >= 0 && inRepo(dataSourcePath(sources[i])) {
+				switch {
+				case i < 0:
+					loc.Absent = append(loc.Absent, Missing{Install: name, Path: p})
+				case inRepo(dataSourcePath(sources[i])):
 					at = path.Clean(dataSourcePath(sources[i]))
-				} else {
+				default:
 					loc.Gone = append(loc.Gone, Missing{Install: name, Path: p})
 				}
 			}
@@ -174,43 +181,47 @@ func declaringAll(declaredIn map[string][]string, names []string) (string, bool)
 	return files[0], true
 }
 
-// WithoutGone is the located record without the files Gone lists.
-func (l Located) WithoutGone() Record {
-	r := Record{Installs: map[string]Install{}}
-	for name, in := range l.Record.Installs {
-		in.Files = maps.Clone(in.Files)
-		for _, g := range l.Gone {
-			if g.Install == name {
-				delete(in.Files, g.Path)
-			}
-		}
-		r.Installs[name] = in
-	}
-	return r
-}
-
 // Copied reports whether the install's file at path is an app found in
 // several files, which commands leave as it is.
 func (l Located) Copied(install, path string) bool {
 	return slices.ContainsFunc(l.Copies, func(c Copies) bool { return c.Install == install && c.Path == path })
 }
 
-// Unused are the install's files commands leave alone, by their path in the
-// record: its apps copied, and its files gone.
-func (l Located) Unused(install string) map[string]InstalledFile {
-	files := map[string]InstalledFile{}
+// Placed is cs, a re-map of the install, placed as Changeset.Placed places
+// it, leaving out the install's files commands leave alone: its apps copied,
+// its data absent, and its files gone. The copies and the absent data stay
+// in cs's record, where the install records them, while the re-map still
+// has them. The files gone are dropped from it.
+func (l Located) Placed(cs Changeset, install string) Changeset {
 	in := l.Record.Installs[install]
+	kept := map[string]InstalledFile{}
 	for _, c := range l.Copies {
 		if c.Install == install {
-			files[c.Path] = in.Files[c.Path]
+			kept[c.Path] = in.Files[c.Path]
 		}
 	}
+	for _, a := range l.Absent {
+		if a.Install == install {
+			kept[a.Path] = in.Files[a.Path]
+		}
+	}
+	left := maps.Clone(kept)
 	for _, g := range l.Gone {
 		if g.Install == install {
-			files[g.Path] = in.Files[g.Path]
+			left[g.Path] = in.Files[g.Path]
 		}
 	}
-	return files
+	remapped := map[string]bool{}
+	for p, f := range cs.Install.Files {
+		remapped[f.identity(p)] = true
+	}
+	placed := cs.Placed(in, left)
+	for p, f := range kept {
+		if remapped[f.identity(p)] {
+			placed.Install.Files[p] = f
+		}
+	}
+	return placed
 }
 
 // Placed is cs with each file at the path of in's file with the same
@@ -280,7 +291,7 @@ func (l Located) Notices() []Notice {
 		out = append(out, Notice{Path: c.Path, Warning: true, Message: fmt.Sprintf("%s are each the install %s's %s, so anfra template uses neither. Remove or change the anfra-template meta of all but one.", strings.Join(c.Paths, " and "), c.Install, c.Path)})
 	}
 	for _, g := range l.Gone {
-		out = append(out, Notice{Path: g.Path, Warning: true, Message: fmt.Sprintf("The install %s's %s is found nowhere: the models, datasets or data source it holds were renamed or deleted. The next anfra template map drops it from %s.", g.Install, g.Path, RecordFile)})
+		out = append(out, Notice{Path: g.Path, Warning: true, Message: fmt.Sprintf("The install %s's %s is found nowhere: the models, datasets or data source it holds were renamed or deleted. The next anfra template map of %s drops it from %s.", g.Install, g.Path, g.Install, RecordFile)})
 	}
 	return out
 }

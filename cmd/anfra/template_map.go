@@ -129,7 +129,7 @@ func newTemplateMapCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rec := loc.WithoutGone()
+			rec := loc.Record
 			name, in, err := findInstall(rec, args[0])
 			if err != nil {
 				return err
@@ -188,13 +188,7 @@ func newTemplateMapCmd() *cobra.Command {
 				return writeResult(cmd, plan)
 			}
 
-			unused := loc.Unused(name)
-			base, theirs = base.Placed(in, unused), theirs.Placed(in, unused)
-			for p, f := range unused {
-				if loc.Copied(name, p) {
-					theirs.Install.Files[p] = f
-				}
-			}
+			base, theirs = loc.Placed(base, name), loc.Placed(theirs, name)
 			added, err := resolveStack(dir, addedStack(base, theirs, in.Parts.Data))
 			if err != nil {
 				return err
