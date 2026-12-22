@@ -33,7 +33,34 @@ The engineering team chose this, shipping Bun's license file only, on 2026-12-17
 | **E** | Stop using Bun, so no LGPL code is left | — | Weeks |
 
 - **If today's solution is acceptable:** A. We'd still suggest B, which closes one of the two gaps for about 20 lines.
-- **If it must fully meet the license:** we recommend C. It's the cheapest, and publishes nothing that isn't already inside the binary; anfra needs no change, since it can already use an anfra-node the user runs (`ANFRA_NODE_URL`). D and E only make sense if Bun itself becomes a problem. For C, we also need you to confirm that the terms anfra-node ships under allow users to change it for their own use, and to reverse-engineer it to debug those changes. anfra is Apache-2.0, which allows both; anfra-node's source is closed.
+- **If it must fully meet the license:** we recommend C. It's the cheapest, and publishes nothing that isn't already inside the binary. D and E only make sense if Bun itself becomes a problem. C comes in two ways ([below](#if-you-choose-c)).
+
+## If you choose C
+
+C doesn't change how anfra runs anfra-node: anfra keeps embedding the same single file. What it adds is a way for a user to build **their own** anfra-node, with their changed JavaScriptCore, and run it instead. That's what the LGPL asks: users get our compiled code "so that the user can modify the Library and then relink to produce a modified executable" (section 6a). A user would:
+
+1. Rebuild Bun with their changed JavaScriptCore, from Bun's public source and steps.
+2. Get anfra-node's compiled JavaScript, the one part they can't make themselves, since our source is private.
+3. Build their own anfra-node from the two: `bun build anfra-node.js --compile`.
+4. Tell anfra to run theirs instead of the embedded one: `ANFRA_NODE_BIN=/path/to/their-anfra-node`. Today a released anfra ignores `ANFRA_NODE_BIN` (only development builds use it); C includes the small change to honour it.
+
+This is the usual way the LGPL works for a program with the library built in: the program we ship never changes, and a user links our compiled parts with their own library into a new one.
+
+**Your choice is step 2: how users get the compiled code.**
+
+| | **C1. Publish it** | **C2. Offer it on request** |
+|---|---|---|
+| What happens | Each anfra release includes anfra-node's compiled JavaScript, downloadable next to the binaries (section 6d: "from the same place") | The notices promise to send it to anyone who asks, "valid for at least three years" (section 6c) |
+| Who gets the code | Anyone | Only those who ask |
+| Upkeep | None: each release does it | Keep every release's code for 3+ years, and answer requests |
+| Work | ~1–2 days | About the same, minus publishing, plus the archive and a request process |
+
+We recommend **C1**, unless the business doesn't want the compiled code downloadable by anyone, in which case **C2**.
+
+Either way, two more things:
+
+- **Our terms.** Section 6 asks that the terms anfra-node ships under allow users to change it for their own use, and to reverse-engineer it to debug those changes. anfra is Apache-2.0, which allows both; anfra-node's source is closed. Please confirm the terms cover it, or we add that permission to anfra-node's notices.
+- **The engineering work:** build anfra-node's compiled JavaScript as its own file first, then the binary from it, so the two match; one per platform, since anfra-node carries a platform-specific add-on (`@holistics/aml`); a CI check that it runs on a stock Bun of the same version; the rebuild note; the LGPL texts (option B, which C includes); and `ANFRA_NODE_BIN` in released anfra.
 
 ## If today's solution stays
 
