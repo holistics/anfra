@@ -71,7 +71,7 @@ func (f *templateFlags) add(cmd *cobra.Command) {
 	fs.StringVar(&f.listed, "datasets", "", "for a template without modeling: the datasets of yours its apps may use, comma-separated, or all for every dataset the repo has now. In a terminal, add asks, with every dataset ticked")
 	fs.StringArrayVar(&f.fields, "field", nil, "map a template field onto AQL of yours, as <field>=<target>: the field as model.field or a bare dataset-level name, the target a field or an expression, such as 'aov=net_revenue / orders_count'. Once per field, for the whole install")
 	fs.StringArrayVar(&f.values, "value", nil, "map a value the apps' AQL compares a field with onto one of yours, as <field>:<value>=<your value>, such as ecommerce_orders.status:completed=delivered")
-	fs.StringVar(&f.mappingFile, "mapping", "", "read the mapping from a file: JSON or YAML with datasets, fields and values, as .anfra/templates.yml records one. Flags override it")
+	fs.StringVar(&f.mappingFile, "mapping", "", "read the mapping from a file: JSON or YAML with datasets, fields and values, or listed for a template without modeling, as .anfra/templates.yml records one. Flags override it")
 	fs.BoolVar(&f.plan, "plan", false, "print the recommended mapping, and the parts with their files, and change nothing. Its result is the plan; with --json, the agent's way in")
 	fs.BoolVarP(&f.yes, "yes", "y", false, fmt.Sprintf("take every recommended match that scores %d or more, without asking, and fail listing what's left", templates.ConfidentScore))
 }
@@ -458,9 +458,10 @@ func newTemplateAddCmd() *cobra.Command {
 			"at install, and every target is checked in your datasets. Each app's <meta name=\"anfra-datasets\">,\n" +
 			"the datasets it may use, then lists the datasets of yours it was mapped onto.\n\n" +
 			"A template without modeling has apps that build their queries from whatever datasets they are given.\n" +
-			"In a terminal, add asks which of your datasets they may use, with every one ticked. Without a\n" +
-			"terminal, --datasets names them, or --datasets all takes every dataset the repo has now, written out:\n" +
-			"a dataset added later isn't listed until `anfra template map <install> --datasets all`.\n\n" +
+			"In a terminal, add asks which of your datasets they may use, with every one ticked, or those a\n" +
+			"--mapping file's listed names. Without a terminal, --datasets names them, or that listed does, or\n" +
+			"--datasets all takes every dataset the repo has now, written out: a dataset added later isn't listed\n" +
+			"until `anfra template map <install> --datasets all`.\n\n" +
 			"In a terminal, add asks: first which parts to install (modeling and data start ticked when your repo\n" +
 			"has no datasets), then, for the apps alone, a dataset of yours for each template dataset, ranked by\n" +
 			"how many of its fields it covers, then a target for each field (the best match first, fields with no\n" +
@@ -516,7 +517,7 @@ func newTemplateAddCmd() *cobra.Command {
 				return err
 			}
 			if given.Listed, err = listedFor(cmd, input, f, t, parts, datasetsAsked{
-				title: "Datasets the apps of " + templateName(t) + " may use", repo: repoNow.Datasets(), ticked: repoNow.Datasets(), required: !f.plan,
+				title: "Datasets the apps of " + templateName(t) + " may use", repo: repoNow.Datasets(), ticked: repoNow.Datasets(), given: given.Listed, required: !f.plan,
 			}); err != nil {
 				return err
 			}

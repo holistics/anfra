@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +77,38 @@ func TestTemplateAddOfAnAppsOnlyTemplateListsTheDatasetsGiven(t *testing.T) {
 	}
 }
 
+// Without a terminal, a --mapping file's listed is the answer --datasets
+// would give, checked against the repo's datasets as --datasets is. An empty
+// list is a pick of none, which the record keeps.
+func TestTemplateAddListsTheDatasetsOfAMappingFile(t *testing.T) {
+	dir := catalogRepo(t)
+	mapping := func(listed string) string {
+		p := filepath.Join(t.TempDir(), "mapping.yml")
+		write(t, p, "listed: "+listed+"\n")
+		return p
+	}
+	if _, stderr, code := anfra(t, "template", "add", catalogTemplateID, "--mapping", mapping("[sales, hr]")); code == 0 || !strings.Contains(stderr, "no dataset hr") {
+		t.Fatalf("add --mapping listing no dataset of the repo: exit %d, %s", code, stderr)
+	}
+
+	if _, stderr, code := anfra(t, "template", "add", catalogTemplateID, "--mapping", mapping("[sales]")); code != 0 {
+		t.Fatalf("add --mapping with listed failed: %s", stderr)
+	}
+	if got := appDatasets(t, dir, catalogApp); !slices.Equal(got, []string{"sales"}) {
+		t.Errorf("the app lists %v, want sales", got)
+	}
+
+	if _, stderr, code := anfra(t, "template", "add", catalogTemplateID, "--mapping", mapping("[]"), "--into", "apps/none"); code != 0 {
+		t.Fatalf("add --mapping with an empty listed failed: %s", stderr)
+	}
+	if got := readFile(t, dir, "apps/none/catalog.html"); !strings.Contains(got, `content=""`) {
+		t.Errorf("with none picked, the app is:\n%s", got)
+	}
+	if got := readFile(t, dir, templates.RecordFile); !strings.Contains(got, "listed: []") {
+		t.Errorf("the record leaves out the pick of none:\n%s", got)
+	}
+}
+
 // map --datasets changes the list, keeping the user's edits to the app.
 func TestTemplateMapChangesTheDatasetsListed(t *testing.T) {
 	dir := catalogRepo(t)
@@ -100,6 +133,15 @@ func TestTemplateMapChangesTheDatasetsListed(t *testing.T) {
 	}
 	if got := appDatasets(t, dir, catalogApp); !slices.Equal(got, []string{"refunds", "sales"}) {
 		t.Errorf("map without --datasets changed the list to %v", got)
+	}
+
+	mapping := filepath.Join(t.TempDir(), "mapping.yml")
+	write(t, mapping, "listed: [refunds]\n")
+	if _, stderr, code := anfra(t, "template", "map", "metric-catalog", "--mapping", mapping); code != 0 {
+		t.Fatalf("map --mapping with listed failed: %s", stderr)
+	}
+	if got := appDatasets(t, dir, catalogApp); !slices.Equal(got, []string{"refunds"}) {
+		t.Errorf("map --mapping listing refunds lists %v", got)
 	}
 }
 
@@ -136,6 +178,10 @@ func TestAskDatasetsTicksEveryDataset(t *testing.T) {
 	answer = "1"
 	if got, err := askDatasets(&out, input, "catalog.html", []string{"refunds", "sales"}, []string{"refunds", "sales"}); err != nil || !slices.Equal(got, []string{"sales"}) {
 		t.Errorf("1: %v, %v", got, err)
+	}
+	answer = "1,2"
+	if got, err := askDatasets(&out, input, "catalog.html", []string{"refunds", "sales"}, []string{"refunds", "sales"}); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("1,2: %#v, %v, want a pick of none", got, err)
 	}
 	answer = "3"
 	if _, err := askDatasets(&out, input, "catalog.html", []string{"refunds", "sales"}, nil); err == nil {

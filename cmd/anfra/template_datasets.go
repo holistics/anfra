@@ -17,11 +17,12 @@ import (
 
 // datasetsAsked is what the datasets an apps-only template's apps list are
 // picked from: the checklist's title, the repo's datasets, those ticked to
-// start with, and whether add needs an answer.
+// start with, the list the --mapping file gives, nil when it gives none, and
+// whether add needs an answer.
 type datasetsAsked struct {
-	title        string
-	repo, ticked []string
-	required     bool
+	title               string
+	repo, ticked, given []string
+	required            bool
 }
 
 // listedFor is the datasets the apps of parts of t list, as pickListed picks
@@ -40,13 +41,20 @@ func listedFor(cmd *cobra.Command, input publish.Input, f templateFlags, t templ
 
 // pickListed is the datasets of the repo, a.repo, that the apps of a
 // template without modeling list as the ones they may use: those --datasets
-// names, or in a terminal those ticked in a checklist that starts with
-// a.ticked, or every dataset when that is nil. Without either, add refuses,
-// as a.required says, and map and --plan keep a.ticked.
+// names, or in a terminal those ticked in a checklist that starts with the
+// --mapping file's list, else a.ticked, else every dataset. Without a
+// terminal, the file's list is the answer; with none, add refuses, as
+// a.required says, and map and --plan keep a.ticked.
 func pickListed(cmd *cobra.Command, input publish.Input, f templateFlags, a datasetsAsked) ([]string, error) {
 	repo, ticked := a.repo, a.ticked
 	if cmd.Flags().Changed("datasets") {
 		return datasetsGiven(f.listed, repo)
+	}
+	if a.given != nil {
+		if d, ok := notInRepo(a.given, repo); ok {
+			return nil, refused("--mapping", "invalid", fmt.Sprintf("%s lists %s under listed, and your repo has no dataset %s. Its datasets are %s.", f.mappingFile, d, d, strings.Join(repo, ", ")))
+		}
+		ticked = a.given
 	}
 	terminal := newAuthTerminal(cmd.InOrStdin(), cmd.ErrOrStderr())
 	switch {
@@ -57,7 +65,7 @@ func pickListed(cmd *cobra.Command, input publish.Input, f templateFlags, a data
 			ticked = repo
 		}
 		return askDatasets(terminal.out, input, a.title, repo, ticked)
-	case a.required:
+	case a.required && a.given == nil:
 		return nil, refused("--datasets", "required", "The template ships no modeling, so its apps use the datasets you give them, and add can't ask which here. "+
 			"Pass --datasets all, or your datasets' names, comma-separated, such as --datasets "+repo[0]+".")
 	}
@@ -72,18 +80,27 @@ func datasetsGiven(flag string, repo []string) ([]string, error) {
 	}
 	var picked []string
 	for _, d := range strings.Split(flag, ",") {
-		if d = strings.TrimSpace(d); d == "" {
-			continue
+		if d = strings.TrimSpace(d); d != "" {
+			picked = append(picked, d)
 		}
-		if !slices.Contains(repo, d) {
-			return nil, refused("--datasets", "invalid", fmt.Sprintf("Your repo has no dataset %s. Its datasets are %s.", d, strings.Join(repo, ", ")))
-		}
-		picked = append(picked, d)
 	}
 	if len(picked) == 0 {
 		return nil, refused("--datasets", "invalid", "--datasets names no dataset. Pass all, or your datasets' names, comma-separated.")
 	}
+	if d, ok := notInRepo(picked, repo); ok {
+		return nil, refused("--datasets", "invalid", fmt.Sprintf("Your repo has no dataset %s. Its datasets are %s.", d, strings.Join(repo, ", ")))
+	}
 	return slices.Compact(slices.Sorted(slices.Values(picked))), nil
+}
+
+// notInRepo is the first of names that repo, the repo's datasets, lacks.
+func notInRepo(names, repo []string) (string, bool) {
+	for _, d := range names {
+		if !slices.Contains(repo, d) {
+			return d, true
+		}
+	}
+	return "", false
 }
 
 // askDatasets shows repo's datasets as a checklist, starting with ticked,
