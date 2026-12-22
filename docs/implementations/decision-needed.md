@@ -4,19 +4,31 @@ For Holistics' licensing owner. The rest of the [third-party notices](third-part
 
 ## The question
 
-anfra-node contains two libraries under the LGPL. **How far should we go to meet that license?**
+anfra-node contains two libraries under the LGPL. Today we meet two of the license's four conditions ([below](#the-problem)): we say the libraries are inside, and where their source is. We don't include the LGPL's text, and users can't rebuild anfra-node with their own version of the library.
+
+**Is today's solution acceptable, or must anfra-node fully meet the license?**
+
+**If today's solution is acceptable:** nothing to do. We'd still suggest adding the LGPL's text (B below): about 20 lines, and it closes one of the two gaps.
+
+**If anfra-node must fully meet the license,** there are three ways:
+
+| Way | What it is | Work |
+|---|---|---|
+| **C** (recommended) | Ship the LGPL's text, and publish anfra-node's compiled code with each release, so users can run it on a Bun they rebuilt with their own library | ~1 day |
+| **D** | Ship the LGPL's text, and Bun as a separate file users can replace | Days |
+| **E** | Stop using Bun, so no LGPL code is left | Weeks |
+
+C is the cheapest, and publishes nothing that isn't already inside the binary. D and E only make sense if Bun itself becomes a problem. For C, we also need you to confirm that the terms anfra-node ships under allow users to change it for their own use, and to reverse-engineer it to debug those changes, as the LGPL asks. anfra is Apache-2.0, which allows both; anfra-node's source is closed.
+
+All the options at once:
 
 | Option | What it is | LGPL conditions met | Work |
 |---|---|---|---|
-| **A** | Change nothing: ship Bun's license file, as today | 1, 3 | None |
+| **A** | Today: ship Bun's license file | 1, 3 | None |
 | **B** | A, plus the LGPL's own text | 1, 2, 3 | ~20 lines |
-| **C** | B, plus publish anfra-node's compiled code, so users can rebuild it with their own library | All | ~1 day |
-| **D** | B, plus ship Bun as a separate file users can replace | All | Days |
-| **E** | Stop using Bun, so no LGPL code is left | — | Weeks |
-
-**We recommend C.** It meets every condition for about a day of work, and publishes nothing that isn't already inside the binary. B is a cheap step up if publishing is a concern. D and E only make sense if Bun itself becomes a problem.
-
-If you choose C, we also need you to confirm one thing: that the terms anfra-node ships under allow users to change it for their own use, and to reverse-engineer it to debug those changes, as the LGPL asks. anfra is Apache-2.0, which allows both; anfra-node's source is closed.
+| **C** | B, plus publish anfra-node's compiled code | All | ~1 day |
+| **D** | B, plus ship Bun as a separate, replaceable file | All | Days |
+| **E** | Stop using Bun | No LGPL left | Weeks |
 
 ## The problem
 
@@ -36,7 +48,7 @@ The LGPL lets closed software ship such a library on four conditions ([LGPL-2.1]
 
 These conditions apply to us directly, not only to Bun: the LGPL binds whoever distributes the library, and we distribute it inside anfra.
 
-## What we do today, and why
+## Why today's solution, for now
 
 Option A, since 2026-12-17, as a known risk until you decide:
 
@@ -45,7 +57,7 @@ Option A, since 2026-12-17, as a known risk until you decide:
 - **Others do the same or less.** Bun's own download ships no license files, Bun gives no guidance for compiled programs, and the other Bun-compiled projects we found stop at notices.
 - **Moving up is cheap.** B or C can ship within a release, if anyone asks. anfra itself needs no change for C: it can already use an anfra-node the user runs (`ANFRA_NODE_URL`).
 
-## If we change nothing
+## If today's solution stays
 
 | What could happen | How likely | Cost |
 |---|---|---|
