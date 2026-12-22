@@ -182,17 +182,50 @@ func AppDatasets(content []byte) []string {
 // queries nothing says so with an empty one; one without it has most likely not been given its
 // list yet.
 func AppDatasetList(content []byte) (datasets []string, listed bool) {
+	metas, listed := metaContents(content, appDatasetsMeta)
+	for _, c := range metas {
+		datasets = append(datasets, strings.Fields(c)...)
+	}
+	slices.Sort(datasets)
+	return slices.Compact(datasets), listed
+}
+
+// appTemplateMeta is the name of the <meta> that marks a Data App installed
+// from a template.
+const appTemplateMeta = "anfra-template"
+
+// AppTemplate is the template files a Data App is marked as installed from, as <install>/<file in
+// the template>, sorted, each once:
+//
+//	<meta name="anfra-template" content="ecommerce-overview/apps/overview.html">
+//
+// anfra template add writes it, so the install record finds the app however it is renamed, moved
+// or edited. Like AppDatasets, it's read from the definition's text.
+func AppTemplate(content []byte) []string {
+	metas, _ := metaContents(content, appTemplateMeta)
+	var marks []string
+	for _, c := range metas {
+		if c = strings.TrimSpace(c); c != "" {
+			marks = append(marks, c)
+		}
+	}
+	slices.Sort(marks)
+	return slices.Compact(marks)
+}
+
+// metaContents are the contents of the definition's <meta> tags named name, in document order, and
+// whether it has any.
+func metaContents(content []byte, name string) (contents []string, found bool) {
 	z := html.NewTokenizer(bytes.NewReader(content))
 	for {
 		switch z.Next() {
 		case html.ErrorToken: // the end
-			slices.Sort(datasets)
-			return slices.Compact(datasets), listed
+			return contents, found
 		case html.StartTagToken, html.SelfClosingTagToken:
 			t := z.Token()
-			if t.Data == "meta" && strings.EqualFold(strings.TrimSpace(attr(t, "name")), appDatasetsMeta) {
-				datasets = append(datasets, strings.Fields(attr(t, "content"))...)
-				listed = true
+			if t.Data == "meta" && strings.EqualFold(strings.TrimSpace(attr(t, "name")), name) {
+				contents = append(contents, attr(t, "content"))
+				found = true
 			}
 		}
 	}

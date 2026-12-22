@@ -100,3 +100,25 @@ func TestAppDatasets(t *testing.T) {
 		}
 	}
 }
+
+func TestAppTemplate(t *testing.T) {
+	for name, c := range map[string]struct {
+		html string
+		want []string
+	}{
+		"marked":          {`<head><meta name="anfra-template" content="ecommerce-overview/apps/overview.html"></head>`, []string{"ecommerce-overview/apps/overview.html"}},
+		"in another case": {"<META NAME='Anfra-Template' content=' shop/apps/a.html\n' />", []string{"shop/apps/a.html"}},
+		"in several": {
+			`<meta name="anfra-template" content="b/apps/x.html"><meta name="anfra-template" content="a/apps/x.html"><meta name="anfra-template" content="b/apps/x.html">`,
+			[]string{"a/apps/x.html", "b/apps/x.html"},
+		},
+		"no content":   {`<meta name="anfra-template" content=" ">`, nil},
+		"unmarked":     {`<meta name="anfra-datasets" content="sales">`, nil},
+		"in a comment": {`<!-- <meta name="anfra-template" content="a/apps/x.html"> -->`, nil},
+		"in a script":  {`<script>document.write('<meta name="anfra-template" content="a/apps/x.html">')</script>`, nil},
+	} {
+		if got := AppTemplate([]byte(c.html)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
