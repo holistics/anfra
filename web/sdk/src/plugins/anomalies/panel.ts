@@ -52,7 +52,10 @@ const STYLES = `
 .page, .side { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 12px; }
 .part-body { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 2px 8px; }
 .page { flex: 0 1 420px; width: 420px; }
-.page.bucket-page { flex-basis: 640px; width: 640px; }
+.page.bucket-page { flex-basis: 520px; width: 520px; }
+/* A bucket's page keeps its head (back to the list, the bucket, its pager) in place while the rest
+   scrolls under it, with the scrolling body's 8px at the sides. */
+.bucket-head { display: grid; gap: 12px; padding: 2px 8px 10px; }
 .side { flex: 0 1 420px; width: 420px; border-right: 1px solid var(--anfra-color-border); }
 .part-body > * { flex: none; }
 .label-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
@@ -107,7 +110,7 @@ button.metric > svg { transform: rotate(90deg); }
 .bucket .when { display: flex; flex-direction: column; align-items: flex-start; font-weight: 500; white-space: nowrap; }
 .bucket .value { text-align: right; font-variant-numeric: tabular-nums; }
 .gauge { position: relative; align-self: center; height: 12px; }
-.gauge .track { position: absolute; left: 0; right: 0; top: 5px; height: 2px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
+.gauge .track { position: absolute; left: 0; right: 0; top: 4px; height: 4px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-fg) 12%, transparent); }
 /* The expected range in the accent, as the chart's band is. */
 .gauge .range { position: absolute; top: 4px; height: 4px; border-radius: var(--anfra-radius-pill); background: color-mix(in srgb, var(--anfra-color-accent) 40%, transparent); }
 .gauge .expected { position: absolute; top: 1px; width: 1px; height: 10px; background: var(--anfra-color-fg-weak); }
@@ -189,6 +192,7 @@ button.metric > svg { transform: rotate(90deg); }
 .bar-tip th, .bar-tip td { max-width: none; border: 0; }
 .bar-tip th { padding: 2px 12px 2px 0; text-align: left; font-weight: 400; color: var(--anfra-color-muted); }
 .bar-tip td { padding: 2px 0; text-align: right; }
+.only-value { margin: 0; color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
 .show-all { justify-self: start; padding: 0; border: 0; background: none; color: var(--anfra-color-muted); font: var(--anfra-type-caption); font-weight: 500; cursor: pointer; }
 .show-all:hover { color: var(--anfra-color-fg); }
 .filters { display: grid; gap: 4px; max-width: 280px; }
@@ -613,7 +617,9 @@ function fieldRow (doc: Document, findings: Findings, contribution: FieldContrib
   const rest = contribution.values.filter((value) => value !== top);
   const values = all ? rest : rest.slice(0, FIRST_VALUES - 1);
   item.append(h(doc, 'div', { class: 'field-body' },
-    h(doc, 'ol', { class: 'value-changes' }, values.map((value) => tip(h(doc, 'li', { class: 'bar-row', 'data-impact': value.impact, tabindex: 0 },
+    // A field with one value has it on the head already: say so, rather than open on nothing.
+    rest.length === 0 && h(doc, 'p', { class: 'only-value' }, 'This field has no other values'),
+    rest.length > 0 && h(doc, 'ol', { class: 'value-changes' }, values.map((value) => tip(h(doc, 'li', { class: 'bar-row', 'data-impact': value.impact, tabindex: 0 },
       h(doc, 'span', { class: 'bar-name' }, valueName(value)),
       shareBar(doc, value),
       h(doc, 'span', { class: 'field-share' }, shareCell(value.share))), () => valueTip(doc, findings, value, comparison, change)))),
@@ -713,8 +719,11 @@ interface BucketNav {
 
 const BUCKET_TABS: [BucketTab, string][] = [['breakdown', 'Breakdown'], ['details', 'Details'], ['query', 'Query & data']];
 
-/** One unusual bucket: back to the list, the bucket and its pager, its value against its range, then Breakdown, Details and Query & data as tabs. */
-function bucketView (doc: Document, filters: readonly string[], findings: Findings, bucket: FlaggedBucket, list: readonly FlaggedBucket[], nav: BucketNav): Children {
+/**
+ * One unusual bucket: its head (back to the list, the bucket and its pager), which stays put, and
+ * its body, which scrolls: its value against its range, then Breakdown, Details and Query & data as tabs.
+ */
+function bucketView (doc: Document, filters: readonly string[], findings: Findings, bucket: FlaggedBucket, list: readonly FlaggedBucket[], nav: BucketNav): { head: HTMLElement, body: Children } {
   const one = grainWord(findings.grain);
   const many = grainWord(findings.grain, 2);
   const position = list.findIndex((b) => b.at === bucket.at);
@@ -730,7 +739,7 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
     onclick: () => nav.step(delta),
     class: delta < 0 ? 'prev' : 'next',
   }, icon(doc, 'chevron', 16)));
-  return [
+  const head = h(doc, 'div', { class: 'bucket-head' },
     h(doc, 'div', { class: 'back-row' },
       h(doc, 'button', { type: 'button', class: 'back', 'data-key': 'back', onclick: nav.back }, `‹ All unusual ${many}`)),
     h(doc, 'div', { class: 'week-block' },
@@ -748,7 +757,8 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
             'aria-label': `${position + 1} of ${list.length}`,
             'data-tip': list.length === 1 ? `No other unusual ${many} in this range` : `${list.length} unusual ${many} in this range`,
           }, `${position + 1}/${list.length}`),
-          pagerButton(1, `Next unusual ${one}`)))),
+          pagerButton(1, `Next unusual ${one}`)))));
+  return { head, body: [
     h(doc, 'div', { class: 'finding-card' },
       h(doc, 'p', { class: 'hero' }, findings.format.value(bucket.actual)),
       h(doc, 'p', { class: 'verdict' }, `${below ? '↓' : '↑'} ${findings.format.value(gap)} ${below ? 'below' : 'above'} the expected range`),
@@ -758,7 +768,7 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
         type: 'button', class: 'a-tab', role: 'tab', 'aria-selected': String(id === nav.tab), 'data-key': `tab:${id}`, onclick: () => nav.onTab(id),
       }, label))),
     nav.content(),
-  ];
+  ] };
 }
 
 /**
@@ -1054,7 +1064,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     queueMicrotask(() => highlight(current ? current.bucket.at : null));
     const filters = filtersOf(input.app(), input.chart);
     if (bucket) {
-      return h(doc, 'div', { class: 'page bucket-page' }, scroll('bucket', bucketView(doc, filters, findings, bucket, ordered(findings, state.sort, state.filter, bucket.at), {
+      const { head, body } = bucketView(doc, filters, findings, bucket, ordered(findings, state.sort, state.filter, bucket.at), {
         back,
         step,
         tab: state.tab,
@@ -1063,7 +1073,8 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
           state.tab = tab;
           redraw();
         },
-      })));
+      });
+      return h(doc, 'div', { class: 'page bucket-page' }, head, scroll('bucket', body));
     }
     return [
       state.method && h(doc, 'aside', { class: 'side', 'aria-label': 'Method & limitations' },

@@ -524,7 +524,7 @@ describe('query.anomalies', () => {
       const content = panel();
       expect(modal().content).toBeUndefined();
       expect(anomalies().selected).toMatchObject({ measure: 'revenue', at: weekAt(8) });
-      expect([...content!.querySelectorAll('.cd-item-t')].map((item) => item.textContent)).toEqual(['Expected value', 'Expected range', 'Flag']);
+      expect([...content!.querySelectorAll('.cd-item')].map((item) => item.textContent)).toEqual(['1. Expected value', '2. Expected range', '3. Flag']);
       // The skill's rows: previous 101, expected 100, range 70 to 130 (a swing of 10), actual 180.
       const rows = (step: number) => [...content!.querySelectorAll('.cd-panel')[step].querySelectorAll('.calc-row')].map((row) => [...row.children].map((cell) => cell.textContent));
       expect(rows(0)).toEqual([['', 'Previous week\'s revenue', '101'], ['−', 'Average weekly change', '1'], ['=', 'Expected value', '100']]);

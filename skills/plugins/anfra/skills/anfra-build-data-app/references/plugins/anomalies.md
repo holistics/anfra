@@ -277,7 +277,8 @@ change.
 
 ```js
 // The unusual bucket open in the Anomalies panel (query.anomalies.selected), highlighted on the chart:
-// its column shaded, its period and value above it, and its mark larger. Call it after
+// its column shaded, its period and value above it, and its mark larger, with no animation, so the
+// shade appears in place rather than growing up from the axis. Call it after
 // drawAnnotations, which replaces the chart's annotation series, and again on each change of
 // detection (anomalies.subscribe). Each measure's series has the measure's column as its id;
 // `format` is given the measure too.
@@ -298,7 +299,7 @@ function drawSelected (chart, query, { label = String, format = String } = {}) {
   const red = getComputedStyle(document.documentElement).getPropertyValue('--annotation-critical').trim() || '#d92d20';
   chart.setOption({
     series: [{
-      id: 'annotation:selected', type: 'line', data: [], silent: true, z: 5, yAxisIndex: own?.yAxisIndex ?? 0,
+      id: 'annotation:selected', type: 'line', data: [], silent: true, animation: false, z: 5, yAxisIndex: own?.yAxisIndex ?? 0,
       markLine: {
         silent: true, symbol: 'none',
         lineStyle: { color: 'rgba(124, 58, 237, 0.12)', width, type: 'solid', cap: 'butt' },

@@ -379,14 +379,18 @@ describe('the Anomalies panel', () => {
       press(root, '[data-key="tab:details"]');
       expect(asked.explanation).toEqual(['2026-01-12']);
       expect(root.querySelector('.bucket-tabs [aria-selected="true"]')?.textContent).toBe('Details');
-      expect(text(root, '.cd-item-t')).toEqual(['Expected value', 'Expected range', 'Flag']);
+      expect(text(root, '.cd-item')).toEqual(['1. Expected value', '2. Expected range', '3. Flag']);
+      // The steps are one row, a chevron between each two, and each tab says which step it is.
+      expect(root.querySelector('.cd-nav')?.getAttribute('aria-orientation')).toBe('horizontal');
+      expect(root.querySelectorAll('.cd-nav .cd-chevron')).toHaveLength(2);
+      expect(root.querySelector('.cd-item')?.getAttribute('aria-label')).toBe('Step 1: Expected value');
       // The legend's keys take no class the panel's shared styles give a size to (.dot, .line): they'd squash and overlap.
       expect(root.querySelectorAll('.legend .key')).not.toHaveLength(0);
       expect(root.querySelectorAll('.legend :is(.dot, .line, .dash)')).toHaveLength(0);
       // The step open stays open as the page draws again.
       press(root, '[data-key="step:2"]');
       panel.changed();
-      expect(root.querySelector('.cd-item[aria-selected="true"] .cd-item-t')?.textContent).toBe('Flag');
+      expect(root.querySelector('.cd-item[aria-selected="true"]')?.textContent).toBe('3. Flag');
       expect(state.step).toBe(2);
 
       press(root, '[data-key="tab:query"]');
@@ -559,6 +563,23 @@ describe('the Anomalies panel', () => {
       panel.changed();
       press(root, '[data-key="field:orders.region"]');
       expect(text(root, '.field-notes li')[0]).toBe('C, E, F and 2 more moved the other way, offsetting part of the increase');
+    });
+
+    it('says a field with one value has no other values, rather than opening on nothing', async () => {
+      const panel = mountPanel(withPrevious());
+      const { root } = panel;
+      press(root, '.bucket');
+      press(root, '[data-key="break-down"]');
+      await flush();
+      press(root, '.fp .a-button[data-variant="default"]');
+      const breakdown = panel.breakdown('2026-01-12', ['orders.region']);
+      breakdown.results.set('orders.region', {
+        status: 'ready', comparison: { ...regions, segments: [{ value: 'North', previous: 228322, current: 278322 }] },
+      });
+      panel.changed();
+      press(root, '[data-key="field:orders.region"]');
+      expect(root.querySelector('.field-body .only-value')?.textContent).toBe('This field has no other values');
+      expect(root.querySelector('.field-body .value-changes')).toBeNull();
     });
 
     it('states the change from the week before, then breaks it down by the fields picked, a row each', async () => {

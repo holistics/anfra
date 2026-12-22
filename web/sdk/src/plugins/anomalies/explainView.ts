@@ -1,10 +1,10 @@
 /**
  * Details, a tab of a bucket's page: how the bucket was flagged, in three steps with its own
- * numbers. The steps sit on a vertical line on the left, the open one's working on the right,
- * with a small chart of fixed height, so switching steps never resizes the page. The charts are SVG
+ * numbers. The steps are a row of names over the open one's working, with a small chart of fixed
+ * height, so switching steps never resizes the page. The charts are SVG
  * marks under HTML axes, dots and hover columns.
  */
-import { h, tip, type Children } from '../inspect/view';
+import { h, icon, tip, type Children } from '../inspect/view';
 import type { Explanation } from './explain';
 import {
   grainWord, periodLabel, swingMultiple,
@@ -22,35 +22,29 @@ const GRID = 'var(--anfra-color-border, oklch(0.201 0.022 301.1 / 0.12))';
 const ACCENT_LIGHT = `color-mix(in srgb, ${ACCENT} 30%, ${BG})`;
 
 export const EXPLAIN_STYLES = `
-.cd { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 20px; }
-.cd-nav { display: flex; flex-direction: column; gap: 4px; padding-right: 12px; border-right: 1px solid var(--anfra-color-border); }
-.cd-item { position: relative; display: flex; gap: 8px; align-items: flex-start; width: 100%; padding: 8px 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-/* The line joining the steps' numbers. */
-.cd-item:not(:last-child)::before { content: ''; position: absolute; left: 9px; top: 28px; bottom: -12px; width: 2px; background: var(--anfra-color-border); }
-/* A step's number on the line's colour, so the two read as one rail. */
-.num { position: relative; z-index: 1; flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--anfra-radius-pill); background: var(--anfra-color-border); color: var(--anfra-color-fg-weak); font: var(--anfra-type-caption); font-weight: 500; }
-.cd-item-t { display: block; color: var(--anfra-color-muted); font: var(--anfra-type-label); }
-.cd-item-v { display: block; color: var(--anfra-color-muted); font: var(--anfra-type-caption); }
-.cd-item:hover .cd-item-t { color: var(--anfra-color-fg); }
-.cd-item[aria-selected="true"] .num { background: var(--anfra-color-accent); color: var(--anfra-color-bg); }
-.cd-item[aria-selected="true"] .cd-item-t { color: var(--anfra-color-fg); }
-.cd-item:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: 1px; }
-.cd-pane { min-width: 0; padding-top: 8px; }
+.cd { display: grid; gap: 4px; padding-left: 4px; }
+/* The steps as one row of names, a chevron between: "1. Expected value › 2. Expected range › 3. Flag".
+   The open one in the accent darkened toward ink, as the list's title is. */
+.cd-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cd-item { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: var(--anfra-radius-md); background: none; color: var(--anfra-color-muted); font: var(--anfra-type-heading); white-space: nowrap; cursor: pointer; }
+.cd-item:hover { color: var(--anfra-color-fg); }
+.cd-item[aria-selected="true"] { color: color-mix(in oklab, var(--anfra-color-accent) 70%, var(--anfra-color-fg)); }
+.cd-item:focus-visible { outline: 2px solid var(--anfra-color-accent); outline-offset: 2px; }
+.cd-chevron { display: inline-flex; color: var(--anfra-color-muted); }
+.cd-pane { min-width: 0; }
 .cd-panel[data-on="false"] { display: none; }
-.cd-panel h3 { margin: 0 0 4px; font: var(--anfra-type-heading); }
-/* The step's explanation, muted, with two lines kept for it, so every step's sum starts at the same height. */
-.cd-panel > p { min-height: 40px; margin: 0; color: var(--anfra-color-muted); }
-.cd-panel > p b { color: var(--anfra-color-fg); font-weight: 600; }
+/* The step's explanation, with two lines kept for it, so every step's sum starts at the same height. */
+.cd-panel > p { min-height: 40px; margin: 0; }
+.cd-panel > p b { font-weight: 600; }
 .chart-title { margin: 0 0 8px; font: var(--anfra-type-caption); font-weight: 500; }
 .calc { display: grid; margin: 12px 0 20px; font-variant-numeric: tabular-nums; }
-/* A sum's line: its operator and label muted, its value in the default ink. */
-.calc-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 12px; padding: 4px 0; color: var(--anfra-color-muted); }
-.calc-row > :last-child { color: var(--anfra-color-fg); text-align: right; }
-.op { text-align: center; }
+/* A sum's line: its operator, flush with the text above, then its label and value. */
+.calc-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 12px; padding: 4px 0; }
+.calc-row > :last-child { text-align: right; }
 /* The sum's answer, under its rule, and a line that follows from it: at the heading's weight. */
 .calc-row.result { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--anfra-color-border); }
 .calc-row.result + .calc-row { margin-top: 4px; }
-.calc-row.result, .calc-row.strong { color: var(--anfra-color-fg); font-weight: 600; }
+.calc-row.result, .calc-row.strong { font-weight: 600; }
 .chart { min-height: 180px; }
 /* The axis's values on the left, as wide as the widest, then the plot; the first and last buckets under it. */
 /* Room above for the top value's label, which sits across its gridline. */
@@ -268,30 +262,30 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
   const { format } = explanation;
   const lower = explanation.nonNegative ? Math.max(0, explanation.lower) : explanation.lower;
   const allowed = explanation.k * explanation.swing;
-  const nav = h(doc, 'div', { class: 'cd-nav', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': `How this ${one} was flagged` });
+  const nav = h(doc, 'div', { class: 'cd-nav', role: 'tablist', 'aria-orientation': 'horizontal', 'aria-label': `How this ${one} was flagged` });
   const pane = h(doc, 'div', { class: 'cd-pane' });
   const items: { button: HTMLElement, panel: HTMLElement }[] = [];
   const pick = (index: number) => items.forEach((item, at) => {
     item.button.setAttribute('aria-selected', String(at === index));
     item.panel.dataset.on = String(at === index);
   });
-  const addStep = (title: string, summary: string, ...body: Node[]) => {
+  const addStep = (title: string, ...body: Node[]) => {
     const index = items.length;
     const button = h(doc, 'button', {
-      type: 'button', class: 'cd-item', role: 'tab', 'data-key': `step:${index}`,
-    },
-    h(doc, 'span', { class: 'num' }, String(index + 1)),
-    h(doc, 'span', {}, h(doc, 'span', { class: 'cd-item-t' }, title), h(doc, 'span', { class: 'cd-item-v' }, summary)));
+      type: 'button', class: 'cd-item', role: 'tab', 'data-key': `step:${index}`, 'aria-label': `Step ${index + 1}: ${title}`,
+    }, `${index + 1}. ${title}`);
     button.addEventListener('click', () => {
       pick(index);
       onStep(index);
     });
-    const panel = h(doc, 'div', { class: 'cd-panel', role: 'tabpanel' }, h(doc, 'h3', {}, title), ...body);
+    // The row names the step, so its panel has no title of its own.
+    const panel = h(doc, 'div', { class: 'cd-panel', role: 'tabpanel', 'aria-label': title }, ...body);
+    if (index > 0) nav.append(h(doc, 'span', { class: 'cd-chevron' }, icon(doc, 'chevron', 16)));
     nav.append(button);
     pane.append(panel);
     items.push({ button, panel });
   };
-  addStep('Expected value', `Where this ${one} should land`,
+  addStep('Expected value',
     h(doc, 'p', {}, `The previous ${one}'s ${measure} plus the average ${ADVERB[explanation.grain]} change`),
     calc(doc, [
       ['', `Previous ${one}'s ${measure}`, format.value(explanation.previous)],
@@ -299,8 +293,8 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
       ['=', 'Expected value', format.value(explanation.expected), 'result'],
     ]),
     valuesChart(doc, explanation));
-  addStep('Expected range', `How far ${many} usually move`,
-    h(doc, 'p', {}, `Expected value ± ${explanation.k} usual swings. A usual swing (standard deviation) is how far ${many} usually land from expected.`),
+  addStep('Expected range',
+    h(doc, 'p', {}, `Expected value ± ${explanation.k} usual swings, where a usual swing (standard deviation) is how far ${many} usually land from expected`),
     calc(doc, [
       ['', 'Usual swing', `± ${format.value(explanation.swing)}`],
       ['×', String(explanation.k), ''],
@@ -308,7 +302,7 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
       ['', 'Expected range', `${format.value(lower)} to ${format.value(explanation.upper)}`, 'strong'],
     ]),
     changesChart(doc, explanation));
-  addStep('Flag', `How far off this ${one} landed`,
+  addStep('Flag',
     h(doc, 'p', {}, `A usual ${one} is off by about ${format.value(explanation.swing)} from expected. This ${one} was `,
       h(doc, 'b', {}, `${swingMultiple(explanation.swings)}×`), ` that, outside the allowed expected range of ${explanation.k}×.`),
     calc(doc, [
