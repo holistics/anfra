@@ -28,7 +28,16 @@ Condition 4 asks for our *compiled* code, not our source: here, the minified Jav
 
 ## What we do today
 
-Option A below. anfra-node's notices carry Bun's `LICENSE.md`, which says JavaScriptCore and tinycc are inside and under the LGPL, and where their source is. Neither the LGPL's text nor anfra-node's JavaScript bundle is shipped. So conditions 1 and 3 are met, and 2 and 4 aren't. Decided on 2026-12-17 as a known, accepted risk, for review with you.
+Option A below. anfra-node's notices carry Bun's `LICENSE.md`, which says JavaScriptCore and tinycc are inside and under the LGPL, and where their source is. Neither the LGPL's text nor anfra-node's JavaScript bundle is shipped. So conditions 1 and 3 are met, and 2 and 4 aren't.
+
+**Why A, for now.** The engineering team chose it on 2026-12-17, and kept it on 2026-12-21, as a known, accepted risk until you decide:
+
+- **The choice is yours, not ours.** Accepting a legal risk, or publishing anfra-node's bundle, is a licensing decision. Until it's made, A is the smallest step: nothing to undo whichever option you pick.
+- **The risk is small in practice.** No enforcement of JavaScriptCore's LGPL against programs built with Bun is known.
+- **It's where practice is.** Bun's own download carries no license files, Bun gives no guidance for compiled programs, and the other Bun-compiled projects we found stop at notices, some with the LGPL's text; none publishes its bundle ([How others handle it](#how-others-handle-it)).
+- **Moving up later is cheap.** B is about 20 lines. C is a step in anfra-node's release and a short note; anfra needs no change, since it already uses an anfra-node a user runs (`ANFRA_NODE_URL`). Either can ship within a release, if a customer or a copyright holder asks.
+- **The notices didn't wait for it.** Every other license in anfra is met by the notices work; holding it back for this one question would have left all of them unmet.
+- **Why not B already.** It was in, then taken out on 2026-12-21, to carry what Bun itself publishes and keep the notices simple until you decide; it's the cheapest step up if you choose it.
 
 ## Why it's ours to meet, not only Bun's
 
