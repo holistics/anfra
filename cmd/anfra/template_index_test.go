@@ -144,6 +144,14 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	if len(e.Parts.Apps) != 2 || len(e.Parts.Modeling) != 4 || len(e.Parts.Data) != 2 {
 		t.Errorf("parts %+v", e.Parts)
 	}
+	for i, want := range [][]string{{"ecommerce"}, {"ecommerce_refunds"}} {
+		if a := e.Parts.Apps[i]; !slices.Equal(a.Datasets, want) {
+			t.Errorf("%s lists %v, want %v", a.Path, a.Datasets, want)
+		}
+	}
+	if a := idx.Templates[catalogID].Parts.Apps[0]; a.Datasets == nil || len(a.Datasets) != 0 {
+		t.Errorf("the apps-only %s lists %#v, want an empty list", a.Path, a.Datasets)
+	}
 	if want := []string{"ecommerce_orders.created_at", "ecommerce_orders.status", "revenue", "total_orders"}; !slices.Equal(e.Datasets["ecommerce"], want) {
 		t.Errorf("the ecommerce dataset's fields are %v, want %v", e.Datasets["ecommerce"], want)
 	}

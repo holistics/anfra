@@ -59,7 +59,19 @@
           "required": ["apps", "modeling", "data", "portable"],
           "additionalProperties": false,
           "properties": {
-            "apps": { "$ref": "#/$defs/files" },
+            "apps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "size", "datasets"],
+                "additionalProperties": false,
+                "properties": {
+                  "path": { "type": "string" },
+                  "size": { "type": "integer", "minimum": 0 },
+                  "datasets": { "description": "The template datasets the app's <meta name=\"anfra-datasets\"> lists: the only ones it may use. Empty for a template without modeling, whose apps list the datasets the user picks at install.", "type": "array", "items": { "type": "string" } }
+                }
+              }
+            },
             "modeling": { "$ref": "#/$defs/files" },
             "data": { "$ref": "#/$defs/files" },
             "portable": { "type": "boolean" }

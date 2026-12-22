@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // Catalog is the user's datasets as the user reads them, which Plan maps a
@@ -68,6 +69,11 @@ type PartFile struct {
 	Path     string `json:"path"`
 	Size     int    `json:"size"`
 	Selected bool   `json:"selected"`
+	// Datasets are, for an app selected, the datasets it will list in its
+	// anfra-datasets meta once installed, so the only ones it can use: the
+	// user's its template datasets map onto, or those picked for a template
+	// without modeling, or the template's own when installed with modeling.
+	Datasets []string `json:"datasets,omitempty"`
 }
 
 // DatasetRanking is how the user's datasets cover a template dataset.
@@ -158,6 +164,14 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		CheckAfterInstall: []ControlValue{},
 	}
 	if parts.Modeling || !shipped.Modeling {
+		for i, f := range p.Parts {
+			if f.Part == "apps" && f.Selected {
+				p.Parts[i].Datasets = listed(shipped, given)
+				if parts.Modeling {
+					p.Parts[i].Datasets = repoformat.AppDatasets(t.Files[f.Path])
+				}
+			}
+		}
 		return p, nil
 	}
 	refs, err := m.references(ctx, t, apps)
@@ -262,6 +276,16 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		}
 	}
 
+	for i, f := range p.Parts {
+		if f.Part == "apps" && f.Selected {
+			for _, d := range refs.apps[app(f.Path)] {
+				if u, ok := chosen[d]; ok {
+					p.Parts[i].Datasets = append(p.Parts[i].Datasets, u)
+				}
+			}
+			p.Parts[i].Datasets = slices.Compact(slices.Sorted(slices.Values(p.Parts[i].Datasets)))
+		}
+	}
 	p.CheckAfterInstall = t.Controls(apps)
 	return p, nil
 }
@@ -306,23 +330,23 @@ func partFiles(t Template, apps []string, parts Parts) []PartFile {
 }
 
 // appReferences are what a template's apps reference: the template datasets
-// their handles name, and each field their fragments use, with the literals
-// they compare it with.
+// their handles name, also by app, and each field their fragments use, with
+// the literals they compare it with.
 type appReferences struct {
 	datasets []string
+	apps     map[string][]string
 	literals map[string][]string
 }
 
 func (m Mapper) references(ctx context.Context, t Template, apps []string) (appReferences, error) {
-	refs := appReferences{literals: map[string][]string{}}
+	refs := appReferences{apps: map[string][]string{}, literals: map[string][]string{}}
 	for _, a := range apps {
 		ex, frags, err := m.read(ctx, appsDir+a, string(t.Files[appsDir+a]))
 		if err != nil {
 			return appReferences{}, err
 		}
-		for _, d := range ex.Datasets {
-			refs.datasets = append(refs.datasets, d.Value)
-		}
+		refs.apps[a] = handleDatasets(ex)
+		refs.datasets = append(refs.datasets, refs.apps[a]...)
 		for _, f := range frags {
 			for _, ref := range f.refs.Fields {
 				if _, ok := refs.literals[fieldKey(ref)]; !ok {

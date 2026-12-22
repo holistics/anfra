@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // Index is index.json, which anfra template index builds for a templates
@@ -57,16 +58,25 @@ type Release struct {
 // models are portable: none holds raw SQL, so they can be mapped onto
 // another warehouse (phase 2).
 type PartFiles struct {
-	Apps     []File `json:"apps"`
-	Modeling []File `json:"modeling"`
-	Data     []File `json:"data"`
-	Portable bool   `json:"portable"`
+	Apps     []AppFile `json:"apps"`
+	Modeling []File    `json:"modeling"`
+	Data     []File    `json:"data"`
+	Portable bool      `json:"portable"`
 }
 
 // File is a file of a template and its size in bytes.
 type File struct {
 	Path string `json:"path"`
 	Size int    `json:"size"`
+}
+
+// AppFile is an app of a template, its size in bytes, and the template
+// datasets its anfra-datasets meta lists: those it may use. An app of a
+// template without modeling lists none, and add lists those the user picks.
+type AppFile struct {
+	Path     string   `json:"path"`
+	Size     int      `json:"size"`
+	Datasets []string `json:"datasets"`
 }
 
 // QueryUse is a query that uses a field: the app and the query's name.
@@ -96,14 +106,14 @@ func (c Checker) Entry(ctx context.Context, t Template) (IndexEntry, error) {
 	e := IndexEntry{
 		Title: m.Title, Description: m.Description, MinAnfraVersion: m.MinAnfraVersion, Category: m.Category,
 		Tags: m.Tags, Authors: m.Authors, Apps: m.Apps, Network: m.Network,
-		Parts:    PartFiles{Apps: []File{}, Modeling: []File{}, Data: []File{}, Portable: true},
+		Parts:    PartFiles{Apps: []AppFile{}, Modeling: []File{}, Data: []File{}, Portable: true},
 		Datasets: map[string][]string{}, Fields: map[string]Field{},
 	}
 	for _, p := range slices.Sorted(maps.Keys(t.Files)) {
 		f := File{Path: p, Size: len(t.Files[p])}
 		switch {
 		case app(p) != "":
-			e.Parts.Apps = append(e.Parts.Apps, f)
+			e.Parts.Apps = append(e.Parts.Apps, AppFile{Path: p, Size: f.Size, Datasets: append([]string{}, repoformat.AppDatasets(t.Files[p])...)})
 		case modeling(p):
 			e.Parts.Modeling = append(e.Parts.Modeling, f)
 			if rawSQL.Match(t.Files[p]) {

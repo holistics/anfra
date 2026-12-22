@@ -471,3 +471,44 @@ func TestCompleteTakesOnlyConfidentMatches(t *testing.T) {
 		t.Errorf("fields %v", m.Fields)
 	}
 }
+
+// The plan says which datasets each chosen app will list once installed, so
+// the access it needs is known before the install: the user's datasets its
+// template datasets map onto, the template's own with modeling, and those
+// picked for an apps-only template.
+func TestPlanListsEachAppsDatasets(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	given := templates.Mapping{Datasets: map[string]string{"ecommerce": "sales", "ecommerce_refunds": "marketing"}}
+	catalog := loadCatalog(t, "snake")
+	appDatasets := func(p templates.Plan) map[string][]string {
+		got := map[string][]string{}
+		for _, f := range p.Parts {
+			if f.Selected && f.Part == "apps" {
+				got[f.Path] = f.Datasets
+			}
+		}
+		return got
+	}
+
+	p, err := mapper(t, nil).Plan(context.Background(), tpl, bothApps, catalog, given)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := appDatasets(p), map[string][]string{"apps/overview.html": {"marketing", "sales"}, "apps/refunds.html": {"marketing"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("mapped, the apps list %v, want %v", got, want)
+	}
+
+	p = plan(t, tpl, templates.Parts{Apps: []string{"refunds.html"}, Modeling: true, Data: true}, catalog)
+	if got, want := appDatasets(p), map[string][]string{"apps/refunds.html": {"ecommerce_refunds"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("with modeling, the apps list %v, want %v", got, want)
+	}
+
+	apps := templates.Template{ID: "acme/anfra-templates/catalog", Files: map[string][]byte{"apps/catalog.html": []byte(`<meta name="anfra-datasets" content="">`)}}
+	p, err = mapper(t, nil).Plan(context.Background(), apps, templates.Parts{Apps: []string{"catalog.html"}}, catalog, templates.Mapping{Listed: []string{"sales", "finance"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := appDatasets(p), map[string][]string{"apps/catalog.html": {"finance", "sales"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("apps only, the apps list %v, want %v", got, want)
+	}
+}
