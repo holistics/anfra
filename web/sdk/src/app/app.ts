@@ -573,10 +573,10 @@ export class App extends Observable implements AppContext {
 
   filterDeclaration (input: FilterUpdate, call: string, entity: string): FilterDeclaration & { dataset?: string } {
     const given = { call, entity };
-    const { field, dataset, ...rest } = input;
-    const written: FilterDeclaration & { dataset?: string } = rest;
-    if ('field' in input) written.field = aqlText(field, this.strict, { ...given, key: 'field' });
-    if ('dataset' in input) written.dataset = datasetName(dataset, this.strict, { ...given, key: 'dataset' });
+    // A copy, so the declaration keeps the keys in the order the author wrote them.
+    const written = { ...input } as FilterDeclaration & { dataset?: string };
+    if ('field' in input) written.field = aqlText(input.field, this.strict, { ...given, key: 'field' });
+    if ('dataset' in input) written.dataset = datasetName(input.dataset, this.strict, { ...given, key: 'dataset' });
     return written;
   }
 
