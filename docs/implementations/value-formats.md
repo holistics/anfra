@@ -103,6 +103,70 @@ Checked on 21 Dec 2026 with anfra 0.24.0 and the pinned anfra-node (0.17.0), on 
 - `none` writes the number as it is, ungrouped.
 - Where it differs: the whole pattern must match, where Holistics reads what it can from the start and ignores the rest. A pattern with a part it doesn't know (a conditional section, a date pattern, two styles such as `\\%,"K"`) gives no formatter, and the caller writes the number its own way.
 
+## Next: a format the app sets
+
+Today a plugin writes a measure in the format AML declares for its field or metric, and as a plain number when there is none. An app has no say, though it draws its own charts in a format of its own, and AML has nothing for a measure the query writes itself. These are the approaches considered on 21 Dec 2026, from the narrowest to the broadest. None is built.
+
+| Approach | Example | For | Against |
+|---|---|---|---|
+| 1. An option of the plugin's call | `query.anomalies.detect({ formats: { revenue: '[$$]#,##0' } })` | The smallest change: only the anomalies plugin, no core or query API | Helps one plugin. The next plugin that writes values needs its own option, and the app says the same format again |
+| 2. A format per column of the query | `app.createQuery('weeklyRevenue', { dataset, aql, formats: { revenue: '[$$]#,##0' } })` | The format sits with the query whose columns it describes, and every plugin reads it the same way. It covers a measure the query writes itself, and one metric written two ways on one page. It fits `query.update()` | Adds to the public query API (`QueryUpdate`, the inspect JSON, the generated types). The app's own chart code says the format too, unless it reads it back from the query |
+| 3. A format per field, for the whole app | `Anfra.createApp({ formats: { 'orders.amount': '[$$]#,##0', revenue: '0.0%' } })` | Said once, for every query that uses the field or metric: an app-wide override of AML | By field, so it has AML's gap for a measure the query writes itself, and can't write one metric two ways |
+| 4. A function in place of a pattern | `detect({ formatValue: (value, measure) => money.format(value) })` | Full control: the app reuses the `Intl.NumberFormat` its charts use, so the panel matches them exactly. The panel runs in the app's frame, so a function can be handed to it | Not serializable: the inspect JSON, agents and the host can't see it. Its text is opaque, so a rate's change in points or a share can't be derived from it |
+| 5. `Intl.NumberFormatOptions` in place of a pattern (a syntax, for 1 to 3) | `formats: { revenue: { style: 'currency', currency: 'USD', maximumFractionDigits: 0 } }` | JavaScript's own options (the `Intl.NumberFormat` built-in), which app developers and agents already write. Locale-aware, and serializable | A second format language beside AML's patterns: the SDK reads both, and a modeler's format and an app's override are written differently |
+
+Two more were weighed, as ways to avoid a pattern reader in the SDK that only one plugin uses:
+
+| Approach | For | Against |
+|---|---|---|
+| 6. The core turns the AML format into `Intl.NumberFormatOptions` (in `core.show`, beside or in place of the pattern), and the SDK only applies them | AML is read once, in the core, which compiles it already. The SDK has no parser, and apps get the same options to match the modeler's format | A change to the core's API. Parts of the grammar have no Intl equivalent (a text literal such as `"A"`, custom separators), so the core drops or describes them |
+| 7. The server writes the values, display strings beside the numbers | No formatter in the SDK at all | The panel works out most of what it shows (changes, shares, sums, ranges, the breakdown), so it needs a formatter anyway. Not workable for the panel |
+
+### Background
+
+- **Apps format their own values, and have from the start.** The anfra-build-data-app skill tells them to: `api.md` since its first version (7 Oct 2026: values arrive raw, display them with `Intl.NumberFormat`), and `app-design.md` and `example.html` since 9 Nov 2026 (one formatter per kind, currency and precision read from the AML by hand, a map from alias to formatter). The anomalies panel came later and was the odd one out: it wrote every value with one fixed formatter, and nothing let an app change it.
+- **Before step 3, an app couldn't make the panel follow its format.** What the app draws did follow it: the chart's marks, the expected range in its tooltips (`drawAnnotations`'s `format`), the highlighted bucket's label (`drawSelected`'s `format`) and its own controls. The panel showed "54,624.31" beside a chart that said "$54,624". The only ways round it were rewriting the panel's text in its shadow root, which breaks on every redraw, or drawing a list of its own from `summary.unusual`, which loses everything only the panel has.
+- **`Intl.NumberFormatOptions` is a JavaScript built-in,** not something anfra added. Plugins used it inside with fixed options (the anomalies plugin's plain numbers, view-underlying-data's values), and apps write their charts with it. No SDK API has taken it from an app.
+- **Step 2's reader is small:** 89 lines in `common/numberFormat.ts` that read the common grammar and hand the writing to `Intl.NumberFormat`, giving up on a pattern they can't fully read. The anomalies panel is its only user.
+- **View-underlying-data has the same gap.** Its table writes every number with `Intl.NumberFormat(undefined, { maximumFractionDigits: 20 })`, so a revenue shows "278,322.17" and a rate "0.123", though the dataset descriptor it reads now carries the field's format. Export writes raw values on purpose, for other tools; inspect is a developer's view; render pictures what the app drew.
+- **`app-design.md` is out of date on one point:** it says the SDK doesn't carry a measure's format. The descriptor does now; an app still writes its own `Intl.NumberFormat` from it, so the advice stands, but not its reason.
+
+### Suggested: approach 1, with `Intl.NumberFormatOptions`
+
+For the panel, approach 1 fits best: the panel takes the format the app already wrote for its charts. The shape:
+
+```js
+query.anomalies.detect({
+  formats: { revenue: { style: 'currency', currency: 'USD', maximumFractionDigits: 0 } },
+});
+```
+
+- **Options, not a function.** Options are plain data, so the inspect JSON and agents can see them, and `style: 'percent'` tells the panel a measure is a rate, so it can write the change in points.
+- **The full format, not the compact one.** An app keeps a compact formatter for axes ($1.2M) and a full one for tables and tooltips. The panel shows exact values, so it takes the full one. The skill has to say so.
+- **The app's format, then AML's, then a plain number.** Step 2's reader stays as the fallback, so a page that passes nothing still gets the modeler's format. Approach 6 could later replace the reader without losing AML's formats.
+- **On `detect()` for now.** The query (approach 2) is the better home once view-underlying-data takes formats too. Give the option the same shape now, so the move changes where it is passed, not what it says.
+
+Effort: half a day to a day, with tests and docs. Step 3 left one place where a measure's format is decided (`detection.ts`, where each measure's findings take `measureFormat(columnFormat(...))`), and everything the panel and Details write goes through `findings.format`. The work:
+
+1. The type: `detect(options?: { measures?, formats?: Record<string, Intl.NumberFormatOptions & { locale?: string }> })`.
+2. `detect()` rejects `invalid_request` for a key that isn't a measure, or for options `Intl.NumberFormat` throws on (`style: 'currency'` with no `currency`).
+3. The formats live on the query's watch, so re-checks keep them.
+4. The one place: the app's format, else AML's, else plain, with a `MeasureFormat` built from Intl options.
+5. Tests, and the docs: the `detect` doc comment, `sdk-plugins.md`, the skill's `anomalies.md`, and NOTES.
+
+No core change, and no API contract change: `detect` is the SDK's alone.
+
+Concerns:
+
+1. **One format, said twice.** The chart's formatter and the options passed to `detect()` can drift. The skill shows one options object used for both.
+2. **A compact formatter passed by mistake** writes "$1.2M" everywhere, and the breakdown's smaller changes look alike.
+3. **New formats for the same measures.** `detect()` returns early when the measures are already checked; a call with only new formats (a currency switch on the page) must redraw instead. For the first version.
+4. **Locale.** Intl options carry none: the shape takes `locale`, or the panel uses `en-US`. Its words are English either way.
+5. **Rates.** A percent's change between weeks reads "+1.2%", which looks relative; the design writes "+1.2 pts". For the first version.
+6. **Rounding.** With no decimals, a value that moved $0.40 shows "+$0". The app chose the precision; shares are unaffected.
+7. **Moving it to the query later** deprecates `detect({ formats })`. The one decision to make before starting: `detect()` now, or the query now for a day or two more.
+8. **Visibility.** The query's inspect JSON could show the formats, so agents can see them.
+
 ## Open questions
 
 | Question | Who decides | Note |
@@ -121,3 +185,5 @@ Checked on 21 Dec 2026 with anfra 0.24.0 and the pinned anfra-node (0.17.0), on 
 | The anomalies plugin formats by the measure's format | anfra, `web/sdk/src/plugins/anomalies/` (`MeasureFormat` in `findings.ts`) | Done |
 | Formats on the demo repo's revenue metrics | anfra-demo-data | Done: every metric of `anomaly_samples` has one, and the samples page has two cards for it (Revenue in thousands, a model measure's `[$$]#,###0.0,"K"`; Revenue written in the query, with none) |
 | anfra Cloud's provisioner passes `format` | anfra-cloud | Not started. Needed only for apps on anfra Cloud. |
+| A format the app sets for the panel (`detect({ formats })`) | anfra, `web/sdk/src/plugins/anomalies/` | Not started. Suggested in "Next: a format the app sets" |
+| View-underlying-data writes values in their field's format | anfra, `web/sdk/src/plugins/view-underlying-data/` | Not started: it writes plain numbers |
