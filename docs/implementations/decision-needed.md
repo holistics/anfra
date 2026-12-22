@@ -2,9 +2,36 @@
 
 For Holistics' licensing owner. The rest of the [third-party notices](third-party-notices.md) work doesn't depend on this.
 
+## The problem
+
+anfra-node is built with `bun build --compile`, which attaches our JavaScript to a copy of the whole Bun program. So every anfra-node, inside every public anfra release, contains Bun's libraries, two of them under the LGPL:
+
+- **JavaScriptCore**, the JavaScript engine that runs anfra-node's code: LGPL-2.0 or later.
+- **tinycc**, a C compiler anfra-node never uses: LGPL-2.1. It's still in the binary, and a license applies to shipping code, not to running it.
+
+The LGPL lets closed software ship such a library on four conditions ([LGPL-2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html), section 6):
+
+| # | Condition | Today |
+|---|---|---|
+| 1 | Say the library is used, and under the LGPL | Met: `anfra licenses` prints Bun's license file, which says so |
+| 2 | Include the LGPL's text | **Not met:** Bun's license file names the LGPL, without its text |
+| 3 | Give the library's source | Mostly met: Bun's license file points to its public repo; the exact version is named in Bun's build files |
+| 4 | Let users rebuild the program with their own version of the library, and allow that in our terms | **Not met:** that needs anfra-node's compiled JavaScript, which we don't publish |
+
+These conditions apply to us directly, not only to Bun: the LGPL binds whoever distributes the library, and we distribute it inside anfra.
+
+## Today's solution, and why
+
+Today, anfra-node's notices carry Bun's license file only (option A below), so conditions 1 and 3 are met, and 2 and 4 aren't. The engineering team chose this on 2026-12-17, as a known risk until you decide:
+
+- **It's your call.** Accepting the risk, or publishing anfra-node's compiled code, is a licensing decision. A changes nothing we'd have to undo.
+- **The risk is small in practice.** No enforcement against programs built with Bun is known.
+- **Others do the same or less.** Bun's own download ships no license files, Bun gives no guidance for compiled programs, and the other Bun-compiled projects we found stop at notices.
+- **Moving up is cheap.** B or C can ship within a release, if anyone asks. anfra itself needs no change for C: it can already use an anfra-node the user runs (`ANFRA_NODE_URL`).
+
 ## The question
 
-anfra-node contains two libraries under the LGPL. Today we meet two of the license's four conditions ([below](#the-problem)): we say the libraries are inside, and where their source is. We don't include the LGPL's text, and users can't rebuild anfra-node with their own version of the library.
+Today's solution meets conditions 1 and 3, and not 2 (the LGPL's text) or 4 (users can rebuild anfra-node with their own version of the library).
 
 **Is today's solution acceptable, or must anfra-node fully meet the license?**
 
@@ -29,33 +56,6 @@ All the options at once:
 | **C** | B, plus publish anfra-node's compiled code | All | ~1 day |
 | **D** | B, plus ship Bun as a separate, replaceable file | All | Days |
 | **E** | Stop using Bun | No LGPL left | Weeks |
-
-## The problem
-
-anfra-node is built with `bun build --compile`, which attaches our JavaScript to a copy of the whole Bun program. So every anfra-node, inside every public anfra release, contains Bun's libraries, two of them under the LGPL:
-
-- **JavaScriptCore**, the JavaScript engine that runs anfra-node's code: LGPL-2.0 or later.
-- **tinycc**, a C compiler anfra-node never uses: LGPL-2.1. It's still in the binary, and a license applies to shipping code, not to running it.
-
-The LGPL lets closed software ship such a library on four conditions ([LGPL-2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html), section 6):
-
-| # | Condition | Today |
-|---|---|---|
-| 1 | Say the library is used, and under the LGPL | Met: `anfra licenses` prints Bun's license file, which says so |
-| 2 | Include the LGPL's text | **Not met:** Bun's license file names the LGPL, without its text |
-| 3 | Give the library's source | Mostly met: Bun's license file points to its public repo; the exact version is named in Bun's build files |
-| 4 | Let users rebuild the program with their own version of the library, and allow that in our terms | **Not met:** that needs anfra-node's compiled JavaScript, which we don't publish |
-
-These conditions apply to us directly, not only to Bun: the LGPL binds whoever distributes the library, and we distribute it inside anfra.
-
-## Why today's solution, for now
-
-Option A, since 2026-12-17, as a known risk until you decide:
-
-- **It's your call.** Accepting the risk, or publishing anfra-node's compiled code, is a licensing decision. A changes nothing we'd have to undo.
-- **The risk is small in practice.** No enforcement against programs built with Bun is known.
-- **Others do the same or less.** Bun's own download ships no license files, Bun gives no guidance for compiled programs, and the other Bun-compiled projects we found stop at notices.
-- **Moving up is cheap.** B or C can ship within a release, if anyone asks. anfra itself needs no change for C: it can already use an anfra-node the user runs (`ANFRA_NODE_URL`).
 
 ## If today's solution stays
 
