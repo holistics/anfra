@@ -150,8 +150,9 @@ the template's folder name, then `-2`, `-3` for further installs of it.
 ## Mapping again, or moving onto the user's data
 
 `anfra template map <install>` takes the same part and mapping flags as `add`, and `--plan`.
-`<install>` is the install's name, or the template when it's installed once. Follow the same
-steps, starting from the recorded mapping:
+`<install>` is the install's name, or, when only one install has it, the template or the folder
+its apps are in (`apps/ecommerce-overview`). Follow the same steps, starting from the recorded
+mapping:
 
 - **To change a mapping:** plan with `map <install> --plan --json`, settle the change, then run
   `map` with the flags.
