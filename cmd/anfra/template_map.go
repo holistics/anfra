@@ -18,15 +18,17 @@ import (
 	"github.com/holistics/anfra/shared/templates"
 )
 
-// findInstall is the install arg names in rec: by its name, or by its
-// template when only one install has it.
+// findInstall is the install arg names in rec: by its name, or, when only
+// one install has it, by its template or a folder its apps are in, such as
+// apps/ecommerce-overview.
 func findInstall(rec templates.Record, arg string) (string, templates.Install, error) {
 	if in, ok := rec.Installs[arg]; ok {
 		return arg, in, nil
 	}
+	folder := path.Clean(filepath.ToSlash(arg))
 	var of []string
 	for name, in := range rec.Installs {
-		if in.Template == arg {
+		if in.Template == arg || hasAppIn(in, folder) {
 			of = append(of, name)
 		}
 	}
@@ -37,11 +39,21 @@ func findInstall(rec templates.Record, arg string) (string, templates.Install, e
 	switch {
 	case len(of) > 1:
 		slices.Sort(of)
-		return "", templates.Install{}, clierr.Precondition("%s is installed %d times, as %s. Name the install.", arg, len(of), strings.Join(of, ", "))
+		return "", templates.Install{}, clierr.Precondition("%s names %d installs, %s. Name one by its name.", arg, len(of), strings.Join(of, ", "))
 	case len(names) == 0:
 		return "", templates.Install{}, clierr.Precondition("%s records no install: no template was added to this repo.", templates.RecordFile)
 	}
 	return "", templates.Install{}, clierr.Precondition("%s records no install %s. Its installs are %s.", templates.RecordFile, arg, strings.Join(names, ", "))
+}
+
+// hasAppIn reports whether one of in's apps is in folder.
+func hasAppIn(in templates.Install, folder string) bool {
+	for p, f := range in.Files {
+		if f.App != "" && path.Dir(p) == folder {
+			return true
+		}
+	}
+	return false
 }
 
 // locateInstalls is the repo's install record at dir set against its files
@@ -107,10 +119,11 @@ func newTemplateMapCmd() *cobra.Command {
 			"from a folder on disk is read from that folder again, as it is now, and map fails if it is gone. Its\n" +
 			"folder as it is now is also the merge's base, so the author's changes since the install don't reach\n" +
 			"an app you edited.\n\n" +
-			"<install> is the install's name, as .anfra/templates.yml keys it, or the template when it is\n" +
-			"installed once. It finds the install's files where they are now, however you renamed or moved them,\n" +
-			"and records their paths. An app you deleted stays deleted, unless --apps asks for it again. It starts\n" +
-			"from the recorded parts and mapping: the flags change them as add's do, and\n" +
+			"<install> is the install's name, as .anfra/templates.yml keys it, or, when only one install has\n" +
+			"it, the template or the folder its apps are in, such as apps/ecommerce-overview. It finds the\n" +
+			"install's files where they are now, however you renamed or moved them, and records their paths. An\n" +
+			"app you deleted stays deleted, unless --apps asks for it again. It starts from the recorded parts\n" +
+			"and mapping: the flags change them as add's do, and\n" +
 			"in a terminal it asks again, the recorded answers the defaults. --apps, --modeling and --data pick the\n" +
 			"parts anew: once any is given, the modeling and data are the flags', and the apps --apps's, else the\n" +
 			"recorded ones. A part left out is removed as remove removes it. A part added is written, and the apps\n" +
@@ -304,8 +317,9 @@ func newTemplateRemoveCmd() *cobra.Command {
 		Long: "Remove an installed template: the files it wrote that you didn't edit and no other install lists, and\n" +
 			"its entry in .anfra/templates.yml. A file you edited is kept, with a warning, and an app kept loses its\n" +
 			"anfra-template meta. A data source goes with the template data file it reads.\n\n" +
-			"<install> is the install's name, as .anfra/templates.yml keys it, or the template when it is\n" +
-			"installed once. Its files are found where they are now, however you renamed or moved them.\n\n" +
+			"<install> is the install's name, as .anfra/templates.yml keys it, or, when only one install has\n" +
+			"it, the template or the folder its apps are in, such as apps/ecommerce-overview. Its files are\n" +
+			"found where they are now, however you renamed or moved them.\n\n" +
 			"Its result is the files deleted and kept.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

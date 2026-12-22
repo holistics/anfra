@@ -280,3 +280,20 @@ func TestTemplateMapInACloneWithoutTheDataKeepsItRecorded(t *testing.T) {
 		}
 	}
 }
+
+// map and remove take the folder an install's apps are in for the install.
+func TestTemplateMapAndRemoveTakeTheAppsFolder(t *testing.T) {
+	dir := templateRepo(t)
+	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID}, mappingFlags...)...); code != 0 {
+		t.Fatalf("add failed: %s", stderr)
+	}
+	if _, stderr, code := anfra(t, "template", "map", templateFolder+"/", "--field", "revenue=sum(orders.amount)"); code != 0 {
+		t.Fatalf("map %s/ failed: %s", templateFolder, stderr)
+	}
+	if _, stderr, code := anfra(t, "template", "remove", "./"+templateFolder); code != 0 {
+		t.Fatalf("remove ./%s failed: %s", templateFolder, stderr)
+	}
+	if installs := readRecord(t, dir).Installs; len(installs) != 0 {
+		t.Errorf("remove left %v", installs)
+	}
+}
