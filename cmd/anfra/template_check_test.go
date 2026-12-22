@@ -169,7 +169,23 @@ func TestTemplateCheckFailsEachRule(t *testing.T) {
 		}, refunds, 8, "", "startup query by-reason has output columns named after their field"},
 		{"the app throws when it runs", overview, func(t *testing.T) {
 			edit(t, refunds, "Anfra.dataset('ecommerce_refunds')", "Anfra.dataset('ecommerce_refund')")
+			edit(t, refunds, `content="ecommerce_refunds"`, `content="ecommerce_refund"`)
 		}, refunds, 10, "", "running the app"},
+		{"an app lists no datasets", overview, func(t *testing.T) {
+			edit(t, refunds, `<meta name="anfra-datasets" content="ecommerce_refunds">`, "")
+		}, refunds, 3, "", `<meta name="anfra-datasets" content="ecommerce_refunds">`},
+		{"an app doesn't list a dataset it names", overview, func(t *testing.T) {
+			edit(t, refunds, `content="ecommerce_refunds"`, `content=""`)
+		}, refunds, 9, "", "doesn't list ecommerce_refunds"},
+		{"an app lists a dataset it doesn't name", overview, func(t *testing.T) {
+			edit(t, refunds, `content="ecommerce_refunds"`, `content="ecommerce_refunds ecommerce"`)
+		}, refunds, 3, "", "lists ecommerce, which"},
+		{"an apps-only app lists datasets", catalog, func(t *testing.T) {
+			edit(t, cat, `content=""`, `content="sales"`)
+		}, cat, 3, "", `content=""`},
+		{"an apps-only app has no list", catalog, func(t *testing.T) {
+			edit(t, cat, `<meta name="anfra-datasets" content="">`, "")
+		}, cat, 3, "", `content=""`},
 		{"a used metric without a description", overview, func(t *testing.T) {
 			edit(t, manifest, `"total_orders": { "description": "Orders placed" },`, "")
 		}, manifest, 0, "total_orders", "no description"},

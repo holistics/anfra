@@ -108,6 +108,7 @@ func (c Checker) Check(ctx context.Context, repo fs.FS, dir string) ([]Finding, 
 			return nil, fmt.Errorf("read %s: %w", p, err)
 		}
 		reads[a] = r
+		findings = append(findings, datasetsFindings(p, html, r.ex, shipped.Modeling)...)
 		if shipped.Modeling {
 			findings = append(findings, r.strictFindings(p, html)...)
 		} else {

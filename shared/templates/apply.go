@@ -62,9 +62,11 @@ type Target struct {
 // the target's folder, each marked with an anfra-template meta naming the
 // install and its file in the template. Apps installed alone
 // from a template that ships modeling are mapped: their dataset handles,
-// fields and literals are rewritten to the user's, and every target is
-// checked, and the record keeps the part of mapping they used. Otherwise apps
-// are copied as they are, and the mapping is ignored.
+// fields and literals are rewritten to the user's, their anfra-datasets meta
+// lists the user's datasets the handles became, every target is checked, and
+// the record keeps the part of mapping they used. The apps of a template
+// without modeling list mapping's Listed datasets, when it has any. Otherwise
+// apps are copied as they are, and the mapping is ignored.
 // The same template, parts, mapping and target always give the same bytes.
 func (m Mapper) Apply(ctx context.Context, t Template, parts Parts, mapping Mapping, target Target) (Changeset, error) {
 	return m.apply(ctx, t, parts, mapping, target, true)
@@ -85,12 +87,15 @@ func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 	apps := slices.Compact(slices.Sorted(slices.Values(parts.Apps)))
 	mapped := !parts.Modeling && shipped.Modeling
 	if !mapped {
-		mapping = Mapping{}
+		mapping = Mapping{Listed: listed(shipped, mapping)}
 	}
 
 	cs := Changeset{Files: map[string][]byte{}, Target: target}
 	ids := map[string]InstalledFile{}
 	content := func(a string) []byte { return t.Files[appsDir+a] }
+	if len(mapping.Listed) > 0 {
+		content = func(a string) []byte { return listDatasets(t.Files[appsDir+a], mapping.Listed) }
+	}
 	if mapped {
 		rewritten, applied, err := m.mapApps(ctx, t, apps, mapping, check)
 		if err != nil {
@@ -146,6 +151,15 @@ func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 		cs.Install.Files[p] = f
 	}
 	return cs, nil
+}
+
+// listed is the datasets mapping lists for the apps of a template that
+// ships shipped: none for one with modeling, whose apps list their own.
+func listed(shipped Parts, mapping Mapping) []string {
+	if shipped.Modeling || len(mapping.Listed) == 0 {
+		return nil
+	}
+	return slices.Compact(slices.Sorted(slices.Values(mapping.Listed)))
 }
 
 // Marker is what an app's anfra-template meta says: the install's name and

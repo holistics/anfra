@@ -105,3 +105,49 @@ func TestApplyRefusesADataSourceThatIsntTheTemplatesReadOnlyDuckDB(t *testing.T)
 		}
 	}
 }
+
+// An app of a template without modeling lists the datasets the user picked
+// for it, which the record keeps. Picking none leaves the template's empty
+// list.
+func TestApplyListsTheDatasetsPickedForAnAppsOnlyTemplate(t *testing.T) {
+	const catalog = "<!doctype html>\n<html>\n<head><meta charset=\"utf-8\"><meta name=\"anfra-datasets\" content=\"\"><title>Catalog</title></head>\n<body></body>\n</html>\n"
+	tpl := templates.Template{ID: "acme/anfra-templates/catalog", Version: "1.0.0", Files: map[string][]byte{"apps/catalog.html": []byte(catalog)}}
+	parts := templates.Parts{Apps: []string{"catalog.html"}}
+	app := target.Folder + "/catalog.html"
+
+	cs, err := templates.Mapper{}.Apply(context.Background(), tpl, parts, templates.Mapping{Listed: []string{"finance", "sales"}}, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(cs.Files[app]); !strings.Contains(got, `<meta charset="utf-8"><meta name="anfra-datasets" content="finance sales"><title>`) {
+		t.Errorf("the app lists:\n%s", got)
+	}
+	if got := cs.Install.Mapping.Listed; !slices.Equal(got, []string{"finance", "sales"}) {
+		t.Errorf("the record keeps %v", got)
+	}
+
+	cs, err = templates.Mapper{}.Apply(context.Background(), tpl, parts, templates.Mapping{}, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(cs.Files[app]); !strings.Contains(got, `<meta name="anfra-datasets" content="">`) {
+		t.Errorf("with none picked, the app lists:\n%s", got)
+	}
+}
+
+// A mapped app lists the user's datasets its template datasets map onto,
+// each once.
+func TestApplyListsTheMappedDatasets(t *testing.T) {
+	r := salesRepo()
+	r.fields["refunds"] = maps.Clone(r.fields["sales"])
+	mapping := overviewMapping
+	mapping.Datasets = map[string]string{"ecommerce": "sales", "ecommerce_refunds": "refunds"}
+
+	cs, err := applyOverview(t, mapper(t, r), mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(cs.Files[target.Folder+"/overview.html"]); !strings.Contains(got, `<meta name="anfra-datasets" content="refunds sales">`) {
+		t.Errorf("the app lists:\n%s", got)
+	}
+}

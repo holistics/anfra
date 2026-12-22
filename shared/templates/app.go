@@ -22,7 +22,8 @@ type edit struct {
 	text string
 }
 
-// mapApps rewrites the apps, by name, with mapping. With check, it then checks
+// mapApps rewrites the apps, by name, with mapping, each listing the user's
+// datasets its handles became. With check, it then checks
 // every target the rewrite used, and reads each rewritten app again. It
 // answers the apps and the part of mapping they used.
 func (m Mapper) mapApps(ctx context.Context, t Template, apps []string, mapping Mapping, check bool) (map[string][]byte, Mapping, error) {
@@ -31,11 +32,11 @@ func (m Mapper) mapApps(ctx context.Context, t Template, apps []string, mapping 
 	applied := Mapping{Datasets: map[string]string{}, Fields: map[string]string{}, Values: map[string]map[string]string{}}
 	for _, a := range apps {
 		html := string(t.Files[appsDir+a])
-		edits, err := m.rewrites(ctx, appsDir+a, html, mapping, used, applied)
+		edits, datasets, err := m.rewrites(ctx, appsDir+a, html, mapping, used, applied)
 		if err != nil {
 			return nil, Mapping{}, err
 		}
-		out[a] = splice(html, edits)
+		out[a] = listDatasets(splice(html, edits), datasets)
 	}
 	var missing []string
 	for _, key := range slices.Sorted(maps.Keys(used)) {
@@ -103,25 +104,28 @@ func (m Mapper) read(ctx context.Context, p, html string) (anfranode.AppExtractR
 	return ex, frags, nil
 }
 
-// rewrites are the edits that map the app at p. The fields it uses are
-// added to used, those with no target in mapping too, and the entries of
-// mapping it applies to applied.
-func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, used map[string]bool, applied Mapping) ([]edit, error) {
+// rewrites are the edits that map the app at p, and the user's datasets its
+// handles become, sorted, each once. The fields it uses are added to used,
+// those with no target in mapping too, and the entries of mapping it applies
+// to applied.
+func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, used map[string]bool, applied Mapping) ([]edit, []string, error) {
 	ex, frags, err := m.read(ctx, p, html)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var edits []edit
+	var datasets []string
 	for _, d := range ex.Datasets {
 		user, ok := mapping.Datasets[d.Value]
 		if !ok {
-			return nil, fmt.Errorf("%s line %d uses the template dataset %s, which the mapping gives no dataset", p, d.Line, d.Value)
+			return nil, nil, fmt.Errorf("%s line %d uses the template dataset %s, which the mapping gives no dataset", p, d.Line, d.Value)
 		}
 		text, ok := quotable(html[d.Span.Start-1], user)
 		if !ok {
-			return nil, fmt.Errorf("the template dataset %s maps to %q, which isn't a dataset name", d.Value, user)
+			return nil, nil, fmt.Errorf("the template dataset %s maps to %q, which isn't a dataset name", d.Value, user)
 		}
 		edits = append(edits, edit{d.Span, text[1 : len(text)-1]})
+		datasets = append(datasets, user)
 		applied.Datasets[d.Value] = user
 	}
 	for _, f := range frags {
@@ -134,7 +138,7 @@ func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, u
 			}
 			text, err := targetText(key, target)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			edits = append(edits, edit{ref.Span, text})
 			applied.Fields[key] = target
@@ -146,7 +150,7 @@ func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, u
 			}
 			text, ok := quotable(html[lit.Span.Start], value)
 			if !ok {
-				return nil, fmt.Errorf("the value %q of the field %s maps to %q, which can't be written in its literal: it holds a quote, a backslash, a backtick, ${ or a line break", lit.Value, lit.Field, value)
+				return nil, nil, fmt.Errorf("the value %q of the field %s maps to %q, which can't be written in its literal: it holds a quote, a backslash, a backtick, ${ or a line break", lit.Value, lit.Field, value)
 			}
 			edits = append(edits, edit{lit.Span, text})
 			if applied.Values[lit.Field] == nil {
@@ -155,7 +159,8 @@ func (m Mapper) rewrites(ctx context.Context, p, html string, mapping Mapping, u
 			applied.Values[lit.Field][lit.Value] = value
 		}
 	}
-	return edits, nil
+	slices.Sort(datasets)
+	return edits, slices.Compact(datasets), nil
 }
 
 // fieldKey is the key a reference names its field by: model.field, or a

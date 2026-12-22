@@ -124,11 +124,16 @@ func Locate(r Record, repo Repo) Located {
 	return loc
 }
 
-// markApp is app with an anfra-template meta saying mark: first in its
-// <head>, with the indent of the line after it, or else on a line of its own
-// after the doctype, or first in the file. Unmarked undoes it.
+// markApp is app with an anfra-template meta saying mark, put in as
+// insertInHead puts it. Unmarked undoes it.
 func markApp(app []byte, mark string) []byte {
-	meta := []byte(`<meta name="anfra-template" content="` + html.EscapeString(mark) + `">`)
+	return insertInHead(app, []byte(`<meta name="anfra-template" content="`+html.EscapeString(mark)+`">`))
+}
+
+// insertInHead is app with meta first in its <head>, with the indent of the
+// line after it, or else on a line of its own after the doctype, or first in
+// the file.
+func insertInHead(app, meta []byte) []byte {
 	at, inHead := headContent(app)
 	switch {
 	case inHead:
@@ -192,11 +197,7 @@ func Unmarked(app []byte) []byte {
 }
 
 func isTemplateMeta(t html.Token) bool {
-	if t.Data != "meta" {
-		return false
-	}
-	i := slices.IndexFunc(t.Attr, func(a html.Attribute) bool { return a.Key == "name" })
-	return i >= 0 && strings.EqualFold(strings.TrimSpace(t.Attr[i].Val), "anfra-template")
+	return t.Data == "meta" && metaNamed(t, "anfra-template")
 }
 
 // inRepo reports whether p, slash-separated, is a path inside the repo: not

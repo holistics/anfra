@@ -96,6 +96,10 @@ type Mapping struct {
 	// Values are, by template field, the literal values it was filtered on,
 	// each with the repo's value it became.
 	Values map[string]map[string]string `yaml:"values,omitempty"`
+	// Listed are the repo's datasets the apps of a template without modeling
+	// list as the ones they use, which the user picked: those apps query
+	// whatever datasets they are given.
+	Listed []string `yaml:"listed,omitempty,flow"`
 }
 
 var hashRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
