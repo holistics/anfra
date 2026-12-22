@@ -90,9 +90,9 @@ anfra template add <template> --datasets sales,finance
 anfra template add <template> --datasets all
 ```
 
-Without `--datasets`, `add` refuses outside a terminal. `all` writes out today's datasets: one
-added later isn't listed until `anfra template map <install> --datasets all`, which `anfra
-validate` hints at.
+Without `--datasets`, or a `--mapping` file's `listed`, `add` refuses outside a terminal. `all`
+writes out today's datasets: one added later isn't listed until `anfra template map <install>
+--datasets all`, which `anfra validate` hints at.
 
 ## 3. Pick a dataset for each template dataset
 
