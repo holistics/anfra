@@ -508,7 +508,7 @@ func newTemplateAddCmd() *cobra.Command {
 				return err
 			}
 			rec := loc.Record
-			target := templates.Target{Name: rec.NewInstallName(t)}
+			target := templates.Target{Name: rec.NewInstallName(t, repoNow)}
 			if !f.plan {
 				if target.Folder, err = installFolder(dir, into, t); err != nil {
 					return err

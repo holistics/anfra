@@ -179,3 +179,17 @@ func TestReadAndWrite(t *testing.T) {
 		t.Errorf("read back: %+v, %v", again, err)
 	}
 }
+
+// A new install skips the names of the installs and of the apps' metas.
+func TestNewInstallName(t *testing.T) {
+	r := templates.Record{Installs: map[string]templates.Install{"shop": {}}}
+	repo := templates.Repo{Files: map[string][]byte{
+		"apps/kept/a.html": []byte(`<head><meta name="anfra-template" content="shop-2/apps/a.html"></head>`),
+	}}
+	if got := r.NewInstallName(templates.Template{ID: "acme/t/shop"}, repo); got != "shop-3" {
+		t.Errorf("NewInstallName = %q, want shop-3", got)
+	}
+	if got := r.NewInstallName(templates.Template{ID: "acme/t/sales"}, repo); got != "sales" {
+		t.Errorf("NewInstallName = %q, want sales", got)
+	}
+}

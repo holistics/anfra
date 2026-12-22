@@ -1,10 +1,13 @@
 package templates
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/html"
 
 	"github.com/holistics/anfra/shared/repoformat"
 )
@@ -111,6 +114,41 @@ func Locate(r Record, repo Repo) Located {
 		loc.Record.Installs[name] = in
 	}
 	return loc
+}
+
+// Unmarked is app without its anfra-template metas, each with the space
+// before it, so an app add marked is as it was before. remove and map unmark
+// an app they keep as no longer the install's: with its meta, a new install
+// of the same name would take it for a copy of its own app.
+func Unmarked(app []byte) []byte {
+	var out []byte
+	trimNewline := false
+	z := html.NewTokenizer(bytes.NewReader(app))
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return out
+		}
+		raw := z.Raw()
+		if trimNewline {
+			raw = bytes.TrimPrefix(bytes.TrimPrefix(raw, []byte("\r")), []byte("\n"))
+			trimNewline = false
+		}
+		if (tt == html.StartTagToken || tt == html.SelfClosingTagToken) && isTemplateMeta(z.Token()) {
+			out = bytes.TrimRight(out, " \t\r\n")
+			trimNewline = len(out) == 0
+			continue
+		}
+		out = append(out, raw...)
+	}
+}
+
+func isTemplateMeta(t html.Token) bool {
+	if t.Data != "meta" {
+		return false
+	}
+	i := slices.IndexFunc(t.Attr, func(a html.Attribute) bool { return a.Key == "name" })
+	return i >= 0 && strings.EqualFold(strings.TrimSpace(t.Attr[i].Val), "anfra-template")
 }
 
 // declaringAll is the one file that declares every one of names.

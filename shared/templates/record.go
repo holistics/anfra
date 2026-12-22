@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -157,14 +158,25 @@ func (r Record) InstallsListing(path string) []string {
 	return names
 }
 
-// NewInstallName is the name the record gives a new install of t: the
-// template's folder, the last part of its ID, then -2, -3 for further
-// installs.
-func (r Record) NewInstallName(t Template) string {
+// NewInstallName is the name the record gives a new install of t into
+// repo: the template's folder, the last part of its ID, then -2, -3 for
+// further installs. It skips a name an app's anfra-template meta still
+// uses, as one copied from another repo can, so a new install's apps are
+// never taken for copies of it.
+func (r Record) NewInstallName(t Template, repo Repo) string {
+	marked := map[string]bool{}
+	for p, content := range repo.Files {
+		if strings.HasSuffix(p, ".html") {
+			for _, mark := range repoformat.AppTemplate(content) {
+				install, _, _ := strings.Cut(mark, "/")
+				marked[install] = true
+			}
+		}
+	}
 	base := path.Base(filepath.ToSlash(t.ID))
 	name := base
 	for n := 2; ; n++ {
-		if _, ok := r.Installs[name]; !ok {
+		if _, ok := r.Installs[name]; !ok && !marked[name] {
 			return name
 		}
 		name = fmt.Sprintf("%s-%d", base, n)

@@ -3,6 +3,7 @@ package templates_test
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/shared/templates"
@@ -167,5 +168,20 @@ func TestPlacedPutsAChangesetsFilesWhereTheInstallsAreNow(t *testing.T) {
 	}
 	if len(placed.Files) != 3 || len(placed.Install.Files) != 3 {
 		t.Errorf("placed %v", placed.Files)
+	}
+}
+
+// Unmarked takes out the meta as add writes it, and leaves the rest as it was.
+func TestUnmarkedUndoesTheMark(t *testing.T) {
+	const meta = `<meta name="anfra-template" content="shop/apps/a.html">`
+	const head = "<!doctype html>\n<html>\n  <head>\n    <title>Shop</title>\n  </head>\n  <body><script>const m = '<meta name=\"anfra-template\">';</script></body>\n</html>\n"
+	for marked, want := range map[string]string{
+		strings.Replace(head, "<head>", "<head>\n    "+meta, 1): head,
+		meta + "\n<div>no head</div>\n":                         "<div>no head</div>\n",
+		head:                                                    head,
+	} {
+		if got := string(templates.Unmarked([]byte(marked))); got != want {
+			t.Errorf("Unmarked(%q) = %q, want %q", marked, got, want)
+		}
 	}
 }

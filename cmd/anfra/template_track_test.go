@@ -180,3 +180,50 @@ func TestTemplateMapDropsARenamedModel(t *testing.T) {
 		t.Errorf("map kept the renamed model in %s", templates.RecordFile)
 	}
 }
+
+// remove takes the meta out of an app it keeps, so adding the template again
+// doesn't take the kept app for a copy of the new one.
+func TestTemplateRemoveUnmarksAKeptApp(t *testing.T) {
+	dir := templateRepo(t)
+	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID}, mappingFlags...)...); code != 0 {
+		t.Fatalf("add failed: %s", stderr)
+	}
+	const kept = templateFolder + "/overview.html"
+	edit(t, kept, "<h1>Overview</h1>", "<h1>Our shop</h1>")
+	edited := readFile(t, dir, kept)
+	if _, stderr, code := anfra(t, "template", "remove", templateInstall); code != 0 || !strings.Contains(stderr, kept) {
+		t.Fatalf("remove: exit %d, %s", code, stderr)
+	}
+	if got := readFile(t, dir, kept); got != unmarked(edited, "apps/overview.html") {
+		t.Errorf("remove kept %s as:\n%s", kept, got)
+	}
+	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID, "--into", "apps/shop2"}, mappingFlags...)...); code != 0 {
+		t.Fatalf("add again failed: %s", stderr)
+	}
+	if _, stderr, code := anfra(t, "template", "remove", templateInstall); code != 0 {
+		t.Fatalf("remove again failed: %s", stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "apps/shop2/overview.html")); err == nil {
+		t.Errorf("remove left the new install's overview.html")
+	}
+	if !strings.Contains(readFile(t, dir, kept), "<h1>Our shop</h1>") {
+		t.Errorf("remove deleted the kept %s", kept)
+	}
+}
+
+// map takes the meta out of an edited app it keeps when its part is dropped.
+func TestTemplateMapUnmarksAKeptApp(t *testing.T) {
+	dir := templateRepo(t)
+	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID}, mappingFlags...)...); code != 0 {
+		t.Fatalf("add failed: %s", stderr)
+	}
+	const kept = templateFolder + "/overview.html"
+	edit(t, kept, "<h1>Overview</h1>", "<h1>Our shop</h1>")
+	edited := readFile(t, dir, kept)
+	if _, stderr, code := anfra(t, "template", "map", templateInstall, "--apps", "refunds.html"); code != 0 || !strings.Contains(stderr, kept) {
+		t.Fatalf("map: exit %d, %s", code, stderr)
+	}
+	if got := readFile(t, dir, kept); got != unmarked(edited, "apps/overview.html") {
+		t.Errorf("map kept %s as:\n%s", kept, got)
+	}
+}

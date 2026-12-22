@@ -217,7 +217,7 @@ func newTemplateMapCmd() *cobra.Command {
 			res.CheckAfterInstall = t.Controls(parts.Apps)
 			res.Message = fmt.Sprintf("Mapped %s again: %s written, %d deleted.", name, count(len(res.Written), "file"), len(res.Deleted))
 			for _, p := range res.Kept {
-				printWarning(cmd.ErrOrStderr(), "template_file_kept", fmt.Sprintf("Kept %s, which you edited, though its part is left out. It's no longer the install's.", p))
+				printWarning(cmd.ErrOrStderr(), "template_file_kept", fmt.Sprintf("Kept %s, which you edited, though its part is left out. It's no longer the install's, and no longer has an anfra-template meta.", p))
 			}
 			for _, p := range res.Conflicts {
 				printWarning(cmd.ErrOrStderr(), "template_conflict", fmt.Sprintf("%s has conflict markers where your edits and the re-map overlap. Resolve them.", p))
@@ -248,6 +248,7 @@ func mergeRemap(ctx context.Context, dir string, in templates.Install, others te
 		return templateMapResult{}, err
 	}
 	res := templateMapResult{Written: []string{}, Deleted: []string{}, Kept: []string{}, Conflicts: []string{}}
+	written := map[string][]byte{}
 	for _, p := range slices.Sorted(maps.Keys(base.Files)) {
 		if _, ok := theirs.Files[p]; ok {
 			continue
@@ -261,6 +262,9 @@ func mergeRemap(ctx context.Context, dir string, in templates.Install, others te
 			res.Deleted = append(res.Deleted, p)
 		default:
 			res.Kept = append(res.Kept, p)
+			if in.Files[p].App != "" {
+				written[p] = templates.Unmarked(content)
+			}
 		}
 	}
 	// An unedited file is replaced by the re-map, even when the template it
@@ -274,7 +278,6 @@ func mergeRemap(ctx context.Context, dir string, in templates.Install, others te
 	if err != nil {
 		return templateMapResult{}, err
 	}
-	written := map[string][]byte{}
 	for _, p := range slices.Sorted(maps.Keys(merged.Files)) {
 		if current, ok := ours[p]; !ok || !bytes.Equal(current, merged.Files[p]) {
 			written[p] = merged.Files[p]
@@ -305,8 +308,8 @@ func newTemplateRemoveCmd() *cobra.Command {
 		Short:   "Remove an installed template: its unedited files, and its entry in .anfra/templates.yml",
 		Example: "  anfra template remove ecommerce-overview",
 		Long: "Remove an installed template: the files it wrote that you didn't edit and no other install lists, and\n" +
-			"its entry in .anfra/templates.yml. A file you edited is kept, with a warning. A data source goes with\n" +
-			"the template data file it reads.\n\n" +
+			"its entry in .anfra/templates.yml. A file you edited is kept, with a warning, and an app kept loses its\n" +
+			"anfra-template meta. A data source goes with the template data file it reads.\n\n" +
 			"<install> is the install's name, as .anfra/templates.yml keys it, or the template when it is\n" +
 			"installed once. Its files are found where they are now, however you renamed or moved them.\n\n" +
 			"Its result is the files deleted and kept.",
@@ -332,6 +335,7 @@ func newTemplateRemoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			unmarked := map[string][]byte{}
 			for _, p := range paths {
 				content, ok := ours[p]
 				switch {
@@ -340,9 +344,12 @@ func newTemplateRemoveCmd() *cobra.Command {
 					res.Deleted = append(res.Deleted, p)
 				default:
 					res.Kept = append(res.Kept, p)
+					if in.Files[p].App != "" {
+						unmarked[p] = templates.Unmarked(content)
+					}
 				}
 			}
-			if err := writeChangeset(dir, nil, res.Deleted); err != nil {
+			if err := writeChangeset(dir, unmarked, res.Deleted); err != nil {
 				return err
 			}
 			if err := removeDataSourcesOf(dir, res.Deleted); err != nil {
@@ -352,7 +359,7 @@ func newTemplateRemoveCmd() *cobra.Command {
 				return err
 			}
 			for _, p := range res.Kept {
-				printWarning(cmd.ErrOrStderr(), "template_file_kept", fmt.Sprintf("Kept %s, which you edited since it was installed. Delete it yourself if you don't need it.", p))
+				printWarning(cmd.ErrOrStderr(), "template_file_kept", fmt.Sprintf("Kept %s, which you edited since it was installed, without its anfra-template meta. Delete it yourself if you don't need it.", p))
 			}
 			res.Message = fmt.Sprintf("Removed %s: %s deleted, %d kept.", name, count(len(res.Deleted), "file"), len(res.Kept))
 			return writeResult(cmd, res)
