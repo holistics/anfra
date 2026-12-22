@@ -235,6 +235,8 @@ must stay empty.
 2. Copy the app into its `apps/`, and the models and datasets the app's queries use into its
    `models/` and `datasets/`. A template keeps its modeling only there, so put each file under
    `models/` or `datasets/` even if the data repo keeps it elsewhere.
+   If the app was installed from a template, delete its `<meta name="anfra-template">`: `add`
+   writes its own, and `check` refuses a template app that has one.
 3. Give it data. If the repo's data source is DuckDB, copy its file into `example-data/`.
    Otherwise, export a small sample of the tables the models read into a DuckDB file under
    `example-data/`, such as with the `duckdb` CLI, keeping the schema and table names the models

@@ -131,8 +131,11 @@ anfra template add <template> \
   --value ecommerce_orders.status:pending=awaiting_payment
 ```
 
+The apps go into `apps/<folder>/`, the template's folder name, such as `apps/ecommerce-overview/`.
 Add `--apps overview.html,…` if the user wants only some apps, and `--into apps/<folder>` to
-install in another folder. Quote a target that has spaces.
+install in another folder, which a second install of the same template needs. Quote a target that
+has spaces. The result's `install` is the install's name, by which `map` and `remove` name it:
+the template's folder name, then `-2`, `-3` for further installs of it.
 
 ## 6. Check the result with the user
 
@@ -147,7 +150,7 @@ install in another folder. Quote a target that has spaces.
 ## Mapping again, or moving onto the user's data
 
 `anfra template map <install>` takes the same part and mapping flags as `add`, and `--plan`.
-`<install>` is the install's folder, or the template when it's installed once. Follow the same
+`<install>` is the install's name, or the template when it's installed once. Follow the same
 steps, starting from the recorded mapping:
 
 - **To change a mapping:** plan with `map <install> --plan --json`, settle the change, then run
@@ -159,6 +162,17 @@ steps, starting from the recorded mapping:
 
 `map` keeps the user's edits to the apps, merged as `anfra pull` merges. If it reports conflicts,
 resolve them as [](../anfra-publish/) describes.
+
+## Installed files the user moves
+
+Each installed app carries `<meta name="anfra-template" content="<install>/apps/<file>">`. The user
+may rename, move or edit an installed app, model or dataset, and delete an app they don't want:
+`add`, `map`, `remove` and `anfra validate` find each file again, by the app's meta, a model's or
+dataset's name, or the data's data source, and update the paths in `.anfra/templates.yml`. `map`
+doesn't bring a deleted app back unless `--apps` names it. Never remove the meta. When a command
+warns that two files carry the same meta, the user copied an app: ask which is the install's, and
+delete the meta of the other. When it warns that a model or dataset is found nowhere, it was
+renamed, and the next `map` stops tracking it.
 
 ## Related skills
 * [](../anfra-lookup-values/) — list the user's values for a field.
