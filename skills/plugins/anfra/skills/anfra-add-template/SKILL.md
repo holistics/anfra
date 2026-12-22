@@ -54,7 +54,7 @@ Its result:
 
 | Key | What it holds |
 |---|---|
-| `parts` | Each file of the apps, the modeling and the data, with its size and whether this selection takes it |
+| `parts` | Each file of the apps, the modeling and the data, with its size and whether this selection takes it. Each app taken has `datasets`: the datasets it will list once installed, the only ones it can query |
 | `datasets` | Per template dataset the apps use: the user's datasets ranked by how many of its fields they cover, and the one `chosen` |
 | `fields` | Per field the apps use: its kind, type, description, the top candidates with a `score` out of 100 and a `reason`, and per value the AQL compares it with, the `match` among the user's values |
 | `unmatched` | The fields with no candidate |
@@ -78,6 +78,21 @@ Then ask how they want to try it:
 
   Suggest this when the repo has no datasets, or the plan matches little.
 - **On their data.** Map the apps onto their datasets: steps 3 to 5.
+
+A template with no modeling in its `parts`, such as a metric catalog, has nothing to map: its apps
+build their queries from whatever datasets they are given. Ask the user which of their datasets
+the apps may use, since an app can query only the datasets its
+`<meta name="anfra-datasets">` lists. Then install with those, or with every dataset the repo has
+now:
+
+```sh
+anfra template add <template> --datasets sales,finance
+anfra template add <template> --datasets all
+```
+
+Without `--datasets`, `add` refuses outside a terminal. `all` writes out today's datasets: one
+added later isn't listed until `anfra template map <install> --datasets all`, which `anfra
+validate` hints at.
 
 ## 3. Pick a dataset for each template dataset
 
@@ -156,6 +171,8 @@ mapping:
 
 - **To change a mapping:** plan with `map <install> --plan --json`, settle the change, then run
   `map` with the flags.
+- **To change the datasets an apps-only template's apps may use:** run
+  `map <install> --datasets <names>`, or `--datasets all` after the user adds a dataset.
 - **To move a template tried on its own data onto the user's:** plan with
   `map <install> --apps all --plan --json`, map as in steps 3 to 5, then run `map` with
   `--apps all` and the mapping flags. The modeling and data it no longer needs are removed,
@@ -166,7 +183,9 @@ resolve them as [](../anfra-publish/) describes.
 
 ## Installed files the user moves
 
-Each installed app carries `<meta name="anfra-template" content="<install>/apps/<file>">`. The user
+Each installed app carries `<meta name="anfra-template" content="<install>/apps/<file>">`, and
+`<meta name="anfra-datasets">`, the datasets it may query, which `add` and `map` write: the user's
+datasets its template datasets were mapped onto, or those picked for an apps-only template. The user
 may rename, move or edit an installed app, model or dataset, and delete an app they don't want:
 `add`, `map` and `remove` find each file again, by the app's meta, a model's or dataset's name, or
 the data's data source, and update the paths in `.anfra/templates.yml`; `anfra validate` only

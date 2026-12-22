@@ -111,7 +111,9 @@ workflow** button that takes the folder and the part of the version to raise.
 
 These rules apply to a template with modeling. A template without modeling holds apps that build
 their queries from `Anfra.datasets` at runtime, such as a metric explorer: it may name no dataset
-or field at all, and `check` says where one does.
+or field at all, and `check` says where one does. Each of its apps has an empty dataset list,
+`<meta name="anfra-datasets" content="">`, in its `<head>`, because the template can't know the
+user's datasets: `add` asks which the app may use, and lists them there.
 
 **Strict mode.** Call `createApp` with `strict: true`, written as a literal. The SDK then refuses
 plain-string AQL and dataset names.
@@ -133,6 +135,15 @@ app.createQuery('byCategory', { dataset: 'ecommerce', aql: 'explore { … }' });
 const { aql } = Anfra;
 const sales = Anfra.dataset('ecommerce');
 app.createQuery('byCategory', { dataset: sales, aql: aql`explore { … }` });
+```
+
+**The datasets it uses, listed.** An app can query only the datasets its
+`<meta name="anfra-datasets">` lists. List exactly those its `Anfra.dataset` handles name, none
+missing and none extra, in its `<head>`. `add` rewrites the list to the user's datasets they map
+onto.
+
+```html
+<meta name="anfra-datasets" content="ecommerce ecommerce_refunds">
 ```
 
 **Holes for runtime values only.** Write a value the query always uses in the AQL text, so the
@@ -236,7 +247,8 @@ must stay empty.
    `models/` and `datasets/`. A template keeps its modeling only there, so put each file under
    `models/` or `datasets/` even if the data repo keeps it elsewhere.
    If the app was installed from a template, delete its `<meta name="anfra-template">`: `add`
-   writes its own, and `check` refuses a template app that has one.
+   writes its own, and `check` refuses a template app that has one. Set its
+   `<meta name="anfra-datasets">` to the template's dataset names its handles use.
 3. Give it data. If the repo's data source is DuckDB, copy its file into `example-data/`.
    Otherwise, export a small sample of the tables the models read into a DuckDB file under
    `example-data/`, such as with the `duckdb` CLI, keeping the schema and table names the models
