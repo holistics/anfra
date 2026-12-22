@@ -121,6 +121,9 @@ func Parse(content []byte) (Record, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Installs)) {
 		for _, p := range slices.Sorted(maps.Keys(r.Installs[name].Files)) {
+			if !inRepo(p) {
+				return Record{}, fmt.Errorf("read %s: the install %s lists %s, which is outside the repo. A file's path is relative to the repo's root, with no \"..\"", RecordFile, name, p)
+			}
 			if h := r.Installs[name].Files[p].Hash; !hashRe.MatchString(h) {
 				return Record{}, fmt.Errorf("read %s: the install %s lists %s with the hash %q. A hash is \"sha256:\" followed by 64 hex digits", RecordFile, name, p, h)
 			}

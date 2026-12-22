@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/shared/templates"
@@ -151,6 +152,8 @@ func TestParseRefusesWhatItDoesntKnow(t *testing.T) {
 		"a dataset-level mapping": "installs:\n  a:\n    mapping:\n      ecommerce:\n        dataset: sales\n",
 		"a malformed hash":        "installs:\n  a:\n    files:\n      apps/a/x.html:\n        hash: md5:abc\n",
 		"not a mapping":           "installs: [a]\n",
+		"a path out of the repo":  "installs:\n  a:\n    files:\n      ../x.duckdb:\n        hash: sha256:" + strings.Repeat("0", 64) + "\n",
+		"an absolute path":        "installs:\n  a:\n    files:\n      /tmp/x.duckdb:\n        hash: sha256:" + strings.Repeat("0", 64) + "\n",
 	} {
 		if _, err := templates.Parse([]byte(content)); err == nil {
 			t.Errorf("%s: parsed, want an error", name)

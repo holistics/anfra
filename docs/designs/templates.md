@@ -541,7 +541,7 @@ installs:
   |---|---|---|
   | App (`.html`) | `app`, its file in the template: the `<meta name="anfra-template" content="<install>/<template file>">` in its `<head>`, read from the text by `repoformat.AppTemplate`, beside `AppDatasets` | Yes |
   | Model, dataset (`.aml`) | `objects`, the models and datasets it declares (`model orders`): the one file that declares them all, read from each AML file's declarations as `Resolve` reads them | Yes. Renaming the object itself is a real change, not a move |
-  | DuckDB file | `data_source`: the path its data source's `connection.path` points at, in `data_sources.yml` or its `.example` | Yes, while the data source points at it |
+  | DuckDB file | `data_source`: the path its data source's `connection.path` points at, in `data_sources.yml` or its `.example` | Yes, while the data source points at it, inside the repo; a path out of it counts as gone |
 
   Modeling gets no marker: shared stack files are reused only when byte-identical, and a stack made by `anfra init --example` has none. An app's template file keeps a renamed app (`my-sales.html`) known as the template's `apps/overview.html`, which `map` and future updates need.
 - **The record stays current on its own.** `add`, `map`, `remove` and `anfra validate` find every recorded file (`templates.Locate`) and rewrite moved paths in the record; nobody edits it by hand. `validate` reports each path it updated as info, or warns if it can't write the record.

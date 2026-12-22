@@ -135,6 +135,19 @@ func TestLocateKeepsModelingItCantFind(t *testing.T) {
 	}
 }
 
+// A data source pointing out of the repo leaves its data file gone, never
+// moved there.
+func TestLocateKeepsDataOutOfTheRepoGone(t *testing.T) {
+	for _, p := range []string{"../../elsewhere/shop.duckdb", "/data/shop.duckdb"} {
+		repo := shopRepo()
+		repo.DataSources = []byte("data_sources:\n  shop:\n    type: duckdb\n    connection:\n      path: " + p + "\n")
+		loc := templates.Locate(shopRecord(), repo)
+		if want := []templates.Missing{{Install: "shop", Path: "example-data/shop.duckdb"}}; !slices.Equal(loc.Gone, want) || len(loc.Moved) != 0 {
+			t.Errorf("%s: gone %+v, moved %+v", p, loc.Gone, loc.Moved)
+		}
+	}
+}
+
 // A file two installs reuse moves for both.
 func TestLocateMovesASharedFileForEachInstall(t *testing.T) {
 	r := shopRecord()

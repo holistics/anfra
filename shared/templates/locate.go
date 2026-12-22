@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -100,8 +102,8 @@ func Locate(r Record, repo Repo) Located {
 				}
 			case f.DataSource != "":
 				i := slices.IndexFunc(sources, func(ds DataSource) bool { return ds.Name == f.DataSource })
-				if i >= 0 && dataSourcePath(sources[i]) != "" {
-					at = dataSourcePath(sources[i])
+				if i >= 0 && inRepo(dataSourcePath(sources[i])) {
+					at = path.Clean(dataSourcePath(sources[i]))
 				} else {
 					loc.Gone = append(loc.Gone, Missing{Install: name, Path: p})
 				}
@@ -149,6 +151,13 @@ func isTemplateMeta(t html.Token) bool {
 	}
 	i := slices.IndexFunc(t.Attr, func(a html.Attribute) bool { return a.Key == "name" })
 	return i >= 0 && strings.EqualFold(strings.TrimSpace(t.Attr[i].Val), "anfra-template")
+}
+
+// inRepo reports whether p, slash-separated, is a path inside the repo: not
+// empty, absolute or out of it with "..". A data source can point anywhere,
+// and a record lists only the repo's files.
+func inRepo(p string) bool {
+	return p != "" && filepath.IsLocal(filepath.FromSlash(p))
 }
 
 // declaringAll is the one file that declares every one of names.
