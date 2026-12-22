@@ -3,6 +3,7 @@ package templates
 import (
 	"bytes"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -114,8 +115,8 @@ func RemoveDataSourcesOf(content []byte, files []string) ([]byte, []string, erro
 	return []byte(strings.Join(kept, "")), names, nil
 }
 
-// dataSourcePath is the file ds's connection.path names, before its ?, or
-// "" when it names none.
+// dataSourcePath is the file ds's connection.path names, before its ?, and
+// cleaned, so ./data/x.duckdb is data/x.duckdb, or "" when it names none.
 func dataSourcePath(ds DataSource) string {
 	var entry struct {
 		Connection struct {
@@ -126,7 +127,10 @@ func dataSourcePath(ds DataSource) string {
 		return ""
 	}
 	file, _, _ := strings.Cut(entry.Connection.Path, "?")
-	return file
+	if file == "" {
+		return ""
+	}
+	return path.Clean(file)
 }
 
 // dataSourcesBlock finds the top-level data_sources key among lines: its

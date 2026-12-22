@@ -169,7 +169,7 @@ func (r Record) InstallsListing(path string) []string {
 func (r Record) NewInstallName(t Template, repo Repo) string {
 	marked := map[string]bool{}
 	for p, content := range repo.Files {
-		if strings.HasSuffix(p, ".html") {
+		if repoformat.DataApp(p) {
 			for _, mark := range repoformat.AppTemplate(content) {
 				install, _, _ := strings.Cut(mark, "/")
 				marked[install] = true

@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // Repo is what Resolve compares a changeset with: the user's repo, as its
@@ -157,7 +159,7 @@ func ReadRepo(dir string) (Repo, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if path.Ext(rel) != ".aml" && (path.Ext(rel) != ".html" || !strings.HasPrefix(rel, "apps/")) {
+		if path.Ext(rel) != ".aml" && !repoformat.DataApp(rel) {
 			return nil
 		}
 		r.Files[rel], err = os.ReadFile(p) //nolint:gosec // G304: the repo's own AML and apps

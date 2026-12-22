@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -65,7 +64,7 @@ func Locate(r Record, repo Repo) Located {
 	declaredIn := map[string][]string{}
 	for _, p := range slices.Sorted(maps.Keys(repo.Files)) {
 		switch {
-		case strings.HasSuffix(p, ".html"):
+		case repoformat.DataApp(p):
 			for _, mark := range repoformat.AppTemplate(repo.Files[p]) {
 				marked[mark] = append(marked[mark], p)
 			}
@@ -110,7 +109,7 @@ func Locate(r Record, repo Repo) Located {
 				case i < 0:
 					loc.Absent = append(loc.Absent, Missing{Install: name, Path: p})
 				case inRepo(dataSourcePath(sources[i])):
-					at = path.Clean(dataSourcePath(sources[i]))
+					at = dataSourcePath(sources[i])
 				default:
 					loc.Gone = append(loc.Gone, Missing{Install: name, Path: p})
 				}

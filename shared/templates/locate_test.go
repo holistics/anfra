@@ -2,6 +2,8 @@ package templates_test
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -255,5 +257,41 @@ func TestMarkAppPutsTheMetaInTheHead(t *testing.T) {
 		if back := string(templates.Unmarked([]byte(got))); back != app {
 			t.Errorf("Unmarked(%q) = %q, want %q", got, back, app)
 		}
+	}
+}
+
+// An app is any .html file under apps/, whatever the extension's case, as
+// repoformat.DataApp has it, and a data source's path is cleaned.
+func TestLocateFollowsAnUppercaseAppAndADotSlashDataPath(t *testing.T) {
+	repo := shopRepo()
+	repo.Files["apps/sales/Mine.HTML"] = repo.Files["apps/shop/a.html"]
+	delete(repo.Files, "apps/shop/a.html")
+	repo.DataSources = []byte("data_sources:\n  shop:\n    type: duckdb\n    connection:\n      path: ./data/shop.duckdb\n")
+	loc := templates.Locate(shopRecord(), repo)
+	want := []templates.Moved{
+		{Install: "shop", From: "apps/shop/a.html", To: "apps/sales/Mine.HTML"},
+		{Install: "shop", From: "example-data/shop.duckdb", To: "data/shop.duckdb"},
+	}
+	if !slices.Equal(loc.Moved, want) || len(loc.Deleted) != 0 {
+		t.Errorf("moved %+v, deleted %+v, want moved %+v", loc.Moved, loc.Deleted, want)
+	}
+}
+
+func TestReadRepoReadsAppsWhateverTheExtensionsCase(t *testing.T) {
+	dir := t.TempDir()
+	for _, p := range []string{"apps/a.html", "apps/B.HTML", "apps/notes.txt", "c.html"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, p), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, err := templates.ReadRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := slices.Sorted(maps.Keys(repo.Files)), []string{"apps/B.HTML", "apps/a.html"}; !slices.Equal(got, want) {
+		t.Errorf("read %v, want %v", got, want)
 	}
 }

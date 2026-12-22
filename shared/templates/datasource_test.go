@@ -50,16 +50,20 @@ func TestRemovedDataSourcesAreThoseOfTheFiles(t *testing.T) {
     type: duckdb
     connection:
       path: example-data/ecommerce.duckdb?access_mode=read_only
+  moved:
+    type: duckdb
+    connection:
+      path: ./data/new.duckdb
   shop:
     type: duckdb
     connection:
       path: example-data/shop.duckdb
 `
-	got, removed, err := templates.RemoveDataSourcesOf([]byte(content), []string{"example-data/ecommerce.duckdb", "models/x.model.aml"})
+	got, removed, err := templates.RemoveDataSourcesOf([]byte(content), []string{"example-data/ecommerce.duckdb", "data/new.duckdb", "models/x.model.aml"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(removed, []string{"ecommerce"}) {
+	if !slices.Equal(removed, []string{"ecommerce", "moved"}) {
 		t.Errorf("removed %v", removed)
 	}
 	want := initDataSources + `  shop:
