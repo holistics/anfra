@@ -137,16 +137,16 @@ Before phase 2, the CLI lists the phase 2 selections disabled. Modeling is all o
 
 | Part | Installed at | `--into DIR` |
 |---|---|---|
-| Apps | The install folder: the template ID under `apps/`, for example `apps/<owner>/anfra-templates/ecommerce-overview/` | Picks another folder |
+| Apps | The install folder: the template's folder name under `apps/`, for example `apps/ecommerce-overview/`, for a release and a folder on disk alike. Each app is marked as the install's ([install record](#install-record)) | Picks another folder |
 | Modeling | The template's own paths, for example `models/ecommerce/orders.model.aml` | Doesn't apply |
 | Data | The template's own path, for example `example-data/ecommerce.duckdb`. Its data source is added to `.anfra/data_sources.yml` and its `.example`, with a relative, read-only path and no external access, as `anfra init --example` does. add and map refuse a data source that breaks the rules `anfra template check` applies to it | Doesn't apply |
 
 Modeling and data keep their paths so templates that share a stack share its files:
 
-- Nothing is overwritten or renamed. An existing install folder refuses the install, with a hint to use `--into`.
+- Nothing is overwritten or renamed. An existing install folder refuses the install, with a hint to use `--into`: a second install of the same template needs it.
 - A model, dataset or data source already in the repo with the same path and the same bytes is **reused**. The record lists it under both installs.
 - One with the same name but different content is a **clash**. The install is refused, naming each clash. Renaming becomes a mapping entry in phase 2.
-- The same template can be installed more than once, in different folders.
+- The same template can be installed more than once, in different folders. Each install has its own name in the record.
 
 So two ecommerce templates installed whole share one stack, and so does a repo made with `anfra init --example`, since the ecommerce templates use the Sample project's paths and contents.
 
@@ -462,17 +462,17 @@ The result is the `--plan --json` output: every file of every part the template 
 
 ## Apply
 
-`Mapper.Apply(ctx, template, parts, mapping, folder)` returns a changeset: the selected parts' files, the apps rewritten when they are installed alone, the data sources to add when data is selected, the install folder, and the record entry. It writes nothing.
+`Mapper.Apply(ctx, template, parts, mapping, target)` returns a changeset: the selected parts' files, the apps rewritten when they are installed alone, the data sources to add when data is selected, the target (the install's name and folder), and the record entry. It writes nothing.
 
 - The parts are detected from the template's files (`Template.Shipped`), and the selection is checked against them (`Parts.Check`): at least one part, data only with modeling, and only the phase 1 selections. Each refusal names its rule.
 - Modeling (`models/`, `datasets/`) and data (`example-data/*.duckdb`) are copied byte for byte at their template paths. The data sources are those of the template's `.anfra/data_sources.yml`, each entry's YAML with its keys in order of name.
-- Apps go under the install folder. With modeling, or from a template that ships none, they are copied as they are, and the record's mapping is empty whatever was passed.
+- Apps go under the install folder, each with `<meta name="anfra-template" content="<install>/<template file>">` first in its `<head>`, so the marker is part of the bytes. With modeling, or from a template that ships none, they are otherwise copied as they are, and the record's mapping is empty whatever was passed.
 - Apps installed alone from a template with modeling are mapped. Every typed artifact has a handler that extracts its references and rewrites them; phase 1 ships the app handler. Phase 2 adds AML, with an `aml.references` call.
 - The interface is the references the selected parts make that no selected part satisfies: the template datasets the chosen apps' handles name, and the fields their fragments use. Every one needs a target. Missing ones fail `Apply`, which names them all.
 - A dataset name or a mapped value is written between the template's own quotes, so it can't hold that quote, a backslash, a backtick, `${` or a line break: a tagged literal reaches AQL raw, and extraction refuses escapes. A field target can't hold a backslash, a backtick or `${`.
 - Each target is checked once in every user dataset that a template dataset using the field maps to (the index's `datasets` for the field), through `Datasets`: it must read there, as the field's kind and type, a datetime standing for a date. A field the index doesn't describe can't be checked, and fails `Apply`.
 - Each rewritten app is extracted again, and each fragment read again. Any problem fails `Apply`, naming the app and the line. `Apply` runs no whole query.
-- Same template, commit, parts and mapping give the same bytes. The record's file hashes depend on it, and so does re-mapping.
+- Same template, commit, parts, mapping and target give the same bytes. The record's file hashes depend on it, and so does re-mapping.
 
 `Resolve(changeset, repo)` sets the changeset's modeling and data files, and its data sources, against what the caller read of the repo: its AML files, its files at the changeset's paths, and its `data_sources.yml`. Each is **new**, **reused** (the same path and bytes, or a data source with the same entry) or a **clash** (the same path with other bytes, a model or dataset name another file declares, or a data source of the same name set up differently), with a reason. Names are read from each AML file's `Model <name>` and `Dataset <name>` declarations. It is pure; the caller refuses an install with any clash, and records reused files under the install too.
 
@@ -484,7 +484,29 @@ The result is the `--plan --json` output: every file of every part the template 
 
 ```yaml
 installs:
-  apps/<owner>/anfra-templates/ecommerce-overview:
+  cohort-retention:
+    template: <owner>/cohort-retention
+    version: 1.0.0
+    commit: 8be02d4
+    parts:
+      apps: [cohorts.html]
+      modeling: true
+      data: true
+    mapping: {}
+    files:
+      apps/cohort-retention/cohorts.html:
+        hash: sha256:0a7f3c21…
+        app: apps/cohorts.html
+      datasets/ecommerce/ecommerce.dataset.aml:
+        hash: sha256:77c2f5a9…
+        objects: [dataset ecommerce]
+      example-data/ecommerce.duckdb:
+        hash: sha256:d18e6b40…
+        data_source: ecommerce
+      models/ecommerce/orders.model.aml:
+        hash: sha256:e4b19d06…
+        objects: [model orders]
+  ecommerce-overview:
     template: <owner>/anfra-templates/ecommerce-overview
     version: 1.2.0
     commit: 3f2a9c1
@@ -503,32 +525,36 @@ installs:
         ecommerce_orders.status:
           completed: delivered
     files:
-      apps/<owner>/anfra-templates/ecommerce-overview/overview.html: sha256:9c41e0b7…
-      apps/<owner>/anfra-templates/ecommerce-overview/retention.html: sha256:51d2a8f0…
-  apps/<owner>/cohort-retention:
-    template: <owner>/cohort-retention
-    version: 1.0.0
-    commit: 8be02d4
-    parts:
-      apps: [cohorts.html]
-      modeling: true
-      data: true
-    mapping: {}
-    files:
-      apps/<owner>/cohort-retention/cohorts.html: sha256:0a7f3c21…
-      models/ecommerce/orders.model.aml: sha256:e4b19d06…
-      datasets/ecommerce/ecommerce.dataset.aml: sha256:77c2f5a9…
-      example-data/ecommerce.duckdb: sha256:d18e6b40…
+      apps/ecommerce-overview/overview.html:
+        hash: sha256:9c41e0b7…
+        app: apps/overview.html
+      apps/reports/retention.html:
+        hash: sha256:51d2a8f0…
+        app: apps/retention.html
 ```
 
 - A template added from a folder on disk has the folder's absolute path as its `template`, and no `version` or `commit`. Its apps go in `apps/<folder>/`. It is a development install: `add` warns that only this machine has the path, and `anfra publish` warns, naming each such install, that the published record shows the path and teammates can't `map` it. Neither blocks. `map` reads the folder again, as it is then, and fails naming it if it is gone. It replays the folder as it is now as the merge's base, so an author's change since the install reaches a file the user didn't edit, but not one they did: the base and the new version are the same there, so the user's file wins with no conflict.
-- Entries are keyed by install folder, so one template can be installed twice. The writer keeps entries and keys in a stable order, so `anfra pull` merges two members' installs as text.
+- Entries are keyed by install name: the template's folder name, then `-2`, `-3` for further installs of the same template, whatever folder `--into` picks. The writer keeps entries and keys in a stable order, so `anfra pull` merges two members' installs as text.
+- `files` lists each file where it is now, with its hash as installed, for edit detection and the merge's base, and what it is found by when it moves:
+
+  | File | Found by | Survives rename, move and edit |
+  |---|---|---|
+  | App (`.html`) | `app`, its file in the template: the `<meta name="anfra-template" content="<install>/<template file>">` in its `<head>`, read from the text by `repoformat.AppTemplate`, beside `AppDatasets` | Yes |
+  | Model, dataset (`.aml`) | `objects`, the models and datasets it declares (`model orders`): the one file that declares them all, read from each AML file's declarations as `Resolve` reads them | Yes. Renaming the object itself is a real change, not a move |
+  | DuckDB file | `data_source`: the path its data source's `connection.path` points at, in `data_sources.yml` or its `.example` | Yes, while the data source points at it |
+
+  Modeling gets no marker: shared stack files are reused only when byte-identical, and a stack made by `anfra init --example` has none. An app's template file keeps a renamed app (`my-sales.html`) known as the template's `apps/overview.html`, which `map` and future updates need.
+- **The record stays current on its own.** `add`, `map`, `remove` and `anfra validate` find every recorded file (`templates.Locate`) and rewrite moved paths in the record; nobody edits it by hand. `validate` reports each path it updated as info, or warns if it can't write the record.
+  - An app whose marker is found nowhere was deleted on purpose: the record drops it, from its files and its parts, so `map` doesn't write it again unless `--apps` asks for it, and `remove` skips it.
+  - An app whose marker the user removed is still found at its recorded path; a file there marked as another's, or none, counts as deleted.
+  - Two apps with the same marker (a copy): every command warns, naming both, and uses neither, leaving both files and the entry as they are, until one's marker is removed or changed. They don't guess.
+  - A model or dataset whose objects are no longer declared together in one file (renamed or deleted), or data whose data source is gone: `validate`, `add` and `remove` warn and keep it; the next `map` drops it from the record.
 - `mapping` is the whole install's: `datasets` maps each template dataset the apps use to a user dataset, several to the same one if need be, and `fields` and `values` key each field once, by `model.field` or a bare dataset-level name. So a model two template datasets share can't map its field differently per user dataset.
 - A field target is AQL text. A bare field name is AQL too; the rewrite puts anything else in parentheses.
 - An install with modeling and data has an empty `mapping`.
 - A file several installs reused is listed under each. `remove` deletes it only once no install lists it.
 - `repoformat.Publishable` accepts the file, like `.anfra/config.yml`, so it publishes with the repo. Unlike `config.yml`, changing it needs no Admin-only permission.
-- `anfra validate` warns, without failing, on an entry whose files are missing or moved.
+- `anfra validate` never fails on the record: it warns of copies and of modeling or data gone, only for the files its globs select and a publish carries (a pull never brings a template's data).
 
 ## Commands
 
@@ -553,7 +579,7 @@ installs:
 
 `--plan --json` prints the plan and writes nothing. That is the agent's way in: the `anfra-add-template` skill reads the plan, asks whether to try the template on its own data or map it to the user's, settles weak matches with the user, and calls `add` again with flags. `--dataset`, `--field`, `--value` and `--mapping` supply a mapping for apps installed alone. `--yes` accepts every match scoring `ConfidentScore` (50 of 100) or more, tuned on the fixture repos in `shared/templates/testdata/catalogs`, and fails listing what's left: datasets, fields below it, and values with no match among their field's target. A field mapped with `--field` has its values matched among that target's, and an interactive pick of another target than the plan's matches them again.
 
-`--into` picks another install folder, under `apps/`. `ANFRA_NO_TEMPLATES_INDEX=1` stops the CLI fetching repos' indexes (it reads only its cached copies).
+`--into` picks another install folder, under `apps/`; the install's name stays the template's folder name, with `-2` and on when it is taken. `ANFRA_NO_TEMPLATES_INDEX=1` stops the CLI fetching repos' indexes (it reads only its cached copies).
 
 ```sh
 anfra template add <owner>/anfra-templates/ecommerce-overview \
@@ -573,14 +599,16 @@ Parts go where [parts](#parts) says, and the rules there hold: nothing overwritt
 | Side | Files |
 |---|---|
 | base | `Apply(recorded commit, recorded parts, recorded mapping)` |
-| ours | The files in the repo |
+| ours | The files in the repo, where `Locate` finds them |
 | theirs | `Apply(recorded commit, new parts, new mapping)` |
+
+Both `Apply`s use the install's name, so the markers match, and the folder of its first app (or `apps/<install>`). `Changeset.Placed` then moves each base and theirs file to where the record's file of the same identity is now, so a renamed or moved app is merged in place; a new app goes into that folder. Copies and files gone are left out of the merge.
 
 Its part flags pick the parts anew: once any of `--apps`, `--modeling` or `--data` is given, modeling and data are the flags', and the apps are `--apps`', or the recorded ones without it. So `map --apps all` with mapping flags takes a whole-stack install onto the user's datasets, and `map --modeling --data` takes a mapped install back to the template's own data. With no part flag, the recorded parts are kept, or asked again in a terminal. A part dropped is removed by `remove`'s rules. While it plans, a map that drops modeling hides the datasets that modeling declares, and refuses a mapping onto one of them. A part added is resolved against the repo as in `add`, and its data sources added.
 
 `Remap` merges the three with [treemerge](treemerge.md), as `anfra pull` does, and answers each path's content after the merge and the paths in conflict, whose markers name the sides `yours`, `installed` and `re-mapped`. An unedited file (its hash matches the record) is replaced. An edited one is merged, with conflict markers where the edits overlap. Mapped fields never show as user edits, because the base carries the old rewrite too. Updating to a new version, in a later phase, is the same merge with the new commit as theirs.
 
-**remove** deletes each file whose hash still matches the record and that no other install lists, and the entry. An edited file is kept, with a warning naming it. A data source goes only with its file: a data source of `data_sources.yml` or its `.example` whose `connection.path`, before its `?`, is a file deleted is removed from both. Folders left empty are removed too, apart from `apps/`, `models/` and `datasets/`. A file the repo had before any install, reused, counts as the install's: removing the last install that lists it deletes it, the Sample project's stack included.
+**remove** finds the install's files where they are now, deletes each whose hash still matches the record and that no other install lists, and the entry. A copied app and modeling gone are left as they are. An edited file is kept, with a warning naming it. A data source goes only with its file: a data source of `data_sources.yml` or its `.example` whose `connection.path`, before its `?`, is a file deleted is removed from both. Folders left empty are removed too, apart from `apps/`, `models/` and `datasets/`. A file the repo had before any install, reused, counts as the install's: removing the last install that lists it deletes it, the Sample project's stack included.
 
 **check** takes one or more template folders, and fails naming the file and line, or the field, of every problem in them. The templates repo is the nearest folder above each with `featured.json` or `.git`. It fails when:
 
@@ -588,6 +616,7 @@ Its part flags pick the parts anew: once any of `--apps`, `--modeling` or `--dat
 - the template ships modeling without data, data without modeling, or nothing; or its data source is committed as `.anfra/data_sources.yml.example`, not `.anfra/data_sources.yml`; or, in a git repo, git ignores the `.anfra/data_sources.yml` of a template that ships data and doesn't track it (as `anfra init`'s `.gitignore` has it), so its release, a git tag, would ship the data without it. A data source git doesn't track yet but doesn't ignore passes: `release` refuses uncommitted changes anyway;
 - a data source isn't DuckDB, its file isn't a `.duckdb` directly under `example-data/` that the template has, or it isn't opened read-only with external access off (`?access_mode=read_only&enable_external_access=false`);
 - a model, dataset or data source has the same name as one in another template of the repo, at another path or with other content;
+- an app has a `<meta name="anfra-template">`, which `add` writes;
 - an app has a `<script src>` to a file of the template, or an inline handler whose code names `Anfra` or `aql` ([accepted gaps](#accepted-gaps));
 - the parser calls' results break the rules in [what `check` does with the codes](#what-check-does-with-the-codes): in a template with modeling, any problem, no literal `strict: true`, an `aql.raw`, a hole that is a string literal or a const bound to one, a fragment problem, or a fragment whose references differ under v1 and v2; in one without, a problem other than `dynamic_dataset`, an `Anfra.dataset` literal, or a fragment that references a field;
 - two of the template's datasets define the same bare dataset-level field name;
