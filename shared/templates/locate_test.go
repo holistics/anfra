@@ -236,3 +236,24 @@ func TestUnmarkedUndoesTheMark(t *testing.T) {
 		}
 	}
 }
+
+// The mark goes in the real <head>, never one in a comment, and after the
+// doctype in an app with no <head>, so the app keeps its standards mode.
+// Unmarked takes it out again.
+func TestMarkAppPutsTheMetaInTheHead(t *testing.T) {
+	const meta = `<meta name="anfra-template" content="shop/apps/a.html">`
+	for app, want := range map[string]string{
+		"<!doctype html>\n<!-- <head> -->\n<html>\n  <head>\n    <title>Shop</title>\n  </head>\n</html>\n": "<!doctype html>\n<!-- <head> -->\n<html>\n  <head>\n    " + meta + "\n    <title>Shop</title>\n  </head>\n</html>\n",
+		"<!DOCTYPE html>\n<div>no head</div>\n":                       "<!DOCTYPE html>\n" + meta + "\n<div>no head</div>\n",
+		"<div>no head</div>\n":                                        meta + "\n<div>no head</div>\n",
+		"<script>const h = '<head>';</script>\n<HEAD lang=en></HEAD>": "<script>const h = '<head>';</script>\n<HEAD lang=en>" + meta + "</HEAD>",
+	} {
+		got := string(templates.MarkApp([]byte(app), "shop/apps/a.html"))
+		if got != want {
+			t.Errorf("markApp(%q) = %q, want %q", app, got, want)
+		}
+		if back := string(templates.Unmarked([]byte(got))); back != app {
+			t.Errorf("Unmarked(%q) = %q, want %q", got, back, app)
+		}
+	}
+}

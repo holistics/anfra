@@ -1,13 +1,10 @@
 package templates
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"html"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -155,20 +152,6 @@ func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 // the app's file in the template, ecommerce-overview/apps/overview.html.
 func Marker(install, file string) string {
 	return install + "/" + file
-}
-
-var headRe = regexp.MustCompile(`(?i)<head(?:\s[^>]*)?>`)
-
-// markApp is an app with an anfra-template meta saying mark, first in its
-// <head>, or first in the file when it has none. It keeps the line's indent.
-func markApp(app []byte, mark string) []byte {
-	meta := `<meta name="anfra-template" content="` + html.EscapeString(mark) + `">`
-	if loc := headRe.FindIndex(app); loc != nil {
-		rest := app[loc[1]:]
-		indent := rest[:len(rest)-len(bytes.TrimLeft(rest, " \t\r\n"))]
-		return slices.Concat(app[:loc[1]], indent, []byte(meta), rest)
-	}
-	return slices.Concat([]byte(meta+"\n"), app)
 }
 
 // dataSourceOf is the name of the data source of sources whose

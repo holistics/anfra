@@ -125,6 +125,46 @@ func Locate(r Record, repo Repo) Located {
 	return loc
 }
 
+// markApp is app with an anfra-template meta saying mark: first in its
+// <head>, with the indent of the line after it, or else on a line of its own
+// after the doctype, or first in the file. Unmarked undoes it.
+func markApp(app []byte, mark string) []byte {
+	meta := []byte(`<meta name="anfra-template" content="` + html.EscapeString(mark) + `">`)
+	at, inHead := headContent(app)
+	switch {
+	case inHead:
+		rest := app[at:]
+		indent := rest[:len(rest)-len(bytes.TrimLeft(rest, " \t\r\n"))]
+		return slices.Concat(app[:at], indent, meta, rest)
+	case at > 0:
+		return slices.Concat(app[:at], []byte("\n"), meta, app[at:])
+	}
+	return slices.Concat(meta, []byte("\n"), app)
+}
+
+// headContent is where app's <head> content starts, just after its start
+// tag, and true. With no <head>, it is the end of the doctype, or 0 without
+// one, and false. A <head> in a comment or a script doesn't count.
+func headContent(app []byte) (int, bool) {
+	z := html.NewTokenizer(bytes.NewReader(app))
+	doctype, offset := 0, 0
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return doctype, false
+		}
+		offset += len(z.Raw())
+		switch tt {
+		case html.DoctypeToken:
+			doctype = offset
+		case html.StartTagToken, html.SelfClosingTagToken:
+			if name, _ := z.TagName(); string(name) == "head" {
+				return offset, true
+			}
+		}
+	}
+}
+
 // Unmarked is app without its anfra-template metas, each with the space
 // before it, so an app add marked is as it was before. remove and map unmark
 // an app they keep as no longer the install's: with its meta, a new install
