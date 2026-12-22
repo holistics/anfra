@@ -2,6 +2,7 @@ package validate
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/repoformat"
@@ -10,11 +11,12 @@ import (
 
 // templateReports are what setting the repo's install record against its
 // files finds: each file moved or app deleted, which the next template add,
-// map or remove records, and each app copied or model, dataset or data gone,
-// as warnings. validate only reads, so it never writes the record. None
-// makes the repo invalid. Only the files the globs select, when there are
-// any, and only those a publish carries: a pull brings the record but never
-// a template's data, so a teammate's folder lacks it by design.
+// map or remove records, each app copied or model, dataset or data gone, as
+// warnings, and the repo's datasets an apps-only template's app doesn't
+// list. validate only reads, so it never writes the record. None makes the
+// repo invalid. Only the files the globs select, when there are any, and
+// only those a publish carries: a pull brings the record but never a
+// template's data, so a teammate's folder lacks it by design.
 func templateReports(dir string, globs []string) []anfranode.ValidationReport {
 	report := func(severity, msg string) anfranode.ValidationReport {
 		return anfranode.ValidationReport{Validator: "template_install", FilePath: templates.RecordFile, Type: "template_install", Severity: severity, Message: msg}
@@ -35,7 +37,7 @@ func templateReports(dir string, globs []string) []anfranode.ValidationReport {
 	}
 	loc := templates.Locate(r, repo)
 	var reports []anfranode.ValidationReport
-	for _, n := range loc.Notices() {
+	for _, n := range slices.Concat(loc.Notices(), loc.Unlisted(repo)) {
 		if !selected(n.Path, globs) || !repoformat.Publishable(n.Path) {
 			continue
 		}

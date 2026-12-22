@@ -130,3 +130,30 @@ func TestTemplateReportsOnAnUnreadableRecord(t *testing.T) {
 		t.Errorf("no record: %+v", got)
 	}
 }
+
+// An app of a template without modeling lists the datasets the user picked.
+// validate hints at the repo's datasets it doesn't list, without failing.
+func TestTemplateReportsHintAtDatasetsAnAppsOnlyInstallDoesntList(t *testing.T) {
+	dir := t.TempDir()
+	const app = `<head><meta name="anfra-template" content="catalog/apps/catalog.html"><meta name="anfra-datasets" content="sales"></head>`
+	r := templates.Record{Installs: map[string]templates.Install{
+		"catalog": {Template: "acme/catalog", Version: "1.0.0", Commit: "abc1234", Parts: templates.Parts{Apps: []string{"catalog.html"}},
+			Mapping: templates.Mapping{Listed: []string{"sales"}},
+			Files:   map[string]templates.InstalledFile{"apps/catalog/catalog.html": {Hash: templates.Hash([]byte(app)), App: "apps/catalog.html"}}},
+	}}
+	if err := templates.Write(dir, r); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "apps/catalog/catalog.html", app)
+	write(t, dir, "datasets/sales.dataset.aml", "Dataset sales {\n}\n")
+	if got := templateReports(dir, nil); len(got) != 0 {
+		t.Fatalf("an app listing every dataset: %s", messages(got))
+	}
+
+	write(t, dir, "datasets/hr.dataset.aml", "Dataset hr {\n}\n")
+	write(t, dir, "datasets/finance.dataset.aml", "Dataset finance {\n}\n")
+	got := messages(templateReports(dir, nil))
+	if want := "info: apps/catalog/catalog.html doesn't list 2 of the repo's datasets, finance and hr, so it can't use them. `anfra template map catalog --datasets all` lists every dataset."; got != want {
+		t.Errorf("reports:\n%s\nwant:\n%s", got, want)
+	}
+}

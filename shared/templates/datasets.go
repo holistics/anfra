@@ -3,6 +3,7 @@ package templates
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -122,4 +123,50 @@ func datasetsFindings(p, src string, ex anfranode.AppExtractResult, modeling boo
 		}
 	}
 	return out
+}
+
+// Unlisted are hints at the repo's datasets an installed app of a template
+// without modeling doesn't list, so can't use, in order of install and path.
+// The user picked the app's datasets at install, from those the repo had
+// then, and map --datasets changes them.
+func (l Located) Unlisted(repo Repo) []Notice {
+	all := slices.Compact(repo.Datasets())
+	var out []Notice
+	for _, name := range slices.Sorted(maps.Keys(l.Record.Installs)) {
+		in := l.Record.Installs[name]
+		if !in.picksDatasets() {
+			continue
+		}
+		for _, p := range slices.Sorted(maps.Keys(in.Files)) {
+			if in.Files[p].App == "" || l.Copied(name, p) || repo.Files[p] == nil {
+				continue
+			}
+			listed := repoformat.AppDatasets(repo.Files[p])
+			missing := slices.DeleteFunc(slices.Clone(all), func(d string) bool { return slices.Contains(listed, d) })
+			if len(missing) == 0 {
+				continue
+			}
+			out = append(out, Notice{Path: p, Message: fmt.Sprintf("%s doesn't list %d of the repo's datasets, %s, so it can't use them. `anfra template map %s --datasets all` lists every dataset.",
+				p, len(missing), joinAnd(missing), name)})
+		}
+	}
+	return out
+}
+
+// picksDatasets reports whether in's apps list the datasets the user picked:
+// apps installed alone that map no template dataset, from a template without
+// modeling.
+func (in Install) picksDatasets() bool {
+	return len(in.Parts.Apps) > 0 && !in.Parts.Modeling && len(in.Mapping.Datasets) == 0
+}
+
+// joinAnd is names as a list in a sentence: "A", "A and B", "A, B, and C".
+func joinAnd(names []string) string {
+	switch len(names) {
+	case 1:
+		return names[0]
+	case 2:
+		return names[0] + " and " + names[1]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + ", and " + names[len(names)-1]
 }
