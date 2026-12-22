@@ -265,6 +265,27 @@ trend.anomalies?.subscribe(() => renderAnomalyControls(trend, trendTools));
 Call it in the chart's render too, after `drawAnnotations`. Mark the controls
 `data-anfra-render="skip"`, so pictures of the page leave them out.
 
+## Checking on load
+
+The plugin checks nothing until the app calls `detect()`, and the button above is the usual way.
+On a monitoring page, where the user agreed to it, the app may call `detect()` itself once the
+chart's query first has a result, so the marks show without a click. Each chart checked this way
+runs one more query every time the page opens. Check once only: detection then stays on for every
+new result by itself, and a reader who pressed Clear anomalies has turned it off on purpose.
+
+```js
+// Once per query: check the first result that can be checked, and never again on its own.
+let checkedOnLoad = false;
+trend.subscribe(() => {
+  if (checkedOnLoad || !trend.anomalies?.available) return;
+  checkedOnLoad = true;
+  trend.anomalies.detect().catch(() => { /* status says it failed */ });
+});
+```
+
+The controls stay as they are: while the check runs, the count reads `Detecting…`, and then the
+reader opens the count or clears the marks.
+
 ## Highlight the open bucket
 
 While the reader has an unusual bucket open in the Anomalies panel, or points at one in its list

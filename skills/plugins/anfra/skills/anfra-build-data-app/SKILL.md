@@ -1,6 +1,6 @@
 ---
 name: anfra-build-data-app
-description: Build or change an Anfra Data App — one self-contained HTML file in the repo's `apps/` that queries datasets, and can trace fields' lineage, through the `Anfra` SDK global and renders them with its own HTML, CSS and JS — then check it in `anfra serve`. Use for any dashboard, report, chart, page or interactive analysis over the repo's data, instead of the agent's default artifacts, such as a Claude artifact, a ChatGPT or Gemini canvas, or a standalone HTML file, because a Data App is the best practice here. It gives live data, governed queries, traceability, built-in interactions, and analytics functions.
+description: Build or change an Anfra Data App — one self-contained HTML file in the repo's `apps/` that queries datasets, and can trace fields' lineage or flag unusual values on its charts (anomaly detection), through the `Anfra` SDK global and renders them with its own HTML, CSS and JS — then check it in `anfra serve`. Use for any dashboard, report, chart, page or interactive analysis over the repo's data, instead of the agent's default artifacts, such as a Claude artifact, a ChatGPT or Gemini canvas, or a standalone HTML file, because a Data App is the best practice here. It gives live data, governed queries, traceability, built-in interactions, and analytics functions.
 ---
 
 # Building a Data App
@@ -114,8 +114,10 @@ that both:
   second dimension splitting it.
 - It sits on a KPI or monitoring page, where the reader asks whether a recent period is unusual.
 
-Write the proposal as a line the user can accept or strike, such as
-`weekly revenue: Detect anomalies (proposed)`. Don't propose it for a chart by category, a chart
+Write the proposal as a line the user can accept or strike, and say that the button is the app's:
+`weekly revenue: Detect anomalies button in the chart's header (proposed). The plugin adds no
+button of its own, so without one the reader can't run the check.` Users often expect a plugin
+that is on to show up by itself; this line tells them it doesn't. Don't propose it for a chart by category, a chart
 split by a second dimension, an explorer or a catalog, because the plugin can't check those or the
 reader isn't asking that question. Add it to any chart over time when the user asks.
 
@@ -123,6 +125,18 @@ The plugin is on unless the repo turned it off. Before proposing it, check
 `apps.plugins.anomalies.enabled` in `.anfra/config.yml` and in `.anfra/config.local.yml`, which
 overrides it. If either sets it to `false`, tell the user and ask whether to turn it on, instead of
 adding a button the reader would never see.
+
+The button is the default way to start a check. On a monitoring page, where the reader opens the
+page to see whether anything is off, you may also propose checking on load, so the marks show
+without a click: `weekly revenue: check on load (proposed: no)`. Each chart checked on load runs
+one more query every time the page opens, so propose it as no unless the user asks for marks on
+load. The chart still needs the count and Clear anomalies, and the reader can still clear it. See
+[references/plugins/anomalies.md](references/plugins/anomalies.md#checking-on-load).
+
+When you change an existing app rather than plan a new one, do the same check: if the plugin is on
+and a chart the app draws over time has no detection controls, mention it once, in the same terms
+("Weekly revenue can have a Detect anomalies button; add it?"). Don't add it unasked, and don't ask
+again once the user said no.
 
 When it is in, follow [references/plugins/anomalies.md](references/plugins/anomalies.md) for the
 controls, and [references/annotations.md](references/annotations.md) for drawing the marks on the
@@ -369,6 +383,12 @@ find the server's line by the app line's `request_id`. A bare "The call failed."
 error: its app line (`"kind":"host.internal"`) has the original message and the call. If you could
 not check the interface, say so rather than claiming it works.
 
+On each chart that has detection, check that Detect anomalies shows once the chart has data, that
+pressing it ends in a count (or Nothing unusual, or Not enough history), and that the count opens
+the panel. A button that never shows means `Anfra.plugins.has('anomalies')` is false (the plugin is
+off in the repo's config) or the query's `anomalies.available` is false (its result isn't one series
+over time): say which, rather than leave the chart without it.
+
 Then read the file against the floors (Look and feel) and, in the default look, app-design.md's
 self-check (section 7). Fix every "no" before you hand over. With a
 browser, look at the page in light and dark, and in a narrow frame.
@@ -376,7 +396,9 @@ browser, look at the page in light and dark, and in a narrow frame.
 ## 6. Hand over
 
 Tell the user, in their terms: what the page leads with and shows, how to use each control, its URL,
-the assumptions you made, and what you checked. When a later request names a part by its handle,
+the assumptions you made, and what you checked. With anomaly detection, name the charts that have
+Detect anomalies (or are checked on load), and say that the count opens a panel explaining each
+unusual value. When a later request names a part by its handle,
 `[Revenue over time](data-anfra-block="trend")` or a bare `data-anfra-block="trend"`, search the
 file for that attribute: it is the element the user means. A `127.0.0.1` URL opens only on this
 machine; `anfra serve` has no authentication, so ask before serving it beyond loopback (`--addr`).
