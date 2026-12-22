@@ -217,6 +217,11 @@ func TestTemplateAddMapsTheAppsWithFlags(t *testing.T) {
 	if refunds := readFile(t, dir, templateFolder+"/refunds.html"); !strings.Contains(refunds, "Anfra.dataset('refunds')") || !strings.Contains(refunds, "sum(returns.amount)") {
 		t.Errorf("refunds.html isn't mapped:\n%s", refunds)
 	}
+	for app, want := range map[string][]string{"overview.html": {"refunds", "sales"}, "refunds.html": {"refunds"}} {
+		if got := appDatasets(t, dir, templateFolder+"/"+app); !slices.Equal(got, want) {
+			t.Errorf("%s lists %v, want %v", app, got, want)
+		}
+	}
 
 	in, ok := readRecord(t, dir).Installs[templateInstall]
 	if !ok {
@@ -496,6 +501,12 @@ func TestTemplateAddPlanWritesNothing(t *testing.T) {
 	}
 	if len(plan.Parts) != 8 || len(plan.CheckAfterInstall) != 1 || plan.Unmatched == nil {
 		t.Errorf("plan %+v", plan)
+	}
+	for _, f := range plan.Parts {
+		want := map[string][]string{"apps/overview.html": {"refunds", "sales"}, "apps/refunds.html": {"refunds"}}[f.Path]
+		if !slices.Equal(f.Datasets, want) {
+			t.Errorf("the plan says %s lists %v, want %v", f.Path, f.Datasets, want)
+		}
 	}
 
 	// The documented shape, as an agent reads it.

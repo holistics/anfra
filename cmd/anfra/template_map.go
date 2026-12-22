@@ -163,6 +163,15 @@ func newTemplateMapCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			repo, err := templates.ReadRepo(dir)
+			if err != nil {
+				return err
+			}
+			if given.Listed, err = listedFor(cmd, input, f, t, parts, datasetsAsked{
+				title: "Datasets the apps of " + name + " may use", repo: repo.Datasets(), ticked: in.Mapping.Listed,
+			}); err != nil {
+				return err
+			}
 			others := rec
 			others.Installs = maps.Clone(rec.Installs)
 			delete(others.Installs, name)

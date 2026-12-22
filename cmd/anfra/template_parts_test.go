@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/holistics/anfra/internal/command"
+	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/sdkscript/sdkscripttest"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
@@ -216,17 +217,11 @@ func TestTemplateAddRefusesAModelNameTaken(t *testing.T) {
 
 // TestTemplateAddRunsTheAppsOnTheTemplatesData installs the whole stack, with
 // a DuckDB file of real data, and runs each app's startup queries as anfra
-// serve runs them: the app read by the SDK, its queries through the repo's
-// query command.
+// serve runs them.
 func TestTemplateAddRunsTheAppsOnTheTemplatesData(t *testing.T) {
 	if os.Getenv("ANFRA_CANAL_BIN") == "" && os.Getenv("ANFRA_CANAL_QUERY_BIN") == "" {
 		t.Skip("set ANFRA_CANAL_BIN to run the apps' queries")
 	}
-	bundle := sdkscripttest.Load(t, sdkscripttest.Declaration)
-	saved := declarationBundle
-	declarationBundle = func() ([]byte, bool) { return bundle, true }
-	t.Cleanup(func() { declarationBundle = saved })
-
 	files := fixtureFiles(t)
 	files["example-data/ecommerce.duckdb"] = ecommerceData(t)
 	dir := newRepo(t, map[string]map[string][]byte{templateID: files})
@@ -234,7 +229,41 @@ func TestTemplateAddRunsTheAppsOnTheTemplatesData(t *testing.T) {
 		t.Fatalf("add --modeling --data failed: %s", stderr)
 	}
 
+	got := startupRecords(t, dir)
+	if len(got) != 3 || len(got["overview.html by-month"]) != 2 || len(got["refunds.html total"]) != 1 || len(got["overview.html refunds"]) != 2 {
+		t.Errorf("the apps' queries answered %v", got)
+	}
+}
+
+// The apps mapped onto the repo's datasets run, held to the datasets they
+// list.
+func TestTemplateAddRunsTheMappedAppsOnYourData(t *testing.T) {
+	dir := templateRepo(t)
+	templateData(t)
+	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID}, mappingFlags...)...); code != 0 {
+		t.Fatalf("add failed: %s", stderr)
+	}
+
+	got := startupRecords(t, dir)
+	if len(got) != 3 || len(got["overview.html by-month"]) != 2 || len(got["refunds.html total"]) != 1 {
+		t.Errorf("the apps' queries answered %v", got)
+	}
+}
+
+// startupRecords runs the startup queries of the overview and refunds apps
+// installed in the repo at dir as anfra serve runs them for each app: the
+// app read by the SDK against the datasets it lists, and each query held to
+// them and run through the repo's query command. They are the records each
+// answered, by app and query.
+func startupRecords(t *testing.T, dir string) map[string][][]*string {
+	t.Helper()
+	bundle := sdkscripttest.Load(t, sdkscripttest.Declaration)
+	saved := declarationBundle
+	declarationBundle = func() ([]byte, bool) { return bundle, true }
+	t.Cleanup(func() { declarationBundle = saved })
+
 	got := map[string][][]*string{}
+	limit := appDatasetLimit{repoDir: dir}
 	err := withRepoAt(t.Context(), dir, false, func(ctx context.Context, h hostContext) error {
 		node := anfranode.New(h.cfg)
 		if err := node.Start(ctx); err != nil {
@@ -251,9 +280,16 @@ func TestTemplateAddRunsTheAppsOnTheTemplatesData(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		stack := templateStack{c, reader}
 		for _, app := range []string{"overview.html", "refunds.html"} {
-			decl, err := stack.Declare(ctx, []byte(readFile(t, dir, templateFolder+"/"+app)))
+			origin := &command.CallOrigin{DataApp: &command.DataAppCall{ID: templateFolder + "/" + app}}
+			var shown anfranode.ShowResult
+			if err := c.op(ctx, "show", map[string]any{}, &shown); err != nil {
+				return err
+			}
+			if shown, err = limit.trim(shown, origin); err != nil {
+				return err
+			}
+			decl, err := reader.Read(ctx, []byte(readFile(t, dir, templateFolder+"/"+app)), shown.Object.Repo.Datasets)
 			if err != nil || !decl.Complete() {
 				return fmt.Errorf("read %s: %v %+v", app, err, decl.Problems)
 			}
@@ -261,12 +297,16 @@ func TestTemplateAddRunsTheAppsOnTheTemplatesData(t *testing.T) {
 				queries, _ := a["queries"].(map[string]any)
 				for name, q := range queries {
 					q, _ := q.(map[string]any)
+					dataset, _ := q["dataset"].(string)
+					if err := limit.checkQuery(querycmd.QueryDefinition{Dataset: dataset}, origin); err != nil {
+						return fmt.Errorf("%s's query %s: %w", app, name, err)
+					}
 					var res struct {
 						Result struct {
 							Records [][]*string `json:"records"`
 						} `json:"result"`
 					}
-					if err := c.op(ctx, "query", map[string]any{"dataset": q["dataset"], "query": q["aql"]}, &res); err != nil {
+					if err := c.op(ctx, "query", map[string]any{"dataset": dataset, "query": q["aql"]}, &res); err != nil {
 						return fmt.Errorf("%s's query %s: %w", app, name, err)
 					}
 					got[app+" "+name] = res.Result.Records
@@ -278,9 +318,7 @@ func TestTemplateAddRunsTheAppsOnTheTemplatesData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || len(got["overview.html by-month"]) != 2 || len(got["refunds.html total"]) != 1 || len(got["overview.html refunds"]) != 2 {
-		t.Errorf("the apps' queries answered %v", got)
-	}
+	return got
 }
 
 // ecommerceData is a DuckDB file with the fixture's tables, which its

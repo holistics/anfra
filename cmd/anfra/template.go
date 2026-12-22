@@ -54,6 +54,7 @@ func newTemplateCmd() *cobra.Command {
 type templateFlags struct {
 	apps           string
 	datasets       []string
+	listed         string
 	fields         []string
 	values         []string
 	mappingFile    string
@@ -67,6 +68,7 @@ func (f *templateFlags) add(cmd *cobra.Command) {
 	fs.BoolVar(&f.modeling, "modeling", false, "install the template's models and datasets, at their paths in the template. Needs --data until phase 2")
 	fs.BoolVar(&f.data, "data", false, "install the template's data and add its data source, so the apps run on it unmapped. Needs --modeling")
 	fs.StringArrayVar(&f.datasets, "dataset", nil, "map a template dataset onto one of yours, as <template dataset>=<your dataset>. Once per template dataset the apps use; several may map onto the same one")
+	fs.StringVar(&f.listed, "datasets", "", "for a template without modeling: the datasets of yours its apps may use, comma-separated, or all for every dataset the repo has now. In a terminal, add asks, with every dataset ticked")
 	fs.StringArrayVar(&f.fields, "field", nil, "map a template field onto AQL of yours, as <field>=<target>: the field as model.field or a bare dataset-level name, the target a field or an expression, such as 'aov=net_revenue / orders_count'. Once per field, for the whole install")
 	fs.StringArrayVar(&f.values, "value", nil, "map a value the apps' AQL compares a field with onto one of yours, as <field>:<value>=<your value>, such as ecommerce_orders.status:completed=delivered")
 	fs.StringVar(&f.mappingFile, "mapping", "", "read the mapping from a file: JSON or YAML with datasets, fields and values, as .anfra/templates.yml records one. Flags override it")
@@ -131,6 +133,9 @@ func merged(base, over templates.Mapping) templates.Mapping {
 				m.Values[k] = map[string]string{}
 			}
 			maps.Copy(m.Values[k], values)
+		}
+		if src.Listed != nil {
+			m.Listed = slices.Clone(src.Listed)
 		}
 	}
 	return m
@@ -502,6 +507,11 @@ func newTemplateAddCmd() *cobra.Command {
 			stack := shipped.Modeling && len(repoNow.Datasets()) == 0
 			parts, err := pickParts(cmd, input, t, f, "Add "+templateName(t), templates.Parts{Apps: shipped.Apps, Modeling: stack, Data: stack && shipped.Data})
 			if err != nil {
+				return err
+			}
+			if given.Listed, err = listedFor(cmd, input, f, t, parts, datasetsAsked{
+				title: "Datasets the apps of " + templateName(t) + " may use", repo: repoNow.Datasets(), ticked: repoNow.Datasets(), required: !f.plan,
+			}); err != nil {
 				return err
 			}
 			loc, err := locateInstalls(cmd, dir)
