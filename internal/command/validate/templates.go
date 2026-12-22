@@ -11,10 +11,10 @@ import (
 // templateReports are what setting the repo's install record against its
 // files finds: each file moved or app deleted, which the next template add,
 // map or remove records, and each app copied or model, dataset or data gone,
-// as warnings. validate only reads, so it never writes the record. None makes
-// the repo invalid. Only the files the globs select, when there are any, and only those
-// a publish carries: a pull brings the record but never a template's data, so
-// a teammate's folder lacks it by design.
+// as warnings. validate only reads, so it never writes the record. None
+// makes the repo invalid. Only the files the globs select, when there are
+// any, and only those a publish carries: a pull brings the record but never
+// a template's data, so a teammate's folder lacks it by design.
 func templateReports(dir string, globs []string) []anfranode.ValidationReport {
 	report := func(severity, msg string) anfranode.ValidationReport {
 		return anfranode.ValidationReport{Validator: "template_install", FilePath: templates.RecordFile, Type: "template_install", Severity: severity, Message: msg}
