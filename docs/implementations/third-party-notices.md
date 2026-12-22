@@ -41,7 +41,7 @@ go build ──► embedded in the binary ──► anfra licenses prints it
 | A package with no license file | Its `package.json`'s license, by SPDX id with a link to its text, and its author | What common tools do. 15 of anfra-node's packages have none |
 | Packages not shipped | Left out by name, each with why: ag-grid's, which `@holistics/design-system` brings and anfra-node never imports | `pnpm licenses` lists everything installed. Checked: they're not in the binary |
 | Holistics' own packages | Left out (`@holistics/*`), but for forks of others' code: `@holistics/chrono` | A Holistics name doesn't make the code Holistics'. chrono is MIT code that's in the binary ([details](#chrono)) |
-| Bun | Its `LICENSE.md`, fetched at the version that builds anfra-node, without the full LGPL texts of JavaScriptCore and tinycc | `bun build --compile` puts all of Bun in. Bun's own download carries no license file at all ([decision needed](#decision-needed-javascriptcores-lgpl-in-anfra-node)) |
+| Bun | Its `LICENSE.md`, fetched at the version that builds anfra-node, without the full LGPL texts of JavaScriptCore and tinycc | `bun build --compile` puts all of Bun in. Bun's own download carries no license file at all ([decision needed](decision-needed.md)) |
 | License checks on PRs | anfra's `dependency-review` job, canal's `licensed` check (now also on `app/anfra-canal`), and a new check for anfra-node's packages | anfra-node had none. Its check uses the notices' own list, so the two can't disagree |
 | Size | Not compressed: about 3.2 MB of text, 1% of the binary, 0.17% of the download | Not worth the code to shrink |
 
@@ -76,107 +76,7 @@ The notices are generated, so a new dependency updates them by itself. What need
 3. **Join them in anfra's release** (holistics/anfra#239): pin both releases in `manifest.yml`; in `build_release.yml`, download canal's five notices files and anfra-node's one with the binaries (the missing-files check names them), and run `scripts/notices.sh` for each target before its `go build`. Then `docs/designs/release.md` and `docs/implementations/windows.md` say the notices are embedded.
 4. **A release dry run:** the release workflow on the branch, without publishing, then `anfra licenses` from the Linux binary and the Windows zip.
 5. **The docs site:** holistics/anfra-docs#86, with that release.
-6. **A decision from Holistics' licensing owner** on JavaScriptCore's LGPL in anfra-node ([Decision needed](#decision-needed-javascriptcores-lgpl-in-anfra-node)). It doesn't block the steps above.
-
-## Decision needed: JavaScriptCore's LGPL in anfra-node
-
-For Holistics' licensing owner. One choice is open: how far anfra-node should go to meet the LGPL of two libraries inside it. The rest of the notices work doesn't depend on it.
-
-### The problem
-
-**What we ship.** anfra-node, the sidecar that compiles AML and AQL, is built with `bun build --compile`. That doesn't turn our JavaScript into machine code: it attaches our bundled JavaScript to a copy of the whole Bun program, the JavaScript runtime. So every anfra-node, inside every anfra release, contains all of Bun, and with it two libraries under the GNU Lesser General Public License (LGPL):
-
-| Library | What it is | License | Used by anfra-node? |
-|---|---|---|---|
-| JavaScriptCore | WebKit's JavaScript engine (Apple and WebKit's contributors); it runs anfra-node's code | LGPL-2.0, or any later version | Yes, always |
-| tinycc | A small C compiler, for Bun's `bun:ffi` | LGPL-2.1 | No, but it's in the binary, and a license applies to shipping code, not to running it |
-
-anfra is open source (Apache-2.0) and published on GitHub, so anyone can download it and see Bun inside. anfra-node's own code is closed: its source is in the private holistics-core repo.
-
-**What the LGPL asks.** It lets closed software use an LGPL library, on conditions. For a program that combines the library into one file, as anfra-node does, section 6 of LGPL-2.1 (LGPL-2.0 has the same) asks for four things:
-
-| # | Condition | The license's words | Today |
-|---|---|---|---|
-| 1 | Say the library is used, and under the LGPL | "You must give prominent notice with each copy of the work that the Library is used in it and that the Library and its use are covered by this License." | **Met:** `anfra licenses` prints Bun's `LICENSE.md`, which says so |
-| 2 | Include the LGPL's text | "You must supply a copy of this License." | **Not met:** Bun's `LICENSE.md` names the LGPL, without its text |
-| 3 | Give the library's source | "Accompany the work with the complete corresponding machine-readable source code for the Library" (or a written offer of it) | **Mostly met:** Bun's `LICENSE.md` points to its WebKit source, public on GitHub, at the commit Bun pins |
-| 4 | Let users change the library and rebuild the program, and allow that in our terms | "…with the complete machine-readable "work that uses the Library", as object code and/or source code, so that the user can modify the Library and then relink"; the terms must "permit modification of the work for the customer's own use and reverse engineering for debugging such modifications" | **Not met:** a user can't rebuild anfra-node with their own JavaScriptCore, because our bundled JavaScript isn't published |
-
-Condition 4 asks for our *compiled* code, not our source: here, the minified JavaScript bundle, which is already inside every binary we ship.
-
-**What others do.** Bun's own download (`bun-linux-x64.zip`) holds only the `bun` binary: no license file at all, neither Bun's nor the LGPL's. Many products that build with Bun ship nothing either. Common, and rarely enforced, but it doesn't change what the license says.
-
-### What we do today
-
-Option A below. anfra-node's notices carry Bun's `LICENSE.md`, which says JavaScriptCore and tinycc are inside and under the LGPL, and where their source is. Neither the LGPL's text nor anfra-node's JavaScript bundle is shipped. So conditions 1 and 3 are met, and 2 and 4 aren't. Decided on 2026-12-17 as a known, accepted risk, for review with you.
-
-### The options
-
-Each option builds on the one before it, unless it says otherwise.
-
-**Option A: change nothing.**
-- **What we ship:** Bun's `LICENSE.md` in the notices, as today.
-- **Conditions met:** 1 and 3. Not 2 (the LGPL's text) or 4 (users can rebuild).
-- **Work:** none.
-
-**Option B: also ship the LGPL's text.**
-- **What changes:** the notices also carry the license files of the two LGPL libraries, JavaScriptCore's (LGPL-2.0) and tinycc's (LGPL-2.1), fetched from their source at the exact versions Bun builds with, as Bun's `LICENSE.md` is fetched today.
-- **Conditions met:** 1, 2 and 3. Not 4.
-- **Work:** about 20 lines in `notices.mjs`, no upkeep. `anfra licenses` gets about 1,000 lines longer.
-
-**Option C: B, and let users rebuild anfra-node with their own JavaScriptCore.**
-- **What changes:**
-  1. Each anfra-node release also publishes its JavaScript bundle: the compiled, minified code that's inside the binary, not our source.
-  2. A short note says how to use it: rebuild Bun with your own changed JavaScriptCore (Bun documents how), run the bundle on it, and tell anfra to use that anfra-node with `ANFRA_NODE_URL`, which anfra already supports.
-  3. You confirm that the terms anfra-node ships under allow changing it for one's own use, and reverse engineering to debug such changes, as section 6 asks.
-- **Conditions met:** all four.
-- **Work:** about a day: a step in anfra-node's release, the note, and your check of the terms. Almost no upkeep: each release publishes its bundle.
-- **Side effect:** our minified JavaScript becomes a public download. It's already inside every binary anyone can download, so little new is exposed, and our source stays private.
-
-**Option D (instead of C): ship Bun as a separate file.**
-- **What changes:** anfra-node stops being one file. It becomes our JavaScript bundle plus a separate Bun program, which a user can replace with their own build, the way Chrome ships FFmpeg as its own `ffmpeg.dll`. With B's license texts.
-- **Conditions met:** all four.
-- **Work:** days: anfra's way of starting, unpacking and updating anfra-node changes, and two files must be kept in step.
-
-**Option E (instead of all the above): stop using Bun.**
-- **What changes:** anfra-node runs on Node.js instead of Bun. Node.js's engine, V8, is under a permissive license (BSD), so no LGPL code is left.
-- **Conditions met:** the question goes away.
-- **Work:** weeks: a different runtime, packaging and binary size, and anfra-node's build is redone, for a licensing reason.
-
-| Option | What it is | LGPL conditions met | Work |
-|---|---|---|---|
-| A | Change nothing | 1, 3 | None |
-| B | Also ship the LGPL's text | 1, 2, 3 | ~20 lines |
-| C | B, and publish anfra-node's bundle so users can rebuild it | All | ~1 day |
-| D | Ship Bun as a separate, replaceable file | All | Days |
-| E | Stop using Bun | No LGPL left | Weeks |
-
-### What can happen if we change nothing (option A)
-
-From most to least likely:
-
-| What | How likely | What it costs |
-|---|---|---|
-| Nothing | Most likely: enforcement of JavaScriptCore's LGPL against products built with Bun isn't known | Nothing |
-| A user asks how to rebuild anfra-node with their own JavaScriptCore | Low | We'd need C, done under time pressure |
-| A large customer's legal review flags an LGPL library linked into a binary, with no way to rebuild it | Low, and growing as anfra is sold to larger companies | A deal slows down until we do C |
-| A copyright holder says we're breaking the LGPL | Very low | The serious one: section 8 says shipping it "except as expressly provided under this License … is void, and will automatically terminate your rights under this License". The LGPL-2.x has no grace period to fix it. In theory, anfra couldn't ship anfra-node, and so anfra, until the copyright holders allowed it again. In practice, a request to fix it usually comes first, but the license doesn't promise one |
-
-This is the engineering team's reading of the license, not legal advice.
-
-### The question
-
-**Which option should anfra-node follow?**
-
-- A: change nothing.
-- B: also ship the LGPL's text.
-- C: B, and publish anfra-node's bundle so users can rebuild it.
-- D: ship Bun as a separate, replaceable file.
-- E: stop using Bun.
-
-Our recommendation is **C, publish the bundle**. It meets all four conditions for about a day of work and almost no upkeep, exposes nothing that isn't already in the binary, and keeps anfra-node on Bun. If publishing the bundle is a concern, **B, ship the LGPL's text**, is a cheap step up from today. D and E only make sense if Bun itself becomes a problem.
-
-If you choose C, one more answer is needed from you: do the terms anfra-node ships under allow changing it for one's own use, and reverse engineering to debug that? anfra itself is Apache-2.0, which allows both; whether that covers anfra-node, whose source is closed, is for you to confirm.
+6. **A decision from Holistics' licensing owner** on JavaScriptCore's LGPL in anfra-node ([decision-needed.md](decision-needed.md)). It doesn't block the steps above.
 
 ## Why, in detail
 
