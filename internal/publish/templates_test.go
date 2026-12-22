@@ -13,7 +13,7 @@ func installRecord(folders ...string) string {
 	r := templates.Record{Installs: map[string]templates.Install{}}
 	for _, folder := range folders {
 		r.Installs[folder] = templates.Install{Template: "acme/" + folder, Version: "1.0.0", Commit: "abc1234",
-			Parts: templates.Parts{Apps: []string{"x.html"}}, Files: map[string]string{folder + "/x.html": templates.Hash([]byte(folder))}}
+			Parts: templates.Parts{Apps: []string{"x.html"}}, Files: map[string]templates.InstalledFile{folder + "/x.html": {Hash: templates.Hash([]byte(folder)), App: "apps/x.html"}}}
 	}
 	return string(r.Format())
 }
@@ -86,7 +86,7 @@ func TestTheInstallRecordWithAnOlderServer(t *testing.T) {
 func TestPublishWarnsOfAnInstallFromAFolderOnDisk(t *testing.T) {
 	_, url := newServer(t)
 	r := templates.Record{Installs: map[string]templates.Install{
-		"apps/mine": {Template: "/home/ann/templates/mine", Parts: templates.Parts{Apps: []string{"x.html"}}, Files: map[string]string{"apps/mine/x.html": templates.Hash([]byte("mine"))}},
+		"apps/mine": {Template: "/home/ann/templates/mine", Parts: templates.Parts{Apps: []string{"x.html"}}, Files: map[string]templates.InstalledFile{"apps/mine/x.html": {Hash: templates.Hash([]byte("mine")), App: "apps/x.html"}}},
 	}}
 	dir := newRepo(t, map[string]string{"apps/mine/x.html": "<html>\n", repoformat.TemplatesFile: string(r.Format())})
 	_, said, err := run(t, dir, Options{SetOrg: url}, never(t))

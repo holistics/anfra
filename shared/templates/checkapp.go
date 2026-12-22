@@ -183,6 +183,8 @@ func scanHTML(p, src string) []Finding {
 			case string(name) == "script" && k == "src" && !external(v):
 				out = append(out, Finding{File: p, Line: line, Message: fmt.Sprintf(
 					"<script src=%q> loads a file of the template, whose code extraction doesn't read, so a name the mapper must rewrite there would be missed. Put the code in an inline <script>", v)})
+			case string(name) == "meta" && k == "name" && strings.EqualFold(strings.TrimSpace(v), "anfra-template"):
+				out = append(out, Finding{File: p, Line: line, Message: "<meta name=\"anfra-template\"> marks an app installed from a template, and add writes its own. Remove it"})
 			case strings.HasPrefix(k, "on") && sdkName.MatchString(v):
 				out = append(out, Finding{File: p, Line: line, Message: fmt.Sprintf(
 					"the %s attribute uses the SDK, in code extraction doesn't read. Add the handler from an inline <script> with addEventListener", k)})

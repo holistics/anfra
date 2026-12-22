@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -30,7 +31,7 @@ import (
 // RecordFile is the install record, relative to the repo's root.
 const RecordFile = repoformat.TemplatesFile
 
-// Record is a repo's install record: its installs, by install folder.
+// Record is a repo's install record: its installs, by install name.
 type Record struct {
 	Installs map[string]Install `yaml:"installs"`
 }
@@ -47,10 +48,24 @@ type Install struct {
 	// Mapping is what the installed apps were mapped onto. Empty when
 	// modeling and data were installed.
 	Mapping Mapping `yaml:"mapping"`
-	// Files are the repo's files the install wrote or reused, each with its
-	// content's Hash as installed. A file several installs reused is listed
-	// under each.
-	Files map[string]string `yaml:"files"`
+	// Files are the repo's files the install wrote or reused, by where each
+	// is now. A file several installs reused is listed under each.
+	Files map[string]InstalledFile `yaml:"files"`
+}
+
+// InstalledFile is a file an install wrote or reused: its content's Hash as
+// installed, and what Locate finds it by when it moves. At most one of App,
+// Objects and DataSource is set; a file with none is found at its path.
+type InstalledFile struct {
+	Hash string `yaml:"hash"`
+	// App is an app's file in the template, apps/overview.html, which the
+	// app's anfra-template meta names after the install's name.
+	App string `yaml:"app,omitempty"`
+	// Objects are the models and datasets a modeling file declares, as
+	// "model orders": it is the file that declares them all.
+	Objects []string `yaml:"objects,omitempty,flow"`
+	// DataSource is the data source a data file is the connection.path of.
+	DataSource string `yaml:"data_source,omitempty"`
 }
 
 // Local reports whether in was installed from a folder on disk, which only
@@ -103,10 +118,10 @@ func Parse(content []byte) (Record, error) {
 	if r.Installs == nil {
 		r.Installs = map[string]Install{}
 	}
-	for _, folder := range slices.Sorted(maps.Keys(r.Installs)) {
-		for _, p := range slices.Sorted(maps.Keys(r.Installs[folder].Files)) {
-			if h := r.Installs[folder].Files[p]; !hashRe.MatchString(h) {
-				return Record{}, fmt.Errorf("read %s: the install %s lists %s with the hash %q. A hash is \"sha256:\" followed by 64 hex digits", RecordFile, folder, p, h)
+	for _, name := range slices.Sorted(maps.Keys(r.Installs)) {
+		for _, p := range slices.Sorted(maps.Keys(r.Installs[name].Files)) {
+			if h := r.Installs[name].Files[p].Hash; !hashRe.MatchString(h) {
+				return Record{}, fmt.Errorf("read %s: the install %s lists %s with the hash %q. A hash is \"sha256:\" followed by 64 hex digits", RecordFile, name, p, h)
 			}
 		}
 	}
@@ -129,18 +144,31 @@ func (r Record) Format() []byte {
 	return b.Bytes()
 }
 
-// InstallsListing are the folders of the installs that list path among their
-// files, in order of name. path is slash-separated and relative to the repo
-// root.
+// InstallsListing are the names of the installs that list path among their
+// files, in order. path is slash-separated and relative to the repo root.
 func (r Record) InstallsListing(path string) []string {
-	var folders []string
-	for folder, in := range r.Installs {
+	var names []string
+	for name, in := range r.Installs {
 		if _, ok := in.Files[path]; ok {
-			folders = append(folders, folder)
+			names = append(names, name)
 		}
 	}
-	slices.Sort(folders)
-	return folders
+	slices.Sort(names)
+	return names
+}
+
+// NewInstallName is the name the record gives a new install of t: the
+// template's folder, the last part of its ID, then -2, -3 for further
+// installs.
+func (r Record) NewInstallName(t Template) string {
+	base := path.Base(filepath.ToSlash(t.ID))
+	name := base
+	for n := 2; ; n++ {
+		if _, ok := r.Installs[name]; !ok {
+			return name
+		}
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
 }
 
 // Read reads the install record of the repo at dir: a record with no installs

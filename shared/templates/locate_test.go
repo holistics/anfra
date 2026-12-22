@@ -1,0 +1,171 @@
+package templates_test
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/holistics/anfra/shared/templates"
+)
+
+const shopSource = "data_sources:\n  shop:\n    type: duckdb\n    connection:\n      path: example-data/shop.duckdb?access_mode=read_only\n"
+
+// shopRecord is an install of two apps and a stack, as add records it.
+func shopRecord() templates.Record {
+	return templates.Record{Installs: map[string]templates.Install{
+		"shop": {Template: "acme/t/shop", Parts: templates.Parts{Apps: []string{"a.html", "b.html"}, Modeling: true, Data: true},
+			Files: map[string]templates.InstalledFile{
+				"apps/shop/a.html":          {Hash: templates.Hash([]byte("a")), App: "apps/a.html"},
+				"apps/shop/b.html":          {Hash: templates.Hash([]byte("b")), App: "apps/b.html"},
+				"models/orders.model.aml":   {Hash: templates.Hash([]byte("m")), Objects: []string{"model orders"}},
+				"example-data/shop.duckdb":  {Hash: templates.Hash([]byte("d")), DataSource: "shop"},
+				"datasets/shop.dataset.aml": {Hash: templates.Hash([]byte("s")), Objects: []string{"dataset shop"}},
+				"apps/shop/no-identity.txt": {Hash: templates.Hash([]byte("x"))},
+			}},
+	}}
+}
+
+func app(mark string) []byte {
+	return []byte(`<html><head><meta name="anfra-template" content="` + mark + `"></head></html>`)
+}
+
+func shopRepo() templates.Repo {
+	return templates.Repo{Files: map[string][]byte{
+		"apps/shop/a.html":          app("shop/apps/a.html"),
+		"apps/shop/b.html":          app("shop/apps/b.html"),
+		"models/orders.model.aml":   []byte("Model orders {\n}\n"),
+		"datasets/shop.dataset.aml": []byte("Dataset shop {\n}\n"),
+	}, DataSources: []byte(shopSource)}
+}
+
+func TestLocateLeavesARecordInPlace(t *testing.T) {
+	loc := templates.Locate(shopRecord(), shopRepo())
+	if string(loc.Record.Format()) != string(shopRecord().Format()) || len(loc.Moved)+len(loc.Deleted)+len(loc.Gone)+len(loc.Copies) != 0 {
+		t.Errorf("located %+v", loc)
+	}
+}
+
+func TestLocateFollowsMovedFiles(t *testing.T) {
+	repo := shopRepo()
+	repo.Files["apps/sales/my-a.html"] = slices.Concat(repo.Files["apps/shop/a.html"], []byte(" edited"))
+	delete(repo.Files, "apps/shop/a.html")
+	repo.Files["models/sales/orders.model.aml"] = []byte("// ours\nModel orders {\n}\n")
+	delete(repo.Files, "models/orders.model.aml")
+	repo.DataSources = []byte("data_sources:\n  shop:\n    type: duckdb\n    connection:\n      path: data/shop.duckdb\n")
+
+	loc := templates.Locate(shopRecord(), repo)
+	in := loc.Record.Installs["shop"]
+	want := map[string]string{
+		"apps/sales/my-a.html":          "apps/shop/a.html",
+		"models/sales/orders.model.aml": "models/orders.model.aml",
+		"data/shop.duckdb":              "example-data/shop.duckdb",
+	}
+	for to, from := range want {
+		if !reflect.DeepEqual(in.Files[to], shopRecord().Installs["shop"].Files[from]) {
+			t.Errorf("%s isn't recorded at %s: %+v", from, to, in.Files)
+		}
+		if _, ok := in.Files[from]; ok {
+			t.Errorf("%s is still recorded", from)
+		}
+		if !slices.Contains(loc.Moved, templates.Moved{Install: "shop", From: from, To: to}) {
+			t.Errorf("%s -> %s not reported: %+v", from, to, loc.Moved)
+		}
+	}
+	if len(loc.Moved) != 3 {
+		t.Errorf("moved %+v", loc.Moved)
+	}
+}
+
+func TestLocateDropsADeletedApp(t *testing.T) {
+	repo := shopRepo()
+	delete(repo.Files, "apps/shop/b.html")
+	loc := templates.Locate(shopRecord(), repo)
+	in := loc.Record.Installs["shop"]
+	if _, ok := in.Files["apps/shop/b.html"]; ok || !slices.Equal(in.Parts.Apps, []string{"a.html"}) {
+		t.Errorf("the deleted b.html is still the install's: %+v", in)
+	}
+	if !slices.Equal(loc.Deleted, []templates.Missing{{Install: "shop", Path: "apps/shop/b.html"}}) {
+		t.Errorf("deleted %+v", loc.Deleted)
+	}
+}
+
+// An app whose marker was removed is still found at its path.
+func TestLocateFindsAnUnmarkedAppAtItsPath(t *testing.T) {
+	repo := shopRepo()
+	repo.Files["apps/shop/b.html"] = []byte("<html><head></head></html>")
+	if loc := templates.Locate(shopRecord(), repo); len(loc.Deleted) != 0 || len(loc.Record.Installs["shop"].Files) != 6 {
+		t.Errorf("located %+v", loc)
+	}
+	repo.Files["apps/shop/b.html"] = app("other/apps/b.html")
+	if loc := templates.Locate(shopRecord(), repo); len(loc.Deleted) != 1 {
+		t.Errorf("an app marked as another install's is still b.html: %+v", loc)
+	}
+}
+
+func TestLocateRefusesToGuessBetweenCopies(t *testing.T) {
+	repo := shopRepo()
+	repo.Files["apps/copy.html"] = repo.Files["apps/shop/a.html"]
+	loc := templates.Locate(shopRecord(), repo)
+	if !slices.EqualFunc(loc.Copies, []templates.Copies{{Install: "shop", Path: "apps/shop/a.html", Paths: []string{"apps/copy.html", "apps/shop/a.html"}}},
+		func(a, b templates.Copies) bool {
+			return a.Install == b.Install && a.Path == b.Path && slices.Equal(a.Paths, b.Paths)
+		}) {
+		t.Errorf("copies %+v", loc.Copies)
+	}
+	if string(loc.Record.Format()) != string(shopRecord().Format()) {
+		t.Errorf("the record changed:\n%s", loc.Record.Format())
+	}
+}
+
+func TestLocateKeepsModelingItCantFind(t *testing.T) {
+	repo := shopRepo()
+	repo.Files["models/orders.model.aml"] = []byte("Model sales_orders {\n}\n")
+	repo.DataSources = nil
+	loc := templates.Locate(shopRecord(), repo)
+	want := []templates.Missing{{Install: "shop", Path: "example-data/shop.duckdb"}, {Install: "shop", Path: "models/orders.model.aml"}}
+	if !slices.Equal(loc.Gone, want) {
+		t.Errorf("gone %+v, want %+v", loc.Gone, want)
+	}
+	if string(loc.Record.Format()) != string(shopRecord().Format()) {
+		t.Errorf("the record changed:\n%s", loc.Record.Format())
+	}
+	if in := loc.WithoutGone().Installs["shop"]; len(in.Files) != 4 {
+		t.Errorf("without what's gone: %+v", in.Files)
+	}
+}
+
+// A file two installs reuse moves for both.
+func TestLocateMovesASharedFileForEachInstall(t *testing.T) {
+	r := shopRecord()
+	r.Installs["stack"] = templates.Install{Template: "acme/t/stack", Parts: templates.Parts{Modeling: true, Data: true},
+		Files: map[string]templates.InstalledFile{"models/orders.model.aml": r.Installs["shop"].Files["models/orders.model.aml"]}}
+	repo := shopRepo()
+	repo.Files["models/x/orders.model.aml"] = repo.Files["models/orders.model.aml"]
+	delete(repo.Files, "models/orders.model.aml")
+	loc := templates.Locate(r, repo)
+	if got := loc.Record.InstallsListing("models/x/orders.model.aml"); !slices.Equal(got, []string{"shop", "stack"}) {
+		t.Errorf("listed by %v", got)
+	}
+}
+
+func TestPlacedPutsAChangesetsFilesWhereTheInstallsAreNow(t *testing.T) {
+	cs := templates.Changeset{Files: map[string][]byte{"apps/shop/a.html": []byte("a2"), "apps/shop/c.html": []byte("c"), "models/orders.model.aml": []byte("m2")},
+		Install: templates.Install{Files: map[string]templates.InstalledFile{
+			"apps/shop/a.html":        {Hash: templates.Hash([]byte("a2")), App: "apps/a.html"},
+			"apps/shop/c.html":        {Hash: templates.Hash([]byte("c")), App: "apps/c.html"},
+			"models/orders.model.aml": {Hash: templates.Hash([]byte("m2")), Objects: []string{"model orders"}},
+		}}}
+	in := templates.Install{Files: map[string]templates.InstalledFile{
+		"apps/sales/my-a.html":      {App: "apps/a.html"},
+		"models/x/orders.model.aml": {Objects: []string{"model orders"}},
+	}}
+	placed := cs.Placed(in, nil)
+	for p, want := range map[string]string{"apps/sales/my-a.html": "a2", "apps/shop/c.html": "c", "models/x/orders.model.aml": "m2"} {
+		if string(placed.Files[p]) != want || placed.Install.Files[p].Hash != templates.Hash([]byte(want)) {
+			t.Errorf("%s: %q, %+v", p, placed.Files[p], placed.Install.Files[p])
+		}
+	}
+	if len(placed.Files) != 3 || len(placed.Install.Files) != 3 {
+		t.Errorf("placed %v", placed.Files)
+	}
+}

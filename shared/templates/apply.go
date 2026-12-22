@@ -1,10 +1,13 @@
 package templates
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"html"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -42,35 +45,42 @@ type Changeset struct {
 	Files map[string][]byte
 	// DataSources are the data sources to add, in order of name.
 	DataSources []DataSource
-	// Folder is the install folder: where the apps go, and the record's key
-	// for Install.
-	Folder string
+	// Target is where the install goes.
+	Target Target
 	// Install is the record's entry.
 	Install Install
 }
 
-// Apply installs parts of t into folder with mapping, and writes nothing.
+// Target is where an install goes: its Name, the record's key for it, and
+// the Folder its apps go in.
+type Target struct {
+	Name   string
+	Folder string
+}
+
+// Apply installs parts of t at target with mapping, and writes nothing.
 // Modeling and data are copied byte for byte at their template paths, with
 // the data source they need, which must be DuckDB on a file of t under
 // example-data/, opened read-only with no access outside it. Apps go under
-// folder. Apps installed alone
+// the target's folder, each marked with an anfra-template meta naming the
+// install and its file in the template. Apps installed alone
 // from a template that ships modeling are mapped: their dataset handles,
 // fields and literals are rewritten to the user's, and every target is
 // checked, and the record keeps the part of mapping they used. Otherwise apps
 // are copied as they are, and the mapping is ignored.
-// The same template, parts and mapping always give the same bytes.
-func (m Mapper) Apply(ctx context.Context, t Template, parts Parts, mapping Mapping, folder string) (Changeset, error) {
-	return m.apply(ctx, t, parts, mapping, folder, true)
+// The same template, parts, mapping and target always give the same bytes.
+func (m Mapper) Apply(ctx context.Context, t Template, parts Parts, mapping Mapping, target Target) (Changeset, error) {
+	return m.apply(ctx, t, parts, mapping, target, true)
 }
 
 // Replay is the install Apply gave with a mapping it recorded, without
 // checking the targets in the user's repo: a modeling change since may have
 // broken them, and a re-map is how the user mends that.
-func (m Mapper) Replay(ctx context.Context, t Template, parts Parts, mapping Mapping, folder string) (Changeset, error) {
-	return m.apply(ctx, t, parts, mapping, folder, false)
+func (m Mapper) Replay(ctx context.Context, t Template, parts Parts, mapping Mapping, target Target) (Changeset, error) {
+	return m.apply(ctx, t, parts, mapping, target, false)
 }
 
-func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapping, folder string, check bool) (Changeset, error) {
+func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapping, target Target, check bool) (Changeset, error) {
 	shipped := t.Shipped()
 	if err := parts.Check(shipped); err != nil {
 		return Changeset{}, err
@@ -81,20 +91,21 @@ func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 		mapping = Mapping{}
 	}
 
-	cs := Changeset{Files: map[string][]byte{}, Folder: folder}
+	cs := Changeset{Files: map[string][]byte{}, Target: target}
+	ids := map[string]InstalledFile{}
+	content := func(a string) []byte { return t.Files[appsDir+a] }
 	if mapped {
 		rewritten, applied, err := m.mapApps(ctx, t, apps, mapping, check)
 		if err != nil {
 			return Changeset{}, err
 		}
 		mapping = applied
-		for _, a := range apps {
-			cs.Files[path.Join(folder, a)] = rewritten[a]
-		}
-	} else {
-		for _, a := range apps {
-			cs.Files[path.Join(folder, a)] = t.Files[appsDir+a]
-		}
+		content = func(a string) []byte { return rewritten[a] }
+	}
+	for _, a := range apps {
+		p := path.Join(target.Folder, a)
+		cs.Files[p] = markApp(content(a), Marker(target.Name, appsDir+a))
+		ids[p] = InstalledFile{App: appsDir + a}
 	}
 	for p, content := range t.Files {
 		if parts.Modeling && modeling(p) || parts.Data && data(p) && p != DataSourcesFile {
@@ -115,6 +126,14 @@ func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 		}
 		cs.DataSources = sources
 	}
+	for p := range cs.Files {
+		switch {
+		case modeling(p):
+			ids[p] = InstalledFile{Objects: declared(cs.Files[p])}
+		case data(p):
+			ids[p] = InstalledFile{DataSource: dataSourceOf(cs.DataSources, p)}
+		}
+	}
 
 	cs.Install = Install{
 		Template: t.ID,
@@ -122,10 +141,43 @@ func (m Mapper) apply(ctx context.Context, t Template, parts Parts, mapping Mapp
 		Commit:   t.Commit,
 		Parts:    Parts{Apps: apps, Modeling: parts.Modeling, Data: parts.Data},
 		Mapping:  mapping,
-		Files:    map[string]string{},
+		Files:    map[string]InstalledFile{},
 	}
 	for _, p := range slices.Sorted(maps.Keys(cs.Files)) {
-		cs.Install.Files[p] = Hash(cs.Files[p])
+		f := ids[p]
+		f.Hash = Hash(cs.Files[p])
+		cs.Install.Files[p] = f
 	}
 	return cs, nil
+}
+
+// Marker is what an app's anfra-template meta says: the install's name and
+// the app's file in the template, ecommerce-overview/apps/overview.html.
+func Marker(install, file string) string {
+	return install + "/" + file
+}
+
+var headRe = regexp.MustCompile(`(?i)<head(?:\s[^>]*)?>`)
+
+// markApp is an app with an anfra-template meta saying mark, first in its
+// <head>, or first in the file when it has none. It keeps the line's indent.
+func markApp(app []byte, mark string) []byte {
+	meta := `<meta name="anfra-template" content="` + html.EscapeString(mark) + `">`
+	if loc := headRe.FindIndex(app); loc != nil {
+		rest := app[loc[1]:]
+		indent := rest[:len(rest)-len(bytes.TrimLeft(rest, " \t\r\n"))]
+		return slices.Concat(app[:loc[1]], indent, []byte(meta), rest)
+	}
+	return slices.Concat([]byte(meta+"\n"), app)
+}
+
+// dataSourceOf is the name of the data source of sources whose
+// connection.path is the data file p, or "".
+func dataSourceOf(sources []DataSource, p string) string {
+	for _, ds := range sources {
+		if dataSourcePath(ds) == p {
+			return ds.Name
+		}
+	}
+	return ""
 }

@@ -72,7 +72,7 @@ func mapper(t *testing.T, r *repo) templates.Mapper {
 
 func applyOverview(t *testing.T, m templates.Mapper, mapping templates.Mapping) (templates.Changeset, error) {
 	t.Helper()
-	return m.Apply(context.Background(), fixture(t, "ecommerce"), templates.Parts{Apps: []string{"overview.html"}}, mapping, folder)
+	return m.Apply(context.Background(), fixture(t, "ecommerce"), templates.Parts{Apps: []string{"overview.html"}}, mapping, target)
 }
 
 func TestApplyMapsAppsInstalledAlone(t *testing.T) {
@@ -85,7 +85,7 @@ func TestApplyMapsAppsInstalledAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cs.Files[folder+"/overview.html"]; string(got) != string(want) {
+	if got := cs.Files[target.Folder+"/overview.html"]; string(got) != string(want) {
 		t.Errorf("mapped overview.html:\n%s\nwant:\n%s", got, want)
 	}
 	if len(cs.Files) != 1 || len(cs.DataSources) != 0 {
@@ -116,8 +116,8 @@ func TestApplyGivesTheSameBytesEachRun(t *testing.T) {
 			t.Errorf("%s differs between runs", p)
 		}
 	}
-	a := templates.Record{Installs: map[string]templates.Install{folder: first.Install}}
-	b := templates.Record{Installs: map[string]templates.Install{folder: second.Install}}
+	a := templates.Record{Installs: map[string]templates.Install{target.Name: first.Install}}
+	b := templates.Record{Installs: map[string]templates.Install{target.Name: second.Install}}
 	if string(a.Format()) != string(b.Format()) {
 		t.Errorf("the record entry differs between runs:\n%s\n%s", a.Format(), b.Format())
 	}

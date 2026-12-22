@@ -22,8 +22,9 @@ import (
 // The template the tests install: shared/templates' ecommerce fixture, served
 // as its index and release tarball serve it.
 const (
-	templateID     = "acme/anfra-templates/ecommerce"
-	templateFolder = "apps/" + templateID
+	templateID      = "acme/anfra-templates/ecommerce"
+	templateInstall = "ecommerce"
+	templateFolder  = "apps/" + templateInstall
 )
 
 // templateFields are what the index says of the fields the fixture's apps use.
@@ -183,6 +184,11 @@ func readRecord(t *testing.T, dir string) templates.Record {
 	return r
 }
 
+// unmarked is an installed app without the anfra-template meta add wrote.
+func unmarked(app, file string) string {
+	return strings.Replace(app, `<meta name="anfra-template" content="`+templateInstall+"/"+file+`">`, "", 1)
+}
+
 func readFile(t *testing.T, dir, p string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
@@ -212,9 +218,9 @@ func TestTemplateAddMapsTheAppsWithFlags(t *testing.T) {
 		t.Errorf("refunds.html isn't mapped:\n%s", refunds)
 	}
 
-	in, ok := readRecord(t, dir).Installs[templateFolder]
+	in, ok := readRecord(t, dir).Installs[templateInstall]
 	if !ok {
-		t.Fatalf("the record has no install at %s", templateFolder)
+		t.Fatalf("the record has no install %s", templateInstall)
 	}
 	if in.Template != templateID || in.Version != "1.2.0" || in.Commit != "3f2a9c1" || !slices.Equal(in.Parts.Apps, []string{"overview.html", "refunds.html"}) || in.Parts.Modeling || in.Parts.Data {
 		t.Errorf("install %+v", in)
@@ -229,7 +235,7 @@ func TestTemplateAddMapsTheAppsWithFlags(t *testing.T) {
 		t.Errorf("mapping.values %v", in.Mapping.Values)
 	}
 	for _, p := range []string{templateFolder + "/overview.html", templateFolder + "/refunds.html"} {
-		if in.Files[p] != templates.Hash([]byte(readFile(t, dir, p))) {
+		if in.Files[p].Hash != templates.Hash([]byte(readFile(t, dir, p))) {
 			t.Errorf("the record's hash of %s isn't the file's", p)
 		}
 	}
@@ -244,7 +250,7 @@ func TestTemplateAddInstallsOnlyTheAppsPicked(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, templateFolder, "refunds.html")); err == nil {
 		t.Errorf("refunds.html was installed")
 	}
-	in := readRecord(t, dir).Installs[templateFolder]
+	in := readRecord(t, dir).Installs[templateInstall]
 	if !slices.Equal(in.Parts.Apps, []string{"overview.html"}) || len(in.Files) != 1 {
 		t.Errorf("install %+v, want overview.html alone", in)
 	}
@@ -256,13 +262,13 @@ func TestTemplateAddInstallsOnlyTheAppsPicked(t *testing.T) {
 func TestTemplateAddReadsEachTemplatesOwnRepoIndex(t *testing.T) {
 	const otherID = "globex/shop-templates/ecommerce"
 	dir := templateRepoServing(t, "testdata/templates/repo", map[string]map[string][]byte{templateID: fixtureFiles(t), otherID: fixtureFiles(t)})
-	for _, id := range []string{templateID, otherID} {
-		if _, stderr, code := anfra(t, append([]string{"template", "add", id}, mappingFlags...)...); code != 0 {
-			t.Fatalf("add %s failed: %s", id, stderr)
+	for _, add := range [][]string{{templateID}, {otherID, "--into", "apps/globex"}} {
+		if _, stderr, code := anfra(t, append(append([]string{"template", "add"}, add...), mappingFlags...)...); code != 0 {
+			t.Fatalf("add %s failed: %s", add[0], stderr)
 		}
 	}
 	installs := readRecord(t, dir).Installs
-	if installs["apps/"+templateID].Template != templateID || installs["apps/"+otherID].Template != otherID {
+	if installs[templateInstall].Template != templateID || installs[templateInstall+"-2"].Template != otherID {
 		t.Errorf("installs %v", slices.Sorted(maps.Keys(installs)))
 	}
 
@@ -279,25 +285,32 @@ func TestTemplateAddReadsEachTemplatesOwnRepoIndex(t *testing.T) {
 	}
 }
 
+// A second install of a template is refused its folder, and named apart
+// from the first with --into.
 func TestTemplateAddRefusesAnExistingFolder(t *testing.T) {
 	dir := templateRepo(t)
-	if err := os.MkdirAll(filepath.Join(dir, templateFolder), 0o755); err != nil {
-		t.Fatal(err)
+	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID}, mappingFlags...)...); code != 0 {
+		t.Fatalf("add failed: %s", stderr)
 	}
+	before := readFile(t, dir, templates.RecordFile)
 	_, stderr, code := anfra(t, append([]string{"template", "add", templateID}, mappingFlags...)...)
 	if code == 0 || !strings.Contains(stderr, "--into") {
 		t.Fatalf("add into an existing folder: exit %d, %s", code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, templates.RecordFile)); err == nil {
-		t.Errorf("the refused add wrote the record")
+	if readFile(t, dir, templates.RecordFile) != before {
+		t.Errorf("the refused add changed the record")
 	}
 
 	_, stderr, code = anfra(t, append([]string{"template", "add", templateID, "--into", "apps/shop"}, mappingFlags...)...)
 	if code != 0 {
 		t.Fatalf("add --into: %s", stderr)
 	}
-	if _, ok := readRecord(t, dir).Installs["apps/shop"]; !ok {
-		t.Errorf("no install at apps/shop")
+	in, ok := readRecord(t, dir).Installs[templateInstall+"-2"]
+	if !ok {
+		t.Fatalf("no install %s-2", templateInstall)
+	}
+	if _, ok := in.Files["apps/shop/overview.html"]; !ok {
+		t.Errorf("the install's apps aren't in apps/shop: %+v", in.Files)
 	}
 }
 
@@ -321,7 +334,7 @@ func TestTemplateMapMergesEditsAndRemoveKeepsThem(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, stderr, code := anfra(t, "template", "map", templateFolder, "--field", "revenue=sum(orders.amount)")
+	_, stderr, code := anfra(t, "template", "map", templateInstall, "--field", "revenue=sum(orders.amount)")
 	if code != 0 {
 		t.Fatalf("map failed: %s", stderr)
 	}
@@ -329,11 +342,11 @@ func TestTemplateMapMergesEditsAndRemoveKeepsThem(t *testing.T) {
 	if !strings.Contains(got, "<h1>Our shop</h1>") || !strings.Contains(got, "(sum(orders.amount))") || strings.Contains(got, "<<<<<<<") {
 		t.Errorf("overview.html after map:\n%s", got)
 	}
-	if in := readRecord(t, dir).Installs[templateFolder]; in.Mapping.Fields["revenue"] != "sum(orders.amount)" || in.Mapping.Fields["aov"] != "net_revenue / orders_count" {
+	if in := readRecord(t, dir).Installs[templateInstall]; in.Mapping.Fields["revenue"] != "sum(orders.amount)" || in.Mapping.Fields["aov"] != "net_revenue / orders_count" {
 		t.Errorf("mapping after map: %v", in.Mapping.Fields)
 	}
 
-	_, stderr, code = anfra(t, "template", "remove", templateFolder)
+	_, stderr, code = anfra(t, "template", "remove", templateInstall)
 	if code != 0 {
 		t.Fatalf("remove failed: %s", stderr)
 	}
@@ -354,7 +367,7 @@ func TestTemplateMapChangesTheApps(t *testing.T) {
 	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID, "--apps", "overview.html"}, mappingFlags...)...); code != 0 {
 		t.Fatalf("add failed: %s", stderr)
 	}
-	_, stderr, code := anfra(t, "template", "map", templateFolder, "--apps", "refunds.html", "--field", "ecommerce_returns.amount=returns.amount")
+	_, stderr, code := anfra(t, "template", "map", templateInstall, "--apps", "refunds.html", "--field", "ecommerce_returns.amount=returns.amount")
 	if code != 0 {
 		t.Fatalf("map failed: %s", stderr)
 	}
@@ -364,7 +377,7 @@ func TestTemplateMapChangesTheApps(t *testing.T) {
 	if !strings.Contains(readFile(t, dir, templateFolder+"/refunds.html"), "sum(returns.amount)") {
 		t.Errorf("refunds.html wasn't added mapped")
 	}
-	if in := readRecord(t, dir).Installs[templateFolder]; !slices.Equal(in.Parts.Apps, []string{"refunds.html"}) {
+	if in := readRecord(t, dir).Installs[templateInstall]; !slices.Equal(in.Parts.Apps, []string{"refunds.html"}) {
 		t.Errorf("parts after map: %+v", in.Parts)
 	}
 }
@@ -378,7 +391,7 @@ func TestTemplateMapPlansTheAppsKept(t *testing.T) {
 		t.Fatalf("add failed: %s", stderr)
 	}
 
-	stdout, stderr, code := anfra(t, "template", "map", templateFolder, "--apps", "refunds.html", "--plan", "--json")
+	stdout, stderr, code := anfra(t, "template", "map", templateInstall, "--apps", "refunds.html", "--plan", "--json")
 	if code != 0 {
 		t.Fatalf("map --plan failed: %s", stderr)
 	}
@@ -390,19 +403,19 @@ func TestTemplateMapPlansTheAppsKept(t *testing.T) {
 		t.Errorf("map --plan datasets %+v", plan.Datasets)
 	}
 
-	_, stderr, code = anfra(t, "template", "map", templateFolder, "--apps", "refunds.html", "--dataset", "ecommerce=sales", "--plan")
+	_, stderr, code = anfra(t, "template", "map", templateInstall, "--apps", "refunds.html", "--dataset", "ecommerce=sales", "--plan")
 	if code == 0 || !strings.Contains(stderr, "use no template dataset ecommerce") {
 		t.Errorf("map --plan with --dataset for a dropped app's dataset: exit %d, %s", code, stderr)
 	}
 
-	_, stderr, code = anfra(t, "template", "map", templateFolder, "--apps", "refunds.html", "--yes")
+	_, stderr, code = anfra(t, "template", "map", templateInstall, "--apps", "refunds.html", "--yes")
 	if code != 0 {
 		t.Fatalf("map --yes failed: %s", stderr)
 	}
 	if _, err := os.Stat(filepath.Join(dir, templateFolder, "overview.html")); err == nil {
 		t.Errorf("the unedited overview.html, dropped, wasn't deleted")
 	}
-	if in := readRecord(t, dir).Installs[templateFolder]; !maps.Equal(in.Mapping.Datasets, map[string]string{"ecommerce_refunds": "refunds"}) {
+	if in := readRecord(t, dir).Installs[templateInstall]; !maps.Equal(in.Mapping.Datasets, map[string]string{"ecommerce_refunds": "refunds"}) {
 		t.Errorf("datasets after map: %v", in.Mapping.Datasets)
 	}
 }
@@ -420,7 +433,7 @@ func TestTemplateMapFixesATargetThatNoLongerReads(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, stderr, code := anfra(t, "template", "map", templateFolder, "--field", "revenue=revenue_net", "--field", "aov=revenue_net / orders_count")
+	_, stderr, code := anfra(t, "template", "map", templateInstall, "--field", "revenue=revenue_net", "--field", "aov=revenue_net / orders_count")
 	if code != 0 {
 		t.Fatalf("map failed: %s", stderr)
 	}
@@ -526,7 +539,7 @@ func TestTemplateAddYesFailsListingWhatsLeft(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("add --yes with the rest mapped: %s", stderr)
 	}
-	in := readRecord(t, dir).Installs[templateFolder]
+	in := readRecord(t, dir).Installs[templateInstall]
 	if in.Mapping.Fields["ecommerce_orders.status"] != "orders.status" || in.Mapping.Fields["aov"] != "(net_revenue) / (orders_count)" || in.Mapping.Values["ecommerce_orders.status"]["completed"] != "delivered" {
 		t.Errorf("mapping %+v", in.Mapping)
 	}

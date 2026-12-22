@@ -54,7 +54,7 @@ func TestTemplateAddWritesTheStackAndItsDataSource(t *testing.T) {
 			t.Errorf("%s isn't the template's", p)
 		}
 	}
-	if readFile(t, dir, templateFolder+"/overview.html") != string(files["apps/overview.html"]) {
+	if unmarked(readFile(t, dir, templateFolder+"/overview.html"), "apps/overview.html") != string(files["apps/overview.html"]) {
 		t.Errorf("overview.html isn't the template's, unmapped")
 	}
 	for _, p := range []string{".anfra/data_sources.yml", ".anfra/data_sources.yml.example"} {
@@ -63,7 +63,7 @@ func TestTemplateAddWritesTheStackAndItsDataSource(t *testing.T) {
 			t.Errorf("%s:\n%s", p, got)
 		}
 	}
-	in := readRecord(t, dir).Installs[templateFolder]
+	in := readRecord(t, dir).Installs[templateInstall]
 	if !in.Parts.Modeling || !in.Parts.Data || len(in.Mapping.Datasets)+len(in.Mapping.Fields) != 0 {
 		t.Errorf("install %+v", in)
 	}
@@ -97,22 +97,22 @@ func TestTemplateAddRefusesSelectionsOutOfPhase1(t *testing.T) {
 	if _, stderr, code := anfra(t, "template", "add", templateID, "--apps", "none", "--modeling", "--data"); code != 0 {
 		t.Fatalf("add the modeling and data alone: %s", stderr)
 	}
-	if in := readRecord(t, ".").Installs[templateFolder]; len(in.Parts.Apps) != 0 || len(in.Files) != len(stackFiles) {
+	if in := readRecord(t, ".").Installs[templateInstall]; len(in.Parts.Apps) != 0 || len(in.Files) != len(stackFiles) {
 		t.Errorf("install %+v", in)
 	}
 	if _, err := os.Stat(templateFolder); err == nil {
 		t.Errorf("the modeling and data alone made the apps' folder")
 	}
 
-	_, stderr, code := anfra(t, "template", "add", templateID, "--modeling", "--data")
-	if code == 0 || !strings.Contains(stderr, "anfra template map "+templateFolder) {
-		t.Errorf("a second add into the install's folder: exit %d, %s", code, stderr)
+	if _, stderr, code := anfra(t, "template", "add", templateID, "--modeling", "--data"); code != 0 {
+		t.Fatalf("a second add, with the apps: %s", stderr)
 	}
-	if true {
-		t.Logf("X %d %s", code, stderr)
-	}
-	if in := readRecord(t, ".").Installs[templateFolder]; len(in.Parts.Apps) != 0 || len(in.Files) != len(stackFiles) {
+	rec := readRecord(t, ".")
+	if in := rec.Installs[templateInstall]; len(in.Parts.Apps) != 0 || len(in.Files) != len(stackFiles) {
 		t.Errorf("the second add replaced the install: %+v", in)
+	}
+	if in := rec.Installs[templateInstall+"-2"]; len(in.Parts.Apps) != 2 || len(in.Files) != len(stackFiles)+2 {
+		t.Errorf("the second install: %+v", in)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestTemplateAddReusesAStackAnotherInstallWrote(t *testing.T) {
 	}
 	rec := readRecord(t, dir)
 	for _, p := range stackFiles {
-		if got := rec.InstallsListing(p); !slices.Equal(got, []string{"apps/" + secondID, templateFolder}) {
+		if got := rec.InstallsListing(p); !slices.Equal(got, []string{"cohorts", templateInstall}) {
 			t.Errorf("%s is listed under %v", p, got)
 		}
 	}
@@ -164,7 +164,7 @@ func TestTemplateAddReusesTheSampleProjectsStack(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("add onto the sample project: %s", stderr)
 	}
-	in := readRecord(t, dir).Installs[templateFolder]
+	in := readRecord(t, dir).Installs[templateInstall]
 	for _, p := range stackFiles {
 		if _, ok := in.Files[p]; !ok {
 			t.Errorf("the install doesn't list the sample's %s", p)
@@ -315,11 +315,11 @@ func TestTemplateMapTakesAWholeStackInstallOntoYourDatasets(t *testing.T) {
 	if _, stderr, code := anfra(t, "template", "add", templateID, "--modeling", "--data"); code != 0 {
 		t.Fatalf("add --modeling --data failed: %s", stderr)
 	}
-	if _, stderr, code := anfra(t, append([]string{"template", "map", templateFolder, "--apps", "all", "--dataset", "ecommerce=ecommerce"}, mappingFlags[4:]...)...); code == 0 || !strings.Contains(stderr, "the template's own dataset") {
+	if _, stderr, code := anfra(t, append([]string{"template", "map", templateInstall, "--apps", "all", "--dataset", "ecommerce=ecommerce"}, mappingFlags[4:]...)...); code == 0 || !strings.Contains(stderr, "the template's own dataset") {
 		t.Errorf("map onto the template's own dataset: exit %d, %s", code, stderr)
 	}
 
-	stdout, stderr, code := anfra(t, append([]string{"template", "map", templateFolder, "--apps", "all", "--json"}, mappingFlags...)...)
+	stdout, stderr, code := anfra(t, append([]string{"template", "map", templateInstall, "--apps", "all", "--json"}, mappingFlags...)...)
 	if code != 0 {
 		t.Fatalf("map --apps all failed: %s", stderr)
 	}
@@ -342,7 +342,7 @@ func TestTemplateMapTakesAWholeStackInstallOntoYourDatasets(t *testing.T) {
 	if got := readFile(t, dir, ".anfra/data_sources.yml"); strings.Contains(got, "ecommerce") || !strings.Contains(got, "shop:") {
 		t.Errorf("data_sources.yml:\n%s", got)
 	}
-	in := readRecord(t, dir).Installs[templateFolder]
+	in := readRecord(t, dir).Installs[templateInstall]
 	if in.Parts.Modeling || in.Parts.Data || in.Mapping.Datasets["ecommerce"] != "sales" || len(in.Files) != 2 {
 		t.Errorf("install after map: %+v", in)
 	}
@@ -359,7 +359,7 @@ func TestTemplateRemoveKeepsASharedStackUntilItsLastInstall(t *testing.T) {
 		}
 	}
 
-	if _, stderr, code := anfra(t, "template", "remove", templateFolder); code != 0 {
+	if _, stderr, code := anfra(t, "template", "remove", templateInstall); code != 0 {
 		t.Fatalf("remove the first: %s", stderr)
 	}
 	for _, p := range stackFiles {
@@ -397,10 +397,10 @@ func TestTemplateMapAddsTheStack(t *testing.T) {
 	if _, stderr, code := anfra(t, append([]string{"template", "add", templateID}, mappingFlags...)...); code != 0 {
 		t.Fatalf("add failed: %s", stderr)
 	}
-	if _, stderr, code := anfra(t, "template", "map", templateFolder, "--modeling", "--data"); code != 0 {
+	if _, stderr, code := anfra(t, "template", "map", templateInstall, "--modeling", "--data"); code != 0 {
 		t.Fatalf("map --modeling --data failed: %s", stderr)
 	}
-	if readFile(t, dir, templateFolder+"/overview.html") != string(files["apps/overview.html"]) {
+	if unmarked(readFile(t, dir, templateFolder+"/overview.html"), "apps/overview.html") != string(files["apps/overview.html"]) {
 		t.Errorf("overview.html isn't the template's, unmapped")
 	}
 	for _, p := range stackFiles {
@@ -411,7 +411,7 @@ func TestTemplateMapAddsTheStack(t *testing.T) {
 	if got := readFile(t, dir, ".anfra/data_sources.yml"); !strings.Contains(got, "  ecommerce:") || !strings.Contains(got, "  shop:") {
 		t.Errorf("data_sources.yml:\n%s", got)
 	}
-	if in := readRecord(t, dir).Installs[templateFolder]; !in.Parts.Modeling || !in.Parts.Data || len(in.Mapping.Datasets) != 0 || len(in.Files) != 7 {
+	if in := readRecord(t, dir).Installs[templateInstall]; !in.Parts.Modeling || !in.Parts.Data || len(in.Mapping.Datasets) != 0 || len(in.Files) != 7 {
 		t.Errorf("install after map: %+v", in)
 	}
 }

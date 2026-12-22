@@ -228,7 +228,7 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	if _, stderr, code := anfra(t, "template", "add", ecommerceID, "--modeling", "--data"); code != 0 {
 		t.Fatalf("add failed: %s", stderr)
 	}
-	in := readRecord(t, data).Installs["apps/"+ecommerceID]
+	in := readRecord(t, data).Installs[path.Base(ecommerceID)]
 	if in.Version != "1.0.0" || in.Commit != e.Releases[0].Commit {
 		t.Errorf("installed %s (%s), want 1.0.0 (%s)", in.Version, in.Commit, e.Releases[0].Commit)
 	}

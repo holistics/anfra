@@ -182,6 +182,9 @@ func TestTemplateCheckFailsEachRule(t *testing.T) {
 		{"a local script src", catalog, func(t *testing.T) {
 			edit(t, cat, "<ul id=\"metrics\"></ul>", "<ul id=\"metrics\"></ul>\n<script src=\"lib/catalog.js\"></script>")
 		}, cat, 6, "", "lib/catalog.js"},
+		{"an app marked as installed", catalog, func(t *testing.T) {
+			edit(t, cat, "<ul id=\"metrics\"></ul>", "<ul id=\"metrics\"></ul>\n<meta name=\"anfra-template\" content=\"catalog/apps/catalog.html\">")
+		}, cat, 6, "", "anfra-template"},
 		{"an inline handler that uses the SDK", catalog, func(t *testing.T) {
 			edit(t, cat, "<ul id=\"metrics\"></ul>", "<ul id=\"metrics\" onclick=\"Anfra.datasets()\"></ul>")
 		}, cat, 5, "", "onclick"},

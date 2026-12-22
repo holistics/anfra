@@ -9,7 +9,7 @@ import (
 
 func TestResolveClassifiesTheStackAgainstTheRepo(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
-	cs, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Parts{Apps: []string{"overview.html"}, Modeling: true, Data: true}, templates.Mapping{}, folder)
+	cs, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Parts{Apps: []string{"overview.html"}, Modeling: true, Data: true}, templates.Mapping{}, target)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -489,9 +489,9 @@ func warnLocalInstalls(t *told, dir string) {
 	if err != nil {
 		return // validation says why
 	}
-	for _, folder := range slices.Sorted(maps.Keys(rec.Installs)) {
-		if in := rec.Installs[folder]; in.Local() {
-			t.Warn("template_local_install", "%s was installed from the folder %s on this machine, and %s publishes that path. Teammates can't `anfra template map` it, so install a release of the template for them.", folder, in.Template, repoformat.TemplatesFile)
+	for _, name := range slices.Sorted(maps.Keys(rec.Installs)) {
+		if in := rec.Installs[name]; in.Local() {
+			t.Warn("template_local_install", "%s was installed from the folder %s on this machine, and %s publishes that path. Teammates can't `anfra template map` it, so install a release of the template for them.", name, in.Template, repoformat.TemplatesFile)
 		}
 	}
 }

@@ -18,31 +18,53 @@ import (
 	"github.com/holistics/anfra/shared/templates"
 )
 
-// findInstall is the install arg names in rec: by its folder, or by its
+// findInstall is the install arg names in rec: by its name, or by its
 // template when only one install has it.
 func findInstall(rec templates.Record, arg string) (string, templates.Install, error) {
-	folder := strings.TrimSuffix(path.Clean(filepath.ToSlash(arg)), "/")
-	if in, ok := rec.Installs[folder]; ok {
-		return folder, in, nil
+	if in, ok := rec.Installs[arg]; ok {
+		return arg, in, nil
 	}
 	var of []string
-	for f, in := range rec.Installs {
+	for name, in := range rec.Installs {
 		if in.Template == arg {
-			of = append(of, f)
+			of = append(of, name)
 		}
 	}
 	if len(of) == 1 {
 		return of[0], rec.Installs[of[0]], nil
 	}
-	folders := slices.Sorted(maps.Keys(rec.Installs))
+	names := slices.Sorted(maps.Keys(rec.Installs))
 	switch {
 	case len(of) > 1:
 		slices.Sort(of)
-		return "", templates.Install{}, clierr.Precondition("%s is installed %d times, in %s. Name the install by its folder.", arg, len(of), strings.Join(of, ", "))
-	case len(folders) == 0:
+		return "", templates.Install{}, clierr.Precondition("%s is installed %d times, as %s. Name the install.", arg, len(of), strings.Join(of, ", "))
+	case len(names) == 0:
 		return "", templates.Install{}, clierr.Precondition("%s records no install: no template was added to this repo.", templates.RecordFile)
 	}
-	return "", templates.Install{}, clierr.Precondition("%s records no install %s. Its installs are %s.", templates.RecordFile, arg, strings.Join(folders, ", "))
+	return "", templates.Install{}, clierr.Precondition("%s records no install %s. Its installs are %s.", templates.RecordFile, arg, strings.Join(names, ", "))
+}
+
+// locateInstalls is the repo's install record at dir set against its files
+// now, warning of what needs the user.
+func locateInstalls(cmd *cobra.Command, dir string) (templates.Located, error) {
+	rec, err := templates.Read(dir)
+	if err != nil {
+		return templates.Located{}, templateFailed(err)
+	}
+	if len(rec.Installs) == 0 {
+		return templates.Located{Record: rec}, nil
+	}
+	repo, err := templateRepoOf(dir, templates.Changeset{})
+	if err != nil {
+		return templates.Located{}, err
+	}
+	loc := templates.Locate(rec, repo)
+	for _, n := range loc.Notices() {
+		if n.Warning {
+			printWarning(cmd.ErrOrStderr(), "template_install", n.Message)
+		}
+	}
+	return loc, nil
 }
 
 // readRepoFiles are the repo's files at paths, those it has.
@@ -64,7 +86,7 @@ func readRepoFiles(dir string, paths []string) (map[string][]byte, error) {
 // templateMapResult is map's result.
 type templateMapResult struct {
 	Message string `json:"message"`
-	Install string `json:"install" doc:"the install folder"`
+	Install string `json:"install" doc:"the install's name"`
 	// Written, Deleted and Kept are paths, each in order.
 	Written           []string                 `json:"written" doc:"the files written: re-mapped, merged with your edits, or added"`
 	Deleted           []string                 `json:"deleted" doc:"the files deleted: the unedited files of the parts left out that no other install lists"`
@@ -78,15 +100,17 @@ func newTemplateMapCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "map <install>",
 		Short: "Map an installed template again, keeping your edits to its apps",
-		Example: "  anfra template map apps/<owner>/anfra-templates/ecommerce-overview --field revenue=gross_revenue\n" +
-			"  anfra template map apps/<owner>/anfra-templates/ecommerce-overview --apps all",
+		Example: "  anfra template map ecommerce-overview --field revenue=gross_revenue\n" +
+			"  anfra template map ecommerce-overview --apps all",
 		Long: "Map an installed template again, from the version it was installed at, keeping your edits to its apps.\n" +
 			"It fetches that version as add does, through the index.json of the template's repo. A template added\n" +
 			"from a folder on disk is read from that folder again, as it is now, and map fails if it is gone. Its\n" +
 			"folder as it is now is also the merge's base, so the author's changes since the install don't reach\n" +
 			"an app you edited.\n\n" +
-			"<install> is the install's folder, as .anfra/templates.yml keys it, or the template when it is\n" +
-			"installed once. It starts from the recorded parts and mapping: the flags change them as add's do, and\n" +
+			"<install> is the install's name, as .anfra/templates.yml keys it, or the template when it is\n" +
+			"installed once. It finds the install's files where they are now, however you renamed or moved them,\n" +
+			"and records their paths. An app you deleted stays deleted, unless --apps asks for it again. It starts\n" +
+			"from the recorded parts and mapping: the flags change them as add's do, and\n" +
 			"in a terminal it asks again, the recorded answers the defaults. --apps, --modeling and --data pick the\n" +
 			"parts anew: once any is given, the modeling and data are the flags', and the apps --apps's, else the\n" +
 			"recorded ones. A part left out is removed as remove removes it. A part added is written, and the apps\n" +
@@ -101,11 +125,12 @@ func newTemplateMapCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rec, err := templates.Read(dir)
+			loc, err := locateInstalls(cmd, dir)
 			if err != nil {
-				return templateFailed(err)
+				return err
 			}
-			folder, in, err := findInstall(rec, args[0])
+			rec := loc.WithoutGone()
+			name, in, err := findInstall(rec, args[0])
 			if err != nil {
 				return err
 			}
@@ -113,21 +138,21 @@ func newTemplateMapCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			t, err := installedTemplate(cmd.Context(), folder, in)
+			t, err := installedTemplate(cmd.Context(), name, in)
 			if err != nil {
 				return err
 			}
 			if t.Commit != in.Commit {
-				return clierr.Precondition("%s is now commit %s, not %s, which %s was installed from, so the install can't be mapped again.", templateName(t), t.Commit, in.Commit, folder)
+				return clierr.Precondition("%s is now commit %s, not %s, which %s was installed from, so the install can't be mapped again.", templateName(t), t.Commit, in.Commit, name)
 			}
 			_, input := stdinQuestions(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
-			parts, err := pickParts(cmd, input, t, f, "Map "+folder, in.Parts)
+			parts, err := pickParts(cmd, input, t, f, "Map "+name, in.Parts)
 			if err != nil {
 				return err
 			}
 			others := rec
 			others.Installs = maps.Clone(rec.Installs)
-			delete(others.Installs, folder)
+			delete(others.Installs, name)
 			dropped, err := droppedDatasets(dir, in, parts, others)
 			if err != nil {
 				return err
@@ -149,10 +174,11 @@ func newTemplateMapCmd() *cobra.Command {
 						return refused("--dataset", "invalid", fmt.Sprintf("The template dataset %s maps onto %s, the template's own dataset, which this map removes with its modeling. Map it onto a dataset of yours.", d, mapping.Datasets[d]))
 					}
 				}
-				if base, err = m.Replay(ctx, t, in.Parts, in.Mapping, folder); err != nil {
+				target := templates.Target{Name: name, Folder: appsFolder(name, in)}
+				if base, err = m.Replay(ctx, t, in.Parts, in.Mapping, target); err != nil {
 					return templateFailed(fmt.Errorf("replay the install as it was recorded: %w", err))
 				}
-				theirs, err = m.Apply(ctx, t, parts, mapping, folder)
+				theirs, err = m.Apply(ctx, t, parts, mapping, target)
 				return templateFailed(err)
 			})
 			if err != nil {
@@ -162,6 +188,13 @@ func newTemplateMapCmd() *cobra.Command {
 				return writeResult(cmd, plan)
 			}
 
+			unused := loc.Unused(name)
+			base, theirs = base.Placed(in, unused), theirs.Placed(in, unused)
+			for p, f := range unused {
+				if loc.Copied(name, p) {
+					theirs.Install.Files[p] = f
+				}
+			}
 			added, err := resolveStack(dir, addedStack(base, theirs, in.Parts.Data))
 			if err != nil {
 				return err
@@ -176,13 +209,13 @@ func newTemplateMapCmd() *cobra.Command {
 			if err := removeDataSourcesOf(dir, res.Deleted); err != nil {
 				return err
 			}
-			rec.Installs[folder] = theirs.Install
+			rec.Installs[name] = theirs.Install
 			if err := templates.Write(dir, rec); err != nil {
 				return err
 			}
-			res.Install = folder
+			res.Install = name
 			res.CheckAfterInstall = t.Controls(parts.Apps)
-			res.Message = fmt.Sprintf("Mapped %s again: %s written, %d deleted.", folder, count(len(res.Written), "file"), len(res.Deleted))
+			res.Message = fmt.Sprintf("Mapped %s again: %s written, %d deleted.", name, count(len(res.Written), "file"), len(res.Deleted))
 			for _, p := range res.Kept {
 				printWarning(cmd.ErrOrStderr(), "template_file_kept", fmt.Sprintf("Kept %s, which you edited, though its part is left out. It's no longer the install's.", p))
 			}
@@ -224,7 +257,7 @@ func mergeRemap(ctx context.Context, dir string, in templates.Install, others te
 		delete(ours, p)
 		switch {
 		case !ok || len(others.InstallsListing(p)) > 0:
-		case templates.Hash(content) == in.Files[p]:
+		case templates.Hash(content) == in.Files[p].Hash:
 			res.Deleted = append(res.Deleted, p)
 		default:
 			res.Kept = append(res.Kept, p)
@@ -233,7 +266,7 @@ func mergeRemap(ctx context.Context, dir string, in templates.Install, others te
 	// An unedited file is replaced by the re-map, even when the template it
 	// replays is no longer what was installed, as a folder on disk changes.
 	for p, content := range ours {
-		if _, ok := base.Files[p]; ok && templates.Hash(content) == in.Files[p] {
+		if _, ok := base.Files[p]; ok && templates.Hash(content) == in.Files[p].Hash {
 			base.Files[p] = content
 		}
 	}
@@ -261,7 +294,7 @@ func mergeRemap(ctx context.Context, dir string, in templates.Install, others te
 // templateRemoveResult is remove's result.
 type templateRemoveResult struct {
 	Message string   `json:"message"`
-	Install string   `json:"install" doc:"the install folder"`
+	Install string   `json:"install" doc:"the install's name"`
 	Deleted []string `json:"deleted" doc:"the files deleted: those unedited that no other install lists"`
 	Kept    []string `json:"kept" doc:"the files you edited, kept"`
 }
@@ -270,12 +303,12 @@ func newTemplateRemoveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "remove <install>",
 		Short:   "Remove an installed template: its unedited files, and its entry in .anfra/templates.yml",
-		Example: "  anfra template remove apps/<owner>/anfra-templates/ecommerce-overview",
+		Example: "  anfra template remove ecommerce-overview",
 		Long: "Remove an installed template: the files it wrote that you didn't edit and no other install lists, and\n" +
 			"its entry in .anfra/templates.yml. A file you edited is kept, with a warning. A data source goes with\n" +
 			"the template data file it reads.\n\n" +
-			"<install> is the install's folder, as .anfra/templates.yml keys it, or the template when it is\n" +
-			"installed once.\n\n" +
+			"<install> is the install's name, as .anfra/templates.yml keys it, or the template when it is\n" +
+			"installed once. Its files are found where they are now, however you renamed or moved them.\n\n" +
 			"Its result is the files deleted and kept.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -283,16 +316,17 @@ func newTemplateRemoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rec, err := templates.Read(dir)
-			if err != nil {
-				return templateFailed(err)
-			}
-			folder, in, err := findInstall(rec, args[0])
+			loc, err := locateInstalls(cmd, dir)
 			if err != nil {
 				return err
 			}
-			delete(rec.Installs, folder)
-			res := templateRemoveResult{Install: folder, Deleted: []string{}, Kept: []string{}}
+			rec := loc.Record
+			name, in, err := findInstall(rec, args[0])
+			if err != nil {
+				return err
+			}
+			delete(rec.Installs, name)
+			res := templateRemoveResult{Install: name, Deleted: []string{}, Kept: []string{}}
 			paths := slices.Sorted(maps.Keys(in.Files))
 			ours, err := readRepoFiles(dir, paths)
 			if err != nil {
@@ -301,8 +335,8 @@ func newTemplateRemoveCmd() *cobra.Command {
 			for _, p := range paths {
 				content, ok := ours[p]
 				switch {
-				case !ok || len(rec.InstallsListing(p)) > 0:
-				case templates.Hash(content) == in.Files[p]:
+				case !ok || len(rec.InstallsListing(p)) > 0 || loc.Copied(name, p):
+				case templates.Hash(content) == in.Files[p].Hash:
 					res.Deleted = append(res.Deleted, p)
 				default:
 					res.Kept = append(res.Kept, p)
@@ -320,13 +354,24 @@ func newTemplateRemoveCmd() *cobra.Command {
 			for _, p := range res.Kept {
 				printWarning(cmd.ErrOrStderr(), "template_file_kept", fmt.Sprintf("Kept %s, which you edited since it was installed. Delete it yourself if you don't need it.", p))
 			}
-			res.Message = fmt.Sprintf("Removed %s: %s deleted, %d kept.", folder, count(len(res.Deleted), "file"), len(res.Kept))
+			res.Message = fmt.Sprintf("Removed %s: %s deleted, %d kept.", name, count(len(res.Deleted), "file"), len(res.Kept))
 			return writeResult(cmd, res)
 		},
 	}
 	markPrettyOutput(cmd)
 	resultIs[templateRemoveResult](cmd)
 	return cmd
+}
+
+// appsFolder is where a map adds the install's apps: the folder of its
+// first app, in order of path, or apps/<name> when it has none.
+func appsFolder(name string, in templates.Install) string {
+	for _, p := range slices.Sorted(maps.Keys(in.Files)) {
+		if in.Files[p].App != "" {
+			return path.Dir(p)
+		}
+	}
+	return "apps/" + name
 }
 
 // addedStack is the part of theirs, a re-map, that base, the install as
@@ -383,10 +428,10 @@ func (c catalogWithout) List(ctx context.Context) ([]templates.CatalogDataset, e
 
 // installedTemplate is the template in was installed from: its version or
 // commit fetched again, or the folder on disk it was read from, as it is now.
-func installedTemplate(ctx context.Context, folder string, in templates.Install) (templates.Template, error) {
+func installedTemplate(ctx context.Context, name string, in templates.Install) (templates.Template, error) {
 	if in.Local() {
 		if _, err := os.Stat(in.Template); err != nil {
-			return templates.Template{}, clierr.Precondition("%s was installed from the folder %s, which is gone, so the install can't be mapped again. Put the template back there first.", folder, in.Template)
+			return templates.Template{}, clierr.Precondition("%s was installed from the folder %s, which is gone, so the install can't be mapped again. Put the template back there first.", name, in.Template)
 		}
 		return readLocalTemplate(ctx, in.Template)
 	}

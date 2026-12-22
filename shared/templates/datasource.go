@@ -89,16 +89,7 @@ func RemoveDataSourcesOf(content []byte, files []string) ([]byte, []string, erro
 	}
 	var names []string
 	for _, ds := range sources {
-		var entry struct {
-			Connection struct {
-				Path string `yaml:"path"`
-			} `yaml:"connection"`
-		}
-		if yaml.Unmarshal(ds.Entry, &entry) != nil {
-			continue
-		}
-		file, _, _ := strings.Cut(entry.Connection.Path, "?")
-		if file != "" && slices.Contains(files, file) {
+		if file := dataSourcePath(ds); file != "" && slices.Contains(files, file) {
 			names = append(names, ds.Name)
 		}
 	}
@@ -121,6 +112,21 @@ func RemoveDataSourcesOf(content []byte, files []string) ([]byte, []string, erro
 	}
 	kept = append(kept, lines[end:]...)
 	return []byte(strings.Join(kept, "")), names, nil
+}
+
+// dataSourcePath is the file ds's connection.path names, before its ?, or
+// "" when it names none.
+func dataSourcePath(ds DataSource) string {
+	var entry struct {
+		Connection struct {
+			Path string `yaml:"path"`
+		} `yaml:"connection"`
+	}
+	if yaml.Unmarshal(ds.Entry, &entry) != nil {
+		return ""
+	}
+	file, _, _ := strings.Cut(entry.Connection.Path, "?")
+	return file
 }
 
 // dataSourcesBlock finds the top-level data_sources key among lines: its

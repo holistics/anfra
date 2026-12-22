@@ -6,73 +6,122 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/templates"
 )
 
-func TestTemplateReports(t *testing.T) {
-	dir := t.TempDir()
-	r := templates.Record{Installs: map[string]templates.Install{
-		"apps/sales": {Template: "acme/sales", Version: "1.0.0", Commit: "abc1234", Parts: templates.Parts{Apps: []string{"a.html", "b.html"}},
-			Files: map[string]string{"apps/sales/a.html": templates.Hash(nil), "apps/sales/b.html": templates.Hash(nil)}},
-	}}
-	if err := templates.Write(dir, r); err != nil {
+func write(t *testing.T, dir, p, content string) {
+	t.Helper()
+	full := filepath.Join(dir, filepath.FromSlash(p))
+	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "apps", "sales"), 0o750); err != nil {
+	if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "apps", "sales", "a.html"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	reports := templateReports(dir, nil)
-	if len(reports) != 1 {
-		t.Fatalf("reports %+v, want one for the missing b.html", reports)
-	}
-	got := reports[0]
-	if got.Severity != "warning" || got.FilePath != templates.RecordFile || !strings.Contains(got.Message, "apps/sales/b.html") || !strings.Contains(got.Message, "apps/sales") {
-		t.Errorf("report %+v", got)
-	}
-	if got := templateReports(dir, []string{"models"}); len(got) != 0 {
-		t.Errorf("a glob that selects no listed file: %+v", got)
-	}
-	if got := templateReports(dir, []string{"apps/sales"}); len(got) != 1 {
-		t.Errorf("a glob that selects the missing file: %+v", got)
-	}
-
-	if err := os.WriteFile(filepath.Join(dir, ".anfra", "templates.yml"), []byte("installs: [x]\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := templateReports(dir, nil); len(got) != 1 || got[0].Severity != "warning" {
-		t.Errorf("an unreadable record: %+v", got)
-	}
-
-	if got := templateReports(dir, []string{"models"}); len(got) != 0 {
-		t.Errorf("an unreadable record, with a glob that doesn't select it: %+v", got)
-	}
-
-	if got := templateReports(t.TempDir(), nil); len(got) != 0 {
-		t.Errorf("no record: %+v", got)
 	}
 }
 
-// A pull brings the record but never a file a publish doesn't carry, such as a
-// template's data, so a teammate's missing copy of it is no warning.
-func TestTemplateReportsSkipUnpublishedFiles(t *testing.T) {
+const (
+	appA  = `<head><meta name="anfra-template" content="sales/apps/a.html"></head>`
+	model = "Model orders {\n}\n"
+)
+
+// salesInstall is a repo with an install of an app and a model, at their
+// installed paths.
+func salesInstall(t *testing.T) string {
 	dir := t.TempDir()
 	r := templates.Record{Installs: map[string]templates.Install{
-		"apps/acme/cohorts": {Template: "acme/cohorts", Version: "1.0.0", Commit: "abc1234",
-			Parts: templates.Parts{Apps: []string{"cohorts.html"}, Modeling: true, Data: true},
-			Files: map[string]string{
-				"apps/acme/cohorts/cohorts.html": templates.Hash(nil),
-				"example-data/ecommerce.duckdb":  templates.Hash(nil),
+		"sales": {Template: "acme/sales", Version: "1.0.0", Commit: "abc1234", Parts: templates.Parts{Apps: []string{"a.html"}, Modeling: true, Data: true},
+			Files: map[string]templates.InstalledFile{
+				"apps/sales/a.html":       {Hash: templates.Hash([]byte(appA)), App: "apps/a.html"},
+				"models/orders.model.aml": {Hash: templates.Hash([]byte(model)), Objects: []string{"model orders"}},
+				"example-data/s.duckdb":   {Hash: templates.Hash(nil), DataSource: "s"},
 			}},
 	}}
 	if err := templates.Write(dir, r); err != nil {
 		t.Fatal(err)
 	}
+	write(t, dir, "apps/sales/a.html", appA)
+	write(t, dir, "models/orders.model.aml", model)
+	return dir
+}
+
+func messages(reports []anfranode.ValidationReport) string {
+	var msgs []string
+	for _, r := range reports {
+		msgs = append(msgs, r.Severity+": "+r.Message)
+	}
+	return strings.Join(msgs, "\n")
+}
+
+func TestTemplateReportsUpdateTheRecordForMovedFiles(t *testing.T) {
+	dir := salesInstall(t)
+	if got := templateReports(dir, nil); len(got) != 0 {
+		t.Fatalf("an install in place: %s", messages(got))
+	}
+	if err := os.Rename(filepath.Join(dir, "apps", "sales", "a.html"), filepath.Join(dir, "apps", "my-a.html")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "models/sales/orders.model.aml", "// ours\n"+model)
+	if err := os.Remove(filepath.Join(dir, "models", "orders.model.aml")); err != nil {
+		t.Fatal(err)
+	}
+
 	reports := templateReports(dir, nil)
-	if len(reports) != 1 || !strings.Contains(reports[0].Message, "apps/acme/cohorts/cohorts.html") {
-		t.Errorf("reports %+v, want only the missing app", reports)
+	got := messages(reports)
+	if len(reports) != 2 || !strings.Contains(got, "info: ") || !strings.Contains(got, "apps/sales/a.html") || !strings.Contains(got, "apps/my-a.html") || !strings.Contains(got, "models/sales/orders.model.aml") {
+		t.Errorf("reports:\n%s", got)
+	}
+	in := readInstall(t, dir)
+	if _, ok := in.Files["apps/my-a.html"]; !ok {
+		t.Errorf("the record wasn't updated: %+v", in.Files)
+	}
+	if _, ok := in.Files["models/sales/orders.model.aml"]; !ok {
+		t.Errorf("the record wasn't updated: %+v", in.Files)
+	}
+	if got := templateReports(dir, nil); len(got) != 0 {
+		t.Errorf("once updated: %s", messages(got))
+	}
+}
+
+func readInstall(t *testing.T, dir string) templates.Install {
+	t.Helper()
+	r, err := templates.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.Installs["sales"]
+}
+
+func TestTemplateReportsWarnOnCopiesAndRenamedModels(t *testing.T) {
+	dir := salesInstall(t)
+	write(t, dir, "apps/copy.html", appA)
+	write(t, dir, "models/orders.model.aml", "Model sales_orders {\n}\n")
+
+	reports := templateReports(dir, nil)
+	got := messages(reports)
+	if len(reports) != 2 || strings.Contains(got, "info: ") ||
+		!strings.Contains(got, "apps/copy.html and apps/sales/a.html") || !strings.Contains(got, "models/orders.model.aml") {
+		t.Errorf("reports:\n%s", got)
+	}
+	if len(readInstall(t, dir).Files) != 3 {
+		t.Errorf("validate dropped a file: %+v", readInstall(t, dir).Files)
+	}
+	if got := templateReports(dir, []string{"models"}); len(got) != 1 {
+		t.Errorf("a glob that selects the model: %s", messages(got))
+	}
+}
+
+func TestTemplateReportsOnAnUnreadableRecord(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, templates.RecordFile, "installs: [x]\n")
+	if got := templateReports(dir, nil); len(got) != 1 || got[0].Severity != "warning" {
+		t.Errorf("an unreadable record: %+v", got)
+	}
+	if got := templateReports(dir, []string{"models"}); len(got) != 0 {
+		t.Errorf("an unreadable record, with a glob that doesn't select it: %+v", got)
+	}
+	if got := templateReports(t.TempDir(), nil); len(got) != 0 {
+		t.Errorf("no record: %+v", got)
 	}
 }

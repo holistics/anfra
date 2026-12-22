@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -162,27 +161,10 @@ func size(n int) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-// templateRepoOf is the repo at dir as Resolve sets an install against it:
-// its AML files, its files at the changeset's paths and its data sources.
+// templateRepoOf is the repo at dir as Resolve and Locate set installs
+// against it: templates.ReadRepo's, with its files at the changeset's paths.
 func templateRepoOf(dir string, cs templates.Changeset) (templates.Repo, error) {
-	r := templates.Repo{Files: map[string][]byte{}}
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && p != dir && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules") {
-			return filepath.SkipDir
-		}
-		if d.IsDir() || filepath.Ext(p) != ".aml" {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		r.Files[filepath.ToSlash(rel)], err = os.ReadFile(p) //nolint:gosec // G304: the repo's own AML
-		return err
-	})
+	r, err := templates.ReadRepo(dir)
 	if err != nil {
 		return templates.Repo{}, err
 	}
@@ -191,17 +173,6 @@ func templateRepoOf(dir string, cs templates.Changeset) (templates.Repo, error) 
 		return templates.Repo{}, err
 	}
 	maps.Copy(r.Files, files)
-	for _, p := range dataSourceFiles() {
-		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p))) //nolint:gosec // G304: the repo's data sources
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return templates.Repo{}, err
-		}
-		r.DataSources = content
-		break
-	}
 	return r, nil
 }
 

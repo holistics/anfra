@@ -59,7 +59,7 @@ func TestTemplateAddMapsAFolderOnDisk(t *testing.T) {
 			t.Errorf("overview.html has no %s:\n%s", want, app)
 		}
 	}
-	in := readRecord(t, dir).Installs[folder]
+	in := readRecord(t, dir).Installs[overview]
 	if in.Template != tpl || in.Version != "" || in.Commit != "" {
 		t.Errorf("install %+v, want the template %s with no version or commit", in, tpl)
 	}
@@ -68,7 +68,7 @@ func TestTemplateAddMapsAFolderOnDisk(t *testing.T) {
 	}
 
 	edit(t, filepath.Join(rel, "apps", "overview.html"), "<h1>", "<h1>Shop ")
-	if _, stderr, code := anfra(t, "template", "map", folder, "--field", "revenue=sum(orders.amount)"); code != 0 {
+	if _, stderr, code := anfra(t, "template", "map", overview, "--field", "revenue=sum(orders.amount)"); code != 0 {
 		t.Fatalf("map failed: %s", stderr)
 	}
 	app = readFile(t, dir, folder+"/overview.html")
@@ -80,14 +80,14 @@ func TestTemplateAddMapsAFolderOnDisk(t *testing.T) {
 	if err := os.Rename(tpl, moved); err != nil {
 		t.Fatal(err)
 	}
-	if _, stderr, code := anfra(t, "template", "map", folder, "--field", "revenue=net_revenue"); code == 0 || !strings.Contains(stderr, tpl) {
+	if _, stderr, code := anfra(t, "template", "map", overview, "--field", "revenue=net_revenue"); code == 0 || !strings.Contains(stderr, tpl) {
 		t.Errorf("map of a template whose folder is gone exited %d: %s", code, stderr)
 	}
 	if err := os.Rename(moved, tpl); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, stderr, code := anfra(t, "template", "remove", folder); code != 0 {
+	if _, stderr, code := anfra(t, "template", "remove", overview); code != 0 {
 		t.Fatalf("remove failed: %s", stderr)
 	}
 	if _, err := os.Stat(filepath.Join(dir, folder)); err == nil || len(readRecord(t, dir).Installs) != 0 {
@@ -117,7 +117,7 @@ func TestTemplateAddInstallsTheStackOfAFolderOnDisk(t *testing.T) {
 			t.Errorf("%s has no ecommerce data source:\n%s", p, got)
 		}
 	}
-	if in := readRecord(t, dir).Installs["apps/"+overview]; in.Template != tpl || !in.Parts.Modeling || !in.Parts.Data {
+	if in := readRecord(t, dir).Installs[overview]; in.Template != tpl || !in.Parts.Modeling || !in.Parts.Data {
 		t.Errorf("install %+v", in)
 	}
 }
@@ -153,7 +153,7 @@ func TestTemplateAddExpandsOnlyYourHomeFolder(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("add of ~/%s failed: %s", overview, stderr)
 	}
-	if in := readRecord(t, dir).Installs["apps/"+overview]; in.Template != tpl {
+	if in := readRecord(t, dir).Installs[overview]; in.Template != tpl {
 		t.Errorf("install %+v, want the template %s", in, tpl)
 	}
 	if !strings.Contains(stderr, "development install") || !strings.Contains(stderr, tpl) {

@@ -26,7 +26,7 @@ func TestRemapMergesTheNewMappingOverTheUsersEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := folder + "/overview.html"
+	app := target.Folder + "/overview.html"
 	installed := string(base.Files[app])
 
 	edited := strings.Replace(installed, "<h1>Overview</h1>", "<h1>Our overview</h1>", 1)

@@ -5,26 +5,27 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/shared/templates"
 )
 
-const folder = "apps/acme/anfra-templates/ecommerce"
+var target = templates.Target{Name: "ecommerce", Folder: "apps/ecommerce"}
 
 func TestApplyWithModelingAndDataCopiesTheStackAndTheAppsUnchanged(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
 	parts := templates.Parts{Apps: []string{"refunds.html", "overview.html"}, Modeling: true, Data: true}
 	m := templates.Mapper{} // nothing to parse or check: no app is mapped
 
-	cs, err := m.Apply(context.Background(), tpl, parts, templates.Mapping{}, folder)
+	cs, err := m.Apply(context.Background(), tpl, parts, templates.Mapping{}, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	want := map[string]string{
-		folder + "/overview.html":                  "apps/overview.html",
-		folder + "/refunds.html":                   "apps/refunds.html",
+		target.Folder + "/overview.html":           "apps/overview.html",
+		target.Folder + "/refunds.html":            "apps/refunds.html",
 		"models/ecommerce/orders.model.aml":        "models/ecommerce/orders.model.aml",
 		"models/ecommerce/returns.model.aml":       "models/ecommerce/returns.model.aml",
 		"datasets/ecommerce/ecommerce.dataset.aml": "datasets/ecommerce/ecommerce.dataset.aml",
@@ -35,9 +36,16 @@ func TestApplyWithModelingAndDataCopiesTheStackAndTheAppsUnchanged(t *testing.T)
 		t.Fatalf("files = %v", got)
 	}
 	for repoPath, tplPath := range want {
+		if strings.HasPrefix(tplPath, "apps/") {
+			continue
+		}
 		if !bytes.Equal(cs.Files[repoPath], tpl.Files[tplPath]) {
 			t.Errorf("%s isn't %s byte for byte", repoPath, tplPath)
 		}
+	}
+	marked := strings.Replace(string(tpl.Files["apps/overview.html"]), "<head>", `<head><meta name="anfra-template" content="ecommerce/apps/overview.html">`, 1)
+	if got := string(cs.Files[target.Folder+"/overview.html"]); got != marked {
+		t.Errorf("overview.html isn't the template's, marked as the install's:\n%s", got)
 	}
 
 	if len(cs.DataSources) != 1 || cs.DataSources[0].Name != "ecommerce" ||
@@ -54,8 +62,19 @@ func TestApplyWithModelingAndDataCopiesTheStackAndTheAppsUnchanged(t *testing.T)
 		t.Errorf("a whole-stack install records a mapping: %+v", in.Mapping)
 	}
 	for p, content := range cs.Files {
-		if in.Files[p] != templates.Hash(content) {
-			t.Errorf("the record lists %s as %q", p, in.Files[p])
+		if in.Files[p].Hash != templates.Hash(content) {
+			t.Errorf("the record lists %s as %q", p, in.Files[p].Hash)
+		}
+	}
+	for p, want := range map[string]templates.InstalledFile{
+		target.Folder + "/refunds.html":          {App: "apps/refunds.html"},
+		"models/ecommerce/orders.model.aml":      {Objects: []string{"model ecommerce_orders"}},
+		"datasets/ecommerce/returns.dataset.aml": {Objects: []string{"dataset ecommerce_refunds"}},
+		"example-data/ecommerce.duckdb":          {DataSource: "ecommerce"},
+	} {
+		got := in.Files[p]
+		if got.App != want.App || !slices.Equal(got.Objects, want.Objects) || got.DataSource != want.DataSource {
+			t.Errorf("the record finds %s by %+v, want %+v", p, got, want)
 		}
 	}
 	if len(in.Files) != len(cs.Files) {
@@ -64,7 +83,7 @@ func TestApplyWithModelingAndDataCopiesTheStackAndTheAppsUnchanged(t *testing.T)
 }
 
 func TestApplyRefusesAnInvalidSelection(t *testing.T) {
-	_, err := templates.Mapper{}.Apply(context.Background(), fixture(t, "ecommerce"), templates.Parts{Modeling: true}, templates.Mapping{}, folder)
+	_, err := templates.Mapper{}.Apply(context.Background(), fixture(t, "ecommerce"), templates.Parts{Modeling: true}, templates.Mapping{}, target)
 	if err == nil {
 		t.Fatal("modeling alone applied")
 	}
@@ -81,7 +100,7 @@ func TestApplyRefusesADataSourceThatIsntTheTemplatesReadOnlyDuckDB(t *testing.T)
 	} {
 		tpl := fixture(t, "ecommerce")
 		tpl.Files[".anfra/data_sources.yml"] = []byte("data_sources:\n  ecommerce:\n    " + source)
-		if _, err := (templates.Mapper{}).Apply(context.Background(), tpl, parts, templates.Mapping{}, folder); err == nil {
+		if _, err := (templates.Mapper{}).Apply(context.Background(), tpl, parts, templates.Mapping{}, target); err == nil {
 			t.Errorf("%s: applied", name)
 		}
 	}

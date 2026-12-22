@@ -390,7 +390,7 @@ func mappedAlone(t templates.Template, parts templates.Parts) bool {
 // templateInstallResult is add's result.
 type templateInstallResult struct {
 	Message  string `json:"message"`
-	Install  string `json:"install" doc:"the install folder, by which map and remove name the install"`
+	Install  string `json:"install" doc:"the install's name in .anfra/templates.yml, by which map and remove name it"`
 	Template string `json:"template"`
 	Version  string `json:"version,omitempty"`
 	Commit   string `json:"commit,omitempty"`
@@ -422,7 +422,13 @@ func newTemplateAddCmd() *cobra.Command {
 		Long: "Add a template to the repo: its apps mapped onto your datasets, or with its own modeling and data.\n\n" +
 			"The template is <owner>/<repo>[/<path>]: its latest release, or <template>@<version> for a released\n" +
 			"version, or <template>#<commit> for a commit or branch of its repo. Its apps go into\n" +
-			"apps/<template>/, or the folder --into names. A folder that exists already is refused.\n\n" +
+			"apps/<folder>/, the template's own folder name, such as apps/ecommerce-overview/, or the folder\n" +
+			"--into names. A folder that exists already is refused.\n\n" +
+			"Each install has a name in .anfra/templates.yml: the template's folder name, then -2, -3 for further\n" +
+			"installs of it. Each app gets <meta name=\"anfra-template\" content=\"<install>/apps/<file>\"> in its\n" +
+			"<head>, so the record finds it however you rename, move or edit it. Models and datasets are found by\n" +
+			"their names, and the data by its data source. add, map, remove and anfra validate keep the record's\n" +
+			"paths current, so you never edit it by hand. Delete an app to drop it from the install.\n\n" +
 			"The repo is public on GitHub, with the index.json `anfra template index` writes committed at its root:\n" +
 			"add reads its releases, their checksums and the fields its apps use from there, at the repo's default\n" +
 			"branch, or at the <commit>. Each index is cached in anfra's folder for a day.\n\n" +
@@ -452,7 +458,7 @@ func newTemplateAddCmd() *cobra.Command {
 			"nothing: run it first, with --json, to pick the flags.\n\n" +
 			"After the install, check the values the apps' filter controls set (check_after_install): no mapping\n" +
 			"rewrites them.\n\n" +
-			"Its result is the install: its folder, the template, the files written and reused, and the data\n" +
+			"Its result is the install: its name, the template, the files written and reused, and the data\n" +
 			"sources added. With --plan, it is the plan: the parts with their files, the dataset ranking per\n" +
 			"template dataset, each field's candidates with their scores and reasons and its values' matches, the\n" +
 			"fields with no match, and the values to check after install.",
@@ -497,13 +503,14 @@ func newTemplateAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rec, err := templates.Read(dir)
+			loc, err := locateInstalls(cmd, dir)
 			if err != nil {
-				return templateFailed(err)
+				return err
 			}
-			folder := ""
+			rec := loc.Record
+			target := templates.Target{Name: rec.NewInstallName(t)}
 			if !f.plan {
-				if folder, err = installFolder(dir, rec, into, t); err != nil {
+				if target.Folder, err = installFolder(dir, into, t); err != nil {
 					return err
 				}
 			}
@@ -515,7 +522,7 @@ func newTemplateAddCmd() *cobra.Command {
 					plan = p
 					return err
 				}
-				cs, err = m.Apply(ctx, t, parts, mapping, folder)
+				cs, err = m.Apply(ctx, t, parts, mapping, target)
 				return templateFailed(err)
 			})
 			if err != nil {
@@ -531,13 +538,13 @@ func newTemplateAddCmd() *cobra.Command {
 			if err := written.write(dir); err != nil {
 				return err
 			}
-			rec.Installs[cs.Folder] = cs.Install
+			rec.Installs[cs.Target.Name] = cs.Install
 			if err := templates.Write(dir, rec); err != nil {
 				return err
 			}
 			return writeResult(cmd, templateInstallResult{
 				Message:           addedMessage(t, cs, written),
-				Install:           cs.Folder,
+				Install:           cs.Target.Name,
 				Template:          t.ID,
 				Version:           t.Version,
 				Commit:            t.Commit,
@@ -549,7 +556,7 @@ func newTemplateAddCmd() *cobra.Command {
 		},
 	}
 	f.add(cmd)
-	cmd.Flags().StringVar(&into, "into", "", "the folder to put the apps in, under apps/ (default: apps/<template>)")
+	cmd.Flags().StringVar(&into, "into", "", "the folder to put the apps in, under apps/ (default: apps/<the template's folder>)")
 	markPrettyOutput(cmd)
 	resultIs[templateInstallResult](cmd)
 	markInteractable(cmd)
@@ -574,22 +581,15 @@ func count(n int, noun string) string {
 }
 
 // installFolder is where the apps of t go, relative to the repo: into, or
-// apps/<id>, or apps/<folder> for a template read from a folder on disk. It
-// must be under apps/, and be neither on disk nor an install in rec yet: an
-// install with no apps keeps its folder in rec alone.
-func installFolder(dir string, rec templates.Record, into string, t templates.Template) (string, error) {
-	folder := "apps/" + t.ID
-	if filepath.IsAbs(t.ID) {
-		folder = "apps/" + filepath.Base(t.ID)
-	}
+// apps/ and the template's folder. It must be under apps/, and not on disk
+// yet.
+func installFolder(dir, into string, t templates.Template) (string, error) {
+	folder := "apps/" + path.Base(filepath.ToSlash(t.ID))
 	if into != "" {
 		folder = path.Clean(filepath.ToSlash(into))
 		if !strings.HasPrefix(folder, "apps/") || !filepath.IsLocal(filepath.FromSlash(folder)) {
-			return "", refused("--into", "invalid", fmt.Sprintf("--into %s: pick a folder under apps/, where anfra serves and publishes Data Apps.", into))
+			return "", refused("--into", "invalid", fmt.Sprintf("--into %s: pick a folder under apps/, where anfra serve and publish find Data Apps.", into))
 		}
-	}
-	if in, ok := rec.Installs[folder]; ok {
-		return "", clierr.Precondition("%s is an install of %s already. Run anfra template map %s to change its parts, or pick another folder with --into, such as --into %s-2.", folder, in.Template, folder, folder)
 	}
 	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(folder))); err == nil {
 		return "", clierr.Precondition("%s exists already, and add never writes over it. Pick another folder with --into, such as --into %s-2.", folder, folder)
@@ -633,12 +633,12 @@ func removeEmptyParents(dir, folder string) {
 func addedMessage(t templates.Template, cs templates.Changeset, w stackWritten) string {
 	var parts []string
 	if n := len(cs.Install.Parts.Apps); n > 0 {
-		parts = append(parts, fmt.Sprintf("%s in %s", count(n, "app"), cs.Folder))
+		parts = append(parts, fmt.Sprintf("%s in %s", count(n, "app"), cs.Target.Folder))
 	}
 	if cs.Install.Parts.Modeling {
 		parts = append(parts, "its modeling and data")
 	}
-	msg := fmt.Sprintf("Added %s: %s.", templateName(t), strings.Join(parts, ", and "))
+	msg := fmt.Sprintf("Added %s as %s: %s.", templateName(t), cs.Target.Name, strings.Join(parts, ", and "))
 	if len(w.reused) > 0 {
 		msg += fmt.Sprintf(" Reused %s your repo had already.", count(len(w.reused), "file"))
 	}
