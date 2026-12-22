@@ -1,7 +1,6 @@
 package validate
 
 import (
-	"bytes"
 	"fmt"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
@@ -10,9 +9,10 @@ import (
 )
 
 // templateReports are what setting the repo's install record against its
-// files finds: each file moved, which the record is updated with, and each app
-// copied or model, dataset or data gone, as warnings. None makes the repo
-// invalid. Only the files the globs select, when there are any, and only those
+// files finds: each file moved or app deleted, which the next template add,
+// map or remove records, and each app copied or model, dataset or data gone,
+// as warnings. validate only reads, so it never writes the record. None makes
+// the repo invalid. Only the files the globs select, when there are any, and only those
 // a publish carries: a pull brings the record but never a template's data, so
 // a teammate's folder lacks it by design.
 func templateReports(dir string, globs []string) []anfranode.ValidationReport {
@@ -35,11 +35,6 @@ func templateReports(dir string, globs []string) []anfranode.ValidationReport {
 	}
 	loc := templates.Locate(r, repo)
 	var reports []anfranode.ValidationReport
-	if !bytes.Equal(loc.Record.Format(), r.Format()) {
-		if err := templates.Write(dir, loc.Record); err != nil {
-			reports = append(reports, report("warning", fmt.Sprintf("%s lists files that moved or were deleted, and can't be updated: %v.", templates.RecordFile, err)))
-		}
-	}
 	for _, n := range loc.Notices() {
 		if !selected(n.Path, globs) || !repoformat.Publishable(n.Path) {
 			continue

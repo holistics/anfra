@@ -266,15 +266,15 @@ type Notice struct {
 }
 
 // Notices are what l found, in order of install and path: each file moved
-// and app deleted, which the located record has taken in, and each app
+// and app deleted, which the next add, map or remove records, and each app
 // copied and model, dataset or data gone, which need the user.
 func (l Located) Notices() []Notice {
 	var out []Notice
 	for _, m := range l.Moved {
-		out = append(out, Notice{Path: m.To, Message: fmt.Sprintf("The install %s's %s is now %s, which %s records.", m.Install, m.From, m.To, RecordFile)})
+		out = append(out, Notice{Path: m.To, Message: fmt.Sprintf("The install %s's %s is now %s. The next anfra template add, map or remove records its new path in %s.", m.Install, m.From, m.To, RecordFile)})
 	}
 	for _, d := range l.Deleted {
-		out = append(out, Notice{Path: d.Path, Message: fmt.Sprintf("The install %s's app %s is deleted, so %s no longer lists it.", d.Install, d.Path, RecordFile)})
+		out = append(out, Notice{Path: d.Path, Message: fmt.Sprintf("The install %s's app %s is deleted. The next anfra template add, map or remove drops it from %s.", d.Install, d.Path, RecordFile)})
 	}
 	for _, c := range l.Copies {
 		out = append(out, Notice{Path: c.Path, Warning: true, Message: fmt.Sprintf("%s are each the install %s's %s, so anfra template uses neither. Remove or change the anfra-template meta of all but one.", strings.Join(c.Paths, " and "), c.Install, c.Path)})

@@ -122,8 +122,8 @@ func TestTemplateCommandsWarnOfACopiedApp(t *testing.T) {
 
 const ordersModel = "models/ecommerce/orders.model.aml"
 
-// validate records a model moved; remove then deletes it unedited, or keeps
-// it edited.
+// validate reports a model moved without writing the record; remove then
+// finds it, and deletes it unedited, or keeps it edited.
 func TestTemplateValidateAndRemoveFollowAMovedModel(t *testing.T) {
 	for _, edited := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unedited", true: "edited"}[edited], func(t *testing.T) { removeMovedModel(t, edited) })
@@ -144,8 +144,8 @@ func removeMovedModel(t *testing.T, edited bool) {
 	if stdout, stderr, _ := anfra(t, "validate", "--json"); !strings.Contains(stdout, moved) {
 		t.Errorf("validate doesn't report the move: %s %s", stdout, stderr)
 	}
-	if !recorded(t, dir, moved) || recorded(t, dir, ordersModel) {
-		t.Errorf("validate didn't record %s: %v", moved, readRecord(t, dir).Installs[templateInstall].Files)
+	if recorded(t, dir, moved) || !recorded(t, dir, ordersModel) {
+		t.Errorf("validate wrote the record: %v", readRecord(t, dir).Installs[templateInstall].Files)
 	}
 	_, stderr, code := anfra(t, "template", "remove", templateInstall)
 	if code != 0 {

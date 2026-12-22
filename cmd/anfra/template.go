@@ -427,8 +427,9 @@ func newTemplateAddCmd() *cobra.Command {
 			"Each install has a name in .anfra/templates.yml: the template's folder name, then -2, -3 for further\n" +
 			"installs of it. Each app gets <meta name=\"anfra-template\" content=\"<install>/apps/<file>\"> in its\n" +
 			"<head>, so the record finds it however you rename, move or edit it. Models and datasets are found by\n" +
-			"their names, and the data by its data source. add, map, remove and anfra validate keep the record's\n" +
-			"paths current, so you never edit it by hand. Delete an app to drop it from the install.\n\n" +
+			"their names, and the data by its data source. add, map and remove keep the record's paths current,\n" +
+			"so you never edit it by hand, and anfra validate reports files that moved. Delete an app to drop it\n" +
+			"from the install.\n\n" +
 			"The repo is public on GitHub, with the index.json `anfra template index` writes committed at its root:\n" +
 			"add reads its releases, their checksums and the fields its apps use from there, at the repo's default\n" +
 			"branch, or at the <commit>. Each index is cached in anfra's folder for a day.\n\n" +

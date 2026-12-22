@@ -54,10 +54,16 @@ func messages(reports []anfranode.ValidationReport) string {
 	return strings.Join(msgs, "\n")
 }
 
-func TestTemplateReportsUpdateTheRecordForMovedFiles(t *testing.T) {
+// validate reports moved files and leaves the record as it is: it only
+// reads, and add, map and remove record the new paths.
+func TestTemplateReportsMovedFilesWithoutWritingTheRecord(t *testing.T) {
 	dir := salesInstall(t)
 	if got := templateReports(dir, nil); len(got) != 0 {
 		t.Fatalf("an install in place: %s", messages(got))
+	}
+	before, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(templates.RecordFile)))
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Rename(filepath.Join(dir, "apps", "sales", "a.html"), filepath.Join(dir, "apps", "my-a.html")); err != nil {
 		t.Fatal(err)
@@ -67,20 +73,19 @@ func TestTemplateReportsUpdateTheRecordForMovedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reports := templateReports(dir, nil)
-	got := messages(reports)
-	if len(reports) != 2 || !strings.Contains(got, "info: ") || !strings.Contains(got, "apps/sales/a.html") || !strings.Contains(got, "apps/my-a.html") || !strings.Contains(got, "models/sales/orders.model.aml") {
-		t.Errorf("reports:\n%s", got)
+	for range 2 {
+		reports := templateReports(dir, nil)
+		got := messages(reports)
+		if len(reports) != 2 || !strings.Contains(got, "info: ") || !strings.Contains(got, "apps/sales/a.html") || !strings.Contains(got, "apps/my-a.html") || !strings.Contains(got, "models/sales/orders.model.aml") {
+			t.Errorf("reports:\n%s", got)
+		}
 	}
-	in := readInstall(t, dir)
-	if _, ok := in.Files["apps/my-a.html"]; !ok {
-		t.Errorf("the record wasn't updated: %+v", in.Files)
+	after, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(templates.RecordFile)))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := in.Files["models/sales/orders.model.aml"]; !ok {
-		t.Errorf("the record wasn't updated: %+v", in.Files)
-	}
-	if got := templateReports(dir, nil); len(got) != 0 {
-		t.Errorf("once updated: %s", messages(got))
+	if string(after) != string(before) {
+		t.Errorf("validate wrote the record:\n%s", after)
 	}
 }
 
