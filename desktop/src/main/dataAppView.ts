@@ -5,9 +5,10 @@ import {
 } from 'electron';
 import { urlFor } from '@/lib/catalog';
 import type { Area } from '../bridge';
+import { CdpError, DataAppDebugger, type CdpCommand } from './dataAppDebugger';
 
 export class DataAppView {
-  private open: { path: string, view: WebContentsView } | undefined;
+  private open: { path: string, view: WebContentsView, debugger: DataAppDebugger } | undefined;
   private area: Area | undefined;
 
   constructor (private readonly window: BrowserWindow, private readonly serverUrl: string) {}
@@ -17,7 +18,8 @@ export class DataAppView {
     if (path === this.open?.path) return;
     this.close();
     if (!path) return;
-    this.open = { path, view: this.load(path) };
+    const view = this.load(path);
+    this.open = { path, view, debugger: new DataAppDebugger(view.webContents.debugger) };
     this.layOut();
   }
 
@@ -26,6 +28,15 @@ export class DataAppView {
     this.area = area;
     this.layOut();
   }
+
+  /** Runs a CDP command in the Data App, and answers its result. */
+  async debug (command: CdpCommand): Promise<object> {
+    if (!this.open) throw new CdpError('This chat has no Data App yet. It opens here once you create its file under `apps/`.');
+    return this.open.debugger.run(command);
+  }
+
+  /** Gives the Data App back the size and theme it had before the agent debugged it. */
+  endDebugging (): void { this.open?.debugger.release(); }
 
   close (): void {
     const view = this.open?.view;

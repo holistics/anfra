@@ -102,6 +102,19 @@ The app keeps the link and the session's ID in its own data folder, not in the r
 - **The app keeps its own copy of what the chat showed.** Claude Code [deletes sessions after 30 days](https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically) by default. After that the chat can still be read, but continuing it starts a new session.
 - **Moving the project's folder loses its links,** because anfra identifies a repo by its path.
 
+### Checking its Data App
+
+The agent sees and tries the Data App it builds, in the same view the user looks at. It needs no browser, Node.js or script of its own, because the user may have none.
+
+The app offers it one tool, `cdp`, which runs a command of the [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/) (CDP) and answers its result. CDP is what browser tools are built on, so the agent already knows it. It takes pictures, runs scripts, clicks, and changes the size, theme or time zone.
+
+- **The tool comes over ACP.** The app is an MCP server for its own chats, on the connection it already has with the agent. Nothing is added to the user's setup. An agent that can't take a server this way doesn't get the tool.
+- **It reaches only that chat's Data App.** [Security](#security) says how.
+- **The user sees it happen.** The page moves while the agent tries it. When the turn ends, the app undoes the size, theme and time zone. The agent has to put back the filters it changed.
+- **The chat shows each step** in plain words, with the script or command inside. It doesn't keep the pictures, which took 2.6 MB in one turn.
+
+We [compared this](../research/desktop-data-app-view.md#letting-an-agent-debug-a-data-app) with opening a debugging port, a second copy of the Data App, and an address for the agent's own scripts.
+
 ### Installing the agent
 
 The user installs only the app. When they pick an agent, the app downloads it, checks its checksum and unpacks it.
@@ -121,7 +134,7 @@ ACP requires the app to show a terminal for this, so the sign-in dialog holds a 
 ## Security
 
 - **A Data App gets no access to the machine.** Its web view has no bridge to the app. Only the app's own pages do.
-- **Debugging stays inside one view.** When the agent can debug a Data App ([later](#order)), the app passes its commands to that Data App's web view only. It never opens Electron's remote debugging port, which would expose the app's own pages too.
+- **The agent's debugging stays inside one Data App.** A web view's own debugging connection can reach the app's page and its bridge, so a separate view isn't enough. The app runs only the commands on a short list, and picks the page or the Data App's frame for each by itself. Commands that could open another page, read a file or paste what the user copied are refused. It never opens Electron's remote debugging port, which exposes every page to every program on the machine.
 - **The agent follows the user's own Claude Code rules.** The app shows every permission request that Claude Code makes. It doesn't limit the agent to the project, and an action that the user's settings or mode already allow runs without a request.
 - **Opening a project asks whether the user trusts it.** A project's settings can hold hooks, which run commands, and rules that allow actions. Claude Code asks this itself in a terminal, but not through the adapter.
 - **Before external users,** two changes in core: `anfra serve` authenticates its callers, and a data source's credentials can live in the system's credential store instead of `data_sources.yml`. On macOS the second also needs signed binaries, because the system ties a saved secret to the program's signature.
@@ -153,29 +166,40 @@ The app is part of anfra's release, at anfra's version. `install.sh` and `anfra 
 ## Order
 
 1. **Foundation:** the host support in core, `desktop/`, opening a project, starting and stopping its server, showing a Data App, and the release job for all three systems.
-2. **Chat:** Claude Code's download and sign-in, and a Data App with its chat.
+2. **Chat:** Claude Code's download and sign-in, and a Data App with its chat, whose agent [checks what it builds](#checking-its-data-app).
 3. **Internal alpha:** the UI pages, CSV import, a form to connect a database, and errors shown on screen.
 4. **External beta:** signing, auto-update on macOS, authentication and the credential store, export, publish to anfra Cloud, and usage tracking.
-5. **Later:** the agent debugs the Data App it builds, through the Chrome DevTools Protocol. It reads errors, takes screenshots and tries the controls ([how](../research/desktop-data-app-view.md#letting-an-agent-debug-a-data-app)).
 
 ## What the prototype showed
 
 We used it as a new user would, with Claude Code and anfra's skills already set up. Claude Code built a Data App from the sample project, changed it after a restart, and built another in a new project that held only a CSV file. Each opened beside its chat by itself.
 
+At first the agent couldn't see what it built. A chart named every month one too early, and only a check in a browser found it. The agent now [checks the page itself](#checking-its-data-app): with the same mistake put back, it found it and the line that caused it in 71 seconds. In a new chat, it tried every control of the page it built without being asked.
+
 These gaps are left, the ones that matter most first:
 
-- **The agent can't see the Data App it builds.** It asks to open a browser of its own, which a user may not have set up for it. That check matters: in our test, only it found that a chart named every month one too early. This is planned [for later](#order).
-
-  > Open: whether it should come before the internal alpha.
 - **The app can't start a project.** It opens only a folder where `anfra init` has run, which takes a terminal.
+
+  > Open: whether the app creates a project from an empty folder or a CSV file, and whether that comes before the internal alpha.
 - **The app depends on the skills the user has.** With older ones, the agent ends its answers by asking the user to run `anfra agent setup` in a terminal. We haven't tried it without any.
-- **An error doesn't reach the chat.** The Data App's header marks it, but the user has to tell the agent about it.
+
+  > Open: whether the app brings anfra's skills with it, or installs and updates them in the user's setup.
+- **An error doesn't reach the chat.** The Data App's header marks it, but the user has to tell the agent about it. The agent can read the errors once it looks.
+
+  > Open: whether the app tells the agent by itself, or offers the user a button to send the error.
 - **A Data App's chat can't be started afresh.** Its one chat only gets longer.
+
+  > Open: whether starting afresh deletes the earlier chat or keeps it to read.
 - **A file in the project only shows in its folder** when the user follows a link to it, unless it is a Data App. The app doesn't open it, because the agent wrote the link, and opening a file can run it.
+
+  > Open: whether the app shows text files itself, to read only.
 - **A crash of the app leaves its server running.** The fix is a change in core.
+
+  > Open: whether to make that change, the first of the [changes in core](#changes-in-core), before the internal alpha.
 
 ## Known limits
 
 - **Unsigned apps:** testers must approve the first open on macOS, and may see a warning on Windows.
 - **DuckDB locks:** while a project is open, its server can hold its DuckDB file, and other programs can't open it ([why](motherduck-copy.md)).
+- **MCP over ACP is new:** the ACP library still marks it unstable. The app pins the versions of the library and of the agent, so a change can only come with an update of ours.
 - **Not tested yet:** Electron on macOS and Windows, a completed sign-in, and any installer or update.

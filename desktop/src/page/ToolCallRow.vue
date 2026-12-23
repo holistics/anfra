@@ -46,12 +46,13 @@ const open = computed({ get: () => openedByUser.value || asksPermission(props.ca
       <TraceCollapsibleContent class="flex flex-col gap-2">
         <!-- All of it in sight, since the user may have to allow it. -->
         <CodeText v-if="isCommand" :code="call.title" language="bash" wrap />
+        <CodeText v-if="call.code" :code="call.code" language="javascript" wrap />
         <template v-for="(part, at) in call.content" :key="at">
           <FileDiff v-if="part.type === 'diff'" :diff="part" />
           <MarkdownText v-else-if="part.type === 'content' && part.content.type === 'text'" :text="part.content.text" />
         </template>
         <ToolCallRow v-for="inner in call.calls" :key="inner.id" :call="inner" @answer="(permission, optionId) => emit('answer', permission, optionId)" />
-        <p v-if="!isCommand && !call.content.length && !call.calls.length" class="text-caption">Nothing more to show</p>
+        <p v-if="!isCommand && !call.code && !call.content.length && !call.calls.length" class="text-caption">Nothing more to show</p>
       </TraceCollapsibleContent>
     </TraceCollapsible>
     <div v-if="call.permission?.open" class="flex flex-wrap gap-2">
