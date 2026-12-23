@@ -130,10 +130,10 @@ Both run, filter, page and render the same. Both need the `anfra-datasets` list
 | `appliesTo` | For each query the control reaches, the field it conditions: `"model.field"`, or, for a filter, `{ "field", "aggregation" }`. See [Mappings are explicit](#mappings-are-explicit). |
 | `crossFilters` | For each source query, the queries its picked rows filter: `{ "source": { "target": true } }`. `true` is the only value. |
 
-Any other key is an error, as is a wrong type, a `null`, or a name that isn't declared. `loadApp()`
-throws a `ValidationError` for it, and `anfra validate` gives its line. Validate also checks each
-dataset, field and query against the repo, and finds a repeated key, which the page can't: there the
-last one wins.
+Any other key is an error, as is a wrong type, a `null`, a name that isn't declared, or one over 100
+characters. `loadApp()` throws a `ValidationError` for it, and `anfra validate` gives its line.
+Validate also checks each dataset, field and query against the repo, and finds a repeated key, which
+the page can't: there the last one wins.
 
 **Code can't change a loaded app's declaration.** The `create…` and `map…` calls, `update()` and
 `remove()` throw a `ValidationError`. What the reader does isn't part of the declaration, so
