@@ -395,6 +395,11 @@ export class App extends Observable implements AppContext {
     return edge;
   }
 
+  /** @internal Backs `query.setPageSize`. */
+  setPageSize (query: Query, pageSize: number): void {
+    this.updateQuery(query, { pageSize });
+  }
+
   /** @internal Backs `query.update`: checks the change against the app, then swaps it in. */
   updateQuery (query: Query, changes: QueryUpdate): void {
     const previous = query.declaration;
