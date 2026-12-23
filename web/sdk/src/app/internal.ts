@@ -27,6 +27,8 @@ export interface AppContext {
   filterDataset (entity: string, declaration: { dataset?: string, field?: string }): DatasetIndex | undefined;
   /** Backs `query.update`: checks the change against the app, then swaps the declaration. */
   updateQuery (query: Query, changes: QueryUpdate): void;
+  /** Backs `query.setPageSize`, with the size checked. */
+  setPageSize (query: Query, pageSize: number): void;
   /** Backs `remove()` on a query or a control: takes it out, with its edges. */
   removeEntity (entity: Query | Control): void;
   /** Control edges only — cross-filter edges reach a query through the selection instead. */
