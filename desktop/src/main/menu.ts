@@ -1,4 +1,4 @@
-// The app's menu: Electron's usual one, with projects.
+// The app's menu: Electron's usual one, with projects and Data Apps.
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
 import { ProjectWindow } from './projectWindow';
 
@@ -16,6 +16,7 @@ export function setMenu (openWindow: () => ProjectWindow): void {
     { label: 'Open project…', accelerator: 'CmdOrCtrl+O', click: openProject },
     { label: 'Close project', click: () => { void focused()?.closeProject(); } },
     { type: 'separator' },
+    { label: 'New Data App', accelerator: 'CmdOrCtrl+N', click: () => { void focused()?.newDataApp(); } },
     // Elsewhere, the Window menu has it.
     isMac ? { role: 'close' } : { role: 'quit' },
   ];

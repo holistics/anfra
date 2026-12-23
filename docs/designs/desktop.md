@@ -93,6 +93,10 @@ A chat opened from an existing Data App is linked from the start. A new chat has
 
 Other files the chat creates only appear in the sidebar. If the chat renames its Data App, the link follows. If the file is deleted, the chat stays.
 
+The agent is told which Data App shows beside the chat, so the user can say "this page". The app adds a mention of the file to the first message, and again when the file changes.
+
+A Data App has one chat, and opening the Data App again brings it back. A chat with no Data App has nothing that leads back to it, so the app asks before the user leaves one, and then deletes its copy.
+
 The app keeps the link and the session's ID in its own data folder, not in the repo, because a session exists only on one machine. Two things follow:
 
 - **The app keeps its own copy of what the chat showed.** Claude Code [deletes sessions after 30 days](https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically) by default. After that the chat can still be read, but continuing it starts a new session.

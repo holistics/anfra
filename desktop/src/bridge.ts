@@ -20,8 +20,11 @@ export type WindowState =
   /** Without a `chat`, the user hasn't picked a Data App yet. */
   | { view: 'project', project: Project, dataApps: CatalogEntry[], chat?: OpenChat };
 
-/** The chat the window shows, beside its Data App. `path` is the Data App's file's, under the project's apps/. */
-export interface OpenChat { id: string, path: string }
+/**
+ * The chat the window shows, beside its Data App. `path` is the Data App's file's, under the project's
+ * apps/. Without one, the chat hasn't made its Data App yet.
+ */
+export interface OpenChat { id: string, path?: string }
 
 /** Whether the app has its own copy of the agent. `bytes` is the size of the download. */
 export type AgentInstallState =
@@ -38,6 +41,8 @@ export type FormAnswers = Record<string, ElicitationContentValue>;
 export type ChatEvent =
   /** The user sent a message, and the agent's turn began. */
   | { type: 'message', text: string }
+  /** The agent no longer has the chat's session. It began a new one, which knows nothing of what came before. */
+  | { type: 'sessionLost' }
   /** The agent told something, as ACP has it: a piece of its answer, a tool call, a plan. */
   | { type: 'update', update: SessionUpdate }
   | { type: 'permissionAsked', id: string, toolCall: ToolCallUpdate, options: PermissionOption[] }
@@ -69,6 +74,8 @@ export interface Requests {
   'dataApp.open': { input: { path: string }, answer: void };
   /** Where the page leaves room for the Data App, which the main process draws over it. */
   'dataApp.place': { input: { area?: Area }, answer: void };
+  /** Shows only a new chat, for a new Data App. Asks the user first, as `dataApp.open` does. */
+  'dataApp.new': { input: void, answer: void };
   'agent.state': { input: void, answer: AgentInstallState };
   /** Downloads and installs the agent. `agent.state` events tell how it goes. */
   'agent.install': { input: void, answer: void };

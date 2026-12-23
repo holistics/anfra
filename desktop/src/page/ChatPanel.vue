@@ -2,7 +2,7 @@
 // The chat with the agent. The main process keeps what happened in it, and tells what happens next.
 import { ArrowUp, LoaderCircle, Square } from '@lucide/vue';
 import {
-  computed, onBeforeUnmount, onMounted, reactive, ref,
+  computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef,
 } from 'vue';
 import { Button } from '@/components/ui/button';
 import type { ChatEvent, OpenChat } from '../bridge';
@@ -20,6 +20,8 @@ const props = defineProps<{
   chat: OpenChat;
   /** The name of its Data App. */
   label?: string;
+  /** The messages not sent yet, by their Data App's path, for when the user comes back to it. */
+  drafts: Map<string, string>;
 }>();
 const { request, on } = window.anfraDesktop;
 
@@ -45,7 +47,11 @@ onBeforeUnmount(stopFollowing);
 /** Whether the agent waits for the user, who then has something to answer in the chat. */
 const asking = computed(() => transcript.entries.some((entry) => (entry.kind === 'questions' ? entry.open : entry.kind === 'tool' && asksPermission(entry))));
 
-const draft = ref('');
+const input = useTemplateRef('input');
+onMounted(() => { if (!props.chat.path) input.value?.focus(); }); // all there is to do in a new chat
+
+const draft = ref(props.drafts.get(props.chat.path ?? '') ?? '');
+onBeforeUnmount(() => { if (props.chat.path) props.drafts.set(props.chat.path, draft.value); });
 function send () {
   const text = draft.value.trim();
   if (!text || transcript.working) return;
@@ -62,11 +68,11 @@ const answerPermission = (id: string, optionId: string) => request('chat.answerP
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <p v-if="!transcript.entries.length" class="m-auto max-w-64 p-4 text-center text-placeholder">Ask Claude Code to change {{ label ?? 'this Data App' }}, or ask about its data</p>
+    <p v-if="!transcript.entries.length" class="m-auto max-w-64 p-4 text-center text-placeholder">{{ chat.path ? `Ask Claude Code to change ${label ?? 'this Data App'}, or ask about its data` : 'Describe the Data App you want. It opens here once Claude Code creates it.' }}</p>
     <MessageScrollerProvider v-else auto-scroll>
       <MessageScroller class="flex-1">
         <MessageScrollerViewport>
-          <MessageScrollerContent class="gap-3 p-4">
+          <MessageScrollerContent class="mx-auto w-full max-w-3xl gap-3 p-4">
             <MessageScrollerItem v-for="(entry, at) in transcript.entries" :key="`${at} ${entry.kind}`" :message-id="String(at)" :scroll-anchor="entry.kind === 'user'">
               <p v-if="entry.kind === 'user'" class="ml-auto w-fit max-w-[85%] rounded-lg bg-secondary-default px-3 py-2 break-words whitespace-pre-wrap">{{ entry.text }}</p>
               <MarkdownText v-else-if="entry.kind === 'agent'" :text="entry.text" :streaming="transcript.working && at === transcript.entries.length - 1" />
@@ -89,9 +95,10 @@ const answerPermission = (id: string, optionId: string) => request('chat.answerP
       </MessageScroller>
     </MessageScrollerProvider>
     <PlanProgress v-if="transcript.plan.length" :plan="transcript.plan" class="shrink-0 border-t border-default px-4 py-2" />
-    <div class="p-3 pt-0">
+    <div class="mx-auto w-full max-w-3xl p-3 pt-0">
       <div class="flex flex-col rounded-lg border border-field bg-background outline-focus has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:-outline-offset-2">
         <textarea
+          ref="input"
           v-model="draft"
           rows="2"
           data-slot="chat-input"

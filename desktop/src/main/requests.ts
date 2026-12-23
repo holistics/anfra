@@ -18,6 +18,7 @@ const answersWith = (agentInstall: AgentInstall): Answers => ({
   'project.close': (window) => window.closeProject(),
   'dataApp.open': (window, input) => window.openDataApp(input.path),
   'dataApp.place': (window, { area }) => window.placeDataApp(area),
+  'dataApp.new': (window) => window.newDataApp(),
   'agent.state': () => agentInstall.state,
   'agent.install': () => { void agentInstall.install(); },
   'chat.events': (window, { chat }) => window.chatEvents(chat),

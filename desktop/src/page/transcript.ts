@@ -62,6 +62,9 @@ export function addEvent (transcript: Transcript, event: ChatEvent): void {
       entries.push({ kind: 'user', text: event.text });
       transcript.working = true;
       break;
+    case 'sessionLost':
+      entries.push({ kind: 'note', text: "Claude Code no longer has the earlier messages, so it doesn't remember them" });
+      break;
     case 'update':
       addUpdate(transcript, event.update);
       break;

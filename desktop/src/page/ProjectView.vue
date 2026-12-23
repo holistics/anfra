@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// An open project: its Data Apps in the sidebar, and the open one beside its chat. The main process draws the
-// Data App's web view over the room this page leaves for it, so nothing of this page can show on top of it there.
-import { X } from '@lucide/vue';
+// An open project: its Data Apps in the sidebar, and the open one beside its chat, which has the whole width
+// until it has made its Data App. The main process draws the Data App's web view over the room this page
+// leaves for it, so nothing of this page can show on top of it there.
+import { Plus, X } from '@lucide/vue';
 import { useStorage } from '@vueuse/core';
 import {
   computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch,
@@ -9,7 +10,7 @@ import {
 import Logo from '@/components/Logo.vue';
 import { EmptyState, SidebarFoot } from '@/components/shell';
 import AppTree from '@/components/shell/AppTree.vue';
-import { sidebarGroupLabel } from '@/components/shell/sidebar-menu';
+import { sidebarGroupLabel, sidebarMenuButton } from '@/components/shell/sidebar-menu';
 import { Button } from '@/components/ui/button';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { allApps, folderPaths, type CatalogEntry } from '@/lib/catalog';
@@ -24,6 +25,8 @@ const props = defineProps<{ project: Project, dataApps: CatalogEntry[], chat?: O
 const { request, on } = window.anfraDesktop;
 
 const label = computed(() => allApps(props.dataApps).find(({ path }) => path === props.chat?.path)?.label);
+const isNew = computed(() => props.chat !== undefined && !props.chat.path);
+const drafts = new Map<string, string>();
 const { choice, theme, setTheme } = useTheme();
 const { collapsed, toggle, reveal } = useFolders();
 watch(() => props.chat?.path, (path) => { if (path) reveal(folderPaths(path)); }, { immediate: true });
@@ -71,6 +74,11 @@ onBeforeUnmount(() => {
             <X />
           </Button>
         </div>
+        <div class="shrink-0 px-2 pt-2">
+          <button type="button" :class="sidebarMenuButton" :data-active="isNew || undefined" :aria-current="isNew ? 'page' : undefined" @click="request('dataApp.new')">
+            <Plus /><span>New Data App</span>
+          </button>
+        </div>
         <div class="min-h-0 flex-1 overflow-y-auto p-2">
           <div :class="sidebarGroupLabel">Data Apps</div>
           <AppTree
@@ -89,12 +97,17 @@ onBeforeUnmount(() => {
 
       <div class="flex min-h-0 min-w-0 py-2 pr-2">
         <div ref="beside" class="flex min-w-0 flex-1">
-          <main ref="room" class="flex min-w-0 flex-1" :class="!chat && 'rounded-xl border border-default bg-background'">
-            <EmptyState v-if="!chat">{{ dataApps.length ? 'Pick a Data App on the left' : 'This project has no Data Apps yet' }}</EmptyState>
+          <main v-show="!isNew" ref="room" class="flex min-w-0 flex-1" :class="!chat && 'rounded-xl border border-default bg-background'">
+            <EmptyState v-if="!chat">
+              <span class="flex flex-col items-center gap-3">
+                {{ dataApps.length ? 'Pick a Data App on the left, or start a new one' : 'This project has no Data Apps yet' }}
+                <Button variant="outline" @click="request('dataApp.new')"><Plus />New Data App</Button>
+              </span>
+            </EmptyState>
           </main>
           <!-- The gap between the two, as wide as the page's others. The Data App's view would cover anything wider. -->
           <div
-            v-if="chat && agentInstall"
+            v-if="chat?.path && agentInstall"
             role="separator"
             aria-orientation="vertical"
             aria-label="Width of the chat"
@@ -108,12 +121,13 @@ onBeforeUnmount(() => {
           />
           <aside
             v-if="chat && agentInstall"
-            class="flex shrink-0 flex-col overflow-hidden rounded-xl border border-default bg-background"
-            :style="{ width: `min(${chatWidth}px, 100% - ${MIN_ROOM_WIDTH}px)` }"
+            class="flex flex-col overflow-hidden rounded-xl border border-default bg-background"
+            :class="chat.path ? 'shrink-0' : 'min-w-0 flex-1'"
+            :style="chat.path && { width: `min(${chatWidth}px, 100% - ${MIN_ROOM_WIDTH}px)` }"
             aria-label="Chat"
           >
             <AgentSetup v-if="agentInstall.state !== 'installed'" :install="agentInstall" />
-            <ChatPanel v-else :key="chat.id" :chat="chat" :label="label" />
+            <ChatPanel v-else :key="chat.id" :chat="chat" :label="label" :drafts="drafts" />
           </aside>
         </div>
       </div>
