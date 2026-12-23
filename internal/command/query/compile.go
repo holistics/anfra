@@ -51,6 +51,16 @@ func runViolation(err error) (apperr.Violation, bool) {
 // datasetArgs are the args of query validate anfra-node's params are.
 var datasetArgs = anfranode.ArgMap{"datasetFqn": "dataset"}
 
+// CheckAQL type-checks a query against the invocation's repo, as query validate
+// does.
+func CheckAQL(ctx context.Context, cc command.CommandContext, dataset, aql string) (query.QueryValidation, error) {
+	src, err := sourceOf(cc)
+	if err != nil {
+		return query.QueryValidation{}, err
+	}
+	return checkAQL(ctx, cc, src, dataset, aql)
+}
+
 // checkAQL type-checks a query (see query.Check) against src, with anfra-node's
 // refusal of the dataset as the violation of the dataset arg.
 func checkAQL(ctx context.Context, cc command.CommandContext, src query.Source, dataset, aql string) (query.QueryValidation, error) {

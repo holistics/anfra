@@ -570,7 +570,15 @@ func TestDataAppsUseTheDatasetsTheyList(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, html := range map[string]string{"board.html": `<meta name="anfra-datasets" content="sales">`, "blank.html": `<title>Blank</title>`} {
+	// An app declaration adds nothing to the list, whether it's right or not.
+	declares := `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "hr", "aql": "x" } } `
+	for name, html := range map[string]string{
+		"board.html":    `<meta name="anfra-datasets" content="sales">`,
+		"blank.html":    `<title>Blank</title>`,
+		"declared.html": `<meta name="anfra-datasets" content="sales">` + declares + `}</script>`,
+		"broken.html":   `<meta name="anfra-datasets" content="sales">` + declares + `</script>`,
+		"nolist.html":   declares + `}</script>`,
+	} {
 		if err := os.WriteFile(filepath.Join(dir, "apps", name), []byte(html), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -591,6 +599,13 @@ func TestDataAppsUseTheDatasetsTheyList(t *testing.T) {
 		{"core.show", `{"fqn": "hr"` + from("apps/board.html"), clierr.DatasetNotListedInApp},
 		{"core.query", `{"query": "x", "dataset": "sales"` + from("apps/blank.html"), clierr.DatasetNotListedInApp},
 		{"core.query", `{"query": "x", "dataset": "sales"` + from("apps/gone.html"), apperr.NotFound},
+		{"core.query", `{"query": "x", "dataset": "sales"` + from("apps/declared.html"), nil},
+		{"core.query", `{"query": "x", "dataset": "hr"` + from("apps/declared.html"), clierr.DatasetNotListedInApp},
+		{"core.query.export", `{"query": "x", "dataset": "hr"` + from("apps/declared.html"), clierr.DatasetNotListedInApp},
+		{"core.show", `{"fqn": "hr"` + from("apps/declared.html"), clierr.DatasetNotListedInApp},
+		{"core.query", `{"query": "x", "dataset": "sales"` + from("apps/broken.html"), nil},
+		{"core.query", `{"query": "x", "dataset": "hr"` + from("apps/broken.html"), clierr.DatasetNotListedInApp},
+		{"core.query", `{"query": "x", "dataset": "hr"` + from("apps/nolist.html"), clierr.DatasetNotListedInApp},
 		{"core.lineage", `{"targets": [{"parent": "sales"}]` + from("apps/board.html"), nil},
 		{"core.lineage", `{"targets": [{"parent": "sales"}]` + from("apps/gone.html"), apperr.NotFound},
 		{"core.query", `{"query": "x", "dataset": "hr"}`, nil},
