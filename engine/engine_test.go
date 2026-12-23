@@ -192,3 +192,27 @@ app.createQuery('total', { dataset: 'missing', aql: 'orders | select(orders.amou
 		t.Errorf("a query on a dataset not given: %+v, want a script error", got)
 	}
 }
+
+// A definition's app declaration is read from its text: none, one that's wrong, or the app, which
+// checks a call as the declaration of a run does.
+func TestReadDeclaredApp(t *testing.T) {
+	const good = `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": "x" } } }</script>`
+
+	if app, issues := engine.ReadDeclaredApp([]byte(`<script>Anfra.createApp()</script>`)); app != nil || issues != nil {
+		t.Errorf("no app declaration: %+v, %+v", app, issues)
+	}
+	app, issues := engine.ReadDeclaredApp([]byte("<p></p>\n" + strings.Replace(good, `"aql"`, `"AQL"`, 1)))
+	if app != nil || len(issues) != 1 || issues[0].Line != 2 {
+		t.Errorf("a broken one: %+v, %+v, want one issue on line 2", app, issues)
+	}
+	app, issues = engine.ReadDeclaredApp([]byte(good))
+	if app == nil || issues != nil {
+		t.Fatalf("a good one: %+v, %+v", app, issues)
+	}
+	if got := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "x"}, nil); len(got) != 0 {
+		t.Errorf("its own query departs: %+v", got)
+	}
+	if got := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "y"}, nil); len(got) == 0 {
+		t.Error("another AQL conforms")
+	}
+}

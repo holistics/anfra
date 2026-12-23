@@ -90,6 +90,18 @@ func TestAppDatasets(t *testing.T) {
 		"no list":       {`<meta name="description" content="sales"><script>app.createQuery('q', { dataset: 'sales' })</script>`, nil, true},
 		"in a comment":  {`<!-- <meta name="anfra-datasets" content="sales"> -->`, nil, true},
 		"in a script":   {`<script>document.write('<meta name="anfra-datasets" content="sales">')</script>`, nil, true},
+		"beside an app declaration": {
+			`<meta name="anfra-datasets" content="sales"><script type="application/anfra-app">{ "queries": { "q": { "dataset": "hr", "aql": "x" } } }</script>`,
+			[]string{"sales"}, false,
+		},
+		"beside a broken app declaration": {
+			`<meta name="anfra-datasets" content="sales"><script type="application/anfra-app">{ "queries": { "q": { "dataset": "hr" </script>`,
+			[]string{"sales"}, false,
+		},
+		"in an app declaration": {
+			`<script type="application/anfra-app">{ "title": "<meta name='anfra-datasets' content='hr'>", "queries": { "q": { "dataset": "hr", "aql": "x" } } }</script>`,
+			nil, true,
+		},
 		"an empty file": {``, nil, true},
 	} {
 		if got := AppDatasets([]byte(c.html)); !slices.Equal(got, c.want) {
