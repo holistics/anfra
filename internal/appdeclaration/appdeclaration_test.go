@@ -337,9 +337,9 @@ func TestTheDOMsStandInsPassForStringsWhereAStringIsExpected(t *testing.T) {
 
 // The bundle comes from the SDK a host's Data Apps run, so what it speaks is checked, not assumed.
 func TestNewReaderRefusesABundleOfAnotherProtocol(t *testing.T) {
-	_, err := appdeclaration.NewReader([]byte(`var __anfraDeclaration = { protocol: 2 };`))
-	if err == nil || !strings.Contains(err.Error(), "protocol 2") || !strings.Contains(err.Error(), "reads protocol 1") {
-		t.Fatalf("a bundle of protocol 2: %v", err)
+	_, err := appdeclaration.NewReader([]byte(`var __anfraDeclaration = { protocol: 1 };`))
+	if err == nil || !strings.Contains(err.Error(), "protocol 1") || !strings.Contains(err.Error(), "reads protocol 2") {
+		t.Fatalf("a bundle of protocol 1: %v", err)
 	}
 }
 

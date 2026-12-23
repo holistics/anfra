@@ -42,6 +42,17 @@ type conformance struct {
 			Input   querycmd.QueryInput `json:"input"`
 		} `json:"calls"`
 	} `json:"picks"`
+	// Declared is a page that writes its app out, and the calls it made through Anfra.loadApp().
+	Declared struct {
+		Definition string                                  `json:"definition"`
+		Columns    map[string][]querycmd.QueryResultColumn `json:"columns"`
+		Calls      []struct {
+			Query   string              `json:"query"`
+			Dataset string              `json:"dataset"`
+			AQL     string              `json:"aql"`
+			Input   querycmd.QueryInput `json:"input"`
+		} `json:"calls"`
+	} `json:"declared"`
 }
 
 // crossFilterColumns is the columns of the picks' source queries, as a host keeps them.
@@ -78,6 +89,32 @@ func TestCallsThePageMakesConform(t *testing.T) {
 		if len(got) != 0 {
 			t.Errorf("call %d departs: %+v", i, got)
 		}
+	}
+}
+
+// The app read from a page's text takes every call the page makes: each control's, a new page size's
+// and a cross-filter's. A call the text declares nothing for still departs.
+func TestCallsConformToTheAppReadFromThePagesText(t *testing.T) {
+	c := recorded(t).Declared
+	app, issues := appdeclaration.ReadText([]byte(c.Definition))
+	if app == nil {
+		t.Fatalf("reading the text: %v", issues)
+	}
+	columns := appdeclaration.CrossFilterColumns{}
+	for query, cols := range c.Columns {
+		columns[query] = appdeclaration.CrossFilterColumnsOf(cols)
+	}
+	if len(c.Calls) < 5 {
+		t.Fatalf("the fixture records %d calls", len(c.Calls))
+	}
+	for i, call := range c.Calls {
+		if got := app.Check(appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: call.Input}, columns); len(got) != 0 {
+			t.Errorf("call %d departs: %+v", i, got)
+		}
+	}
+	picked := c.Calls[len(c.Calls)-1]
+	if got := app.Check(appdeclaration.QueryCall{Query: picked.Query, Dataset: picked.Dataset, AQL: picked.AQL, Input: picked.Input}, nil); len(got) != 1 || got[0].Kind != appdeclaration.FilterNotMapped {
+		t.Errorf("rows picked in a query whose columns the host lacks: %+v, want a departure", got)
 	}
 }
 

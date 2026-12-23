@@ -1,88 +1,56 @@
 package appdeclaration
 
 import (
-	"bytes"
 	"strings"
 
-	"golang.org/x/net/html"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
-// script is one of a definition's inline scripts: its source, the line it starts on, and whether
-// it is a module.
+// script is a step of loading a definition: an inline script to run, or an app declaration, which
+// is added to the document for the scripts after it to find (Anfra.loadApp()).
 type script struct {
 	source string
 	line   int
 	module bool
+	// declares: source is an app declaration's text, and nothing runs.
+	declares bool
 }
 
-// scriptsOf is what a browser runs of a definition, in the order it runs them: its inline classic
-// scripts in document order, then its inline module scripts. A script with src is never fetched,
-// and a data block (type="application/json") or a template's script isn't a script that runs.
+// scriptsOf is what a browser does with a definition's scripts, in its order: it runs the inline
+// classic scripts and adds the app declarations in document order, then runs the inline module
+// scripts. A script with src is never fetched, and any other data block
+// (type="application/json") isn't a script that runs.
 func scriptsOf(definition []byte) []script {
-	var classic, modules []script
-	z := html.NewTokenizer(bytes.NewReader(definition))
-	line, templates := 1, 0
-	var open *script
-	for {
-		tt := z.Next()
-		if tt == html.ErrorToken { // the end: it reads from memory
-			return append(classic, modules...)
+	var scripts, modules []script
+	for _, s := range repoformat.AppScripts(definition) {
+		if text, ok := s.AppDeclarationText(); ok {
+			scripts = append(scripts, script{source: text, line: s.Line, declares: true})
+			continue
 		}
-		raw := z.Raw()
-		at := line
-		line += bytes.Count(raw, []byte("\n"))
-		switch tt {
-		case html.StartTagToken:
-			name, more := z.TagName()
-			attrs := map[string]string{}
-			for more {
-				var k, v []byte
-				k, v, more = z.TagAttr()
-				attrs[string(k)] = string(v)
-			}
-			switch string(name) {
-			case "template":
-				templates++
-			case "script":
-				open = runnable(attrs, templates > 0)
-			}
-		case html.TextToken:
-			if open != nil {
-				open.source, open.line = string(raw), at
-			}
-		case html.EndTagToken:
-			switch name, _ := z.TagName(); string(name) {
-			case "template":
-				templates = max(0, templates-1)
-			case "script":
-				if open != nil {
-					if open.module {
-						modules = append(modules, *open)
-					} else {
-						classic = append(classic, *open)
-					}
-				}
-				open = nil
-			}
+		switch runs, module := runnable(s.Attrs); {
+		case module:
+			modules = append(modules, script{source: s.Source, line: s.Line, module: true})
+		case runs:
+			scripts = append(scripts, script{source: s.Source, line: s.Line})
 		}
 	}
+	return append(scripts, modules...)
 }
 
-// runnable is the script a <script> tag with attrs starts, or nil when a browser runs none.
-func runnable(attrs map[string]string, inTemplate bool) *script {
-	if _, src := attrs["src"]; src || inTemplate {
-		return nil
+// runnable is whether a browser runs the inline script a <script> tag with attrs starts, and
+// whether it runs as a module.
+func runnable(attrs map[string]string) (runs, module bool) {
+	if _, src := attrs["src"]; src {
+		return false, false
 	}
 	switch kind := strings.ToLower(strings.TrimSpace(attrs["type"])); {
 	case kind == "module":
-		return &script{line: 1, module: true}
+		return true, true
 	case kind == "" || javaScriptTypes[kind]:
-		if _, ok := attrs["nomodule"]; ok {
-			return nil
-		}
-		return &script{line: 1}
+		_, nomodule := attrs["nomodule"]
+		return !nomodule, false
 	}
-	return nil
+	return false, false
 }
 
 // javaScriptTypes are the type values a browser runs as a classic script (the HTML standard's
