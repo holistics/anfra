@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -188,6 +189,39 @@ func ReadAppDeclaration(content []byte) (*AppDeclaration, []AppIssue) {
 		return nil, nil
 	}
 	return parseAppDeclaration(text, line)
+}
+
+var loadAppCallRe = regexp.MustCompile(`\bloadApp\s*\(`)
+
+// AppDeclaredTooLate is the issue of a definition whose only calls to Anfra.loadApp() are in
+// scripts a browser runs before it reaches the app declaration, so they don't find it, or nil. It
+// looks for the calls in the scripts' text, so one that waits for the page to load is an issue too.
+// Nothing about access rests on it.
+func AppDeclaredTooLate(content []byte) *AppIssue {
+	called, declared := 0, 0
+	for _, s := range AppScripts(content) {
+		if _, ok := s.AppDeclarationText(); ok {
+			if declared == 0 {
+				declared = s.Line
+			}
+			continue
+		}
+		runs, module := s.Runs()
+		call := loadAppCallRe.FindStringIndex(s.Source)
+		if !runs || call == nil {
+			continue
+		}
+		if module || declared > 0 {
+			return nil
+		}
+		if called == 0 {
+			called = s.Line + strings.Count(s.Source[:call[0]], "\n")
+		}
+	}
+	if called == 0 || declared == 0 {
+		return nil
+	}
+	return &AppIssue{Line: called, Message: fmt.Sprintf("Anfra.loadApp() is called above the app declaration, which starts on line %d, so it won't find it. Move the <script type=%q> above this script", declared, appDeclarationType)}
 }
 
 // AppDeclarationText is what's in s when it's an app declaration, as a page's script reads it: a
