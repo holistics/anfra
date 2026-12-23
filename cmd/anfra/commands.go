@@ -90,6 +90,7 @@ func appCommands(root *cobra.Command) []*cobra.Command {
 var groups = map[string]string{
 	"cache":                           "Manage the repo's caches",
 	"experimental.observability.task": "Mark your work on each message from your user as a task, so it is evaluated per message",
+	"sl":                              "Work with the repo's semantic layer",
 }
 
 // cliCommand is root's command at the dotted path, such as
@@ -443,6 +444,7 @@ func runCommand(ctx context.Context, c command.Command, args map[string]any, d d
 	if err != nil {
 		return err
 	}
+
 	return deliver(ctx, c, body, d)
 }
 
