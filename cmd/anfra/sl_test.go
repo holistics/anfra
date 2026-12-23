@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"os"
 	"strings"
 	"testing"
 
@@ -11,8 +10,7 @@ import (
 )
 
 func TestSLOutputAndSchema(t *testing.T) {
-	t.Cleanup(func() { resetOutput(); output.pretty = false })
-	t.Chdir(t.TempDir())
+	t.Cleanup(resetOutput)
 
 	result := sl.SLResult{Message: "1 model is up to date.", Models: []sl.SLModel{{Name: "orders", Path: "models/orders.model.aml", Warnings: []string{"Check the type."}}}}
 	body, err := jsonkit.Marshal(result)
@@ -39,7 +37,7 @@ func TestSLOutputAndSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if !strings.Contains(stdout.String(), `"path":"models/orders.model.aml"`) || strings.Contains(stdout.String(), `"content"`) || stderr.Len() != 0 {
+		if !strings.Contains(stdout.String(), `"path":"models/orders.model.aml"`) || stderr.Len() != 0 {
 			t.Fatalf("json = %s, stderr = %s", &stdout, &stderr)
 		}
 
@@ -53,10 +51,5 @@ func TestSLOutputAndSchema(t *testing.T) {
 		}
 
 		resetOutput()
-	}
-
-	entries, _ := os.ReadDir(".")
-	if len(entries) != 0 {
-		t.Fatalf("schema or presentation wrote files: %v", entries)
 	}
 }

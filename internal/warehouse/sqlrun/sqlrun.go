@@ -1,7 +1,5 @@
-// Package sqlrun runs SQL on a data source's warehouse and reads the rows it
-// answers: the Runner a connector runs its statements with, and the functions
-// that read those rows into the warehouse package's types. A connector that
-// reads its warehouse another way, such as over an HTTP API, doesn't use it.
+// Package sqlrun runs SQL on a data source's warehouse for an invocation: the
+// warehouse.RunSQL a Database fetches its schema's parts with.
 package sqlrun
 
 import (
@@ -14,25 +12,20 @@ import (
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/warehouse"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
-// Runner runs a statement, as written, on one data source, and answers its
-// rows. Canal runs them through canal-query.
-type Runner interface {
-	Run(ctx context.Context, statement string) ([]Row, error)
-}
-
-// Canal is the Runner of the data source named dataSource, one of sources, for
-// cc's invocation: each statement runs as written, so it is refused for a
-// governed invocation, through canal-query for the invocation's tenant, within
-// its QueryLimits, and told to its QueryObserver as SQL against the data
-// source.
-func Canal(cc command.CommandContext, sources datasource.DataSources, dataSource string) Runner {
+// Canal is the warehouse.RunSQL of the data source named dataSource, one of
+// sources, for cc's invocation: each statement runs as written, so it is
+// refused for a governed invocation, through canal-query for the invocation's
+// tenant, within its QueryLimits, and told to its QueryObserver as SQL against
+// the data source.
+func Canal(cc command.CommandContext, sources datasource.DataSources, dataSource string) warehouse.RunSQL {
 	return canalRunner{
 		perms: cc.DataPerms, sources: sources, dataSource: dataSource,
 		canal: cc.Clients.CanalQuery, tenant: cc.TenantID, limits: cc.QueryLimits, observer: cc.QueryObserver(),
-	}
+	}.run
 }
 
 type canalRunner struct {
@@ -45,7 +38,7 @@ type canalRunner struct {
 	observer   command.QueryObserver
 }
 
-func (r canalRunner) Run(ctx context.Context, statement string) ([]Row, error) {
+func (r canalRunner) run(ctx context.Context, statement string) ([]warehouse.Row, error) {
 	q, err := query.InDataSourceUngoverned(ctx, r.perms, r.sources, r.dataSource, statement)
 	if err != nil {
 		return nil, err
@@ -55,7 +48,7 @@ func (r canalRunner) Run(ctx context.Context, statement string) ([]Row, error) {
 	r.observer.QueryCompiled(ctx, command.CompiledQuery{ID: id, DataSource: r.dataSource, SQL: statement})
 
 	var fields []string
-	var rows []Row
+	var rows []warehouse.Row
 	err = q.Stream(ctx, r.canal.ForTenant(r.tenant), query.Bounded(query.NoLimit, r.limits), canalquery.Handler{
 		Header: func(header canalquery.Header) error {
 			fields = header.Fields
@@ -70,7 +63,7 @@ func (r canalRunner) Run(ctx context.Context, statement string) ([]Row, error) {
 				return fmt.Errorf("row has %d cells for %d fields", len(cells), len(fields))
 			}
 
-			row := make(Row, len(fields))
+			row := make(warehouse.Row, len(fields))
 			for i, field := range fields {
 				row[field] = cells[i]
 			}

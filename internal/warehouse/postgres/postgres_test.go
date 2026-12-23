@@ -1,17 +1,35 @@
 package postgres
 
 import (
+	"context"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/internal/warehouse"
 )
 
-// Postgres declares both kinds of key.
-var (
-	_ warehouse.PrimaryKeyLister = Connector{}
-	_ warehouse.ForeignKeyLister = Connector{}
-)
+var _ warehouse.Database = Database{}
+
+// Each part runs its own statement, and reads the rows it answers.
+func TestEachPartRunsItsStatement(t *testing.T) {
+	var ran []string
+	run := func(_ context.Context, sql string) ([]warehouse.Row, error) {
+		ran = append(ran, sql)
+		return []warehouse.Row{{"database_name": "db", "schema_name": "s", "table_name": "t", "kind": "table"}}, nil
+	}
+
+	tables, err := Database{}.FetchTables(context.Background(), run)
+	if err != nil || len(tables.Items) != 1 {
+		t.Fatalf("tables = %+v, %v", tables, err)
+	}
+	_, _ = Database{}.FetchColumns(context.Background(), run)
+	_, _ = Database{}.FetchPrimaryKeys(context.Background(), run)
+	_, _ = Database{}.FetchForeignKeys(context.Background(), run)
+	if want := []string{tablesSQL, columnsSQL, primaryKeysSQL, foreignKeysSQL}; !reflect.DeepEqual(ran, want) {
+		t.Fatalf("ran %q", ran)
+	}
+}
 
 // The key queries alias their columns to the names of Snowflake's SHOW
 // commands, which sqlrun.PrimaryKeysOf and ForeignKeysOf read.

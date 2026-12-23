@@ -14,6 +14,7 @@ import (
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/warehouse"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -74,8 +75,8 @@ func TestCanalRunsAsWrittenThroughCanalQuery(t *testing.T) {
 		Clients: command.Clients{CanalQuery: canalquery.NewClient(srv.URL, false)}, Observers: command.Observers{Queries: observer},
 	}
 
-	rows, err := Canal(cc, sources, "pg").Run(context.Background(), "select names")
-	if err != nil || !reflect.DeepEqual(rows, []Row{{"table_name": "orders", "key_sequence": float64(1)}}) {
+	rows, err := Canal(cc, sources, "pg")(context.Background(), "select names")
+	if err != nil || !reflect.DeepEqual(rows, []warehouse.Row{{"table_name": "orders", "key_sequence": float64(1)}}) {
 		t.Fatalf("rows = %v, %v", rows, err)
 	}
 	if !reflect.DeepEqual(sources.modes, []datasource.DataPermMode{datasource.DataPermModeUngoverned}) {
@@ -88,7 +89,7 @@ func TestCanalRunsAsWrittenThroughCanalQuery(t *testing.T) {
 
 	// A refused connection reaches no warehouse.
 	sources.err = errors.New("access denied")
-	if _, err := Canal(cc, sources, "pg").Run(context.Background(), "select names"); err == nil || requests != 1 {
+	if _, err := Canal(cc, sources, "pg")(context.Background(), "select names"); err == nil || requests != 1 {
 		t.Fatalf("a refused connection: %v, requests %d", err, requests)
 	}
 
@@ -96,13 +97,13 @@ func TestCanalRunsAsWrittenThroughCanalQuery(t *testing.T) {
 	sources.err, sources.modes = nil, nil
 	governed := cc
 	governed.DataPerms = dataperm.Governed(nil)
-	if _, err := Canal(governed, sources, "pg").Run(context.Background(), "select names"); err == nil || len(sources.modes) != 0 {
+	if _, err := Canal(governed, sources, "pg")(context.Background(), "select names"); err == nil || len(sources.modes) != 0 {
 		t.Fatalf("governed: %v, connections %v", err, sources.modes)
 	}
 
 	// The host's maximum rows bound a result.
 	cc.QueryLimits, rowCount = query.Limits{MaxResultRows: 1}, 2
-	if _, err := Canal(cc, sources, "pg").Run(context.Background(), "select names"); !errors.Is(err, query.ResultTooLarge) {
+	if _, err := Canal(cc, sources, "pg")(context.Background(), "select names"); !errors.Is(err, query.ResultTooLarge) {
 		t.Fatalf("an oversized result: %v", err)
 	}
 }

@@ -10,9 +10,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/ingest"
 	"github.com/holistics/anfra/internal/search"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/internal/warehouse"
+	"github.com/holistics/anfra/internal/warehouse/sqlrun"
 )
 
 // Ingest builds the local search catalog from context sources.
@@ -23,7 +26,21 @@ var Ingest = command.Define(command.Def[IngestInput, string]{
 	Timeout:    30 * time.Minute,
 	Needs:      func(IngestInput) command.Sidecars { return command.Sidecars{Node: true, CanalQuery: true} },
 	Run: func(ctx context.Context, cc command.CommandContext, in IngestInput) (string, error) {
-		return ingest.Run(ctx, cc, in.Source)
+		if err := command.RequireSidecars(cc, command.Sidecars{Node: true, CanalQuery: true}); err != nil {
+			return "", err
+		}
+		err := ingest.Run(ctx, cc.Clients.Node, ingest.Request{
+			Context:     anfranode.CatalogContextOf(cc.Repo, cc.Clients.CanalQuery.BaseURL()),
+			Source:      in.Source,
+			DataSources: cc.ResolveDataSources,
+			RunSQL: func(sources datasource.DataSources, dataSource string) warehouse.RunSQL {
+				return sqlrun.Canal(cc, sources, dataSource)
+			},
+		})
+		if err != nil {
+			return "", err
+		}
+		return "ingest complete", nil
 	},
 })
 

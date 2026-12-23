@@ -1,41 +1,37 @@
-// Package snowflake is the warehouse.Connector of a Snowflake data source.
+// Package snowflake is the warehouse.Database of a Snowflake data source.
 package snowflake
 
 import (
 	"context"
 
 	"github.com/holistics/anfra/internal/warehouse"
-	"github.com/holistics/anfra/internal/warehouse/sqlrun"
 )
 
-// Connector reads the tables and views of a Snowflake data source's database,
+// Database fetches the tables and views of a Snowflake data source's database,
 // their columns, and their declared keys. Snowflake does not enforce the keys,
 // but a declared primary key still says which column identifies a row. Its key
-// queries are the SHOW commands whose columns sqlrun.PrimaryKeysOf
+// queries are the SHOW commands whose columns warehouse.PrimaryKeysOf
 // and ForeignKeysOf read.
-type Connector struct{ runner sqlrun.Runner }
+type Database struct{}
 
-// New is the Connector of the data source runner runs statements on.
-func New(runner sqlrun.Runner) Connector { return Connector{runner: runner} }
-
-func (c Connector) Tables(ctx context.Context) (warehouse.List[warehouse.Table], error) {
-	rows, err := c.runner.Run(ctx, tablesSQL)
-	return sqlrun.TablesOf(rows), err
+func (Database) FetchTables(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.Table], error) {
+	rows, err := run(ctx, tablesSQL)
+	return warehouse.TablesOf(rows), err
 }
 
-func (c Connector) Columns(ctx context.Context) (warehouse.List[warehouse.TableColumn], error) {
-	rows, err := c.runner.Run(ctx, columnsSQL)
-	return sqlrun.ColumnsOf(rows), err
+func (Database) FetchColumns(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.TableColumn], error) {
+	rows, err := run(ctx, columnsSQL)
+	return warehouse.ColumnsOf(rows), err
 }
 
-func (c Connector) PrimaryKeys(ctx context.Context) (warehouse.List[warehouse.Key], error) {
-	rows, err := c.runner.Run(ctx, primaryKeysSQL)
-	return sqlrun.PrimaryKeysOf(rows), err
+func (Database) FetchPrimaryKeys(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.Key], error) {
+	rows, err := run(ctx, primaryKeysSQL)
+	return warehouse.PrimaryKeysOf(rows), err
 }
 
-func (c Connector) ForeignKeys(ctx context.Context) (warehouse.List[warehouse.Key], error) {
-	rows, err := c.runner.Run(ctx, foreignKeysSQL)
-	return sqlrun.ForeignKeysOf(rows), err
+func (Database) FetchForeignKeys(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.Key], error) {
+	rows, err := run(ctx, foreignKeysSQL)
+	return warehouse.ForeignKeysOf(rows), err
 }
 
 // The information schema covers the connection's database, and only the

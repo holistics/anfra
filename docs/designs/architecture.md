@@ -15,7 +15,7 @@ anfra is a Go program and three sidecar processes. Each sidecar exists because i
 
 canal-query and canal-lake run from one binary, anfra-canal (`anfra-canal query`, `anfra-canal lake`), which anfra embeds ([sidecars.md](sidecars.md)).
 
-anfra talks to anfra-node over JSON-RPC on a Unix socket, and to canal-query over HTTP on another (`internal/sidecar`). Only canal-query talks to canal-lake, over gRPC on a third socket, which anfra gives both of them. The catalog commands also pass anfra-node canal-query's address (`internal/ingest/ingest.go`), `unix:<path>` for the one anfra spawns, for the catalog's database context sources to reach it. Those are off today, and anfra-node's query client cannot dial a socket yet: with them back, it fails on that address (`unknown scheme`) until it can.
+anfra talks to anfra-node over JSON-RPC on a Unix socket, and to canal-query over HTTP on another (`internal/sidecar`). Only canal-query talks to canal-lake, over gRPC on a third socket, which anfra gives both of them. The catalog commands also pass anfra-node canal-query's address (`CatalogContextOf` in `internal/sidecar/anfranode/client.go`), `unix:<path>` for the one anfra spawns, for the catalog's database context sources to reach it. Those are off today, and anfra-node's query client cannot dial a socket yet: with them back, it fails on that address (`unknown scheme`) until it can.
 
 Only anfra reads `.anfra/data_sources.yml`. anfra-node receives each data source's name and type, which it needs for the SQL dialect; the connection, credentials included, goes to canal-query alone, with the query to run (`internal/datasource/datasource.go`).
 
