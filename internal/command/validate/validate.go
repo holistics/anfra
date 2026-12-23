@@ -198,8 +198,8 @@ func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.V
 		if declaration != nil {
 			issues = declarationIssues(declaration, listed, ok, repo)
 		}
-		if late := repoformat.AppDeclaredTooLate(content); late != nil {
-			issues = append(issues, *late)
+		if unloaded := repoformat.LoadAppIssue(content); unloaded != nil {
+			issues = append(issues, *unloaded)
 		}
 		for _, issue := range issues {
 			warn(rel, issue.String())

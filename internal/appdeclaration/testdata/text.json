@@ -1001,5 +1001,93 @@
     ],
     "want": "error",
     "line": 3
+  },
+  {
+    "name": "one after an SVG whose title is empty",
+    "html": [
+      "<svg><title/><path/></svg>",
+      "<script type=\"application/anfra-app\">{\"title\": \"D\"}</script>"
+    ],
+    "want": "app",
+    "app": {
+      "title": "D",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "one in an SVG",
+    "html": [
+      "<svg>",
+      "<script type=\"application/anfra-app\">{\"title\": \"D\"}</script>",
+      "</svg>"
+    ],
+    "want": "error",
+    "line": 2,
+    "page": "app",
+    "app": {
+      "title": "D",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "one the page has only as text of an SVG, beside another",
+    "html": [
+      "<svg><![CDATA[>",
+      "<script type=\"application/anfra-app\">{\"title\": \"hidden\"}</script>",
+      "]]><style>",
+      "<script type=\"application/anfra-app\">{\"title\": \"D\"}</script>",
+      "</style></svg>"
+    ],
+    "want": "error",
+    "line": 2,
+    "page": "app",
+    "app": {
+      "title": "D",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "one in HTML that breaks out of an SVG",
+    "html": [
+      "<svg><p><title/></svg>",
+      "<script type=\"application/anfra-app\">{\"title\": \"hidden\"}</script>",
+      "<!--</title>",
+      "<script type=\"application/anfra-app\">{\"title\": \"D\"}</script>",
+      "-->"
+    ],
+    "want": "error",
+    "line": 2,
+    "page": "app",
+    "app": {
+      "title": "D",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "a script that is never closed",
+    "html": [
+      "<script type=\"application/anfra-app\">{}"
+    ],
+    "want": "error",
+    "line": 1,
+    "page": "app",
+    "app": {
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
   }
 ]
