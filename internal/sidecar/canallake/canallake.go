@@ -97,10 +97,11 @@ func (s *Sidecar) Start(ctx context.Context) error {
 			// large cached result would otherwise cost canal-lake all of it.
 			"LAKE_STREAMING_READS=1",
 		},
-		EnvPrefix: EnvPrefix,
-		Stdout:    s.cfg.StdoutWriter,
-		Stderr:    s.cfg.StderrWriter,
-		Logger:    s.cfg.Logger,
+		DefaultEnv: s.cfg.TraceEnv[Name],
+		EnvPrefix:  EnvPrefix,
+		Stdout:     s.cfg.StdoutWriter,
+		Stderr:     s.cfg.StderrWriter,
+		Logger:     s.cfg.Logger,
 	})
 	if err != nil {
 		return err

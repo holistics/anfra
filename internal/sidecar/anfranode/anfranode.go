@@ -75,7 +75,7 @@ func (a *Sidecar) Start(ctx context.Context) error {
 		//
 		// ANFRA_WORKERS is left unset, so anfra-node runs up to its default:
 		// half the CPU cores, at least 1. ANFRA_NODE_ENV_ANFRA_WORKERS changes it.
-		DefaultEnv: []string{"ANFRA_PROGRAM_MEMORY_SIZE=1"},
+		DefaultEnv: append([]string{"ANFRA_PROGRAM_MEMORY_SIZE=1"}, a.cfg.TraceEnv[Name]...),
 		EnvPrefix:  EnvPrefix,
 		Stdout:     a.cfg.StdoutWriter,
 		Stderr:     a.cfg.StderrWriter,

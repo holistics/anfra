@@ -41,6 +41,11 @@ type Config struct {
 	// may start later: canal-query connects for each query.
 	CanalLakeSocket string
 
+	// TraceEnv is the tracing variables of each sidecar anfra spawns, by the
+	// sidecar's name (telemetry.SidecarTraceEnv). One set with the sidecar's
+	// prefix wins over it (ProcSpec.DefaultEnv). Empty sets none.
+	TraceEnv map[string][]string
+
 	// WrapTransport, if set, wraps each sidecar client's transport once the
 	// sidecar is ready — e.g. with otelhttp, so a host traces the calls and
 	// propagates its trace into the sidecar. It receives the client's own

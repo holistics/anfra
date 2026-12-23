@@ -111,7 +111,7 @@ func remote(t *testing.T, body string) *remoteError {
 // program reads apart with a YAML library.
 func TestStderrIsAYAMLStream(t *testing.T) {
 	var out bytes.Buffer
-	printWarning(&out, "telemetry_off", "telemetry is off: no: such endpoint")
+	printWarning(&out, "observability_off", "observability is off: no: such endpoint")
 	printError(&out, apperr.New(apperr.NotFound, ""), "")
 
 	dec := yaml.NewDecoder(&out)
@@ -125,7 +125,7 @@ func TestStderrIsAYAMLStream(t *testing.T) {
 			kinds = append(kinds, k+":"+v["code"].(string))
 		}
 	}
-	if got := len(kinds); got != 2 || kinds[0] != "warning:telemetry_off" || kinds[1] != "error:not_found" {
+	if got := len(kinds); got != 2 || kinds[0] != "warning:observability_off" || kinds[1] != "error:not_found" {
 		t.Errorf("documents %v, want a warning then the error", kinds)
 	}
 }
@@ -278,8 +278,8 @@ func TestPrettyError(t *testing.T) {
 		}
 	}
 	out.Reset()
-	printWarning(&out, "telemetry_off", "Telemetry is off.")
-	if out.String() != "! Telemetry is off. (telemetry_off)\n" {
+	printWarning(&out, "observability_off", "Observability is off.")
+	if out.String() != "! Observability is off. (observability_off)\n" {
 		t.Errorf("warning %q", &out)
 	}
 }
@@ -325,5 +325,20 @@ func TestPrintErrorSidecarHelp(t *testing.T) {
 	printError(&out, apperr.New(errcode.SidecarUnavailable, "anfra-node didn't start within 10s"), "")
 	if !strings.Contains(out.String(), "help: Run `anfra logs` to see what the sidecar wrote before it failed.") {
 		t.Errorf("got:\n%s", out.String())
+	}
+}
+
+// A failed command's code is the one its answer gives, through the command's
+// wrapping: its own, or a running server's for a forwarded command.
+func TestAFailedCommandAnswersItsOwnCode(t *testing.T) {
+	for want, err := range map[string]error{
+		"validation_failed": &commandError{path: "anfra query", err: apperr.New(apperr.ValidationFailed, "no query")},
+		"query_invalid": &commandError{path: "anfra query", err: &remoteError{resp: apperr.Response{
+			Code: "query_invalid", Scope: apperr.User, Message: "no such field"}}},
+		"internal_server_error": &commandError{path: "anfra query", err: errors.New("boom")},
+	} {
+		if got := answered(err).Code; got != want {
+			t.Errorf("%v answered %q, want %q", err, got, want)
+		}
 	}
 }

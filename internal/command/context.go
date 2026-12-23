@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/holistics/anfra/internal/attribution"
 	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
@@ -13,6 +15,7 @@ import (
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/shared/telemetry"
 )
 
 // Clients are the sidecar clients a command runs against. A client is nil when
@@ -72,6 +75,11 @@ type CommandContext struct {
 	// Attribution names the caller for logs and audit. Never read by a command,
 	// and never by the query layer — see internal/attribution.
 	Attribution attribution.Fields
+	// TraceData says whether the invocation's spans record the user's data: an
+	// op's input and answer, a query's SQL, an error's message
+	// (docs/designs/observability.md). Zero: none. A query's rows are never
+	// recorded.
+	TraceData telemetry.Settings
 	// Server is the warm server the command runs in, for status to report: nil
 	// one-shot, and in a host that embeds the engine.
 	Server *ServerInfo
@@ -79,6 +87,8 @@ type CommandContext struct {
 	// report: nil when the host does not check for updates (one that embeds the
 	// engine, or a user who opted out), and a nil result when it knows none yet.
 	Update func() *UpdateInfo
+	// Observability reports where the host sends its traces, for status to report: nil when the host doesn't say (one that embeds the engine).
+	Observability func() *ObservabilityInfo
 	// Skills reports the latest anfra skills version the host knows of, for
 	// version to compare the skills in use with: nil when the host does not
 	// check, and a nil result when it knows none yet.
@@ -181,6 +191,81 @@ type ServerInfo struct {
 	InstanceID string `json:"instance_id"`
 	Version    string `json:"version"`
 }
+
+// ObservabilityInfo is where the host records what its commands do: the user's own
+// endpoint, never Holistics (docs/designs/observability.md).
+type ObservabilityInfo struct {
+	State    ObservabilityState `json:"state" enum:"off,on,failing" doc:"\"off\": observability isn't turned on, no endpoint is set, or the user hasn't allowed the one a settings file sets, so nothing is sent. \"on\": traces are sent to the endpoint, which accepts connections. That doesn't prove it stores them. \"failing\": an endpoint is set but doesn't accept connections, so traces are lost."`
+	Endpoint string             `json:"endpoint,omitempty" doc:"the OpenTelemetry endpoint traces are sent to. Absent when off."`
+	SetBy    string             `json:"set_by,omitempty" doc:"what set the endpoint: an OTEL_* variable, or the setting and its file, such as 'experimental.observability.endpoint in .anfra/config.local.yml'. When off, OTEL_SDK_DISABLED if that turned observability off, otherwise absent."`
+	// Enabled is the switch that turns observability on.
+	Enabled *ObservabilitySwitch `json:"enabled,omitempty" doc:"whether observability is turned on, and what set it. Off by default. On, it still needs an endpoint."`
+	Data    *ObservabilityData   `json:"data,omitempty" doc:"whether your data reaches a span, and what set it."`
+	// PayloadLimit is how many bytes of each payload a span records.
+	PayloadLimit *ObservabilityLimit `json:"payload_limit,omitempty" doc:"how many bytes of each input, result and query a span records, at most. A longer one is cut, and marked as cut."`
+	// AgentTracing is whether a call names the agent's session and task.
+	AgentTracing *ObservabilityAgentTracing `json:"agent_tracing,omitempty" doc:"whether traces name the coding agent's session and task each command ran for, and what set it. Off by default, and while observability isn't turned on."`
+	// Baggage is the members of a caller's baggage anfra lets in.
+	Baggage *ObservabilityBaggage `json:"baggage,omitempty" doc:"which members of a caller's W3C baggage anfra lets in, and what set it. What it lets in, each span records as the caller's ids, and anfra sends on to its sidecars."`
+	// Hints are what the host says to check about where traces go, which
+	// status adds to its own hints. Not part of the answer: status has said
+	// them by then.
+	Hints []string `json:"-"`
+}
+
+// ObservabilitySwitch is whether observability is turned on, and what set it.
+type ObservabilitySwitch struct {
+	On    bool   `json:"on" doc:"whether observability is turned on."`
+	SetBy string `json:"set_by" doc:"what set it: ANFRA_EXPERIMENTAL_OBSERVABILITY, the setting and its file, such as \"experimental.observability.enabled in .anfra/config.local.yml\", or \"default\"."`
+}
+
+// ObservabilityData is whether spans record the user's data, and what set it.
+type ObservabilityData struct {
+	On    bool   `json:"on" doc:"whether a span records your data: what a command asked for, the SQL it ran, what came back (never a query's rows), and an error's message and stack."`
+	SetBy string `json:"set_by" doc:"what set it: ANFRA_EXPERIMENTAL_TRACE_DATA, the setting and its file, such as \"experimental.observability.data in .anfra/config.local.yml\", or \"default\"."`
+}
+
+// ObservabilityLimit is the payload limit, and what set it.
+type ObservabilityLimit struct {
+	Value int    `json:"value" doc:"the limit, in bytes."`
+	SetBy string `json:"set_by" doc:"what set it: ANFRA_EXPERIMENTAL_TRACE_PAYLOAD_LIMIT, the setting and its file, such as \"experimental.observability.payload_limit in .anfra/config.local.yml\", or \"default\"."`
+}
+
+// ObservabilityAgentTracing is whether what a call records names the agent's
+// session and task it was made for, and what set it.
+type ObservabilityAgentTracing struct {
+	On    bool   `json:"on" doc:"whether each command's trace is labelled with the coding agent's session, and the task the agent ran it for."`
+	SetBy string `json:"set_by" doc:"what set it: ANFRA_EXPERIMENTAL_AGENT_TRACING, the setting and its file, such as \"experimental.observability.agent_tracing in .anfra/config.local.yml\", or \"default\"."`
+}
+
+// ObservabilityBaggage is the members of a caller's baggage anfra lets in, and
+// what set them.
+type ObservabilityBaggage struct {
+	Include []string `json:"include" doc:"the keys let in, or patterns with * and ? as wildcards, such as gen_ai.conversation.id or user.*. Empty when no baggage gets in: the default while agent_tracing is off, or when ANFRA_EXPERIMENTAL_TRACE_BAGGAGE_INCLUDE is none."`
+	SetBy   string   `json:"set_by" doc:"what set it: ANFRA_EXPERIMENTAL_TRACE_BAGGAGE_INCLUDE, the setting and its file, such as \"experimental.observability.baggage_include in .anfra/config.local.yml\", or \"default\"."`
+}
+
+// TransformSchema describes ObservabilityInfo wherever it appears, so what it is and
+// that it is experimental are said once, on the type.
+func (ObservabilityInfo) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Description = "Where anfra records each command's trace: the user's own endpoint, never Holistics. " +
+		"Under anfra serve, the server's settings, since its commands run there. Absent when the host doesn't say. " +
+		"Experimental: its fields may change in a minor release."
+	return s
+}
+
+// ObservabilityState is what happens to the host's traces.
+type ObservabilityState string
+
+const (
+	// ObservabilityOff: not turned on, or no endpoint is set, so nothing is sent.
+	ObservabilityOff ObservabilityState = "off"
+	// ObservabilityOn: traces are sent to an endpoint that accepts connections.
+	ObservabilityOn ObservabilityState = "on"
+	// ObservabilityFailing: an endpoint is set but doesn't accept connections, so
+	// traces are lost: the observability stack has stopped, after a restart say.
+	ObservabilityFailing ObservabilityState = "failing"
+)
 
 // UpdateInfo is the newest anfra release the host knows of, as version reports it.
 type UpdateInfo struct {

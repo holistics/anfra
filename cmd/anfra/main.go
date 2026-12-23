@@ -16,10 +16,13 @@ import (
 	"github.com/holistics/anfra/internal/cliui"
 	"github.com/holistics/anfra/internal/envflag"
 	"github.com/holistics/anfra/internal/errcode"
+	"github.com/holistics/anfra/internal/experimental/observability"
 
 	"github.com/holistics/anfra/internal/agents"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/shared/apperr"
+	sharedrepoconfig "github.com/holistics/anfra/shared/repoconfig"
+	sharedtelemetry "github.com/holistics/anfra/shared/telemetry"
 	"github.com/spf13/cobra"
 )
 
@@ -30,6 +33,10 @@ type exitCodeError struct{ code int }
 func (e *exitCodeError) Error() string { return fmt.Sprintf("exit code %d", e.code) }
 
 func main() {
+	// The repo's observability settings, before anything reads one.
+	observabilitySettings = readObservabilitySettings()
+	warnAboutObservabilitySettings(observabilitySettings)
+
 	// anfra's switches are 1 or 0. Refuse any other value before anything reads
 	// one, so a typo stops the command instead of silently meaning the opposite.
 	if err := envflag.Validate(); err != nil {
@@ -52,6 +59,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	// Traces, when an OTEL_* endpoint asks for them; flushed before any exit below.
+	// Its warnings come before run reads the flags, so --json is looked for here.
+	output.json = output.json || jsonAsked(os.Args[1:])
 	flush := startTelemetry(ctx)
 	cliui.EnableEscapeCodes(os.Stdout, os.Stderr)
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, runOptions{})
@@ -77,9 +86,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, opts runO
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	endTrace := traceCommands(ctx, root, args)
 	// ExecuteContextC sets that root context and returns the command that actually
 	// ran, so we get the real subcommand name (handles flags/args/aliases).
 	executed, err := root.ExecuteContextC(ctx)
+	if _, rendered := errors.AsType[*exitCodeError](err); err != nil && !rendered {
+		err = runError(ctx, err)
+	}
+	endTrace(executed, err)
 	// After the command runs, surface a cached "update available" notice (and, if
 	// opted in, kick a background update). Best-effort; never affects exit status.
 	// Not after a failure: the error, or the invalid answer, is what to read, and
@@ -88,19 +102,28 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, opts runO
 		maybeNotifyUpdate(executed.Name())
 		agents.Succeeded() // ends a streak of failures (agents.Failed)
 	}
-	if err == nil {
-		return 0
-	}
-	var ec *exitCodeError
-	if errors.As(err, &ec) {
-		return ec.code // result already rendered; exit quietly
+	code := exitCode(err)
+	if _, rendered := errors.AsType[*exitCodeError](err); err == nil || rendered {
+		return code // a rendered result exits quietly
 	}
 	output.json = output.json || jsonAsked(args) // flags that failed to parse set nothing
 	output.yaml = output.yaml || flagAsked(args, "--yaml")
-	err = runError(ctx, err)
 	printError(stderr, err, failureHint(err))
+	return code
+}
+
+// exitCode is the code a run that ended with err exits with: 0 for none, the
+// code a rendered result asks for, 130 for an interrupt, as a shell exits on
+// one, and 1 for any other failure.
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	if ec, ok := errors.AsType[*exitCodeError](err); ok {
+		return ec.code
+	}
 	if apperr.From(err).Code == clierr.Interrupted.Code() {
-		return 130 // as a shell exits on an interrupt
+		return 130
 	}
 	return 1
 }
@@ -123,16 +146,58 @@ func runError(ctx context.Context, err error) error {
 	return err
 }
 
-// settingRefused is an invalid switch as a violation of the variable that holds
-// it, as a refused arg is one of its flag.
+// observabilitySettings are the observability settings of the repo anfra runs in,
+// as they were when this process started.
+var observabilitySettings observability.Settings
+
+// readObservabilitySettings is the observability settings of the repo in the
+// current directory. One that is wrong stops the command, as a bad switch does:
+// a setting someone wrote must not be silently dropped.
+func readObservabilitySettings() observability.Settings {
+	dir, err := os.Getwd()
+	if err != nil {
+		return observability.EnvironmentSettings()
+	}
+	settings, err := observability.ReadSettings(dir)
+	if err != nil {
+		output.json = jsonAsked(os.Args[1:])
+		printError(os.Stderr, apperr.New(apperr.ValidationFailed, fmt.Sprintf("The observability settings are wrong: %v", err)), "")
+		os.Exit(1)
+	}
+	return settings
+}
+
+// warnAboutObservabilitySettings warns when a settings file sets something anfra won't
+// use: an endpoint the user hasn't allowed, or headers meant for another one.
+func warnAboutObservabilitySettings(settings observability.Settings) {
+	output.json = output.json || jsonAsked(os.Args[1:])
+	// Not while allow asks about it, nor once they refused.
+	asking := strings.HasPrefix(strings.Join(append([]string{"anfra"}, os.Args[1:]...), " "), observability.AllowCommand)
+	if request := settings.Unapproved; request != nil && !request.Refused && !asking {
+		printWarning(os.Stderr, "observability_not_allowed", request.Notice())
+	}
+	if settings.HeadersSkipped {
+		printWarning(os.Stderr, "observability_headers_unsent", fmt.Sprintf(
+			"%s sets %s.headers, but the endpoint comes from %s, so the headers aren't sent: they can hold a key meant for another endpoint. "+
+				"Set the endpoint beside them in %s.",
+			observability.File, sharedrepoconfig.ObservabilityKey, sharedrepoconfig.FilePath, observability.File))
+	}
+}
+
+// settingRefused is an invalid setting as a violation of the variable that
+// holds it, as a refused arg is one of its flag: a switch that isn't 1 or 0, or
+// a telemetry setting it doesn't take.
 func settingRefused(err error) error {
-	e, ok := errors.AsType[*envflag.InvalidError](err)
-	if !ok {
+	var name, msg, code string
+	if e, ok := errors.AsType[*envflag.InvalidError](err); ok {
+		name, msg, code = e.Name, "Must be 1 or 0, not "+strconv.Quote(e.Value)+".", "invalid"
+	} else if e, ok := errors.AsType[*sharedtelemetry.InvalidSettingError](err); ok {
+		name, msg, code = e.Name, "Must be "+e.Want+", not "+strconv.Quote(e.Value)+".", "invalid"
+	} else {
 		return err
 	}
-	msg := "Must be 1 or 0, not " + strconv.Quote(e.Value) + "."
-	return apperr.NewWith(apperr.ValidationFailed, e.Error(),
-		apperr.Violate(apperr.Violation{Field: e.Name, Code: "invalid", Message: msg}))
+	return apperr.NewWith(apperr.ValidationFailed, err.Error(),
+		apperr.Violate(apperr.Violation{Field: name, Code: code, Message: msg}))
 }
 
 func newRootCmd() *cobra.Command {
@@ -163,7 +228,7 @@ func newRootCmd() *cobra.Command {
 
 	root.AddCommand(serve, newOpenAPICmd())
 	root.AddCommand(update, updateCheck)
-	root.AddCommand(agent, skills, initCmd)
+	root.AddCommand(agent, skills, initCmd, newExperimentalCmd())
 	root.AddCommand(publish, newPullCmd(), newAuthCmd())
 	root.AddCommand(newLogsCmd())
 	core := appCommands() // ping, query, … generated from the registry

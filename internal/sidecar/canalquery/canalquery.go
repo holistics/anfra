@@ -75,11 +75,12 @@ func (c *Sidecar) Start(ctx context.Context) error {
 			// canal-lake's socket, read for each query; empty, it has none.
 			"CANAL_LAKE_SOCKET=" + c.cfg.CanalLakeSocket,
 		},
-		EnvPrefix: EnvPrefix,
-		Stdout:    c.cfg.StdoutWriter,
-		Stderr:    c.cfg.StderrWriter,
-		Logger:    c.cfg.Logger,
-		PipeStdin: false, // canal-query relies on Pdeathsig/process-group, not a stdin watchdog
+		DefaultEnv: c.cfg.TraceEnv[Name],
+		EnvPrefix:  EnvPrefix,
+		Stdout:     c.cfg.StdoutWriter,
+		Stderr:     c.cfg.StderrWriter,
+		Logger:     c.cfg.Logger,
+		PipeStdin:  false, // canal-query relies on Pdeathsig/process-group, not a stdin watchdog
 	})
 	if err != nil {
 		return err

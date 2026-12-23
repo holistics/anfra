@@ -752,6 +752,61 @@ export interface components {
             /** @description anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer. */
             pool?: components["schemas"]["NodePool"];
         };
+        ObservabilityAgentTracing: {
+            /** @description whether each command's trace is labelled with the coding agent's session, and the task the agent ran it for. */
+            on: boolean;
+            /** @description what set it: ANFRA_EXPERIMENTAL_AGENT_TRACING, the setting and its file, such as "experimental.observability.agent_tracing in .anfra/config.local.yml", or "default". */
+            set_by: string;
+        };
+        ObservabilityBaggage: {
+            /** @description the keys let in, or patterns with * and ? as wildcards, such as gen_ai.conversation.id or user.*. Empty when no baggage gets in: the default while agent_tracing is off, or when ANFRA_EXPERIMENTAL_TRACE_BAGGAGE_INCLUDE is none. */
+            include: string[];
+            /** @description what set it: ANFRA_EXPERIMENTAL_TRACE_BAGGAGE_INCLUDE, the setting and its file, such as "experimental.observability.baggage_include in .anfra/config.local.yml", or "default". */
+            set_by: string;
+        };
+        ObservabilityData: {
+            /** @description whether a span records your data: what a command asked for, the SQL it ran, what came back (never a query's rows), and an error's message and stack. */
+            on: boolean;
+            /** @description what set it: ANFRA_EXPERIMENTAL_TRACE_DATA, the setting and its file, such as "experimental.observability.data in .anfra/config.local.yml", or "default". */
+            set_by: string;
+        };
+        /** @description Where anfra records each command's trace: the user's own endpoint, never Holistics. Under anfra serve, the server's settings, since its commands run there. Absent when the host doesn't say. Experimental: its fields may change in a minor release. */
+        ObservabilityInfo: {
+            /** @description whether traces name the coding agent's session and task each command ran for, and what set it. Off by default, and while observability isn't turned on. */
+            agent_tracing?: components["schemas"]["ObservabilityAgentTracing"];
+            /** @description which members of a caller's W3C baggage anfra lets in, and what set it. What it lets in, each span records as the caller's ids, and anfra sends on to its sidecars. */
+            baggage?: components["schemas"]["ObservabilityBaggage"];
+            /** @description whether your data reaches a span, and what set it. */
+            data?: components["schemas"]["ObservabilityData"];
+            /** @description whether observability is turned on, and what set it. Off by default. On, it still needs an endpoint. */
+            enabled?: components["schemas"]["ObservabilitySwitch"];
+            /** @description the OpenTelemetry endpoint traces are sent to. Absent when off. */
+            endpoint?: string;
+            /** @description how many bytes of each input, result and query a span records, at most. A longer one is cut, and marked as cut. */
+            payload_limit?: components["schemas"]["ObservabilityLimit"];
+            /** @description what set the endpoint: an OTEL_* variable, or the setting and its file, such as 'experimental.observability.endpoint in .anfra/config.local.yml'. When off, OTEL_SDK_DISABLED if that turned observability off, otherwise absent. */
+            set_by?: string;
+            /**
+             * @description "off": observability isn't turned on, no endpoint is set, or the user hasn't allowed the one a settings file sets, so nothing is sent. "on": traces are sent to the endpoint, which accepts connections. That doesn't prove it stores them. "failing": an endpoint is set but doesn't accept connections, so traces are lost.
+             * @enum {string}
+             */
+            state: "off" | "on" | "failing";
+        };
+        ObservabilityLimit: {
+            /** @description what set it: ANFRA_EXPERIMENTAL_TRACE_PAYLOAD_LIMIT, the setting and its file, such as "experimental.observability.payload_limit in .anfra/config.local.yml", or "default". */
+            set_by: string;
+            /**
+             * Format: int64
+             * @description the limit, in bytes.
+             */
+            value: number;
+        };
+        ObservabilitySwitch: {
+            /** @description whether observability is turned on. */
+            on: boolean;
+            /** @description what set it: ANFRA_EXPERIMENTAL_OBSERVABILITY, the setting and its file, such as "experimental.observability.enabled in .anfra/config.local.yml", or "default". */
+            set_by: string;
+        };
         PageLimit: {
             /** Format: int64 */
             max_bytes: number;
@@ -1463,6 +1518,7 @@ export interface components {
             cache?: components["schemas"]["CacheStatus"];
             /** @description what to do next, if any */
             hints?: string[];
+            observability?: components["schemas"]["ObservabilityInfo"];
             repo: components["schemas"]["RepoStatus"];
             server: components["schemas"]["ServerStatus"];
         };

@@ -18,6 +18,7 @@ import (
 	"github.com/holistics/anfra/internal/querycache"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/shared/telemetry"
 )
 
 // Version prints the anfra version and, given the version of the anfra skills
@@ -124,6 +125,7 @@ var Status = command.Define(command.Def[command.NoInput, StatusResult]{
 			r.Hints = append(r.Hints, "Run `anfra logs` to see why "+r.Server.Sidecars.failing()+" answering.")
 		}
 		r.Cache, r.Hints = cacheStatus(ctx, cc.QueryCache, r.Hints)
+		r.Observability, r.Hints = observabilityOf(cc, r.Repo.Logs, r.Hints)
 		return r, nil
 	},
 	Valid: func(r StatusResult) bool { return r.Server.State == StateHealthy },
@@ -172,6 +174,9 @@ type StatusResult struct {
 	Server ServerStatus `json:"server"`
 	// Cache is the repo's caches; absent when the host keeps none.
 	Cache *CacheStatus `json:"cache,omitempty" doc:"the repo's caches, read without changing them. Absent when the server keeps none."`
+	// Observability is where the command's anfra, the server's when one runs, records
+	// each command's trace; absent when the host doesn't say.
+	Observability *command.ObservabilityInfo `json:"observability,omitempty" pretty:"Observability (Experimental)"`
 	// Hints are left to the host: the CLI adds its own, such as where to see
 	// the repo's publishing.
 	Hints []string `json:"hints,omitempty" doc:"what to do next, if any"`
@@ -237,6 +242,28 @@ type NodePool struct {
 	Workers    int    `json:"workers" doc:"the worker processes running"`
 	Busy       int    `json:"busy" doc:"how many of the workers run a request"`
 	Queued     int    `json:"queued" doc:"the requests waiting for a free worker"`
+}
+
+// observabilityOf is where the host records traces, and hints adding what to do
+// when observability is failing: where to send them, and the log file, logs, that holds
+// the failed exports (absent for a managed repo).
+func observabilityOf(cc command.CommandContext, logs string, hints []string) (*command.ObservabilityInfo, []string) {
+	if cc.Observability == nil {
+		return nil, hints
+	}
+	t := cc.Observability()
+	if t != nil && t.State == command.ObservabilityFailing {
+		hint := fmt.Sprintf("Observability is failing: %s doesn't accept connections, so traces are lost. "+
+			"Start the observability stack or collector there, or set %s=0 to turn observability off.", t.Endpoint, telemetry.EnabledVar)
+		if logs != "" {
+			hint += " Failed exports are logged in " + logs + "."
+		}
+		hints = append(hints, hint)
+	}
+	if t != nil {
+		hints = append(hints, t.Hints...)
+	}
+	return t, hints
 }
 
 // State is the warm server's state.
