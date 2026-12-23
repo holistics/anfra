@@ -71,29 +71,28 @@ func restrictTo(flags *pflag.FlagSet) (restriction, error) {
 // nothing that deletes or overwrites (cache.clean, catalog.ingest). An op
 // not listed isn't served, so a new op is refused to restricted callers
 // until it's added here: add it only if it reaches nothing below datasets (a
-// data source, a table, a model on its own) and changes nothing.
+// data source, a table, a model on its own) and changes nothing. search
+// isn't, since it also finds warehouse tables no dataset uses.
 var usingDatasetsOps = []string{
 	"version", "status",
 	"query", "query.compile", "query.validate", "query.export",
 	"show", "lineage",
-	// TODO: narrow search to the datasets: it also finds warehouse tables no
-	// dataset uses.
-	"search",
+	// TODO: serve search again once it finds only datasets, not warehouse
+	// tables.
 	"validate", "cache.status",
 }
 
 // usingDataAppDatasetsOps are the ops a server restricted to
 // using-data-app-datasets serves: usingDatasetsOps without validate, which
-// shows the problems of every file in the repo. Those that name a dataset,
-// or something in one, are checked against the Data Apps' datasets
-// (mountRestricted).
+// shows the problems of every file in the repo. Those that name a
+// dataset, or something in one, are checked against the Data Apps' datasets
+// (mountServed).
 var usingDataAppDatasetsOps = []string{
 	"version", "status",
 	"query", "query.compile", "query.validate", "query.export",
 	"show", "lineage",
-	// TODO: narrow search to the Data Apps' datasets: it finds every dataset,
-	// and warehouse tables no dataset uses.
-	"search",
+	// TODO: serve search again once it finds only the Data Apps' datasets,
+	// not other datasets or warehouse tables.
 	"cache.status",
 }
 

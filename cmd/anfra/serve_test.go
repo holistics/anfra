@@ -485,6 +485,9 @@ func TestRestrictedOps(t *testing.T) {
 	if slices.Contains(usingDataAppDatasetsOps, "validate") {
 		t.Error("using-data-app-datasets serves validate, which shows problems in every file")
 	}
+	if slices.Contains(usingDatasetsOps, "search") || slices.Contains(usingDataAppDatasetsOps, "search") {
+		t.Error("a restricted server serves search, which finds warehouse tables no dataset uses")
+	}
 }
 
 // A server restricted to the Data Apps' datasets refuses a call naming another
