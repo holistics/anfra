@@ -30,7 +30,7 @@ fake() { # the fake anfra's `version` answer and exit status; then its `version 
   cat > "$tmp/bin/anfra" <<EOS
 #!/bin/sh
 touch "$tmp/ran"
-echo "\$*" >> "$tmp/args"
+echo "\$* trigger=\${ANFRA_TRIGGER:-} passed_on=\${ANFRA_HINTS_PASSED_ON:-}" >> "$tmp/args"
 if [ "\$2" = --skills ]; then
   [ -f "$tmp/skills" ] || { echo "unknown flag: --skills" >&2; exit 1; }
   cat "$tmp/skills"; exit 0
@@ -54,6 +54,7 @@ out=$(run "$tmp/repo")
 check "a newer release is announced" 'anfra 0.5.0 is available (installed: 0.4.2)' "$out"
 check "as SessionStart context" '"hookEventName":"SessionStart","additionalContext":"' "$out"
 check "valid JSON" '' "$(printf '%s' "$out" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>&1)"
+check "plain version: its hints aren't passed on" 'version trigger=hook passed_on=$' "$(sed 's/$/$/' "$tmp/args")"
 
 fake $'version: 0.4.2\nupdate:\n    latest: 0.4.2\n    available: false\n'
 check "current: silent" '' "$(run "$tmp/repo")"
@@ -104,6 +105,16 @@ fake "$newer" 0 "$both"
 out=$(run "$tmp/repo")
 check "both behind: anfra's hint" 'anfra 0.16.0 is out: ask the user to run `anfra update`.' "$out"
 check "both behind: the skills' hint" 'anfra skills 0.15.0 are behind' "$out"
+
+fake "$newer" 0 $'version: 0.15.0\nusage_stats:\n    mode: "on"\nhints:\n    - anfra records usage stats and sends them to Holistics.\n'
+out=$(run "$tmp/repo" ANFRA_NO_UPDATE_NOTIFIER=1)
+check "updates opted out: the usage stats hint is still passed" 'anfra says: anfra records usage stats and sends them to Holistics. Mention' "$out"
+check "with nothing about updates" '' "$(printf '%s' "$out" | grep -o 'anfra update')"
+check "anfra knows its hints are passed on" 'version --skills 0.15.0 trigger=hook passed_on=1' "$(cat "$tmp/args")"
+
+fake "$newer"
+check "updates opted out, and an anfra that refuses --skills: silent" '' "$(run "$tmp/repo" ANFRA_NO_UPDATE_NOTIFIER=1)"
+check "the fallback's hints aren't passed on" 'version trigger=hook passed_on=$' "$(run "$tmp/repo" >/dev/null; sed 's/$/$/' "$tmp/args" | tail -n 1)"
 
 fake "$newer" 0 $'version: 0.15.0\nskills:\n    version: 0.15.0\n    latest: 0.15.0\n'
 check "nothing to act on: silent" '' "$(run "$tmp/repo")"

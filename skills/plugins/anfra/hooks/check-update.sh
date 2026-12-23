@@ -6,14 +6,17 @@
 # the cache in the background) and answers what to act on as hints
 # (docs/designs/agent-setup.md). An anfra too old to know --skills, or skills
 # with no stamp, as in a checkout of anfra's skills/, get plain `anfra version`
-# and its update notice alone.
+# and its update notice alone. The hints also say, once, that anfra records usage
+# stats and how to share or stop them.
 #
 # Silent when nothing needs acting on, anfra is not installed or too old to
-# report updates, opted out (ANFRA_NO_UPDATE_NOTIFIER), or when the session is
-# not in an anfra repo: `anfra version` sets up the directory it runs in as a
-# repo. Always exits 0.
+# report updates, or when the session is not in an anfra repo: `anfra version`
+# sets up the directory it runs in as a repo. ANFRA_NO_UPDATE_NOTIFIER=1 turns
+# off what's about updates, which anfra then leaves out of its hints. Always
+# exits 0.
 
 set -u
+export ANFRA_TRIGGER=hook # a run of anfra's own, not the user's
 
 input=$(cat)
 cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
@@ -25,10 +28,10 @@ esac
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null
 
 [ -d .anfra ] || exit 0
-[ "${ANFRA_NO_UPDATE_NOTIFIER:-}" = 1 ] && exit 0
 command -v anfra >/dev/null 2>&1 || exit 0
 
-after="Mention this to the user once, briefly, where it fits (for example at the end of your first reply). Don't run these commands unless the user asks: \`anfra update\` replaces the anfra binary in use, and a running \`anfra serve\` keeps the old version until it's restarted; updated skills load only after a restart."
+after="Mention this to the user once, briefly, where it fits (for example at the end of your first reply). Don't run these commands unless the user asks."
+about_updates="\`anfra update\` replaces the anfra binary in use, and a running \`anfra serve\` keeps the old version until it's restarted; updated skills load only after a restart."
 
 notify() {
   printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
@@ -44,8 +47,10 @@ skills=$(tail -n 1 "$plugin_root/skills/anfra-setup-repo/SKILL.md" 2>/dev/null |
 agent='<your id>'
 [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && agent=claude-code
 
+# ANFRA_HINTS_PASSED_ON: the agent gets this answer's hints, so anfra needn't give
+# again the one it gives once.
 # YAML: hints: then one "- <hint>" a line, plain or single-quoted ('' for ').
-if [ -n "$skills" ] && out=$(anfra version --skills "$skills" 2>/dev/null); then
+if [ -n "$skills" ] && out=$(ANFRA_HINTS_PASSED_ON=1 anfra version --skills "$skills" 2>/dev/null); then
   hints=$(printf '%s\n' "$out" | awk -v q="'" '
     /^hints:/ { in_hints = 1; next }
     /^[^[:space:]]/ { in_hints = 0 }
@@ -59,11 +64,13 @@ if [ -n "$skills" ] && out=$(anfra version --skills "$skills" 2>/dev/null); then
       sep = " "
     }')
   [ -n "$hints" ] || exit 0
+  case "$hints" in *'`anfra update`'* | *'`anfra agent setup'*) after="$after $about_updates" ;; esac
   notify "anfra says: $(printf '%s' "$hints" | sed "s/<your id>/$agent/g") $after"
 fi
 
 # An anfra that doesn't know --skills, or skills with no stamp: anfra's update
 # notice alone.
+[ "${ANFRA_NO_UPDATE_NOTIFIER:-}" = 1 ] && exit 0
 # YAML: version: 0.4.2, and when known, update: { available: true, latest: 0.5.0 }.
 out=$(anfra version 2>/dev/null) || exit 0
 printf '%s\n' "$out" | grep -Eq '^[[:space:]]+available:[[:space:]]*true' || exit 0

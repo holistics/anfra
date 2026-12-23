@@ -32,6 +32,10 @@ irm https://raw.githubusercontent.com/holistics/anfra/main/install.ps1 | iex
 Ask before installing. Reuse a working CLI rather than upgrading it unless the user asks
 (`anfra update`).
 
+By default, anfra records usage stats and sends them to Holistics. `anfra usage-stats off` stops
+this, and `anfra usage-stats local` keeps them on this machine only. Run either only when the user
+asks.
+
 ## 2. Create the repo's files
 
 Ask the user whether they're starting a new repo, or joining one their org already publishes.
