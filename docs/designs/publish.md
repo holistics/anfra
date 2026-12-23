@@ -88,11 +88,11 @@ An org can let a member read only part of its repo. `repos.list_files` then give
 
 A folder without a base is a folder starting out: a new member, a new machine, a fresh clone, or a copy.
 
-**`anfra init`, then `anfra pull`,** is how to join an org's existing repo. `init` writes no publishable file (`.anfra/`, `.gitignore`, `AGENTS.md`, and a `.gitkeep` in each empty folder), and neither do an org's starting files. So a folder fresh from `init` pulls with no base and gets no conflicts: every one of the org's files is added, and the published revision becomes the base.
+**`anfra init`, then `anfra pull`,** is how to join an org's existing repo. `init` writes no publishable file of its own (`.anfra/`, `.gitignore`, `AGENTS.md`, and a `.gitkeep` in each empty folder). The publishable files it does write are the org's starting files, `shared/README.aml` and `apps/shared/README.md` (`repoformat.StartingFiles`), with the same content as a new org's repo. A file both sides added with the same content is unchanged, so a folder fresh from `init` pulls with no base and gets no conflicts. Every other file of the org's is added, and the published revision becomes the base. For the same reason, the first publish from a fresh folder to a new org has nothing to pull.
 
 ```
 $ anfra init acme
-✓ Set up an anfra repo in acme, with 8 files.
+✓ Set up an anfra repo in acme, with 11 files.
 Put your database in acme/.anfra/data_sources.yml, write models and datasets, then run `anfra validate`.
 To work on a repo an org already has, run `anfra pull` in acme.
 
@@ -107,7 +107,7 @@ $ cd acme && anfra pull
 - **Pull chooses the org as publish does.** With no org set, on a terminal, it offers the saved logins and signing in to a new one, then saves `org.url`. `--set-org` names the org directly. Without a terminal and with no org set, pull fails and names `--set-org`.
 - **Pull needs an anfra repo,** a folder `init` set up. Elsewhere it fails and says to run `anfra init` first, so a mistaken pull, in a home folder say, can't scatter `.aml` files into it.
 
-**Each command writes its own files.** `init` writes only local files, which a publish never sends, and the repo's settings file, `.anfra/config.yml`, which it does. That file holds only anfra's defaults, so it changes no setting on the org. `pull` writes only publishable files, plus `org.url` when it chooses the org. So local files never reach the org, and the org's files never mix with local setup. A test keeps `init`'s files free of publishable ones but that settings file, and checks it holds only defaults.
+**Each command writes its own files.** `init` writes local files, which a publish never sends, and two kinds that it does: the repo's settings file, `.anfra/config.yml`, and the starting files. The settings file holds only anfra's defaults, so it changes no setting on the org. The starting files are the ones a new org's repo already holds. `pull` writes only publishable files, plus `org.url` when it chooses the org. So local files never reach the org, and the org's files never mix with local setup. A test keeps `init`'s files free of publishable ones but those, checks the settings file holds only defaults, and checks the starting files match `repoformat.StartingFiles`.
 
 **The settings file in a fresh folder.** A pull with no base takes the org's `.anfra/config.yml` without a conflict when the folder's sets nothing but anfra's defaults and `org.url`, as `init`'s does, and then sets the folder's `org.url` again. A folder whose file sets anything else merges it as any file.
 

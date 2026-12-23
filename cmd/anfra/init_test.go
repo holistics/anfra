@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ import (
 
 var initFiles = []string{
 	".anfra/data_sources.yml", ".anfra/data_sources.yml.example", ".gitignore", ".anfra/context_sources.yml",
-	"models/.gitkeep", "datasets/.gitkeep", "apps/.gitkeep", "AGENTS.md", ".anfra/config.yml",
+	"models/.gitkeep", "datasets/.gitkeep", "apps/.gitkeep", "shared/README.aml", "apps/shared/README.md", "AGENTS.md", ".anfra/config.yml",
 }
 
 func TestInitSetsUpARepo(t *testing.T) {
@@ -46,7 +47,7 @@ func TestInitSetsUpARepo(t *testing.T) {
 			t.Errorf("not reported as created: %s\n%+v", f, res.Files)
 		}
 	}
-	if res.Dir != dir || res.Message != "Set up an anfra repo in "+dir+", with 9 files." || len(res.Hints) != 2 {
+	if res.Dir != dir || res.Message != "Set up an anfra repo in "+dir+", with 11 files." || len(res.Hints) != 2 {
 		t.Errorf("result: %+v", res)
 	}
 	// The settings file reads back as anfra's own defaults: a new repo behaves as one without it.
@@ -342,10 +343,11 @@ func TestInitOffersTheSample(t *testing.T) {
 	}
 }
 
-// init writes no file a publish carries but the settings file, and that holds
-// nothing but anfra's defaults: so `anfra init` then `anfra pull` takes the
-// org's files with nothing to conflict (docs/designs/publish.md, Starting a
-// folder), and an Analyst's first publish changes no setting.
+// init writes no file a publish carries but the settings file, which holds
+// nothing but anfra's defaults, and the starting files, which an org's new repo
+// holds as well. So `anfra init` then `anfra pull` takes the org's files with
+// nothing to conflict (docs/designs/publish.md, Starting a folder), and an
+// Analyst's first publish changes no setting.
 func TestInitWritesNothingToPublishButDefaults(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "shop")
 	if _, err := initRepo(context.Background(), dir, initOptions{}); err != nil {
@@ -355,8 +357,16 @@ func TestInitWritesNothingToPublishButDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(published) != 1 || published[0] != repoformat.ConfigFile {
-		t.Fatalf("init wrote %v to publish, want only %s", published, repoformat.ConfigFile)
+	want := []string{repoformat.ConfigFile}
+	for _, f := range repoformat.StartingFiles {
+		want = append(want, f.Path)
+		if content, err := os.ReadFile(filepath.Join(dir, f.Path)); err != nil || string(content) != f.Content {
+			t.Errorf("%s isn't the org's starting file: %q, %v", f.Path, content, err)
+		}
+	}
+	slices.Sort(want)
+	if !slices.Equal(published, want) {
+		t.Fatalf("init wrote %v to publish, want only %v", published, want)
 	}
 	settings, err := repoconfig.ReadShared(dir)
 	if err != nil {

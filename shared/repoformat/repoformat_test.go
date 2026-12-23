@@ -92,3 +92,16 @@ func TestAppLabel(t *testing.T) {
 		}
 	}
 }
+
+// A publish carries each starting file, and none of them is a Data App, so each
+// keeps its folder in the org's repo too, and defines nothing there.
+func TestStartingFilesArePublished(t *testing.T) {
+	for _, f := range repoformat.StartingFiles {
+		if !repoformat.Publishable(f.Path) {
+			t.Errorf("%s isn't publishable", f.Path)
+		}
+		if repoformat.DataApp(f.Path) {
+			t.Errorf("%s is a Data App", f.Path)
+		}
+	}
+}
