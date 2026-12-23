@@ -328,3 +328,50 @@ func TestUnknownPluginIsRefused(t *testing.T) {
 		t.Errorf("renderr: %v", err)
 	}
 }
+
+// The observability section is for the anfra that runs, no repo setting: a file with
+// one reads as if it weren't there, and only under experimental, which takes no other key.
+func TestObservabilityIsNoSetting(t *testing.T) {
+	set, err := ParseSettings(LocalFilePath, []byte("experimental: {observability: {endpoint: \"http://localhost:4318\"}}\naql: {compiler: {version: v2}}\n"))
+	if err != nil || len(set) != 1 || set[0].Key != "aql.compiler.version" {
+		t.Errorf("ParseSettings = %v, %v; want the compiler alone", set, err)
+	}
+	for content, want := range map[string]string{
+		"aql: {observability: {}}\n":                      "aql.observability isn't a setting",
+		"observability: {}\n":                             "observability isn't a setting",
+		"experimental: {observabilty: {}}\n":              "Did you mean observability?",
+		"experimental: on\n":                              "experimental holds settings",
+		"experimental: {}\nexperimental: {}\n":            "experimental is set twice",
+		"experimental: {observability: {}, render: {}}\n": "experimental.render isn't a setting",
+	} {
+		if _, err := ParseSettings(FilePath, []byte(content)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", content, err, want)
+		}
+	}
+}
+
+// A section outside Config is read by the same rules, with each setting's line,
+// and judged alone: what is wrong elsewhere in the file is ParseSettings' to refuse.
+func TestParseSection(t *testing.T) {
+	names := []string{"enabled", "endpoint"}
+	set, err := ParseSection(FilePath, []byte("aql: 5\nnope: 1\nexperimental:\n  observability:\n    endpoint: x\n    enabled: true\n"), ObservabilityKey, names)
+	if err != nil || len(set) != 2 || set[0].Key != ObservabilityKey+".endpoint" || set[0].Line != 5 || set[0].Value.Value != "x" || set[1].Line != 6 {
+		t.Errorf("ParseSection = %+v, %v", set, err)
+	}
+	for _, content := range []string{"", "a: [\n", "- a\n", "aql: {}\n", "experimental:\n", "experimental: {observability: }\n"} {
+		if set, err := ParseSection(FilePath, []byte(content), ObservabilityKey, names); err != nil || len(set) > 0 {
+			t.Errorf("%q: ParseSection = %+v, %v; want nothing", content, set, err)
+		}
+	}
+	for content, want := range map[string]string{
+		"experimental: on\n":                                        ".anfra/config.yml line 1: experimental holds settings, not a value. Write its settings under it, such as observability",
+		"experimental: {observability: on}\n":                       "experimental.observability holds settings, not a value. Write its settings under it, such as enabled",
+		"experimental: {observability: {endpont: x}}\n":             "experimental.observability.endpont isn't a setting. Did you mean endpoint?",
+		"experimental:\n  observability: {}\n  observability: {}\n": "line 3: experimental.observability is set twice",
+		"experimental: {observability: {endpoint: }}\n":             "experimental.observability.endpoint has no value",
+	} {
+		if _, err := ParseSection(FilePath, []byte(content), ObservabilityKey, names); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", content, err, want)
+		}
+	}
+}

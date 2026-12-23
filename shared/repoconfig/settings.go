@@ -48,8 +48,9 @@ func Parse(file string, content []byte) (Config, error) {
 // ParseSettings is what a settings file's content sets, one per setting it
 // names, in the file's order, each value checked on its own. It refuses a key
 // anfra doesn't know (an UnknownKeyError), a setting with no value, one set
-// twice, and a value its setting doesn't take. It doesn't check how the
-// settings go together: Layer them, then Check.
+// twice, and a value its setting doesn't take. It leaves out ObservabilityKey's
+// section (ParseSection). It doesn't check how the settings go together: Layer
+// them, then Check.
 func ParseSettings(file string, content []byte) ([]Setting, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(content, &doc); err != nil {
@@ -73,45 +74,132 @@ func ParseSettings(file string, content []byte) ([]Setting, error) {
 // collect appends the settings n sets to settings: n is the mapping for t, at
 // prefix.
 func collect(file string, n *yaml.Node, t reflect.Type, prefix Key, settings *[]Setting) error {
+	fields := yamlKeys(t)
+	return eachKey(file, n, prefix, yamlNames(t), func(r RawSetting) error {
+		if r.Key == ExperimentalKey {
+			// The only section it has, whose own keys internal/experimental/observability checks.
+			known := []string{Key(ObservabilityKey).last()}
+			return eachKey(file, r.Value, r.Key, known, func(RawSetting) error { return nil })
+		}
+		f := fields[r.Key.last()]
+		if f.Type.Kind() == reflect.Struct {
+			return collect(file, r.Value, f.Type, r.Key, settings)
+		}
+		if err := r.checkHasValue(file); err != nil {
+			return err
+		}
+		value, err := decodeYAML(r.Value, f.Type)
+		if err != nil {
+			return fmt.Errorf("%s line %d: %s %w", file, r.Value.Line, r.Key, err)
+		}
+		*settings = append(*settings, Setting{Key: r.Key, Value: value})
+		return nil
+	})
+}
+
+// RawSetting is a key of a settings file as the file writes it: its line, and
+// its value before anything checks it.
+type RawSetting struct {
+	Key   Key
+	Line  int
+	Value *yaml.Node
+}
+
+// checkHasValue refuses a setting with nothing after its key.
+func (r RawSetting) checkHasValue(file string) error {
+	if r.Value.Tag == "!!null" {
+		return fmt.Errorf("%s line %d: %s has no value. Set one, or remove the line", file, r.Line, r.Key)
+	}
+	return nil
+}
+
+// eachKey calls fn with each key of n, the mapping at prefix, in the file's
+// order. It refuses a key that isn't one of names, and one set twice.
+// ExperimentalKey is let in without being in names, so no message suggests it.
+func eachKey(file string, n *yaml.Node, prefix Key, names []string, fn func(RawSetting) error) error {
 	if n.Tag == "!!null" {
 		return nil // a section with nothing under it, or only comments
 	}
 	if n.Kind != yaml.MappingNode {
-		where := "The file"
-		if prefix != "" {
-			where = prefix.String()
-		}
-		return fmt.Errorf("%s line %d: %s holds settings, not a value. Write its settings under it, such as %s", file, n.Line, where, yamlNames(t)[0])
+		return notASection(file, n, prefix, names[0])
 	}
-	fields := yamlKeys(t)
 	seen := map[string]bool{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
-		k, v := n.Content[i], n.Content[i+1]
-		key := prefix.child(k.Value)
-		f, ok := fields[k.Value]
-		if !ok {
-			return unknownKey(file, k.Line, key, t)
+		k := n.Content[i]
+		r := RawSetting{Key: prefix.child(k.Value), Line: k.Line, Value: n.Content[i+1]}
+		if !slices.Contains(names, k.Value) && r.Key != ExperimentalKey {
+			return unknownKey(file, k.Line, r.Key, names)
 		}
 		if seen[k.Value] {
-			return fmt.Errorf("%s line %d: %s is set twice. Keep one", file, k.Line, key)
+			return setTwice(file, r)
 		}
 		seen[k.Value] = true
-		if f.Type.Kind() == reflect.Struct {
-			if err := collect(file, v, f.Type, key, settings); err != nil {
-				return err
-			}
-			continue
+		if err := fn(r); err != nil {
+			return err
 		}
-		if v.Tag == "!!null" {
-			return fmt.Errorf("%s line %d: %s has no value. Set one, or remove the line", file, k.Line, key)
-		}
-		value, err := decodeYAML(v, f.Type)
-		if err != nil {
-			return fmt.Errorf("%s line %d: %s %w", file, v.Line, key, err)
-		}
-		*settings = append(*settings, Setting{Key: key, Value: value})
 	}
 	return nil
+}
+
+// notASection is the error for n, a value where the section at key should be.
+// such is a key it could hold.
+func notASection(file string, n *yaml.Node, key Key, such string) error {
+	where := "The file"
+	if key != "" {
+		where = key.String()
+	}
+	return fmt.Errorf("%s line %d: %s holds settings, not a value. Write its settings under it, such as %s", file, n.Line, where, such)
+}
+
+func setTwice(file string, r RawSetting) error {
+	return fmt.Errorf("%s line %d: %s is set twice. Keep one", file, r.Line, r.Key)
+}
+
+// ParseSection is what the section at key of a settings file's content sets,
+// in the file's order, for a section that is no part of Config, such as
+// ObservabilityKey's. names are the settings the section has. It refuses what
+// ParseSettings does, but leaves each value for its caller to check.
+//
+// It judges that section alone: the rest of the file, and content that isn't a
+// YAML mapping, are for ParseSettings to refuse.
+func ParseSection(file string, content []byte, key Key, names []string) ([]RawSetting, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(content, &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, nil //nolint:nilerr // ParseSettings refuses it
+	}
+	n := doc.Content[0]
+	var at Key
+	for _, name := range key.Segments() {
+		if n.Tag == "!!null" {
+			return nil, nil
+		}
+		if n.Kind != yaml.MappingNode {
+			return nil, notASection(file, n, at, name)
+		}
+		at = at.child(name)
+		var section *yaml.Node
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if k := n.Content[i]; k.Value == name {
+				if section != nil {
+					return nil, setTwice(file, RawSetting{Key: at, Line: k.Line})
+				}
+				section = n.Content[i+1]
+			}
+		}
+		if section == nil {
+			return nil, nil
+		}
+		n = section
+	}
+	var settings []RawSetting
+	err := eachKey(file, n, key, names, func(r RawSetting) error {
+		settings = append(settings, r)
+		return r.checkHasValue(file)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return settings, nil
 }
 
 // decodeYAML is n's value as t, a setting's type, written as JSON. Its error
@@ -235,7 +323,7 @@ func unknownSettingKey(k Key) error {
 		at = at.child(name)
 		f, ok := yamlKeys(t)[name]
 		if !ok {
-			return unknownKey("", 0, at, t)
+			return unknownKey("", 0, at, yamlNames(t))
 		}
 		if f.Type.Kind() != reflect.Struct {
 			return fmt.Errorf("%s is %s, so it has nothing under it. Use the key %s", at, typeName(f.Type), at)
@@ -245,7 +333,7 @@ func unknownSettingKey(k Key) error {
 	if f, ok := yamlKeys(t)[k.last()]; ok && f.Type.Kind() == reflect.Struct {
 		return fmt.Errorf("%s holds settings, not a value. Set its settings one by one, such as %s.%s", k, k, yamlNames(f.Type)[0])
 	}
-	return unknownKey("", 0, k, t)
+	return unknownKey("", 0, k, yamlNames(t))
 }
 
 // setJSON sets f, a setting, to value. JSON null is refused, in a list too: no
