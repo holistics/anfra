@@ -1,6 +1,9 @@
-// Package warehouse holds a data source's SchemaSnapshot: the tables and views
-// that ingest reads from its warehouse, each with its columns and constraints.
 package warehouse
+
+import (
+	"context"
+	"fmt"
+)
 
 // FQName identifies a table in its source by the levels of information_schema,
 // using the identifiers as stored. Schema is the namespace that directly holds
@@ -53,4 +56,64 @@ type Constraint struct {
 type SchemaSnapshot struct {
 	Tables   []Table  `json:"tables"`
 	Warnings []string `json:"warnings,omitempty"`
+}
+
+// ReadSnapshot reads c's SchemaSnapshot: its tables, each with the columns and
+// key columns that name it, and its keys only where c lists them. Any method
+// failing fails the snapshot. An item whose table c's tables don't include is
+// skipped with a warning.
+func ReadSnapshot(ctx context.Context, c Connector) (SchemaSnapshot, error) {
+	tables, err := c.Tables(ctx)
+	if err != nil {
+		return SchemaSnapshot{}, err
+	}
+	columns, err := c.Columns(ctx)
+	if err != nil {
+		return SchemaSnapshot{}, err
+	}
+	var primaryKeys, foreignKeys List[Key]
+	if lister, ok := c.(PrimaryKeyLister); ok {
+		if primaryKeys, err = lister.PrimaryKeys(ctx); err != nil {
+			return SchemaSnapshot{}, err
+		}
+	}
+	if lister, ok := c.(ForeignKeyLister); ok {
+		if foreignKeys, err = lister.ForeignKeys(ctx); err != nil {
+			return SchemaSnapshot{}, err
+		}
+	}
+
+	snapshot := SchemaSnapshot{Tables: tables.Items}
+	for _, list := range [][]string{tables.Warnings, columns.Warnings, primaryKeys.Warnings, foreignKeys.Warnings} {
+		snapshot.Warnings = append(snapshot.Warnings, list...)
+	}
+
+	// Another method's item may name a table that Tables didn't return: it may
+	// have been created after Tables ran.
+	byName := make(map[FQName]*Table, len(snapshot.Tables))
+	for i := range snapshot.Tables {
+		byName[snapshot.Tables[i].FQName] = &snapshot.Tables[i]
+	}
+	tableOf := func(name FQName, label, column string) *Table {
+		table := byName[name]
+		if table == nil {
+			snapshot.Warnings = append(snapshot.Warnings, fmt.Sprintf(
+				"Skipped %s %q because its table was not among the tables read. If the table was created during ingest, run ingest again.",
+				label, name.Schema+"."+name.Name+"."+column))
+		}
+		return table
+	}
+
+	for _, column := range columns.Items {
+		if table := tableOf(column.Table, "column", column.Column.Name); table != nil {
+			table.Columns = append(table.Columns, column.Column)
+		}
+	}
+	for _, key := range append(primaryKeys.Items, foreignKeys.Items...) {
+		if table := tableOf(key.Table, key.Constraint.Type, key.Constraint.Column); table != nil {
+			table.Constraints = append(table.Constraints, key.Constraint)
+		}
+	}
+
+	return snapshot, nil
 }

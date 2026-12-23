@@ -36,7 +36,7 @@ func TestSLAddReportsManagedRepoWriteFailure(t *testing.T) {
 		Repo:    managedRepo(t), DataPerms: dataperm.Ungoverned(),
 	}
 
-	_, err := Invoke(t.Context(), cc, "sl.add", []byte(`{"table":"public.orders","data_source":"warehouse"}`))
+	_, err := Invoke(t.Context(), cc, "sl.add", []byte(`{"tables":["public.orders"],"data_source":"warehouse"}`))
 	if !errors.Is(err, repo.WriteFailed) || !strings.Contains(apperr.From(err).Response("").Message, want.Path) {
 		t.Fatalf("write failure = %v", err)
 	}
@@ -48,7 +48,7 @@ func TestSLAddReportsManagedRepoWriteFailure(t *testing.T) {
 	ctx := params["context"].(map[string]any)
 	tables, _ := params["tables"].([]any)
 	if len(tables) != 1 || tables[0] != "public.orders" || params["dataSource"] != "warehouse" || params["models"] != nil ||
-		ctx["revision"] == nil || ctx["dataSources"] != nil {
+		ctx["revision"] == nil {
 		t.Fatalf("params = %+v", params)
 	}
 }
@@ -57,64 +57,50 @@ func TestSLWritesGeneratedContentToTheLocalRepo(t *testing.T) {
 	local := repo.Resolve(t.TempDir())
 	model := anfranode.SLGeneratedModel{ModelName: "orders", Path: "models/orders.model.aml", Content: "Model orders {}\n", Changed: true}
 	path := filepath.Join(local.Dir, model.Path)
-	run := func(name, args string) {
+	run := func(name, args string, answer anfranode.SLGenerateResult) sl.SLResult {
 		t.Helper()
 		var node fakeNode
-		srv := node.serve(t, generated(model))
+		srv := node.serve(t, answer)
 		cc := command.CommandContext{
 			Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)},
 			Repo:    local.Repo(), AllowLocalRepo: true, DataPerms: dataperm.Ungoverned(),
 		}
-		answer, err := Invoke(t.Context(), cc, name, []byte(args))
+		result, err := Invoke(t.Context(), cc, name, []byte(args))
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := answer.(sl.Result)
-		content, err := os.ReadFile(path)
-		if err != nil || string(content) != model.Content || got.Path != model.Path {
-			t.Fatalf("%s: result %+v, file %q, read error %v", name, got, content, err)
-		}
+		return result.(sl.SLResult)
 	}
-	run("sl.add", `{"table":"public.orders","data_source":"warehouse"}`)
+	content := func(path string) string {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
 
-	model.Content = "// updated\n" + model.Content
-	run("sl.update", `{"model_name":"orders"}`)
+	customers := anfranode.SLGeneratedModel{ModelName: "customers", Path: "models/customers.model.aml", Content: "Model customers {}\n", Changed: true}
+	got := run("sl.add", `{"tables":["public.orders","public.customers"],"data_source":"warehouse"}`, anfranode.SLGenerateResult{Models: []anfranode.SLGeneratedModel{model, customers}})
+	if content(path) != model.Content || content(filepath.Join(local.Dir, customers.Path)) != customers.Content ||
+		len(got.Models) != 2 || got.Models[1].Path != customers.Path || !got.Models[1].Changed || got.Message != "Wrote 2 models." {
+		t.Fatalf("sl.add = %+v", got)
+	}
 
+	// Only a model whose content changed is written.
 	past := time.Unix(1000, 0)
 	if err := os.Chtimes(path, past, past); err != nil {
 		t.Fatal(err)
 	}
-	model.Changed = false
-	run("sl.update", `{"model_name":"orders"}`)
-	info, err := os.Stat(path)
-	if err != nil || !info.ModTime().Equal(past) {
-		t.Fatalf("unchanged model attributes: %v, %v", info, err)
+	unchanged := model
+	unchanged.Changed = false
+	customers.Content = "// updated\n" + customers.Content
+	got = run("sl.update", `{"models":["orders","customers"]}`, anfranode.SLGenerateResult{Models: []anfranode.SLGeneratedModel{unchanged, customers}})
+	if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(past) {
+		t.Fatalf("the unchanged model was written: %v, %v", info, err)
 	}
-}
-
-// Each command asks for one model, so any other number of models is anfra-node's
-// fault, and nothing is written.
-func TestSLRefusesAnAnswerOfOtherThanOneModel(t *testing.T) {
-	model := anfranode.SLGeneratedModel{ModelName: "orders", Path: "orders.aml", Content: "Model orders {}", Changed: true}
-	for _, answer := range []anfranode.SLGenerateResult{{}, {Models: []anfranode.SLGeneratedModel{model, model}}} {
-		for name, args := range map[string]string{
-			"sl.add":    `{"table":"public.orders","data_source":"warehouse"}`,
-			"sl.update": `{"model_name":"orders"}`,
-		} {
-			local := repo.Resolve(t.TempDir())
-			var node fakeNode
-			srv := node.serve(t, answer)
-			cc := command.CommandContext{
-				Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)},
-				Repo:    local.Repo(), AllowLocalRepo: true, DataPerms: dataperm.Ungoverned(),
-			}
-			if _, err := Invoke(t.Context(), cc, name, []byte(args)); err == nil {
-				t.Fatalf("%s accepted %d models", name, len(answer.Models))
-			}
-			if entries, err := os.ReadDir(local.Dir); err != nil || len(entries) != 0 {
-				t.Fatalf("%s: repo after %d models = %v, %v", name, len(answer.Models), entries, err)
-			}
-		}
+	if content(filepath.Join(local.Dir, customers.Path)) != customers.Content || got.Models[0].Changed || got.Message != "Wrote 1 model. 1 model is up to date." {
+		t.Fatalf("sl.update = %+v", got)
 	}
 }
 
@@ -132,9 +118,9 @@ func refusingNode(t *testing.T, path string) *httptest.Server {
 
 func TestSLMapsARefusedParamToItsArgument(t *testing.T) {
 	for _, tc := range []struct{ command, args, param, field string }{
-		{"sl.add", `{"table":"public.orders","data_source":"warehouse"}`, "dataSource", "data_source"},
-		{"sl.add", `{"table":"public.orders","data_source":"warehouse"}`, "tables[0]", "table"},
-		{"sl.update", `{"model_name":"sales.orders"}`, "models[0]", "model_name"},
+		{"sl.add", `{"tables":["public.orders","public.customers"],"data_source":"warehouse"}`, "dataSource", "data_source"},
+		{"sl.add", `{"tables":["public.orders","public.customers"],"data_source":"warehouse"}`, "tables[1]", "tables[1]"},
+		{"sl.update", `{"models":["sales.orders"]}`, "models[0]", "models[0]"},
 	} {
 		t.Run(tc.command+" "+tc.param, func(t *testing.T) {
 			srv := refusingNode(t, tc.param)
@@ -156,13 +142,13 @@ func TestSLUpdateUsesManagedSource(t *testing.T) {
 	srv := node.serve(t, generated(want))
 	cc := command.CommandContext{Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)}, Repo: managedRepo(t), DataPerms: dataperm.Ungoverned()}
 
-	result, err := Invoke(context.Background(), cc, "sl.update", []byte(`{"model_name":"sales::orders"}`))
+	result, err := Invoke(context.Background(), cc, "sl.update", []byte(`{"models":["sales::orders"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	file, ok := result.(sl.Result)
-	if !ok || file.Changed == nil || *file.Changed || file.Path != want.Path {
+	got, ok := result.(sl.SLResult)
+	if !ok || len(got.Models) != 1 || got.Models[0].Changed || got.Models[0].Path != want.Path {
 		t.Fatalf("file = %+v", result)
 	}
 	params := node.params[0]
@@ -191,7 +177,7 @@ func TestIngestContinuesWhenADataSourceCannotBeRead(t *testing.T) {
 	if len(node.calls) != 1 || node.calls[0] != "catalog.ingest" || node.params[0]["source"] != "aml" {
 		t.Fatalf("calls = %v, params = %+v", node.calls, node.params)
 	}
-	if node.params[0]["context"].(map[string]any)["dataSources"] != nil {
+	if node.params[0]["dataSources"] != nil {
 		t.Fatal("a data source that failed to read reached Node")
 	}
 }

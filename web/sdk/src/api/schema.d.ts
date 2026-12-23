@@ -268,8 +268,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Add a table to the semantic layer
-         * @description Add a table or view to the semantic layer. This generates an AML model from the table's columns in the catalog and writes it under models in the repo.
+         * Add tables to the semantic layer
+         * @description Add tables or views to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo.
          *
          *     Run ingest first against the same running server.
          */
@@ -290,10 +290,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Update a table's model in the semantic layer
-         * @description Update an AML table model in the repo from its table's columns in the catalog. Keep custom fields, comments, and user properties. Write the file only when its content changes.
+         * Update table models in the semantic layer
+         * @description Update AML table models in the repo from their tables' columns in the catalog. Keep custom fields, comments, and user properties. Write a model's file only when its content changes.
          *
-         *     Run ingest against the same running server first, so the catalog has the table's current columns.
+         *     Run ingest against the same running server first, so the catalog has the tables' current columns.
          */
         post: operations["core.sl.update"];
         delete?: never;
@@ -374,12 +374,6 @@ export interface components {
             line?: number;
             message: string;
             severity: string;
-        };
-        AddInput: {
-            /** @description the ingested data source that contains the table */
-            data_source: string;
-            /** @description the table name in the data source's SQL dialect */
-            table: string;
         };
         CacheCleanRequestParams: {
             /** @description the query cache's entries to remove, by what their queries read. Every field given must match, and with none, every entry of the query cache is removed. Without query, every cache of the repo is cleaned, which today is the query cache alone. */
@@ -1460,25 +1454,37 @@ export interface components {
             /** Format: int64 */
             status?: number;
         };
-        Result: {
-            /** @description whether the content differs from the existing file. Present for sl.update. */
-            changed?: boolean;
-            /** @description what to do next, if any */
-            hints?: string[];
-            /** @description what was generated or whether the model is already up to date */
-            message: string;
-            /** @description the model's fully qualified name */
-            model_name: string;
-            /** @description the AML file's path relative to the repo */
-            path: string;
-            /** @description columns or fields that need attention */
-            warnings: string[];
-        };
         ResultLimit: {
             /** Format: int64 */
             max_bytes?: number;
             /** Format: int64 */
             max_rows?: number;
+        };
+        SLAddInput: {
+            /** @description the ingested data source that holds the tables */
+            data_source: string;
+            /** @description the tables to add, each named in the data source's SQL dialect */
+            tables?: string[];
+        };
+        SLModel: {
+            /** @description whether the file was written: a new model, or one whose content changed */
+            changed: boolean;
+            /** @description the model's fully qualified name */
+            name: string;
+            /** @description the AML file's path relative to the repo */
+            path: string;
+            /** @description columns or fields that need attention */
+            warnings: string[];
+        };
+        SLResult: {
+            /** @description how many models were written, and how many were already up to date */
+            message: string;
+            /** @description each model generated, in the order asked for */
+            models: components["schemas"]["SLModel"][];
+        };
+        SLUpdateInput: {
+            /** @description the AML table models to update, by name, with dots or :: separating namespaces */
+            models?: string[];
         };
         SearchInput: {
             /**
@@ -1799,10 +1805,6 @@ export interface components {
         UpdateInfo: {
             available: boolean;
             latest: string;
-        };
-        UpdateInput: {
-            /** @description the AML table model's name, with dots or :: separating namespaces */
-            model_name: string;
         };
         ValidateInput: {
             /** @description globs of the files to report diagnostics for, every file by default */
@@ -2697,7 +2699,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AddInput"];
+                "application/json": components["schemas"]["SLAddInput"];
             };
         };
         responses: {
@@ -2707,7 +2709,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Result"];
+                    "application/json": components["schemas"]["SLResult"];
                 };
             };
             /** @description invalid_request */
@@ -2765,7 +2767,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateInput"];
+                "application/json": components["schemas"]["SLUpdateInput"];
             };
         };
         responses: {
@@ -2775,7 +2777,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Result"];
+                    "application/json": components["schemas"]["SLResult"];
                 };
             };
             /** @description invalid_request */

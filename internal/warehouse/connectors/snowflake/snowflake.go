@@ -1,18 +1,41 @@
-// Package snowflake reads the SchemaSnapshot of a Snowflake data source: the
-// tables and views of the connection's database, their columns, and their
-// declared keys. Snowflake does not enforce the keys, but a declared primary
-// key still says which column identifies a row.
+// Package snowflake is the warehouse.Connector of a Snowflake data source.
 package snowflake
 
-import "github.com/holistics/anfra/internal/warehouse"
+import (
+	"context"
 
-// Reader reads a Snowflake data source's schema. Its key queries are the SHOW
-// commands whose columns warehouse.SchemaReader reads.
-var Reader = warehouse.SchemaReader{
-	Tables:      tablesSQL,
-	Columns:     columnsSQL,
-	PrimaryKeys: primaryKeysSQL,
-	ForeignKeys: foreignKeysSQL,
+	"github.com/holistics/anfra/internal/warehouse"
+	"github.com/holistics/anfra/internal/warehouse/sqlrun"
+)
+
+// Connector reads the tables and views of a Snowflake data source's database,
+// their columns, and their declared keys. Snowflake does not enforce the keys,
+// but a declared primary key still says which column identifies a row. Its key
+// queries are the SHOW commands whose columns sqlrun.PrimaryKeysOf
+// and ForeignKeysOf read.
+type Connector struct{ runner sqlrun.Runner }
+
+// New is the Connector of the data source runner runs statements on.
+func New(runner sqlrun.Runner) Connector { return Connector{runner: runner} }
+
+func (c Connector) Tables(ctx context.Context) (warehouse.List[warehouse.Table], error) {
+	rows, err := c.runner.Run(ctx, tablesSQL)
+	return sqlrun.TablesOf(rows), err
+}
+
+func (c Connector) Columns(ctx context.Context) (warehouse.List[warehouse.TableColumn], error) {
+	rows, err := c.runner.Run(ctx, columnsSQL)
+	return sqlrun.ColumnsOf(rows), err
+}
+
+func (c Connector) PrimaryKeys(ctx context.Context) (warehouse.List[warehouse.Key], error) {
+	rows, err := c.runner.Run(ctx, primaryKeysSQL)
+	return sqlrun.PrimaryKeysOf(rows), err
+}
+
+func (c Connector) ForeignKeys(ctx context.Context) (warehouse.List[warehouse.Key], error) {
+	rows, err := c.runner.Run(ctx, foreignKeysSQL)
+	return sqlrun.ForeignKeysOf(rows), err
 }
 
 // The information schema covers the connection's database, and only the
