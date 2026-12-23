@@ -1,3 +1,21 @@
+## [0.29.0-rc.1](https://github.com/holistics/anfra/compare/v0.28.0-rc.1...v0.29.0-rc.1) (2026-12-23)
+
+### Features
+
+* show banner for missing datasets list in data app ([d74b765](https://github.com/holistics/anfra/commit/d74b765506e3858e4dee2aa464feb9209bcf5799))
+* show badge on inspect button when there are problems ([bc0966c](https://github.com/holistics/anfra/commit/bc0966caa64486ac00a6c54fcfa0fd7dfad63524))
+* record each command's trace to the user's own endpoint ([94c476c](https://github.com/holistics/anfra/commit/94c476c335691a1d02394d9fc68827ce61741517))
+* trace a coding agent's session and its tasks ([565ceb0](https://github.com/holistics/anfra/commit/565ceb080153cb8aad1f27a0e0f709282b94e392))
+* show shares_removed warning ([96aeb1f](https://github.com/holistics/anfra/commit/96aeb1fbe32386a06e0b50148aabbd696ce7d277))
+* init with shared folder to make it seamless when publishing to anfra cloud ([5dfa3aa](https://github.com/holistics/anfra/commit/5dfa3aae9a8c384d39c79d4dab18fcd8dc1aab8e))
+* **engine.sidecar:** let anfra-node decide its worker count ([efdefea](https://github.com/holistics/anfra/commit/efdefea2364438f5139cb12ae5b06f86bfc67583))
+* **shared:** take an experimental section in the repo's settings files ([4d57766](https://github.com/holistics/anfra/commit/4d57766ef72a597b9af875d0607eb15ce7381b63))
+* **shared:** record traces with declared keys and data settings ([82eeb3a](https://github.com/holistics/anfra/commit/82eeb3a683c933cebbbc20c84cc694ca4bf05243))
+* **skills:** add a skill to set up observability ([8a5d8fc](https://github.com/holistics/anfra/commit/8a5d8fcadeffb6b538a8539fda9f4946e3dd6b16))
+
+### Security
+
+* refuse core.search under --restrict-to ([082d62f](https://github.com/holistics/anfra/commit/082d62f1cbcdee6c218f5429b82258e687315917))
 ## [0.28.0](https://github.com/holistics/anfra/compare/v0.27.0...v0.28.0) (2026-12-22)
 
 ### ⚠ BREAKING CHANGES

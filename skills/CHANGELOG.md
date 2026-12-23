@@ -1,3 +1,9 @@
+## [0.29.0-rc.1](https://github.com/holistics/anfra/compare/v0.28.0-rc.1...v0.29.0-rc.1) (2026-12-23)
+
+### Features
+
+* show shares_removed warning ([96aeb1f](https://github.com/holistics/anfra/commit/96aeb1fbe32386a06e0b50148aabbd696ce7d277))
+* **skills:** add a skill to set up observability ([8a5d8fc](https://github.com/holistics/anfra/commit/8a5d8fcadeffb6b538a8539fda9f4946e3dd6b16))
 ## [0.28.0](https://github.com/holistics/anfra/compare/v0.27.0...v0.28.0) (2026-12-22)
 
 ### Features
