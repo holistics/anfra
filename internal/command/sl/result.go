@@ -39,22 +39,20 @@ func newResult(models []semanticlayer.Model) SLResult {
 // message says how many models were written, and how many were up to date.
 func message(written, upToDate int) string {
 	var sentences []string
-	if written > 0 || upToDate == 0 {
-		sentences = append(sentences, fmt.Sprintf("Wrote %s.", countOf(written)))
+	if written > 0 {
+		sentences = append(sentences, fmt.Sprintf("Wrote %d %s.", written, plural(written, "model", "models")))
 	}
-	if upToDate == 1 {
-		sentences = append(sentences, "1 model is up to date.")
-	} else if upToDate > 1 {
-		sentences = append(sentences, fmt.Sprintf("%d models are up to date.", upToDate))
+	if upToDate > 0 {
+		sentences = append(sentences, fmt.Sprintf("%d %s up to date.", upToDate, plural(upToDate, "model is", "models are")))
 	}
 	return strings.Join(sentences, " ")
 }
 
-func countOf(models int) string {
-	if models == 1 {
-		return "1 model"
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
 	}
-	return fmt.Sprintf("%d models", models)
+	return many
 }
 
 // Warnings lets the pretty format report each model's warnings on stderr.
@@ -66,4 +64,17 @@ func (r SLResult) Warnings() []command.AnswerWarning {
 		}
 	}
 	return warnings
+}
+
+// checkNames refuses no names, or a blank one, as a violation of arg.
+func checkNames(arg string, names []string, msg string) error {
+	if len(names) == 0 {
+		return command.InvalidArg(arg, "required", msg)
+	}
+	for i, name := range names {
+		if strings.TrimSpace(name) == "" {
+			return command.InvalidArg(fmt.Sprintf("%s[%d]", arg, i), "required", msg)
+		}
+	}
+	return nil
 }

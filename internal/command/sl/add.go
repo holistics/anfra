@@ -4,7 +4,6 @@ package sl
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -54,17 +53,4 @@ func (in SLAddInput) check() error {
 
 func (SLAddInput) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	return command.ArgsSchema[SLAddInput](s)
-}
-
-// checkNames refuses no names, or a blank one, as a violation of arg.
-func checkNames(arg string, names []string, msg string) error {
-	if len(names) == 0 {
-		return command.InvalidArg(arg, "required", msg)
-	}
-	for i, name := range names {
-		if strings.TrimSpace(name) == "" {
-			return command.InvalidArg(fmt.Sprintf("%s[%d]", arg, i), "required", msg)
-		}
-	}
-	return nil
 }
