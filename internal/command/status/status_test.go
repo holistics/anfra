@@ -184,8 +184,23 @@ func TestVersionHints(t *testing.T) {
 	}
 
 	// A host that doesn't check (an embedding platform, a user who opted out).
-	if r := runVersion(command.CommandContext{}, VersionInput{Skills: "0.15.0"}, now); r.Update != nil || r.Skills.Latest != "" {
+	if r := runVersion(command.CommandContext{}, VersionInput{Skills: "0.15.0"}, now); r.Update != nil || r.Skills.Version != "0.15.0" || r.Skills.Latest != "" || len(r.Hints) != 0 {
 		t.Errorf("no checks: %+v", r)
+	}
+}
+
+// A server says the mode and leaves the hint out, or it would give it in every
+// answer.
+func TestVersionUsageStatsHint(t *testing.T) {
+	cc := command.CommandContext{UsageStats: func() *command.UsageStatsInfo {
+		return &command.UsageStatsInfo{Mode: "on", NoticeDue: true}
+	}}
+	if r := runVersion(cc, VersionInput{}, time.Now()); r.UsageStats == nil || len(r.Hints) != 1 {
+		t.Errorf("at the CLI: %+v", r)
+	}
+	cc.Server = &command.ServerInfo{}
+	if r := runVersion(cc, VersionInput{}, time.Now()); r.UsageStats == nil || len(r.Hints) != 0 {
+		t.Errorf("from a server: %+v", r)
 	}
 }
 

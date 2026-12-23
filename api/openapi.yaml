@@ -2350,6 +2350,19 @@ components:
         - latest
         - available
       type: object
+    UsageStatsInfo:
+      additionalProperties: false
+      properties:
+        mode:
+          description: "what anfra does with usage stats, which say how anfra is used. \"on\": it records them and sends them to Holistics. \"local\": it records them on this machine only. \"off\": it does neither."
+          enum:
+            - "on"
+            - local
+            - "off"
+          type: string
+      required:
+        - mode
+      type: object
     ValidateInput:
       additionalProperties: false
       properties:
@@ -2406,6 +2419,8 @@ components:
           $ref: "#/components/schemas/SkillsResult"
         update:
           $ref: "#/components/schemas/UpdateInfo"
+        usage_stats:
+          $ref: "#/components/schemas/UsageStatsInfo"
         version:
           type: string
       required:

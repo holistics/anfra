@@ -6,7 +6,15 @@ import type {
 } from '@holistics/anfra-sdk/common';
 import type { CatalogEntry } from './catalog';
 
+/** The core API for the Data Apps: their queries count as use of anfra, in its usage stats. */
 export const api = coreClient('/api');
+
+/** The core API for the page's own calls, which no one chose to run: marked, so the server doesn't record them. */
+const pageApi = coreClient('/api', (input, init) => {
+  const request = new Request(input, init);
+  request.headers.set('X-Anfra-No-Usage-Stats', '1');
+  return fetch(request);
+});
 
 /**
  * What the frontend starts from: the repo, who reads it, whether it live-reloads, the origins its
@@ -35,7 +43,7 @@ export const context = () => json<Context>('/appserve/context');
 export const catalog = () => json<CatalogEntry[]>('/appserve/apps');
 /** What the Data App at `path` is provisioned with: the datasets it lists. */
 export async function datasets (path: string): Promise<Record<string, DatasetDescriptor>> {
-  return (await loadDatasets(api, undefined, { dataApp: { id: dataAppId(path) } })).datasets;
+  return (await loadDatasets(pageApi, undefined, { dataApp: { id: dataAppId(path) } })).datasets;
 }
 
 /**
@@ -43,7 +51,7 @@ export async function datasets (path: string): Promise<Record<string, DatasetDes
  * data source the repo doesn't configure. The files that do not compile are left to `problems`.
  */
 export async function datasetProblems (): Promise<AmlProblem[]> {
-  const loaded = await loadDatasets(api);
+  const loaded = await loadDatasets(pageApi);
   return loaded.diagnostics.filter((d) => !d.filePath).map((d) => ({ message: d.message }));
 }
 
@@ -78,12 +86,21 @@ export function report (path: string, type: 'error' | 'console' | 'mounted', eve
   }).catch(() => { /* the server is gone: nothing to tell */ });
 }
 
+/**
+ * Tell the server that someone opened a Data App, for its usage stats. It isn't told which one. Fire
+ * and forget.
+ */
+export function opened (): void {
+  fetch('/appserve/opened', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .catch(() => { /* the server is gone: nothing to tell */ });
+}
+
 /** Whether the server and its sidecars answer: core.status's state. */
 export type Health = 'up' | 'down' | 'unreachable';
 
 export async function health (): Promise<Health> {
   try {
-    const { data } = await api.POST('/core.status', { body: {} });
+    const { data } = await pageApi.POST('/core.status', { body: {} });
     if (!data) return 'unreachable';
     return data.server.state === 'healthy' ? 'up' : 'down';
   } catch {
@@ -97,7 +114,7 @@ export interface Version { current: string, latest?: string }
 /** The version serving, with latest only when it is newer; none when the server can't be asked. */
 export async function version (): Promise<Version | undefined> {
   try {
-    const { data } = await api.POST('/core.version', { body: {} });
+    const { data } = await pageApi.POST('/core.version', { body: {} });
     if (!data) return undefined;
     return data.update?.available ? { current: data.version, latest: data.update.latest } : { current: data.version };
   } catch {
@@ -113,7 +130,7 @@ export interface AmlProblem { file?: string, line?: number, column?: number, mes
  * findings. Warnings are left out of the banner.
  */
 export async function problems (): Promise<AmlProblem[]> {
-  const { data } = await api.POST('/core.validate', { body: {} });
+  const { data } = await pageApi.POST('/core.validate', { body: {} });
   if (!data) return [];
   return [
     ...(data.diagnostics ?? []).map((d) => ({ file: d.filePath, line: d.row, column: d.col, message: d.message })),

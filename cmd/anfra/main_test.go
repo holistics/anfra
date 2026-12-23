@@ -18,6 +18,11 @@ func TestMain(m *testing.M) {
 	// No background update check: it runs the program again, which here is
 	// the test program, running the whole suite (TestTestsStartNoUpdateCheck).
 	_ = os.Setenv(envflag.NoUpdateNotifier, "1")
+	// A run under test that starts a background command (spawnDetached) starts
+	// this binary, which would run every test again, and so on without end.
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "__") {
+		os.Exit(0)
+	}
 	apperr.DisableErrorEncapsulation()
 	os.Exit(m.Run())
 }

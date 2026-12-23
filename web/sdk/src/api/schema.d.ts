@@ -1540,6 +1540,13 @@ export interface components {
             available: boolean;
             latest: string;
         };
+        UsageStatsInfo: {
+            /**
+             * @description what anfra does with usage stats, which say how anfra is used. "on": it records them and sends them to Holistics. "local": it records them on this machine only. "off": it does neither.
+             * @enum {string}
+             */
+            mode: "on" | "local" | "off";
+        };
         ValidateInput: {
             /** @description globs of the files to report diagnostics for, every file by default */
             globs?: string[];
@@ -1562,6 +1569,7 @@ export interface components {
             hints?: string[];
             skills?: components["schemas"]["SkillsResult"];
             update?: components["schemas"]["UpdateInfo"];
+            usage_stats?: components["schemas"]["UsageStatsInfo"];
             version: string;
         };
         Violation: {

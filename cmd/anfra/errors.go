@@ -79,18 +79,7 @@ func (e *commandError) Unwrap() error { return e.err }
 // in message, as it is over HTTP (see main for when causes are shown).
 func printError(w io.Writer, err error, hint string) {
 	ce, _ := errors.AsType[*commandError](err)
-	if ce != nil {
-		err = ce.err
-	}
-	var resp apperr.Response
-	var body []byte
-	if re, ok := errors.AsType[*remoteError](err); ok {
-		resp, body = re.resp, re.raw
-	} else if ce, ok := errors.AsType[*cloudapi.Error](err); ok && !coded(err) {
-		resp = ce.Response // the org's server's, as it answered
-	} else {
-		resp = apperr.From(err).Response("")
-	}
+	resp, body := errorResponse(err)
 	var jerr error
 	if body == nil {
 		body, jerr = jsonkit.Marshal(resp)
@@ -251,19 +240,26 @@ func failureHint(err error) string {
 	if stderrIsInteractive() || os.Getenv("CI") != "" || updateNotifyDisabled() {
 		return ""
 	}
-	if ce, ok := errors.AsType[*commandError](err); ok {
-		err = ce.err
-	}
-	scope := apperr.From(err).Code.Scope()
-	if re, ok := errors.AsType[*remoteError](err); ok {
-		scope = re.resp.Scope
-	} else if ce, ok := errors.AsType[*cloudapi.Error](err); ok && !coded(err) {
-		scope = ce.Response.Scope
-	}
-	if scope != apperr.User && scope != apperr.Client {
+	if resp, _ := errorResponse(err); resp.Scope != apperr.User && resp.Scope != apperr.Client {
 		return ""
 	}
 	return agents.Failed(agents.System(), repoDirIfAny(), time.Now())
+}
+
+// errorResponse is a failed command's error as its envelope has it, whichever
+// side found it: a server's as it answered, with the body it came in, or else
+// its own.
+func errorResponse(err error) (apperr.Response, []byte) {
+	if ce, ok := errors.AsType[*commandError](err); ok {
+		err = ce.err
+	}
+	if re, ok := errors.AsType[*remoteError](err); ok {
+		return re.resp, re.raw
+	}
+	if ce, ok := errors.AsType[*cloudapi.Error](err); ok && !coded(err) {
+		return ce.Response, nil // the org's server's
+	}
+	return apperr.From(err).Response(""), nil
 }
 
 // coded reports whether err carries a code of its own, at its top: a code

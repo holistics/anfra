@@ -31,10 +31,12 @@ import (
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/usagestats"
 	"github.com/holistics/anfra/shared/apikit"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/httpkit"
 	"github.com/holistics/anfra/shared/routine"
+	catalog "github.com/holistics/anfra/shared/usagestats"
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -193,7 +195,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		var apps *appserve.Server
 		if !opts.noApps {
 			apps = appserve.New(appserve.Options{
-				RepoDir: h.repo.Dir, Watch: !opts.noWatch, Logger: h.cfg.Logger, AppLogger: appLogger(h.appLogger),
+				RepoDir: h.repo.Dir, Watch: !opts.noWatch, OnOpened: recordAppOpened, Logger: h.cfg.Logger, AppLogger: appLogger(h.appLogger),
 				// make dev's Vite dev server, which serves the frontend from source.
 				DevFrontendURL: os.Getenv("ANFRA_APPSERVE_DEV_URL"),
 			})
@@ -247,12 +249,19 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		if !opts.noMCP {
 			fmt.Printf("  MCP        %s/mcp\n", info.URL)
 		}
+		host, _, _ := net.SplitHostPort(ln.Addr().String())
+		if opts.idle == 0 { // only the console sets it, for a server the user didn't start
+			recordUsage(os.Stderr, catalog.ServeStarted, usagestats.ProcessEnvironment(), catalog.ServeStartedFields{
+				MCP: !opts.noMCP, Apps: !opts.noApps, Watch: !opts.noApps && !opts.noWatch, Loopback: isLoopback(host), RestrictTo: string(opts.restrictTo),
+			})
+		}
 		if !updateNotifyDisabled() {
 			routines.Every("serve.update_check", time.Hour, checkUpdates(h.cfg.Logger), routine.Immediately())
 		}
 		if _, off := h.queryCache.Disabled(); !off {
 			routines.Every("serve.query_cache_sweep", queryCacheSweepEvery, sweepQueryCache(h, canal.Client()))
 		}
+		routines.Every("serve.usage_stats", usageStatsEvery, serveUsageStats(h.repo), routine.Immediately())
 		routines.Start(ctx)
 		defer func() {
 			// Stop the routines before the deferred closes above: the export sweep
@@ -262,7 +271,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 			_ = routines.Stop(stopCtx)
 		}()
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return err
+			return &serveStoppedError{err}
 		}
 		return nil
 	})
@@ -410,7 +419,7 @@ func serveHandler(c serveConfig) http.Handler {
 		}
 		return cc
 	}
-	mux.Handle("/api/", coreAPI(contextFor).Handler(rt, reg))
+	mux.Handle("/api/", passNoUsageStats(coreAPI(contextFor).Handler(rt, recordedOps{reg, "http"})))
 	// An export's link: a plain GET, outside the API, since a browser downloads a
 	// file only by following one.
 	if c.exportFiles != nil {
@@ -422,7 +431,7 @@ func serveHandler(c serveConfig) http.Handler {
 		mux.Handle("/mcp", apikit.MCP[command.CommandContext]{
 			Name: "anfra", Version: meta.Version, Codes: codes,
 			Request: func(r *http.Request) (command.CommandContext, error) { return contextFor(r), nil },
-		}.Handler(rt, reg))
+		}.Handler(rt, recordedOps{reg, "mcp"}))
 	}
 	if c.apps != nil {
 		mux.Handle("/{$}", c.apps)
@@ -591,6 +600,7 @@ func callServe(ctx context.Context, url, name string, input []byte) ([]byte, err
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(noUsageStatsHeader, "1")
 	resp, err := serveClient.Do(req)
 	if err != nil {
 		return nil, clierr.Unreachablef(clierr.AnfraServe, err, "call anfra serve at %s: %v", url, err)

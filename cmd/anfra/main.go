@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cliui"
@@ -77,16 +78,23 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, opts runO
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	start := time.Now()
 	// ExecuteContextC sets that root context and returns the command that actually
 	// ran, so we get the real subcommand name (handles flags/args/aliases).
 	executed, err := root.ExecuteContextC(ctx)
+	// Once everything is written, the error included, which err is by then as the
+	// CLI tells it.
+	took := time.Since(start)
+	defer func() { afterRun(executed, err, took, stderr) }() //nolint:contextcheck // outlives the run: a sender of its own
 	// After the command runs, surface a cached "update available" notice (and, if
 	// opted in, kick a background update). Best-effort; never affects exit status.
 	// Not after a failure: the error, or the invalid answer, is what to read, and
 	// the notice keeps until a command succeeds.
 	if executed != nil && err == nil {
 		maybeNotifyUpdate(executed.Name())
-		agents.Succeeded() // ends a streak of failures (agents.Failed)
+		if !strings.HasPrefix(executed.Name(), "__") { // one anfra runs by itself
+			agents.Succeeded() // ends a streak of failures (agents.Failed)
+		}
 	}
 	if err == nil {
 		return 0
@@ -165,7 +173,9 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(update, updateCheck)
 	root.AddCommand(agent, skills, initCmd)
 	root.AddCommand(publish, newPullCmd(), newAuthCmd())
-	root.AddCommand(newLogsCmd())
+	usageSend := newUsageSendCmd()
+	markArtifactOutput(usageSend, "nothing: it sends in the background") // internal
+	root.AddCommand(newLogsCmd(), newUsageStatsCmd(), usageSend)
 	core := appCommands() // ping, query, … generated from the registry
 	root.AddCommand(core...)
 	addOutputFlags(root, core)

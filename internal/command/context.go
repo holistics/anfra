@@ -83,6 +83,10 @@ type CommandContext struct {
 	// version to compare the skills in use with: nil when the host does not
 	// check, and a nil result when it knows none yet.
 	Skills func() *SkillsInfo
+	// UsageStats reports what the host does with its usage stats, for version to
+	// report: nil, or a nil result, when it records none, as a host that embeds
+	// the engine doesn't.
+	UsageStats func() *UsageStatsInfo
 	// QueryCache is the repo's query cache: its state, for status, and its
 	// use, for a query. anfra's host's is over the repo's store, a platform's
 	// over its own. Nil: the host keeps no query cache, every query runs
@@ -186,6 +190,14 @@ type ServerInfo struct {
 type UpdateInfo struct {
 	Latest    string `json:"latest"`
 	Available bool   `json:"available"`
+}
+
+// UsageStatsInfo is what the host does with its usage stats, for version to
+// report.
+type UsageStatsInfo struct {
+	Mode string `json:"mode" enum:"on,local,off" doc:"what anfra does with usage stats, which say how anfra is used. \"on\": it records them and sends them to Holistics. \"local\": it records them on this machine only. \"off\": it does neither."`
+	// NoticeDue: the user is still to be told that anfra records them.
+	NoticeDue bool `json:"-"`
 }
 
 // Sidecars declares which sidecars a command needs (so the one-shot CLI knows

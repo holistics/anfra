@@ -291,6 +291,10 @@ watch(() => (selected.value ? `${selected.value.path}#${revision.value}` : ''), 
 watch(() => selected.value?.path, (path) => {
   if (path) folders.reveal(folderPaths(path));
 }, { immediate: true });
+// Once per Data App opened, not per reload of it: its path stays the same through one.
+watch(() => selected.value?.path, (path) => {
+  if (path) server.opened();
+}, { immediate: true });
 watch(selectedPath, () => {
   keptPanel = undefined;
   app.value?.panel.hide();

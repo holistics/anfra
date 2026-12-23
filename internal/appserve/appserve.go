@@ -39,6 +39,9 @@ type Options struct {
 	// as "service":"app". Without one (ANFRA_NO_APP_LOGS), the page is told not to send them, and
 	// any sent anyway are taken and dropped.
 	AppLogger *slog.Logger
+	// OnOpened runs when someone opens a Data App in the page (POST /appserve/opened), and not when
+	// it reloads. It isn't told which one. Nil: nothing runs.
+	OnOpened func()
 	// DevFrontendURL, when set, is a Vite dev server serving the frontend from source (make dev):
 	// the pages redirect there, and it proxies the rest back. The built-in frontend, rebuilt only
 	// by `pnpm build:web`, would be stale.
@@ -92,10 +95,16 @@ func (s *Server) Close() { s.events.closeAll() }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
-	// The one write: a Data App's report, from the appserve page (anfra serve's guard has
-	// already refused another origin's, and a body not JSON).
+	// The writes: a Data App's report, from the appserve page (anfra serve's guard has
+	// already refused another origin's, and a body not JSON), and that one was opened.
 	case r.Method == http.MethodPost && p == "/appserve/log":
 		s.log(w, r)
+	case r.Method == http.MethodPost && p == "/appserve/opened":
+		httpkit.Unlogged(r.Context())
+		if s.opts.OnOpened != nil {
+			s.opts.OnOpened()
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method != http.MethodGet && r.Method != http.MethodHead:
 		httpkit.WriteError(w, r, apperr.New(apperr.NotFound, "No such endpoint."))
 	case p == "/" || p == "/apps" || strings.HasPrefix(p, "/apps/"):

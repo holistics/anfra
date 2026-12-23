@@ -64,10 +64,28 @@ func runVersion(cc command.CommandContext, in VersionInput, now time.Time) Versi
 		if cc.Skills != nil {
 			known = cc.Skills()
 		}
-		r.Skills, r.Hints = compareSkills(in.Skills, known, now, r.Hints)
+		skills, hints := compareSkills(in.Skills, known, now, r.Hints)
+		r.Skills = skills
+		if cc.Skills != nil { // a user who turned off update checks isn't told to run one
+			r.Hints = hints
+		}
+	}
+	if cc.UsageStats != nil {
+		r.UsageStats = cc.UsageStats()
+	}
+	// Not from a server: it can't tell whether the user was told, so it would say
+	// so in every answer.
+	if r.UsageStats != nil && r.UsageStats.NoticeDue && cc.Server == nil {
+		r.Hints = append(r.Hints, usageStatsHint)
 	}
 	return r
 }
+
+// usageStatsHint has an agent tell its user about usage stats: nothing else that
+// anfra prints does.
+const usageStatsHint = "anfra records usage stats and sends them to Holistics. " +
+	"Tell the user that `anfra usage-stats off` stops this, and that `anfra usage-stats local` keeps them on this machine only. " +
+	"Don't run either unless the user asks."
 
 // compareSkills compares the skills version in use with the latest known, and
 // adds what to act on to hints. Latest is never older than the version in use:
@@ -150,6 +168,9 @@ type VersionResult struct {
 	// Skills compares the skills version given with the latest; absent when
 	// none was given.
 	Skills *SkillsResult `json:"skills,omitempty"`
+	// UsageStats is what the host does with its usage stats; absent when it
+	// records none.
+	UsageStats *command.UsageStatsInfo `json:"usage_stats,omitempty"`
 	// Hints are what to act on, for an agent to follow; absent when nothing is.
 	Hints []string `json:"hints,omitempty"`
 }
