@@ -59,12 +59,13 @@ A chart with variants declares a query for each, and `app.execute()` runs them a
 
 ### How it's read
 
-There are two readers, one in Go and one in the SDK (`web/sdk/src/app/loadApp.ts`). Each turns the backtick strings into JSON strings with the same small scan, passes the rest to its platform's JSON parser, and then checks what JSON doesn't: keys, types and names. The Go one is in two parts. `repoformat.ReadAppDeclaration` finds the script with an HTML tokenizer and reads it, with the line of each value. `appdeclaration.ReadText` turns that into the `App` that `toJSON()` would give. Both readers refuse:
+There are two readers, one in Go and one in the SDK (`web/sdk/src/app/loadApp.ts`). Each turns the backtick strings into JSON strings with the same small scan, passes the rest to its platform's JSON parser, and then checks what JSON doesn't: keys, types and names. The Go one is in two parts. `repoformat.ReadAppDeclaration` finds the script with an HTML tokenizer and reads it, with the line of each value. It tells at most 20 mistakes at once. `appdeclaration.ReadText` turns that into the `App` that `toJSON()` would give. Both readers refuse:
 
 - a second app declaration. One in a comment or a `<template>` doesn't count;
 - an unknown key, or a known one in another case;
 - `null`, a broken Unicode escape, and a number too large to hold, which `JSON.parse` takes;
-- a name that isn't declared, and a cross-filter between queries on two datasets.
+- a name that isn't declared, and a cross-filter between queries on two datasets;
+- a name longer than 100 characters.
 
 A key repeated in one object is refused by the Go reader only: `JSON.parse` keeps the last and says nothing, so `anfra validate` is what reports it. The text of a query is the same on both sides to the byte, since `Check` compares it: the Go reader turns CRLF into LF, as a browser does.
 
