@@ -1,0 +1,15 @@
+{
+  "event_id": "2d9a6f4e-1c53-4b80-8e77-4f3b2a1c9d86",
+  "name": "serve.started",
+  "version": 1,
+  "time": "2026-12-21T08:00:00Z",
+  "anfra_version": "0.27.0",
+  "os": "darwin",
+  "arch": "arm64",
+  "agent": "claude_code",
+  "trigger": "hook",
+  "ci": false,
+  "container": false,
+  "internal": false,
+  "fields": {"mcp": true, "apps": true, "watch": true, "loopback": false, "restrict_to": "using-datasets"}
+}

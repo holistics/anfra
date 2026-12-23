@@ -128,7 +128,7 @@ func (m MCP[Call]) server(ctx context.Context, rt *Runtime, reg OpSet[Call], req
 			Name: meta.Name, Description: description, InputSchema: input,
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, IdempotentHint: idempotent, DestructiveHint: destructive},
 		}, func(ctx context.Context, call *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			out, err := o.Invoke(ctx, rt, req, call.Params.Arguments)
+			out, err := o.Invoke(withMCPClient(ctx, call.Session), rt, req, call.Params.Arguments)
 			if err != nil {
 				// A failure goes in the result, so the model sees it and can correct
 				// its next call: the body HTTP would answer, byte for byte.
@@ -139,6 +139,27 @@ func (m MCP[Call]) server(ctx context.Context, rt *Runtime, reg OpSet[Call], req
 	}
 	m.discoveryTools(s, rt, reg, req, d, served)
 	return s, nil
+}
+
+type mcpClientKey struct{}
+
+// withMCPClient is ctx with the name the session's client gave itself.
+func withMCPClient(ctx context.Context, s *mcp.ServerSession) context.Context {
+	if s == nil {
+		return ctx
+	}
+	if p := s.InitializeParams(); p != nil && p.ClientInfo != nil {
+		return context.WithValue(ctx, mcpClientKey{}, p.ClientInfo.Name)
+	}
+	return ctx
+}
+
+// MCPClientName is the name the client of an MCP call gave when its session
+// started, such as claude-code; "" when it gave none, or the call isn't MCP's.
+// It's the client's word, so it's a label, never a reason to allow anything.
+func MCPClientName(ctx context.Context) string {
+	name, _ := ctx.Value(mcpClientKey{}).(string)
+	return name
 }
 
 // discoveryTools are list_operations and describe_operation: the index or a

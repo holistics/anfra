@@ -217,7 +217,7 @@ jobs:
             ./internal/exports ./internal/home ./internal/update ./internal/fileperm ./internal/robustio \
             ./internal/appserve ./internal/cliui ./internal/pretty ./internal/filelock \
             ./internal/agents ./internal/repoconfig ./internal/motherduck ./internal/port \
-            ./internal/proc
+            ./internal/proc ./internal/usagestats
 
   # The go area passed when it passed on Linux and on Windows: a later run with the
   # same files skips both.

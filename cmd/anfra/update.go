@@ -187,7 +187,7 @@ func newUpdateCheckCmd() *cobra.Command {
 // commands for which the after-the-command notice is suppressed: they do their
 // own checking (serve announces updates while it runs, see checkUpdates) or are
 // internal.
-var noNotifyCommands = map[string]bool{"update": true, "__update-check": true, "serve": true}
+var noNotifyCommands = map[string]bool{"update": true, "__update-check": true, "__usage-send": true, "serve": true}
 
 // updateNotifyDisabled reports whether the background update notice is opted out.
 func updateNotifyDisabled() bool {

@@ -43,6 +43,7 @@ func (h hostContext) commandContext(clients command.Clients) command.CommandCont
 		// point, not a mistake.
 		AllowLocalRepo: true,
 	}
+	cc.UsageStats = usageStatsInfo
 	if !updateNotifyDisabled() {
 		cc.Update = knownUpdate
 		cc.Skills = knownSkills

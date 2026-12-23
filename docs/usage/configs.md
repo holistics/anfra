@@ -239,6 +239,19 @@ See [designs/release.md](../designs/release.md#updates).
 | `ANFRA_AUTO_UPDATE` | `1`: install a newer release in the background, instead of only noticing it. |
 | `CI` | When set, anfra never starts a background update check. CI systems set it. |
 
+### Usage stats
+
+[Usage stats](usage-stats.md) says what anfra records and sends, and how to turn it off.
+
+| Variable | Effect |
+|---|---|
+| `ANFRA_NO_USAGE_STATS` | `1`: neither record nor send usage stats. It wins over `anfra usage-stats on`. |
+| `DO_NOT_TRACK` | `1`, or any value but `0` or `false`: the same as `ANFRA_NO_USAGE_STATS=1`. Other tools follow it too. |
+| `ANFRA_USAGE_STATS_LOG` | `1`: print each usage event to stderr instead of recording it, and send nothing. It's for debugging, so leave it off when a program reads anfra's stderr. |
+| `ANFRA_AGENT` | The name of the coding agent running anfra, such as `claude_code`. Set it when anfra doesn't recognize the agent by itself. anfra uses it only for counting, and records a name it doesn't know as `other`. |
+| `AI_AGENT` | The same, but other tools can read it too. `ANFRA_AGENT` wins over it. |
+| `ANFRA_INTERNAL` | `1`: mark usage stats as Holistics' own, so its reports leave them out. They are still recorded, and sent if sending is on. |
+
 ### Publishing and login
 
 See [Publishing and login](publishing.md) for signing in, publishing a repo, and managing

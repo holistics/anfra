@@ -8,6 +8,7 @@
 # validation.
 
 set -u
+export ANFRA_TRIGGER=hook # a run of anfra's own, not the user's
 
 emit_warning() {
   esc=$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk 'BEGIN{ORS=""} {if(NR>1) printf "\\n"; print}')

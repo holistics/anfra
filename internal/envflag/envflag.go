@@ -23,12 +23,22 @@ const (
 	AutoUpdate       = "ANFRA_AUTO_UPDATE"
 	HideErrorCauses  = "ANFRA_HIDE_ERROR_CAUSES"
 	NoAppLogs        = "ANFRA_NO_APP_LOGS"
+	// NoUsageStats turns usage stats off: nothing is recorded or sent.
+	NoUsageStats = "ANFRA_NO_USAGE_STATS"
+	// UsageStatsLog prints each usage event instead of recording it.
+	UsageStatsLog = "ANFRA_USAGE_STATS_LOG"
+	// Internal labels usage events as Holistics' own use.
+	Internal = "ANFRA_INTERNAL"
+	// HintsPassedOn says the caller passes `anfra version`'s hints on to an
+	// agent, so what they say counts as shown: the skills' session hook sets it.
+	HintsPassedOn = "ANFRA_HINTS_PASSED_ON" //nolint:gosec // a switch, not a credential
 	// QueryCacheEnabled is query.cache.enabled for this process, whatever the
 	// repo sets: 0 turns the query cache off, 1 on. Unset leaves the repo's.
 	QueryCacheEnabled = "ANFRA_QUERY_CACHE_ENABLED"
 )
 
-var all = []string{LogStderr, SidecarStdout, NoUpdateNotifier, AutoUpdate, HideErrorCauses, NoAppLogs, QueryCacheEnabled}
+var all = []string{LogStderr, SidecarStdout, NoUpdateNotifier, AutoUpdate, HideErrorCauses, NoAppLogs, NoUsageStats, UsageStatsLog,
+	Internal, HintsPassedOn, QueryCacheEnabled}
 
 // Validate refuses a switch set to anything but 1 or 0, naming it and the value
 // it has. Call it once, before anything reads a switch.

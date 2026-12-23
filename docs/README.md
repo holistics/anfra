@@ -17,6 +17,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [errors](designs/errors.md) | The error framework: codes, scopes, violations, and how an error reaches each surface. |
 | [errors in a Data App](designs/errors/data-apps.md) | A Data App's errors: their shape on any host, what crosses the bridge, and where each runtime error goes (the panel, `anfra.log`, a host's listeners). |
 | [logs](designs/logs.md) | What a log record carries for people and for programs, and the events: a soft contract for alerts and dashboards. |
+| [usage stats](designs/usage-stats.md) | What anfra records about how it's used and what it never records, how the events are kept and sent, what the server that receives them must do, and how a user turns it on or off. |
 | [JSON](designs/json.md) | How anfra reads and writes JSON: one package, `shared/jsonkit`, and the rule that every package uses it. |
 | [exports](designs/exports.md) | A query's whole result as a file, through one op that answers a link, on every door and server. |
 | [query cache](designs/query-cache.md) | Proposal: a query's exact result kept on canal-lake and answered again within its `cache.duration`; the structural key, the store and its contract, cleaning, the Data App and CLI interactions, and the extension points a platform builds on. |

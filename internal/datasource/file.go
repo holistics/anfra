@@ -118,6 +118,21 @@ func (f *File) Dialects(context.Context) ([]Dialect, error) {
 	return out, nil
 }
 
+// Types is every data source's type, sorted by its name. A type that can't be
+// read, as when it refers to a variable that isn't set, is "".
+func (f *File) Types() []string {
+	types := make([]string, 0, len(f.sources))
+	for _, name := range f.Names() {
+		r := resolving{vars: f.vars}
+		dbType, err := f.dbType(&r, name)
+		if err != nil || len(r.unset) > 0 {
+			dbType = ""
+		}
+		types = append(types, dbType)
+	}
+	return types
+}
+
 // Connection is DataSource's, whatever the mode: a file holds no grants.
 func (f *File) Connection(_ context.Context, name string, _ DataPermMode) (DataSource, error) {
 	return f.DataSource(name)

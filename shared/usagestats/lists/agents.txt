@@ -1,0 +1,12 @@
+amp
+chatgpt
+claude_ai
+claude_code
+cline
+codex
+copilot
+cursor
+gemini
+kiro
+opencode
+warp
