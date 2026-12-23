@@ -315,6 +315,38 @@ describe('editing a query', () => {
     expect(app.selection?.source).toBe('chart');
   });
 
+  it('takes a new page size from setPageSize: the next execute gets the first page, with the sort kept', async () => {
+    const page = Array.from({ length: 2 }, (_, i) => [`r${i}`, i]);
+    const { stub, app } = build(() => ({ columns: [dim('region', 'users'), measure('total')], values: page }));
+    const query = app.createQuery('chart', { dataset: 'sales', aql: AQL.byRegion, pageSize: 2 });
+    query.setSort([{ field: 'total', direction: 'desc' }]);
+    await app.execute();
+    await query.fetchMore();
+
+    query.setPageSize(1);
+
+    expect(stub.queries).toHaveLength(2);
+    expect([query.pageSize, query.page, query.isDirty]).toEqual([1, 1, true]);
+    await app.execute();
+    expect(stub.queries).toHaveLength(3);
+    expect(stub.queries[2].input).toMatchObject({ sorts: [{ field: 'total', direction: 'desc' }], pagination: { page: 1, pageSize: 1 } });
+  });
+
+  it('keeps what it has when setPageSize is given the size it has', async () => {
+    const { app } = build();
+    const query = app.createQuery('chart', { dataset: 'sales', aql: AQL.byRegion, pageSize: 2 });
+    await app.execute();
+    query.setPageSize(2);
+    expect([query.isDirty, query.hasMore]).toEqual([false, true]);
+  });
+
+  it.each([0, -1, 1.5, NaN, '10', undefined])('refuses %s in setPageSize, and changes nothing', (size) => {
+    const { app } = build();
+    const query = app.createQuery('chart', { dataset: 'sales', aql: AQL.byRegion, pageSize: 2 });
+    expect(() => query.setPageSize(size as number)).toThrow("Query 'chart' sets pageSize to");
+    expect(query.pageSize).toBe(2);
+  });
+
   it('refuses a dataset change that would make a cross-filter span datasets, naming the edges', () => {
     const { app } = build();
     const query = app.createQuery('chart', { dataset: 'sales', aql: AQL.byRegion });
