@@ -89,8 +89,10 @@ function parse (text: string): unknown {
   try {
     return JSON.parse(json) as unknown;
   } catch (err) {
+    // The parser's position is in the converted text, not in the page.
+    const why = (err as Error).message.replace(/( in JSON)? at (position|line) \d.*$/s, '');
     throw new ValidationError(
-      `The app declaration isn't valid JSON: ${(err as Error).message}. Only text between backticks may differ from JSON. `
+      `The app declaration isn't valid JSON: ${why}. Only text between backticks may differ from JSON. `
       + 'Run anfra validate to see which line is wrong.',
     );
   }
