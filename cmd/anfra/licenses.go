@@ -17,7 +17,7 @@ func newLicensesCmd() *cobra.Command {
 		Short: "Show the licenses of the third-party code inside anfra",
 		Long: "Show the licenses of the third-party code inside anfra and its sidecars, anfra-canal and\n" +
 			"anfra-node: a line for each project, then each one's license in full.",
-		Example: "  anfra licenses | less",
+		Example: "  anfra licenses | more",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			text, ok := licenses.Text()
