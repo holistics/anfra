@@ -84,7 +84,7 @@ func TestReadsAnAppDeclarationAsText(t *testing.T) {
 	}
 }
 
-// Two of the recorded apps, rewritten with an app declaration: read from the text, and by running
+// The declarations of two of the recorded apps, written as data: read from the text, and by running
 // the page, each declares what the original does. The SDK's test loads the same two.
 func TestAnAppDeclarationDeclaresWhatTheOriginalDoes(t *testing.T) {
 	datasets := shownDatasets(t)
