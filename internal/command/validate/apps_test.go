@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
@@ -36,7 +38,7 @@ func TestAppReports(t *testing.T) {
 
 	files := func(globs ...string) map[string]int {
 		got := map[string]int{}
-		for _, r := range appReports(dir, dataApps(dir), globs, func() map[string]bool { return nil }) {
+		for _, r := range appReports(dir, dataApps(dir), globs, repoReader{datasets: func() map[string]bool { return nil }}) {
 			if r.Severity != "warning" || r.Validator != "data_app" {
 				t.Errorf("report %+v: want a data_app warning", r)
 			}
@@ -145,8 +147,8 @@ func TestAppDatasetReports(t *testing.T) {
 		}
 	}
 	reads := 0
-	known := func(datasets map[string]bool) func() map[string]bool {
-		return func() map[string]bool { reads++; return datasets }
+	known := func(datasets map[string]bool) repoReader {
+		return repoReader{datasets: sync.OnceValue(func() map[string]bool { reads++; return datasets })}
 	}
 	messages := func(datasets map[string]bool, globs ...string) map[string][]string {
 		got := map[string][]string{}
@@ -173,5 +175,77 @@ func TestAppDatasetReports(t *testing.T) {
 	}
 	if got := messages(nil, "apps/listed.html"); len(got) != 0 {
 		t.Errorf("datasets that can't be read: %q, want no report", got)
+	}
+}
+
+// declaring is an app that lists sales, and writes its declaration out from line 2.
+func declaring(lines ...string) string {
+	return `<meta name="anfra-datasets" content="sales">` + "\n" + `<script type="application/anfra-app">` + "\n" + strings.Join(lines, "\n") + "\n</script>\n"
+}
+
+// What in an app declaration won't work is a warning with its line in the file: what the reader
+// refuses, and what only the repo can tell.
+func TestAppDeclarationReports(t *testing.T) {
+	line := 2
+	repo := repoReader{
+		datasets: func() map[string]bool { return map[string]bool{"sales": true, "hr": true} },
+		fields: func(dataset string) (map[string]bool, error) {
+			return map[string]bool{"orders.status": dataset == "sales", "staff.team": dataset == "hr", "aov": dataset == "sales"}, nil
+		},
+		checkAQL: func(_, aql string) ([]anfranode.AQLDiagnostic, error) {
+			if strings.Contains(aql, "nope") {
+				return []anfranode.AQLDiagnostic{{Severity: "warning", Message: "ignored"}, {Severity: "error", Message: "Unknown field nope", Line: &line}}, nil
+			}
+			return nil, nil
+		},
+	}
+	unread := repoReader{datasets: func() map[string]bool { return nil }}
+	for _, c := range []struct {
+		name, html string
+		repo       repoReader
+		want       []string
+	}{
+		{"a good one", declaring(`{ "queries": { "q": { "dataset": "sales", "aql": "x" } },`,
+			`  "filters": { "f": { "dataset": "sales", "field": "orders.status", "appliesTo": { "q": "orders.status" } }, "m": { "dataset": "sales", "field": "aov" } } }`), repo, nil},
+		{"a broken one", declaring(`{`, `  "querys": {}`, `}`), repo, []string{"line 4: "}},
+		{"a repeated key", declaring(`{ "queries": {`, `  "q": { "dataset": "sales", "aql": "x" },`, `  "q": { "dataset": "sales", "aql": "y" }`, `} }`), repo, []string{"line 5: "}},
+		{"a cross-filter by some dimensions", declaring(`{ "queries": { "a": { "dataset": "sales", "aql": "x" }, "b": { "dataset": "sales", "aql": "y" } },`,
+			`  "crossFilters": { "a": {`, `    "b": ["region"]`, `} } }`), repo, []string{"line 5: "}},
+		{"a mapping to a query that isn't declared", declaring(`{ "queries": { "q": { "dataset": "sales", "aql": "x" } }, "filters": { "f": { "type": "string", "appliesTo": {`,
+			`  "gone": "orders.status"`, `} } } }`), repo, []string{"line 4: "}},
+		{"a dataset the app doesn't list", declaring(`{ "queries": { "q": {`, `  "dataset": "hr", "aql": "x" } } }`), repo,
+			[]string{`line 4: queries.q uses dataset "hr", which the app doesn't list`}},
+		{"a dataset the repo doesn't have", declaring(`{ "queries": { "q": {`, `  "dataset": "slaes", "aql": "nope" } } }`), repo,
+			[]string{`line 4: queries.q uses dataset "slaes", which the app doesn't list`, `line 4: queries.q uses dataset "slaes", which isn't a dataset in this folder`}},
+		{"fields the dataset doesn't have", declaring(`{ "queries": { "q": { "dataset": "sales", "aql": "x" } },`,
+			`  "filters": { "f": { "dataset": "sales",`, `    "field": "orders.sttus",`, `    "appliesTo": {`, `      "q": "staff.team" } } },`,
+			`  "dateDrills": { "g": { "appliesTo": {`, `    "q": { "field": "orders.at" } } } } }`), repo,
+			[]string{`line 5: filters.f.field names "orders.sttus"`, `line 7: filters.f.appliesTo.q names "staff.team"`, `line 9: dateDrills.g.appliesTo.q names "orders.at"`}},
+		{"AQL that fails its check, over several lines", declaring(`{ "queries": { "q": { "dataset": "sales", "aql": `+"`explore {", "  nope", "}` } } }"), repo,
+			[]string{`line 4: queries.q doesn't work on dataset "sales": Unknown field nope`}},
+		{"a repo that doesn't compile", declaring(`{ "queries": { "q": { "dataset": "slaes", "aql": "nope" } } }`), unread,
+			[]string{`line 3: queries.q uses dataset "slaes", which the app doesn't list`}},
+		{"no list, said once", `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": "x" } } }</script>`, repo,
+			[]string{"It doesn't list the datasets it uses"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "apps"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "apps", "a.html"), []byte(c.html), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, r := range appReports(dir, dataApps(dir), nil, c.repo) {
+				if r.Severity != "warning" || r.Validator != "data_app" || r.FilePath != "apps/a.html" {
+					t.Errorf("report %+v: want a data_app warning on the app", r)
+				}
+				got = append(got, r.Message)
+			}
+			if !slices.EqualFunc(got, c.want, strings.HasPrefix) {
+				t.Errorf("got %q\nwant reports starting %q", got, c.want)
+			}
+		})
 	}
 }
