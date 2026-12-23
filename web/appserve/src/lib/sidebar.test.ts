@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import {
-  clampWidth, DEFAULT_WIDTH, isSidebarKey, keptOpen, keptWidth, MAX_WIDTH, MIN_WIDTH, readWidth,
+  clampWidth, DEFAULT_WIDTH, hasSidebar, isSidebarKey, keptOpen, keptWidth, MAX_WIDTH, MIN_WIDTH, readWidth,
 } from './sidebar';
 
 afterEach(() => window.localStorage.clear());
+
+it('is left out only when the address says so', () => {
+  expect(hasSidebar('')).toBe(true);
+  expect(hasSidebar('?sidebar=none')).toBe(false);
+});
 
 describe('the sidebar width', () => {
   it('keeps the sidebar and the viewer usable', () => {

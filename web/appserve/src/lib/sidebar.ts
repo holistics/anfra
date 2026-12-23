@@ -7,6 +7,13 @@
 import { useStorage } from '@vueuse/core';
 import { IS_MAC } from './shortcut';
 
+/**
+ * Whether the page has a sidebar at all. `?sidebar=none` leaves it out, for a host that lists the
+ * Data Apps itself and shows each in a page of its own, as the desktop app does. Then nothing in the
+ * page leads to another Data App, and its theme is the device's, which such a host sets.
+ */
+export const hasSidebar = (search: string): boolean => new URLSearchParams(search).get('sidebar') !== 'none';
+
 export const DEFAULT_WIDTH = 256;
 export const MIN_WIDTH = 192;
 export const MAX_WIDTH = 480;
