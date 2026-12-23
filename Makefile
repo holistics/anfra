@@ -101,10 +101,10 @@ test-sidecars: ## Run the Go tests, those against real sidecars too (needs the d
 # ci-api-breaking judges the change against the branch it lands on (CI_BASE) rather than its files
 # alone. What only CI can check stays in the workflow: commitlint, the dependency review, and
 # whether a release PR is the bot's.
-.PHONY: ci ci-lint ci-go ci-sdk-scripts ci-sidecars ci-api ci-api-breaking ci-web ci-skills ci-manifest
-.PHONY: lint-static go-static go-runtime sdk-scripts-runtime sidecars-runtime api-static web-static web-runtime skills-runtime manifest-static manifest-runtime
+.PHONY: ci ci-lint ci-go ci-sdk-scripts ci-sidecars ci-observability-stack ci-api ci-api-breaking ci-web ci-skills ci-manifest
+.PHONY: lint-static go-static go-runtime sdk-scripts-runtime sidecars-runtime observability-stack-runtime api-static web-static web-runtime skills-runtime manifest-static manifest-runtime
 
-CI_AREAS := lint go sdk-scripts sidecars api api-breaking web skills manifest
+CI_AREAS := lint go sdk-scripts sidecars observability-stack api api-breaking web skills manifest
 
 # The branch a change lands on, which make ci and the API's breaking-change check compare with.
 CI_BASE ?= origin/main
@@ -129,6 +129,7 @@ ci-lint: lint-static ## Run CI's lint job: golangci-lint
 ci-go: go-static go-runtime ## Run CI's go job: tidy, generated SQL code, vet, build, the Go tests but those that run the SDK's scripts
 ci-sdk-scripts: sdk-scripts-runtime ## Run CI's sdk-scripts job: the Go tests that run the SDK's scripts, with the scripts built
 ci-sidecars: sidecars-runtime ## Run CI's sidecars job: the Go tests against the real sidecars, with the dev warehouse (needs Docker)
+ci-observability-stack: observability-stack-runtime ## Run CI's observability-stack job: the local stack records a span anfra exports (needs Docker)
 ci-api: api-static ## Run CI's api job: the API contract is fresh
 ci-api-breaking: ## Run CI's api-breaking job: a breaking change to the contract, against CI_BASE's, is declared by a commit
 	scripts/openapi.sh declared "$$(git merge-base $(CI_BASE) HEAD)"
@@ -188,6 +189,11 @@ sidecars-runtime:
 		if [ -z "$$pkgs" ]; then echo "no Go test imports $(SIDECARTEST), so none runs against the sidecars" >&2; exit 1; fi && \
 		echo go test $(GO_TEST_FLAGS) -count=1 $$pkgs && \
 		ANFRA_TEST_REQUIRE_SIDECARS=1 ANFRA_TEST_SKIP_SDK_SCRIPTS=1 go test $(GO_TEST_FLAGS) -count=1 $$pkgs
+
+# The observability stack's compose file, started on Docker. -count=1, since Docker isn't an input Go
+# caches by.
+observability-stack-runtime:
+	ANFRA_TEST_OBSERVABILITY_STACK=1 go test -count=1 -run TestTheStackRecordsASpan ./internal/experimental/observability/stack/
 
 api-static:
 	scripts/openapi.sh diff

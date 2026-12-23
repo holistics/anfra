@@ -63,6 +63,8 @@ jobs:
       sdk-scripts_hash: ${{ steps.files.outputs.sdk-scripts_hash }}
       sidecars: ${{ steps.files.outputs.sidecars }}
       sidecars_hash: ${{ steps.files.outputs.sidecars_hash }}
+      observability-stack: ${{ steps.files.outputs.observability-stack }}
+      observability-stack_hash: ${{ steps.files.outputs.observability-stack_hash }}
       api: ${{ steps.files.outputs.api }}
       api_hash: ${{ steps.files.outputs.api_hash }}
       web: ${{ steps.files.outputs.web }}
@@ -282,6 +284,24 @@ jobs:
           area: sidecars
           hash: ${{ needs.changes.outputs.sidecars_hash }}
 
+  # The observability stack's compose file, as `anfra experimental observability init` writes it, on
+  # Docker: it starts, and a span anfra exports lands in its ClickHouse
+  # (docs/designs/observability.md).
+  observability-stack:
+    needs: changes
+    if: needs.changes.outputs.observability-stack == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - run: make ci-observability-stack
+      - uses: ./.github/actions/record-pass
+        with:
+          area: observability-stack
+          hash: ${{ needs.changes.outputs.observability-stack_hash }}
+
   # The core API's contract: the committed api/openapi.yaml is what the registry
   # publishes. See scripts/openapi.sh.
   api:
@@ -474,7 +494,7 @@ jobs:
   # Single required status check: green only when every needed job succeeded.
   # Handles skipped-but-required jobs (re-actors/alls-green).
   ci_passed:
-    needs: [changes, commitlint, lint, go, windows, sdk-scripts, sidecars, api, api-breaking, web, manifest, release, skills, dependency-review]
+    needs: [changes, commitlint, lint, go, windows, sdk-scripts, sidecars, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -484,7 +504,7 @@ jobs:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: commitlint, lint, go, windows, sdk-scripts, sidecars, api, api-breaking, web, manifest, release, skills, dependency-review
+          allowed-skips: commitlint, lint, go, windows, sdk-scripts, sidecars, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review
 
   # On a push to main, once every check passed on the pushed commit: tag the rc or release when
   # the push changed manifest.yml's version (tag_and_release.yml). So an rc is tagged only on a

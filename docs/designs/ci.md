@@ -24,6 +24,7 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 | `windows` | the Go tests of the packages whose code differs on Windows, on a Windows runner | `go`'s area: the two jobs share it, and its pass is recorded only once both passed |
 | `sdk-scripts` | the Go tests that run the SDK's scripts (its declaration bundle), with them built | the Go folders whole, the Go modules, `web/sdk/`, the pnpm workspace |
 | `sidecars` | the Go tests against the real anfra-node and anfra-canal, at the pinned releases | the Go folders whole, the Go modules, `manifest.yml`, `scripts/sidecars.sh`, the dev warehouse's files |
+| `observability-stack` | the local observability stack starts on Docker, and a span anfra exports lands in its ClickHouse | the Go folders whole, the Go modules |
 | `api` | the API contract is fresh | Go files, `api/` |
 | `web` | the SDK, the design package and the frontend | `web/`, the pnpm workspace, `api/openapi.yaml` |
 | `skills` | `pnpm skills:check` | `skills/`, the pnpm workspace |
