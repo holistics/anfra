@@ -5,6 +5,7 @@ package catalog
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/holistics/anfra/internal/ingest"
 	"github.com/holistics/anfra/internal/search"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/shared/logkit"
 )
 
 // Ingest builds the local search catalog from context sources.
@@ -26,7 +28,17 @@ var Ingest = command.Define(command.Def[IngestInput, string]{
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true, CanalQuery: true}); err != nil {
 			return "", err
 		}
-		return ingest.Run(ctx, cc.Clients.Node, cc.Clients.CanalQuery, cc.Repo, in.Source)
+
+		dataSources, err := readSnapshots(ctx, cc)
+		if err != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+
+			slog.WarnContext(ctx, "Data sources left out of the catalog", logkit.EventKey, eventSnapshotSkipped, "error", err.Error())
+		}
+
+		return ingest.Run(ctx, cc.Clients.Node, cc.Clients.CanalQuery, cc.Repo, in.Source, dataSources)
 	},
 })
 
