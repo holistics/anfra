@@ -411,7 +411,7 @@ func (s *appDeclarationSource) scan(q quotedJSON, lineAt func(int64) int) *AppIs
 	var name string // the last name read, whose value comes next
 	for {
 		token, err := dec.ReadToken()
-		if errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
