@@ -1,10 +1,12 @@
 # Implementation: showing a value in its field's format
 
-A field or metric in AML can declare how its values display: `format: "[$$]#,###0"` shows `278322.17` as `$278,322`. anfra's core already reads that format, but the SDK drops it, so no Data App or plugin can show a value the way the modeler declared. This doc plans carrying the format through the SDK, and using it first in the anomalies plugin, which today shows `278,322.17` where its designs show `$278,322`.
+A field or metric in AML can declare how its values display: `format: "[$$]#,###0"` shows `278322.17` as `$278,322`. anfra's core already reads that format, but the SDK drops it, so no Data App or plugin can show a value the way the modeler declared. This doc is the handoff for carrying it through the SDK to every plugin that writes values: one format resolver in the kernel, with AML's format as its default and the app able to override it. Its first users are the anomalies plugin, which shows `278,322.17` where its designs show `$278,322`, and view-underlying-data, whose table writes plain numbers too.
 
 It's written as a handoff: what exists, what is missing, the order to build it in, and what to check before starting.
 
-**Status (22 Dec 2026): built, then reverted.** Steps 1 to 3 were built in `70837e56` and reverted from the anomalies branch, while how an app sets a format of its own (see "Next: a format the app sets") is decided first: a reader of AML's patterns that only the anomalies panel uses may not be the right base. The SDK drops the format again, and the panel writes plain numbers. The plan, what the wire carries and how the reader worked stay below as the record; `git show 70837e56` has the code.
+**Status (23 Dec 2026): split into its own work.** Steps 1 to 3 below were built in `70837e56` on the anomalies branch (`feat/sdk-anomalies-plugin`), then reverted in `68e5f0f9`: a reader of AML's patterns that only the anomalies panel uses was the wrong base, and how an app sets a format of its own was still open. Value formats are now a separate piece of work, and the anomalies plugin ships writing plain numbers. The SDK drops the format again.
+
+**Start here:** "[Direction: one format resolver in the SDK](#direction-one-format-resolver-in-the-sdk)" is where the discussion ended. It says what to build, in which order, what can start now and what waits on a decision. The sections before it are the record it builds on: the AML grammar, what the wire carries, and how the reverted reader worked (`git show 70837e56` has the code, a starting point for approach A).
 
 ## Why
 
@@ -41,7 +43,9 @@ From [Holistics' number format reference](https://docs.holistics.io/reference/am
 
 The object form adds `groupSeparator` (`,` by default, or `.` or a space) and `decimalSeparator` (`.` by default, or `,`). A date field's `format` is a date pattern instead. This plan covers number formats only.
 
-## The plan
+## The first plan (built in `70837e56`, then reverted)
+
+Kept as the record, and as approach A's starting point below. Step 3 is the part that changes: the decision moves out of the anomalies plugin into a resolver in the kernel.
 
 ### 1. The SDK carries the format (SDK only, no core change)
 
@@ -105,9 +109,9 @@ Checked on 21 Dec 2026 with anfra 0.24.0 and the pinned anfra-node (0.17.0), on 
 - `none` writes the number as it is, ungrouped.
 - Where it differs: the whole pattern must match, where Holistics reads what it can from the start and ignores the rest. A pattern with a part it doesn't know (a conditional section, a date pattern, two styles such as `\\%,"K"`) gives no formatter, and the caller writes the number its own way.
 
-## Next: a format the app sets
+## Approaches for a format the app sets
 
-Today a plugin writes a measure in the format AML declares for its field or metric, and as a plain number when there is none. An app has no say, though it draws its own charts in a format of its own, and AML has nothing for a measure the query writes itself. These are the approaches considered on 21 Dec 2026, from the narrowest to the broadest. None is built.
+With the first plan, a plugin writes a measure in the format AML declares for its field or metric, and as a plain number when there is none. An app has no say, though it draws its own charts in a format of its own, and AML has nothing for a measure the query writes itself. These are the approaches considered on 21 Dec 2026, from the narrowest to the broadest. None is built. Approaches 2, 3, 5 and 6 live on in the direction below; 1, 4 and 7 were set aside.
 
 | Approach | Example | For | Against |
 |---|---|---|---|
@@ -129,63 +133,111 @@ Two more were weighed, as ways to avoid a pattern reader in the SDK that only on
 - **Apps format their own values, and have from the start.** The anfra-build-data-app skill tells them to: `api.md` since its first version (7 Oct 2026: values arrive raw, display them with `Intl.NumberFormat`), and `app-design.md` and `example.html` since 9 Nov 2026 (one formatter per kind, currency and precision read from the AML by hand, a map from alias to formatter). The anomalies panel came later and was the odd one out: it wrote every value with one fixed formatter, and nothing let an app change it.
 - **Before step 3, an app couldn't make the panel follow its format.** What the app draws did follow it: the chart's marks, the expected range in its tooltips (`drawAnnotations`'s `format`), the highlighted bucket's label (`drawSelected`'s `format`) and its own controls. The panel showed "54,624.31" beside a chart that said "$54,624". The only ways round it were rewriting the panel's text in its shadow root, which breaks on every redraw, or drawing a list of its own from `summary.unusual`, which loses everything only the panel has.
 - **`Intl.NumberFormatOptions` is a JavaScript built-in,** not something anfra added. Plugins used it inside with fixed options (the anomalies plugin's plain numbers, view-underlying-data's values), and apps write their charts with it. No SDK API has taken it from an app.
-- **Step 2's reader is small:** 89 lines in `common/numberFormat.ts` that read the common grammar and hand the writing to `Intl.NumberFormat`, giving up on a pattern they can't fully read. The anomalies panel is its only user.
+- **Step 2's reader was small:** 89 lines in `common/numberFormat.ts` that read the common grammar and hand the writing to `Intl.NumberFormat`, giving up on a pattern they can't fully read. The anomalies panel was its only user.
 - **View-underlying-data has the same gap.** Its table writes every number with `Intl.NumberFormat(undefined, { maximumFractionDigits: 20 })`, so a revenue shows "278,322.17" and a rate "0.123". Export writes raw values on purpose, for other tools; inspect is a developer's view; render pictures what the app drew.
 - **`app-design.md` says the SDK doesn't carry a measure's format.** With step 1 reverted that is true again; it goes out of date when the descriptor carries the format.
 
-### Suggested: approach 1, with `Intl.NumberFormatOptions`
+### Set aside: approach 1, `detect({ formats })`
 
-For the panel, approach 1 fits best: the panel takes the format the app already wrote for its charts. The shape:
+Suggested on 22 Dec 2026, then dropped: the app passes the Intl options its charts use to `query.anomalies.detect({ formats: { revenue: { style: 'currency', currency: 'USD' } } })`. It's the smallest change, but it helps one plugin, and view-underlying-data can't use it: its table shows the model's fields, not the query's columns. A later move to the query would also deprecate it. Some of its concerns carry over to any design, and are listed under "Decisions" below: a compact formatter passed by mistake, a format change on a query already checked, rates and rounding.
 
-```js
-query.anomalies.detect({
-  formats: { revenue: { style: 'currency', currency: 'USD', maximumFractionDigits: 0 } },
-});
-```
+## Direction: one format resolver in the SDK
 
-- **Options, not a function.** Options are plain data, so the inspect JSON and agents can see them, and `style: 'percent'` tells the panel a measure is a rate, so it can write the change in points.
-- **The full format, not the compact one.** An app keeps a compact formatter for axes ($1.2M) and a full one for tables and tooltips. The panel shows exact values, so it takes the full one. The skill has to say so.
-- **The app's format, then AML's, then a plain number.** Step 2's reader stays as the fallback, so a page that passes nothing still gets the modeler's format. Approach 6 could later replace the reader without losing AML's formats.
-- **On `detect()` for now.** The query (approach 2) is the better home once view-underlying-data takes formats too. Give the option the same shape now, so the move changes where it is passed, not what it says.
+Agreed on 22 Dec 2026: no plugin takes a format option of its own. The SDK decides a value's format once, and every plugin that writes values (anomalies, view-underlying-data, later ones such as forecasts or a drill-down table) asks it and gets the same answer.
 
-Effort: half a day to a day, with tests and docs, on top of step 3 (reverted; see Status). Step 3 left one place where a measure's format is decided (`detection.ts`, where each measure's findings take `measureFormat(columnFormat(...))`), and everything the panel and Details write goes through `findings.format`. The work:
+### The two levels a format attaches to
 
-1. The type: `detect(options?: { measures?, formats?: Record<string, Intl.NumberFormatOptions & { locale?: string }> })`.
-2. `detect()` rejects `invalid_request` for a key that isn't a measure, or for options `Intl.NumberFormat` throws on (`style: 'currency'` with no `currency`).
-3. The formats live on the query's watch, so re-checks keep them.
-4. The one place: the app's format, else AML's, else plain, with a `MeasureFormat` built from Intl options.
-5. Tests, and the docs: the `detect` doc comment, `sdk-plugins.md`, the skill's `anomalies.md`, and NOTES.
+| Level | Keyed by | Set where | Needed for |
+|---|---|---|---|
+| 1. A column of one query's result | The column's alias in the result (`revenue`) | `app.createQuery(name, { …, formats: { revenue: {…} } })` | A measure the query writes itself (AML has no format for it); one metric written two ways on one page (a KPI "$1.2M", a table "$1,234,567"); the chart's own measure, which is what the anomalies panel and view-underlying-data's title write |
+| 2. A field or metric, app-wide | The field's path (`orders.amount`) or a metric's name | `Anfra.createApp({ formats: { 'orders.amount': {…} } })` | Values a plugin shows that aren't columns of the query: view-underlying-data's table, a drill-down's records. Also an app-wide override of AML (the modeler wrote cents, the app wants none) |
 
-No core change, and no API contract change: `detect` is the SDK's alone.
+Neither level is enough alone. Level 1 can't name the fields a plugin shows outside the query. Level 2 has no key for a measure the query writes, and can't write one metric two ways.
 
-Concerns:
+**Precedence, most specific first:** the query's column format, then the app's field format, then AML's format, then a plain number. AML's format acts as a level 2 set by the modeler.
 
-1. **One format, said twice.** The chart's formatter and the options passed to `detect()` can drift. The skill shows one options object used for both.
-2. **A compact formatter passed by mistake** writes "$1.2M" everywhere, and the breakdown's smaller changes look alike.
-3. **New formats for the same measures.** `detect()` returns early when the measures are already checked; a call with only new formats (a currency switch on the page) must redraw instead. For the first version.
-4. **Locale.** Intl options carry none: the shape takes `locale`, or the panel uses `en-US`. Its words are English either way.
-5. **Rates.** A percent's change between weeks reads "+1.2%", which looks relative; the design writes "+1.2 pts". For the first version.
-6. **Rounding.** With no decimals, a value that moved $0.40 shows "+$0". The app chose the precision; shares are unaffected.
-7. **Moving it to the query later** deprecates `detect({ formats })`. The one decision to make before starting: `detect()` now, or the query now for a day or two more.
-8. **Visibility.** The query's inspect JSON could show the formats, so agents can see them.
-
-## Open questions
-
-| Question | Who decides | Note |
+| Shown where | Found at | Written as |
 |---|---|---|
-| Should the core put `format` on each result column (`Column` in `result.go`) as well? | anfra core | Then an app gets the format with the rows, with no lookup. It's cleaner for apps, but it's a core and API change. Step 1 is enough for the anomalies plugin, so it can come later. |
-| Should an adhoc measure inherit the format of the one field it wraps (`sum(orders.amount)`)? | product | Left out above, because it guesses. |
-| Date formats | later | Out of scope. The anomalies plugin writes its own dates ("Week of 7 Sep 2026"). |
+| Anomalies panel on the `weeklyRevenue` chart | Level 1, `revenue` | $54,624 |
+| view-underlying-data's title for a point on that chart | Level 1, `revenue` | $54,624 revenue |
+| The `amount` column in view-underlying-data's table | Level 2, `orders.amount` | $312.50 |
+| `orders.quantity` in the same table, nothing set | No AML format | 3 |
+
+### Design principles to keep
+
+From anfra's design docs (`docs/designs/philosophy.md`, `sdk-plugins.md`, `sdk-numbers.md`, `result-values.md`, `data-apps.md`) and the SDK's types:
+
+| Principle | Where it's written | What it means for formats |
+|---|---|---|
+| Frame halves don't depend on each other; what they share comes from the kernel | `sdk-plugins.md`, "The frame side" | The resolver lives in the kernel (`FrameKernel`), not in a plugin. Moving the reverted `measureFormat` into `common/` alone isn't enough |
+| A plugin adds API only under its own name (`query.<plugin>`) | `sdk-plugins.md` | An app-wide format can't be a plugin's option. It belongs on the app model: `createApp`, `createQuery`, `query.update` |
+| Semantics now, convenience later: "a helper exposed is an API kept" | `sdk-numbers.md` | Expose a format as data (Intl options). A `format(value)` helper is convenience: wait until apps show they repeat it |
+| Values stay strings; the SDK doesn't convert them | `sdk-numbers.md`, `result-values.md` | Format the decimal string as it arrives (`Intl.NumberFormat` formats a decimal string exactly), not `Number(v)` first. view-underlying-data already does this |
+| The timezone precedent: declared, layered, never guessed | `AppDeclaration.timezone`, `QueryInputDefaults` in `common/types.ts` | Formats layer the same way: app, then `query.default`, then the query. The SDK doesn't guess the browser's locale, as it doesn't guess its timezone. `User.timezone` is "available, not a default"; a user locale would be the same |
+| The host's theme precedent | `sdk-plugins.md`, "The theme" | A host sets theme tokens once and plugins read them. An org's locale or currency could come in the same way, below the app |
+| Plugins choose no colours or shapes; the definition draws | `sdk-plugins.md`, "Annotations" | Annotation values stay raw, and the app formats what it draws. The resolver covers what plugins draw themselves: panels and modals |
+| Interfaces work for agents: typed, inspectable, serializable | `philosophy.md` | Options, not functions. A function doesn't survive `postMessage` into the host's inspect snapshot, so agents and the Declaration tab couldn't see it |
+| Interfaces, not implementations | `philosophy.md` | A field's format is part of its interface, so `core.show` and a result column may carry it. How AML's grammar is read is an implementation detail, which argues for approach E |
+| Convenient for most, locked for none | `philosophy.md` | The default needs no setup (AML's format, then plain), and every layer can be overridden by a setting named for what it does |
+| Fail where the problem is | `philosophy.md` | Bad Intl options throw a `ValidationError` at `createApp` or `createQuery`, naming the key. A column name can be checked only once a result arrives, so an unknown one is a warning or an inspect note, not a throw |
+| An edit keeps the entity; the declaration is the query's signature | `data-apps.md`, lifecycle | A format is display only: changing it through `query.update` must not dirty or rerun the query, only notify, so plugins redraw. A deliberate exception to "declaration = signature", to be written down in `data-apps.md` |
+| Define once | `philosophy.md` | One resolver and one precedence, so plugins can't drift apart |
+
+### Approaches, by layer
+
+These aren't alternatives. Each adds a layer, and the plugins' calls to the resolver stay the same as layers are added.
+
+- **A. A kernel resolver, AML only, no public API.** The descriptor carries `format` again (first plan, step 1). The kernel answers a query column's format and a field's format, as a resolved format: Intl options, plus the AML extras Intl lacks (a prefix or suffix text, a K/M/B scale). Plugins build their value and change writers from it. Anomalies uses it at the one place a measure's format was decided (`detection.ts`, in `70837e56`), and view-underlying-data for its table (`view.ts:61`, `model.ts:169`) and title. A query column takes a format only when its expression is the bare field or metric (see "What the wire carries"). About a day: `70837e56`'s code moved into the kernel, plus view-underlying-data.
+- **B. The app's overrides, levels 1 and 2.** `formats` on `createApp` (by field) and `createQuery` (by column), and through `query.update`; `query: { default: { formats } }` if a default for all queries is wanted, in `QueryInputDefaults`' shape. Public types, `query.update`, inspect's Declaration tab and the skill's docs. One to two days.
+- **C. A host or platform default.** `createHost({ locale, formats? })`, set the way a platform sets the theme; anfra Cloud would map an org's settings to it. The lowest layer, above plain.
+- **D. The core puts the format on the result column** (`Column.format` in `internal/command/query/result.go`). The core knows whether a column is a bare reference to a field or metric, and attaches its format only then. That replaces the SDK's expression check, and every reader (SDK, MCP, CLI) gets the same answer. A core and API contract change: `result.go`, the OpenAPI contract, the generated types.
+- **E. The core turns AML into Intl options** (approach 6 above). The SDK keeps no AML reader: AML's format arrives in the same shape as the app's. Parts of AML with no Intl equivalent (a text literal, custom separators) need a defined fallback. Pairs with D.
+- **F. The resolved format exposed to apps:** `query.formatOf(column)` returns Intl options (data, not a formatter). The app builds its chart's `Intl.NumberFormat` from it, so the chart and the plugins agree and the format is said once. It goes with B: B without F brings back a format said twice that can drift.
+
+**Suggested order:** A, with view-underlying-data as its second user; then B and F together; then D (with E) when the core team agrees; then C when a platform asks.
+
+### What can start now, and what waits
+
+| Work | Can start? | Why |
+|---|---|---|
+| **A**, the kernel resolver, AML only | Now | No public API: its decisions (the resolved format's shape, `en-US` as the locale, the bare-field rule) stay inside the SDK and can change later. B and F plug overrides into it, D replaces its lookup, E replaces its AML reader |
+| **D as a pass-through**: the core forwards the AML format `core.show` already returns, onto bare-reference columns only | Now, in parallel with A | The core team decides it alone. Nothing breaks if the SDK ignores it at first; when it lands, A swaps its lookup for it |
+| **B + F** | After the decisions below, and after A | Public API |
+| **E** | Best with or after D | Needs the resolved format's shape, which A settles in practice, and a fallback for what Intl can't express |
+| **C** | Last | Needs a public locale decision, B's layering, and a platform asking |
+| The stale line in the skill's `app-design.md` | When A lands | It says the SDK doesn't carry a measure's format, which is true again after the revert |
+
+One tension in A: it brings back much of what `68e5f0f9` reverted, now shared in the kernel with a second user. If the objection was to any AML reader in the SDK, rather than one only the anomalies panel used, A waits for E instead.
+
+### Decisions
+
+| Decision | Blocks | Note |
+|---|---|---|
+| The resolved format's shape: Intl options plus AML's extras | A (internal, reversible) | Settle in A, before E fixes what the core sends |
+| The locale default | A (internal), C (public) | `en-US` matches the panel's English words. The browser's is never guessed |
+| Level 2's keys: field paths and metric names, beside level 1's column aliases | B | The doc comments must say which is which, or agents mix them up |
+| Whether a column's format replaces the field's, or merges into it | B | Merging lets `{ maximumFractionDigits: 0 }` keep AML's currency |
+| A format edit through `query.update` notifies but doesn't rerun | B | Write it down in `data-apps.md` as an exception |
+| Options only, or an AML pattern string accepted too | B | A pattern lets an app copy the modeler's format exactly, but means the SDK reads AML's grammar for good, which E would otherwise remove |
+| How a rate's change is written: "+1.2 pts" or "+1.2%" | Nothing | A product decision, made once for every plugin |
+| Should an adhoc measure inherit the format of the one field it wraps (`sum(orders.amount)`)? | Nothing | Left out so far, because it guesses. Level 1 lets the app say it instead |
+| Date formats | Nothing | Out of scope. The anomalies plugin writes its own dates ("Week of 7 Sep 2026") |
+
+### Risks carried from the approach-1 discussion
+
+- **A compact formatter passed by mistake.** An app keeps a compact formatter for axes ($1.2M) and a full one for tables. A plugin writing exact values needs the full one, or a breakdown's small changes all read "$1.2M". F makes it visible, since the chart would show it too. The skill has to say which to pass.
+- **A format change on a query already checked.** `detect()` returns early when its measures are already checked; a format change (a currency switch on the page) must redraw the panel.
+- **Rounding.** With no decimals, a value that moved $0.40 shows "+$0". The app chose the precision; shares and multiples keep their own formatting.
 
 ## Where it stands
 
 | Piece | Where | State |
 |---|---|---|
 | The core returns `format` in `core.show` | anfra, `internal/sidecar/anfranode/show.go` | Done for a pattern. The full form is dropped (see "What the wire carries") |
-| The SDK's descriptor carries it | anfra, `web/sdk/src/common/types.ts`, `api/datasets.ts` | Reverted (built in `70837e56`) |
-| A shared number-pattern formatter | anfra, `web/sdk/src/common/numberFormat.ts`: `numberFormatter`, exported from `@holistics/anfra-sdk/common` | Reverted (built in `70837e56`) |
-| The anomalies plugin formats by the measure's format | anfra, `web/sdk/src/plugins/anomalies/` (`MeasureFormat` in `findings.ts`) | Reverted (built in `70837e56`): the panel writes plain numbers |
-| Formats on the demo repo's revenue metrics | anfra-demo-data | Done: every metric of `anomaly_samples` has one, and the samples page has two cards for it (Revenue in thousands, a model measure's `[$$]#,###0.0,"K"`; Revenue written in the query, with none) |
-| anfra Cloud's provisioner passes `format` | anfra-cloud | Not started. Needed only for apps on anfra Cloud. |
-| A format the app sets for the panel (`detect({ formats })`) | anfra, `web/sdk/src/plugins/anomalies/` | Not started. Suggested in "Next: a format the app sets" |
-| View-underlying-data writes values in their field's format | anfra, `web/sdk/src/plugins/view-underlying-data/` | Not started: it writes plain numbers |
+| The SDK's descriptor carries it | anfra, `web/sdk/src/common/types.ts`, `api/datasets.ts` | Reverted (built in `70837e56`). Part of A |
+| A number-pattern reader | anfra, `web/sdk/src/common/numberFormat.ts` | Reverted (built in `70837e56`). Part of A, until E |
+| A kernel resolver, used by anomalies and view-underlying-data | anfra, `web/sdk/src/` | Not started (A). The anomalies panel and view-underlying-data write plain numbers |
+| The format on a result column | anfra core, `result.go` | Not started (D) |
+| The app's overrides and `query.formatOf` | anfra, `web/sdk/src/` | Not started (B and F) |
+| Formats on the demo repo's metrics | anfra-demo-data | Done: every metric of `anomaly_samples` has one, and the samples page has two cards for it (Revenue in thousands, a model measure's `[$$]#,###0.0,"K"`; Revenue written in the query, with none). Harmless while the SDK drops them |
+| anfra Cloud's provisioner passes `format` | anfra-cloud | Not started. Needed for apps on anfra Cloud once A lands |
