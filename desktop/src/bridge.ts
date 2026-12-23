@@ -1,5 +1,8 @@
 // What the app's page may ask the main process, and what the main process tells it: the page has no
 // Node. Both sides and the preload between them import these types.
+import type {
+  PermissionOption, SessionUpdate, StopReason, ToolCallUpdate,
+} from '@agentclientprotocol/sdk';
 import type { CatalogEntry } from '@/lib/catalog';
 import type { ThemeChoice } from '@/lib/theme';
 
@@ -14,8 +17,32 @@ export type WindowState =
   | { view: 'starting', project: Project }
   /** The project's server didn't start, for the reason `problem`, or stopped. `log` is the end of what it wrote. */
   | { view: 'failed', project: Project, title: string, problem?: string, log: string }
-  /** `openDataApp` is the path of the Data App that shows, under the project's apps/. Without one, the user hasn't picked one yet. */
-  | { view: 'project', project: Project, dataApps: CatalogEntry[], openDataApp?: string };
+  /** Without a `chat`, the user hasn't picked a Data App yet. */
+  | { view: 'project', project: Project, dataApps: CatalogEntry[], chat?: OpenChat };
+
+/** The chat the window shows, beside its Data App. `path` is the Data App's file's, under the project's apps/. */
+export interface OpenChat { id: string, path: string }
+
+/** Whether the app has its own copy of the agent. `bytes` is the size of the download. */
+export type AgentInstallState =
+  | { state: 'missing', bytes: number }
+  | { state: 'downloading', received: number, bytes: number }
+  | { state: 'unpacking' }
+  | { state: 'failed', problem: string, bytes: number }
+  | { state: 'installed' };
+
+/** Something that happened in a chat. A chat is the list of them, and is only ever added to. */
+export type ChatEvent =
+  /** The user sent a message, and the agent's turn began. */
+  | { type: 'message', text: string }
+  /** The agent told something, as ACP has it: a piece of its answer, a tool call, a plan. */
+  | { type: 'update', update: SessionUpdate }
+  | { type: 'permissionAsked', id: string, toolCall: ToolCallUpdate, options: PermissionOption[] }
+  /** Without an option, the turn ended before the user answered. */
+  | { type: 'permissionAnswered', id: string, optionId?: string }
+  | { type: 'turnEnded', stopReason: StopReason }
+  /** `log` is the end of what the agent wrote, if it stopped. */
+  | { type: 'turnFailed', problem: string, log: string };
 
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
@@ -31,10 +58,20 @@ export interface Requests {
   'project.retry': { input: void, answer: void };
   /** Back to the start screen. */
   'project.close': { input: void, answer: void };
-  /** Shows the Data App instead of the one that shows. */
+  /** Shows the Data App and its chat instead of those that show. Asks the user first if that stops the agent. */
   'dataApp.open': { input: { path: string }, answer: void };
   /** Where the page leaves room for the Data App, which the main process draws over it. */
   'dataApp.place': { input: { area?: Area }, answer: void };
+  'agent.state': { input: void, answer: AgentInstallState };
+  /** Downloads and installs the agent. `agent.state` events tell how it goes. */
+  'agent.install': { input: void, answer: void };
+  /** What has happened so far in the chat. Here and below, `chat` is its id, and only the one that shows is answered. */
+  'chat.events': { input: { chat: string }, answer: ChatEvent[] };
+  'chat.send': { input: { chat: string, text: string }, answer: void };
+  /** Stops the agent's work on the last message. */
+  'chat.stop': { input: { chat: string }, answer: void };
+  /** Answers the chat's permission request `id`. */
+  'chat.answer': { input: { chat: string, id: string, optionId: string }, answer: void };
   /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }
@@ -42,6 +79,9 @@ export interface Requests {
 /** What the main process tells the page as it happens. */
 export interface Events {
   'window.state': WindowState;
+  'agent.state': AgentInstallState;
+  /** `at` is the event's place in the chat. */
+  'chat.event': { chat: string, at: number, event: ChatEvent };
 }
 
 export type RequestName = keyof Requests;

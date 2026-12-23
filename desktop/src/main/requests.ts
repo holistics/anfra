@@ -1,6 +1,7 @@
 // Answers the page's requests (src/bridge.ts).
 import { BrowserWindow, ipcMain, nativeTheme } from 'electron';
 import { channelOf, type RequestName, type Requests } from '../bridge';
+import type { AgentInstall } from './agentInstall';
 import { isAppPage } from './appPage';
 import { ProjectWindow } from './projectWindow';
 
@@ -8,7 +9,7 @@ type Answers = {
   [Name in RequestName]: (window: ProjectWindow, input: Requests[Name]['input']) => Requests[Name]['answer'] | Promise<Requests[Name]['answer']>;
 };
 
-const answers: Answers = {
+const answersWith = (agentInstall: AgentInstall): Answers => ({
   'window.state': (window) => window.state,
   'project.choose': (window) => window.choose(),
   'project.open': (window, { dir }) => window.openProject(dir),
@@ -17,13 +18,19 @@ const answers: Answers = {
   'project.close': (window) => window.closeProject(),
   'dataApp.open': (window, input) => window.openDataApp(input.path),
   'dataApp.place': (window, { area }) => window.placeDataApp(area),
+  'agent.state': () => agentInstall.state,
+  'agent.install': () => { void agentInstall.install(); },
+  'chat.events': (window, { chat }) => window.chatEvents(chat),
+  'chat.send': (window, { chat, text }) => window.sendMessage(chat, text),
+  'chat.stop': (window, { chat }) => window.stopTurn(chat),
+  'chat.answer': (window, { chat, id, optionId }) => window.answerPermission(chat, id, optionId),
   // Every page of the app that follows the device then follows this.
   'theme.set': (_window, { choice }) => { nativeTheme.themeSource = choice; },
-};
+});
 
 /** Answers every request. Only a window's own page is answered: any other frame is refused. */
-export function answerRequests (): void {
-  for (const [name, answer] of Object.entries(answers)) {
+export function answerRequests (agentInstall: AgentInstall): void {
+  for (const [name, answer] of Object.entries(answersWith(agentInstall))) {
     ipcMain.handle(channelOf(name), (event, input) => {
       const window = ProjectWindow.of(BrowserWindow.fromWebContents(event.sender));
       const own = window?.window.webContents === event.sender && event.senderFrame !== null && isAppPage(event.senderFrame.url);

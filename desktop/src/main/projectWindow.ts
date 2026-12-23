@@ -1,23 +1,31 @@
-// A window and the project in it: what it shows, and the project's server while it is open.
+// A window and the project in it: what it shows, and the project's server and chat while it is open.
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { BrowserWindow, dialog, shell } from 'electron';
 import { allApps, type CatalogEntry } from '@/lib/catalog';
 import {
-  channelOf, type Area, type EventName, type Events, type Project, type WindowState,
+  channelOf, type Area, type ChatEvent, type EventName, type Events, type OpenChat, type Project, type WindowState,
 } from '../bridge';
+import type { AgentCommand } from './agentSession';
 import type { Anfra } from './anfra';
 import { APP_URL } from './appPage';
+import { Chat } from './chat';
 import { followDataApps, listDataApps } from './dataApps';
 import { DataAppView } from './dataAppView';
 import { findProject, type Projects } from './projects';
 import { openProjectServer, ServerStartError, type ProjectServer } from './projectServer';
 
 /** A project's time open in the window, from its opening on. Closing it aborts it. */
-interface Session { abort: AbortController, view?: DataAppView }
+interface Session {
+  abort: AbortController;
+  view?: DataAppView;
+  /** The chat that shows, once it has begun. */
+  chat?: Chat;
+}
 
 export class ProjectWindow {
   private static readonly all = new Set<ProjectWindow>();
-  /** Servers that are stopping, which the app waits for before it quits. */
+  /** Servers and agents that are stopping, which the app waits for before it quits. */
   private static readonly stopping = new Set<Promise<void>>();
 
   readonly window: BrowserWindow;
@@ -25,11 +33,23 @@ export class ProjectWindow {
   private session: Session | undefined;
   /** Where the page leaves room for a Data App. */
   private area: Area | undefined;
+  /** Whether a question to the user is open. */
+  private asking = false;
 
-  constructor (private readonly projects: Projects, private readonly anfra: Anfra) {
+  /** `agentCommand` is how to run the agent in a project's folder. */
+  constructor (
+    private readonly projects: Projects,
+    private readonly anfra: Anfra,
+    private readonly agentCommand: (dir: string) => Promise<AgentCommand>,
+  ) {
     this.current = { view: 'start', recent: projects.recent() };
     this.window = openAppWindow();
     ProjectWindow.all.add(this);
+    this.window.on('close', (event) => {
+      if (!this.session?.chat?.working) return;
+      event.preventDefault();
+      void this.mayStopAgent('close').then((may) => { if (may) this.window.destroy(); });
+    });
     this.window.on('closed', () => {
       ProjectWindow.all.delete(this);
       this.endSession();
@@ -40,9 +60,28 @@ export class ProjectWindow {
     return [...ProjectWindow.all].find((candidate) => candidate.window === window);
   }
 
-  /** Resolves once every server that is stopping has stopped, or undefined when none is. */
-  static serversStopped (): Promise<unknown> | undefined {
+  /** Tells every window's page. */
+  static tellAll<Name extends EventName> (name: Name, event: Events[Name]): void {
+    for (const window of ProjectWindow.all) window.tell(name, event);
+  }
+
+  /** Resolves once every server and agent that is stopping has stopped, or undefined when none is. */
+  static allStopped (): Promise<unknown> | undefined {
     return ProjectWindow.stopping.size ? Promise.all(ProjectWindow.stopping) : undefined;
+  }
+
+  /**
+   * Asks about each agent that hasn't finished, and resolves to whether the app may quit. Undefined when there
+   * is none to ask about.
+   */
+  static mayQuit (): Promise<boolean> | undefined {
+    const working = [...ProjectWindow.all].filter(({ session }) => session?.chat?.working);
+    if (!working.length) return undefined;
+    return (async () => {
+      for (const window of working) if (!await window.mayStopAgent('quit')) return false;
+      for (const { window } of working) if (!window.isDestroyed()) window.destroy(); // a close would ask again
+      return true;
+    })();
   }
 
   get state (): WindowState { return this.current; }
@@ -83,16 +122,71 @@ export class ProjectWindow {
     if (this.current.view === 'failed') void this.start(this.current.project);
   }
 
-  closeProject (): void {
+  async closeProject (): Promise<void> {
+    const { session } = this;
+    if (!await this.mayStopAgent('close') || this.session !== session) return;
     this.endSession();
     this.show({ view: 'start', recent: this.projects.recent() });
   }
 
-  /** Shows the Data App instead of the one that shows. */
-  openDataApp (dataAppPath: string): void {
-    if (this.current.view !== 'project') return;
-    if (allApps(this.current.dataApps).some((entry) => entry.path === dataAppPath)) this.showProject({ openDataApp: dataAppPath });
+  /** Shows the Data App and a chat instead of those that show, whose agent stops. The user may be asked first, and stay. */
+  async openDataApp (dataAppPath: string): Promise<void> {
+    const { session, openChat: left } = this;
+    if (this.current.view !== 'project' || !session || left?.path === dataAppPath) return;
+    if (!allApps(this.current.dataApps).some((entry) => entry.path === dataAppPath)) return;
+    if (!await this.mayStopAgent('switch')) return;
+    // While the user was asked, the project may have closed, or another Data App been opened.
+    if (this.session !== session || this.openChat?.id !== left?.id) return;
+    ProjectWindow.closeChat(session);
+    this.showProject({ chat: { id: randomUUID(), path: dataAppPath } });
   }
+
+  /** Asks the user before `action` stops the agent, unless it has finished. */
+  private async mayStopAgent (action: 'switch' | 'close' | 'quit'): Promise<boolean> {
+    if (!this.session?.chat?.working) return true;
+    return this.confirm({
+      message: "Claude Code hasn't finished",
+      detail: `If you ${action} now, it stops, and its changes may be incomplete.`,
+      buttons: [`Stop and ${action}`, 'Keep working'],
+    });
+  }
+
+  /** Whether the user picks the first of the two buttons. While one question is open, the answer to another is no. */
+  private async confirm (question: { message: string, detail: string, buttons: [string, string] }): Promise<boolean> {
+    if (this.asking) return false;
+    this.asking = true;
+    if (this.window.isMinimized()) this.window.restore();
+    try {
+      const { response } = await dialog.showMessageBox(this.window, {
+        type: 'question', ...question, defaultId: 1, cancelId: 1,
+      });
+      return response === 0;
+    } finally {
+      this.asking = false;
+    }
+  }
+
+  private get openChat (): OpenChat | undefined { return this.current.view === 'project' ? this.current.chat : undefined; }
+
+  chatEvents (id: string): ChatEvent[] { return this.chatOf(id)?.events ?? []; }
+
+  /** Sends a message in the chat, which begins with the first one. */
+  sendMessage (id: string, text: string): void {
+    const { session, project } = this;
+    if (!session || !project || this.openChat?.id !== id) return;
+    session.chat ??= new Chat(
+      () => this.agentCommand(project.dir),
+      (event, at) => this.tell('chat.event', { chat: id, at, event }),
+    );
+    void session.chat.send(text);
+  }
+
+  /** The chat that shows. Undefined when it hasn't begun, or `id` is another's. */
+  private chatOf (id: string): Chat | undefined { return this.openChat?.id === id ? this.session?.chat : undefined; }
+
+  stopTurn (id: string): void { void this.chatOf(id)?.stop(); }
+
+  answerPermission (id: string, requestId: string, optionId: string): void { this.chatOf(id)?.answer(requestId, optionId); }
 
   placeDataApp (area: Area | undefined): void {
     this.area = area;
@@ -100,10 +194,10 @@ export class ProjectWindow {
   }
 
   /** Shows the project with what changed in it. */
-  private showProject (changed: { dataApps?: CatalogEntry[], openDataApp?: string }): void {
+  private showProject (changed: { dataApps?: CatalogEntry[], chat?: OpenChat }): void {
     if (this.current.view !== 'project') return;
     const next = { ...this.current, ...changed };
-    this.session?.view?.show(next.openDataApp);
+    this.session?.view?.show(next.chat?.path);
     this.show(next);
   }
 
@@ -120,7 +214,7 @@ export class ProjectWindow {
     this.projects.opened(project);
     this.show({ view: 'starting', project });
     // The project may have just been closed: its server still answers while it stops.
-    const opening = Promise.resolve(ProjectWindow.serversStopped())
+    const opening = Promise.resolve(ProjectWindow.allStopped())
       .then(() => openProjectServer(this.anfra, project.dir, { signal }));
     // Quitting while it opens waits for the server it may have started to stop.
     signal.addEventListener('abort', () => ProjectWindow.waitFor(opening.then((server) => server.stop(), () => {})));
@@ -163,9 +257,17 @@ export class ProjectWindow {
   }
 
   private endSession (): void {
-    this.session?.view?.close();
-    this.session?.abort.abort();
+    const { session } = this;
     this.session = undefined;
+    if (!session) return;
+    session.view?.close();
+    ProjectWindow.closeChat(session);
+    session.abort.abort();
+  }
+
+  private static closeChat (session: Session): void {
+    if (session.chat) ProjectWindow.waitFor(session.chat.close());
+    session.chat = undefined;
   }
 
   private static waitFor (stopped: Promise<void>): void {
@@ -181,7 +283,7 @@ export class ProjectWindow {
   }
 
   private tell<Name extends EventName> (name: Name, event: Events[Name]): void {
-    this.window.webContents.send(channelOf(name), event);
+    if (!this.window.isDestroyed()) this.window.webContents.send(channelOf(name), event);
   }
 }
 

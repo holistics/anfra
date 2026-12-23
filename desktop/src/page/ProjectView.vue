@@ -3,7 +3,7 @@
 // Data App's web view over the room this page leaves for it, so nothing of this page can show on top of it there.
 import { X } from '@lucide/vue';
 import {
-  computed, onBeforeUnmount, onMounted, useTemplateRef, watch,
+  computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch,
 } from 'vue';
 import Logo from '@/components/Logo.vue';
 import { EmptyState, SidebarFoot } from '@/components/shell';
@@ -14,15 +14,25 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { allApps, folderPaths, type CatalogEntry } from '@/lib/catalog';
 import { useFolders } from '@/lib/folders';
 import { useTheme } from '@/lib/theme';
-import type { Project } from '../bridge';
+import type { AgentInstallState, OpenChat, Project } from '../bridge';
+import AgentSetup from './AgentSetup.vue';
+import ChatPanel from './ChatPanel.vue';
 
-const props = defineProps<{ project: Project, dataApps: CatalogEntry[], openDataApp?: string }>();
-const { request } = window.anfraDesktop;
+const props = defineProps<{ project: Project, dataApps: CatalogEntry[], chat?: OpenChat }>();
+const { request, on } = window.anfraDesktop;
 
-const label = computed(() => allApps(props.dataApps).find(({ path }) => path === props.openDataApp)?.label);
+const label = computed(() => allApps(props.dataApps).find(({ path }) => path === props.chat?.path)?.label);
 const { choice, theme, setTheme } = useTheme();
 const { collapsed, toggle, reveal } = useFolders();
-watch(() => props.openDataApp, (path) => { if (path) reveal(folderPaths(path)); }, { immediate: true });
+watch(() => props.chat?.path, (path) => { if (path) reveal(folderPaths(path)); }, { immediate: true });
+
+const agentInstall = ref<AgentInstallState>();
+const stopFollowing = on('agent.state', (next) => { agentInstall.value = next; });
+onMounted(async () => {
+  const now = await request('agent.state');
+  agentInstall.value ??= now;
+});
+onBeforeUnmount(stopFollowing);
 
 const room = useTemplateRef('room');
 const placed = new ResizeObserver(() => {
@@ -52,7 +62,7 @@ onBeforeUnmount(() => {
           <AppTree
             v-if="dataApps.length"
             :entries="dataApps"
-            :selected="openDataApp"
+            :selected="chat?.path"
             :collapsed="collapsed"
             @select="request('dataApp.open', { path: $event })"
             @toggle="toggle"
@@ -65,11 +75,16 @@ onBeforeUnmount(() => {
 
       <div class="flex min-h-0 min-w-0 py-2 pr-2">
         <div class="flex min-w-0 flex-1 gap-2">
-          <main ref="room" class="flex min-w-0 flex-1" :class="!openDataApp && 'rounded-xl border border-default bg-background'">
-            <EmptyState v-if="!openDataApp">{{ dataApps.length ? 'Pick a Data App on the left' : 'This project has no Data Apps yet' }}</EmptyState>
+          <main ref="room" class="flex min-w-0 flex-1" :class="!chat && 'rounded-xl border border-default bg-background'">
+            <EmptyState v-if="!chat">{{ dataApps.length ? 'Pick a Data App on the left' : 'This project has no Data Apps yet' }}</EmptyState>
           </main>
-          <aside v-if="openDataApp" class="flex w-100 shrink-0 flex-col rounded-xl border border-default bg-background" aria-label="Chat">
-            <p class="m-auto max-w-64 text-center text-placeholder">The chat with your coding agent about {{ label ?? 'this Data App' }} will be here</p>
+          <aside
+            v-if="chat && agentInstall"
+            class="flex w-100 shrink-0 flex-col rounded-xl border border-default bg-background"
+            aria-label="Chat"
+          >
+            <AgentSetup v-if="agentInstall.state !== 'installed'" :install="agentInstall" />
+            <ChatPanel v-else :key="chat.id" :chat="chat" :label="label" />
           </aside>
         </div>
       </div>

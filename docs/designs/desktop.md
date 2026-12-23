@@ -44,7 +44,7 @@ The sidebar lists what the project has. A click there replaces what the window s
 - **New Data App,** at the top of the sidebar, shows only a new chat. The Data App appears beside it once the agent creates its file.
 - **A link in the chat** to another Data App of the project replaces what shows too.
 
-**Memory.** A window has at most one Data App's web view and one agent, whose memory we haven't measured.
+**Memory.** A window has at most one Data App's web view and one agent. The agent adds about 290 MB from its first message on: 90 MB for the adapter and 200 MB for Claude Code.
 
 ### No tabs yet
 
@@ -82,6 +82,8 @@ To keep the two the same, the app also needs to:
 - **Leave the system prompt and the permission mode alone.** Both then follow Claude Code and the user's settings.
 - **Show the agent's questions.** The app tells the adapter that it can show forms. Without that, the adapter turns off Claude Code's tool for asking the user.
 - **Start the agent with the environment of the user's login shell.** An app opened from the macOS Dock doesn't get it, so the agent could miss programs and API keys that it finds in a terminal.
+
+The app also adds its own `anfra` as the last entry of the agent's `PATH`. Someone who installed only the app has no other, and without it the agent can't look at the model or check a query.
 
 One difference stays. The app runs the version of Claude Code it was tested with, which may not be the one the user has installed.
 

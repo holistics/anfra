@@ -25,7 +25,7 @@ watch(choice, (next) => { void window.anfraDesktop.request('theme.set', { choice
 </script>
 
 <template>
-  <ProjectView v-if="state?.view === 'project'" :project="state.project" :data-apps="state.dataApps" :open-data-app="state.openDataApp" />
+  <ProjectView v-if="state?.view === 'project'" :project="state.project" :data-apps="state.dataApps" :chat="state.chat" />
   <WindowPanel v-else>
     <StartScreen v-if="state?.view === 'start'" :recent="state.recent" :problem="state.problem" />
     <TrustScreen v-else-if="state?.view === 'trust'" :project="state.project" />

@@ -14,7 +14,7 @@ export function setMenu (openWindow: () => ProjectWindow): void {
   const file: MenuItemConstructorOptions[] = [
     { label: 'New window', accelerator: 'CmdOrCtrl+Shift+N', click: () => { openWindow(); } },
     { label: 'Open project…', accelerator: 'CmdOrCtrl+O', click: openProject },
-    { label: 'Close project', click: () => focused()?.closeProject() },
+    { label: 'Close project', click: () => { void focused()?.closeProject(); } },
     { type: 'separator' },
     // Elsewhere, the Window menu has it.
     isMac ? { role: 'close' } : { role: 'quit' },
