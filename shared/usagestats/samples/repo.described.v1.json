@@ -1,0 +1,15 @@
+{
+  "event_id": "1c8f5e3d-0b42-4a7f-9d66-3e2a1f0b8c75",
+  "name": "repo.described",
+  "version": 1,
+  "time": "2026-12-21T08:00:00Z",
+  "anfra_version": "0.27.0",
+  "os": "darwin",
+  "arch": "arm64",
+  "agent": "claude_code",
+  "trigger": "hook",
+  "ci": false,
+  "container": false,
+  "internal": false,
+  "fields": {"source_types": ["duckdb", "postgresql"], "data_apps": 3}
+}

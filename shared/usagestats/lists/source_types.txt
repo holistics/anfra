@@ -1,0 +1,13 @@
+aws_athena
+bigquery
+clickhouse
+databricks
+duckdb
+motherduck
+mysql
+oracledb
+postgresql
+prestodb
+redshift
+snowflake
+sqlserver
