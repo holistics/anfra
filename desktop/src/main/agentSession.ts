@@ -1,0 +1,118 @@
+// A session with a coding agent: a process of its own, spoken to over the Agent Client Protocol (ACP).
+import { spawn, type ChildProcess } from 'node:child_process';
+import { Readable, Writable } from 'node:stream';
+import {
+  client, methods, ndJsonStream, PROTOCOL_VERSION, RequestError,
+  type ClientConnection, type RequestPermissionOutcome, type RequestPermissionRequest, type SessionUpdate, type StopReason,
+} from '@agentclientprotocol/sdk';
+
+export interface AgentCommand { program: string, cwd: string, env: NodeJS.ProcessEnv }
+
+export interface AgentListener {
+  onUpdate (update: SessionUpdate): void;
+  onPermission (request: RequestPermissionRequest): Promise<RequestPermissionOutcome>;
+}
+
+/** The agent couldn't answer. `log` is the end of what it wrote, when it stopped. */
+export class AgentError extends Error {
+  constructor (message: string, readonly log = '') { super(message); }
+}
+
+const AUTH_REQUIRED = RequestError.authRequired().code;
+const LOG_LIMIT = 8_000;
+const STOP_TIMEOUT_MS = 5_000;
+
+export class AgentSession {
+  private readonly child: ChildProcess;
+  private readonly connection: ClientConnection;
+  private readonly exit: Promise<void>;
+  private ended = false;
+  private log = '';
+  private id: string | undefined;
+
+  /** Starts the agent. `open` then opens the session, and `stop` ends both at any time. */
+  constructor (private readonly command: AgentCommand, listener: AgentListener) {
+    // Detached makes it a process group, so that a stop can reach what the agent started too.
+    const child = spawn(command.program, [], {
+      cwd: command.cwd, env: command.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true,
+    });
+    this.child = child;
+    const append = (text: string) => { this.log = (this.log + text).slice(-LOG_LIMIT); };
+    child.stderr.on('data', (chunk: Buffer) => append(chunk.toString()));
+    child.stdin.on('error', () => {}); // it stopped, which `exit` tells
+    this.exit = new Promise((resolve) => {
+      const end = () => { this.ended = true; resolve(); };
+      child.once('error', (error) => { append(error.message); end(); });
+      child.once('close', end);
+    });    this.connection = client({ name: 'anfra-desktop' })
+      .onNotification(methods.client.session.update, ({ params }) => listener.onUpdate(params.update))
+      .onRequest(methods.client.session.requestPermission, async ({ params }) => ({ outcome: await listener.onPermission(params) }))
+      .connect(ndJsonStream(
+        Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
+        Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
+      ));
+  }
+
+  /** Whether the agent has stopped, so that only a new session can go on. */
+  get stopped (): boolean { return this.ended; }
+
+  // No system prompt, mode or settings of ours: the agent then follows the user's own setup.
+  async open (): Promise<void> {
+    await this.asked(async ({ agent }) => {
+      await agent.request(methods.agent.initialize, {
+        protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: 'anfra-desktop', title: 'anfra Desktop', version: '0.0.0' },
+      });
+      const { sessionId } = await agent.request(methods.agent.session.new, { cwd: this.command.cwd, mcpServers: [] });
+      this.id = sessionId;
+    });
+  }
+
+  /** Sends a message, and answers why the agent stopped working on it. */
+  async prompt (text: string): Promise<StopReason> {
+    const { stopReason } = await this.asked(({ agent }) => agent.request(methods.agent.session.prompt, {
+      sessionId: this.sessionId, prompt: [{ type: 'text', text }],
+    }));
+    return stopReason;
+  }
+
+  /** Asks the agent to stop working on the message. `prompt` then answers `cancelled`. */
+  async cancel (): Promise<void> {
+    await this.connection.agent.notify(methods.agent.session.cancel, { sessionId: this.sessionId });
+  }
+
+  async stop (): Promise<void> {
+    if (this.ended) return;
+    this.child.kill('SIGTERM');
+    const kill = setTimeout(() => this.killGroup(), STOP_TIMEOUT_MS);
+    await this.exit;
+    clearTimeout(kill);
+  }
+
+  private get sessionId (): string {
+    if (!this.id) throw new Error('The session is not open');
+    return this.id;
+  }
+
+  private killGroup (): void {
+    try {
+      if (this.child.pid) process.kill(-this.child.pid, 'SIGKILL');
+    } catch { /* it has just stopped */ }
+  }
+
+  // Says why a request failed: the agent stopped, wants the user to sign in, or refused it.
+  private async asked<Answer> (request: (connection: ClientConnection) => Promise<Answer>): Promise<Answer> {
+    try {
+      return await request(this.connection);
+    } catch (err) {
+      if (err instanceof RequestError && err.code === AUTH_REQUIRED) {
+        throw new AgentError("Claude Code isn't signed in. Run `claude` in a terminal and sign in, then send your message again.");
+      }
+      // The connection closes just before the process ends.
+      if (this.connection.signal.aborted) {
+        await Promise.race([this.exit, new Promise((resolve) => { setTimeout(resolve, 1_000); })]);
+        throw new AgentError("Claude Code stopped. Your next message starts it again, but it won't remember this chat.", this.log);
+      }
+      throw new AgentError((err as Error).message);
+    }
+  }
+}

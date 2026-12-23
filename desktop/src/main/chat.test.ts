@@ -1,0 +1,112 @@
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ChatEvent } from '../bridge';
+import { Chat } from './chat';
+
+const program = fileURLToPath(new URL('./testdata/fakeAgent.mjs', import.meta.url));
+
+let dir: string;
+let env: NodeJS.ProcessEnv;
+let chat: Chat;
+let heard: (event: ChatEvent) => void;
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), 'anfra-desktop-'));
+  env = { ...process.env };
+  heard = () => {};
+  chat = new Chat(async () => ({ program, cwd: dir, env }), (event) => heard(event));
+});
+afterEach(() => chat.close());
+
+const until = (type: ChatEvent['type']) => new Promise<ChatEvent>((resolve) => { heard = (event) => { if (event.type === type) resolve(event); }; });
+const lines = async (name: string) => (await readFile(path.join(dir, name), 'utf8').catch(() => '')).split('\n').length - 1;
+const said = () => chat.events.flatMap((event) => (event.type === 'update' && event.update.sessionUpdate === 'agent_message_chunk' && event.update.content.type === 'text' ? [event.update.content.text] : []));
+
+describe('Chat', () => {
+  it('starts the agent at the first message, and keeps its session for the next', async () => {
+    expect(await lines('starts')).toBe(0);
+    await chat.send('hello');
+    await chat.send('again');
+    expect(said()).toEqual(['session-1: hello', 'session-1: again']);
+    expect(chat.events.map(({ type }) => type)).toEqual(['message', 'update', 'turnEnded', 'message', 'update', 'turnEnded']);
+    expect(await lines('starts')).toBe(1);
+  });
+
+  it("gives the agent the user's answer to a permission request", async () => {
+    const asked = until('permissionAsked');
+    const turn = chat.send('ask');
+    const event = await asked;
+    expect(event).toMatchObject({ toolCall: { title: 'rm -r build' } });
+    chat.answer((event as { id: string }).id, 'no');
+    await turn;
+    expect(said()).toEqual(['you chose no']);
+  });
+
+  it('stops a turn, and takes back what it asked', async () => {
+    const asked = until('permissionAsked');
+    const turn = chat.send('ask');
+    await asked;
+    await chat.stop();
+    await turn;
+    expect(chat.events.slice(-2)).toEqual([expect.objectContaining({ type: 'permissionAnswered', optionId: undefined }), { type: 'turnEnded', stopReason: 'cancelled' }]);
+
+    const working = until('update');
+    const second = chat.send('work');
+    await working;
+    await chat.stop();
+    await second;
+    expect(chat.events.at(-1)).toEqual({ type: 'turnEnded', stopReason: 'cancelled' });
+  });
+
+  it('stops a turn before the agent has started', async () => {
+    const turn = chat.send('hello');
+    await chat.stop();
+    await turn;
+    expect(said()).toEqual([]);
+    expect(chat.events.at(-1)).toEqual({ type: 'turnEnded', stopReason: 'cancelled' });
+  });
+
+  it('keeps the session when the agent refuses a message', async () => {
+    await chat.send('refuse');
+    expect(chat.events.at(-1)).toMatchObject({ type: 'turnFailed', problem: expect.stringContaining('usage limit reached') });
+    await chat.send('hello');
+    expect(said()).toEqual(['session-1: hello']);
+    expect(await lines('starts')).toBe(1);
+  });
+
+  it('says so when the agent stops, and starts it again for the next message', async () => {
+    await chat.send('crash');
+    expect(chat.events.at(-1)).toMatchObject({ type: 'turnFailed', problem: expect.stringContaining('Claude Code stopped'), log: expect.stringContaining('out of memory') });
+    await chat.send('hello');
+    expect(said()).toEqual(['session-1: hello']);
+    expect(await lines('starts')).toBe(2);
+  });
+
+  it('tells the user to sign in, and tries again with the next message', async () => {
+    env.FAKE_AGENT = 'signed out';
+    await chat.send('hello');
+    expect(chat.events.at(-1)).toMatchObject({ type: 'turnFailed', problem: expect.stringContaining("isn't signed in") });
+    delete env.FAKE_AGENT;
+    await chat.send('hello');
+    expect(chat.events.at(-1)).toEqual({ type: 'turnEnded', stopReason: 'end_turn' });
+  });
+
+  it('says so when the agent cannot start', async () => {
+    chat = new Chat(async () => ({ program: '/nowhere/agent', cwd: dir, env }), () => {});
+    await chat.send('hello');
+    expect(chat.events.at(-1)).toMatchObject({ type: 'turnFailed', log: expect.stringContaining('ENOENT') });
+  });
+
+  it('stops the agent when it closes, and says nothing more', async () => {
+    const working = until('update');
+    const turn = chat.send('work');
+    await working;
+    const { length } = chat.events;
+    await chat.close();
+    await turn;
+    expect(await lines('stops')).toBe(1);
+    expect(chat.events).toHaveLength(length);
+  });
+});

@@ -1,5 +1,8 @@
 // What the app's page may ask the main process, and what the main process tells it: the page has no
 // Node. Both sides and the preload between them import these types.
+import type {
+  PermissionOption, SessionUpdate, StopReason, ToolCallUpdate,
+} from '@agentclientprotocol/sdk';
 import type { CatalogEntry } from '@/lib/catalog';
 import type { ThemeChoice } from '@/lib/theme';
 
@@ -22,6 +25,27 @@ export interface Tab { id: string, path: string, label: string }
 /** The window's tabs, in the tab bar's order. `activeTab` is the id of the one showing. */
 export interface OpenTabs { tabs: Tab[], activeTab?: string }
 
+/** Whether the app has its own copy of the agent. `bytes` is the size of the download. */
+export type AgentInstallState =
+  | { state: 'missing', bytes: number }
+  | { state: 'downloading', received: number, bytes: number }
+  | { state: 'unpacking' }
+  | { state: 'failed', problem: string, bytes: number }
+  | { state: 'installed' };
+
+/** Something that happened in a chat. A chat is the list of them, and is only ever added to. */
+export type ChatEvent =
+  /** The user sent a message, and the agent's turn began. */
+  | { type: 'message', text: string }
+  /** The agent told something, as ACP has it: a piece of its answer, a tool call, a plan. */
+  | { type: 'update', update: SessionUpdate }
+  | { type: 'permissionAsked', id: string, toolCall: ToolCallUpdate, options: PermissionOption[] }
+  /** Without an option, the turn ended before the user answered. */
+  | { type: 'permissionAnswered', id: string, optionId?: string }
+  | { type: 'turnEnded', stopReason: StopReason }
+  /** `log` is the end of what the agent wrote, if it stopped. */
+  | { type: 'turnFailed', problem: string, log: string };
+
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
 
@@ -42,6 +66,16 @@ export interface Requests {
   'dataApp.place': { input: { area?: Area }, answer: void };
   'tab.show': { input: { id: string }, answer: void };
   'tab.close': { input: { id: string }, answer: void };
+  'agent.state': { input: void, answer: AgentInstallState };
+  /** Downloads and installs the agent. `agent.state` events tell how it goes. */
+  'agent.install': { input: void, answer: void };
+  /** What has happened so far in a tab's chat. */
+  'chat.events': { input: { tab: string }, answer: ChatEvent[] };
+  'chat.send': { input: { tab: string, text: string }, answer: void };
+  /** Stops the agent's work on the last message. */
+  'chat.stop': { input: { tab: string }, answer: void };
+  /** Answers the chat's permission request `id`. */
+  'chat.answer': { input: { tab: string, id: string, optionId: string }, answer: void };
   /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }
@@ -49,6 +83,9 @@ export interface Requests {
 /** What the main process tells the page as it happens. */
 export interface Events {
   'window.state': WindowState;
+  'agent.state': AgentInstallState;
+  /** `at` is the event's place in the chat. */
+  'chat.event': { tab: string, at: number, event: ChatEvent };
 }
 
 export type RequestName = keyof Requests;

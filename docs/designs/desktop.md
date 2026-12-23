@@ -44,7 +44,7 @@ The tab bar is the app's own. Electron gives windows and web views, but no tab b
 - **A new Data App** opens a tab with only a chat. The Data App appears once the agent creates its file.
 - **Opening a Data App that is already open** goes to its tab.
 
-**Memory.** Each extra Data App's web view added about 50 MB [in our test](../research/desktop-data-app-view.md#what-we-tested) with a small Data App, plus its agent, which we haven't measured. The app unloads the web views of old background tabs, but never one whose agent is working.
+**Memory.** Each extra Data App's web view added about 50 MB [in our test](../research/desktop-data-app-view.md#what-we-tested) with a small Data App. Each chat's agent adds about 290 MB from its first message on: 90 MB for the adapter and 200 MB for Claude Code. The app unloads the web views of old background tabs, but never one whose agent is working.
 
 ## The server
 
@@ -52,7 +52,7 @@ Each window has one server, shared by its tabs, its agents and the CLI. The app 
 
 ## The chat and the agent
 
-Each chat is a session of its own with the agent, over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). It starts at the first message, and is [linked to its Data App](#linking-a-chat-to-its-data-app), so it can be continued later.
+Each chat is a session of its own with the agent, over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). Each has a process of its own, so a crash ends one chat only. It starts at the first message, and is [linked to its Data App](#linking-a-chat-to-its-data-app), so it can be continued later.
 
 The chat can also create and change the semantic model while it builds a Data App. Without that, a new user would have no way to get a first model. The datasets and metrics page only shows the model.
 
@@ -65,6 +65,8 @@ To keep the two the same, the app also needs to:
 - **Leave the system prompt and the permission mode alone.** Both then follow Claude Code and the user's settings.
 - **Show the agent's questions.** The app tells the adapter that it can show forms. Without that, the adapter turns off Claude Code's tool for asking the user.
 - **Start the agent with the environment of the user's login shell.** An app opened from the macOS Dock doesn't get it, so the agent could miss programs and API keys that it finds in a terminal.
+
+The app also adds its own `anfra` as the last entry of the agent's `PATH`. Someone who installed only the app has no other, and without it the agent can't look at the model or check a query.
 
 One difference stays. The app runs the version of Claude Code it was tested with, which may not be the one the user has installed.
 

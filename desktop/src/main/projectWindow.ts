@@ -4,10 +4,12 @@ import path from 'node:path';
 import { BrowserWindow, dialog, shell } from 'electron';
 import { allApps } from '@/lib/catalog';
 import {
-  channelOf, type Area, type EventName, type Events, type OpenTabs, type Project, type WindowState,
+  channelOf, type Area, type ChatEvent, type EventName, type Events, type OpenTabs, type Project, type WindowState,
 } from '../bridge';
+import type { AgentCommand } from './agentSession';
 import type { Anfra } from './anfra';
 import { APP_URL } from './appPage';
+import { Chat } from './chat';
 import { followDataApps, listDataApps } from './dataApps';
 import { DataAppViews } from './dataAppViews';
 import { findProject, type Projects } from './projects';
@@ -17,11 +19,16 @@ import {
 } from './tabs';
 
 /** A project's time open in the window, from its opening on. Closing it aborts it. */
-interface Session { abort: AbortController, views?: DataAppViews }
+interface Session {
+  abort: AbortController;
+  views?: DataAppViews;
+  /** The chats begun, by their tab's id. */
+  chats: Map<string, Chat>;
+}
 
 export class ProjectWindow {
   private static readonly all = new Set<ProjectWindow>();
-  /** Servers that are stopping, which the app waits for before it quits. */
+  /** Servers and agents that are stopping, which the app waits for before it quits. */
   private static readonly stopping = new Set<Promise<void>>();
 
   readonly window: BrowserWindow;
@@ -30,7 +37,12 @@ export class ProjectWindow {
   /** Where the page leaves room for a Data App. */
   private area: Area | undefined;
 
-  constructor (private readonly projects: Projects, private readonly anfra: Anfra) {
+  /** `agentCommand` is how to run the agent in a project's folder. */
+  constructor (
+    private readonly projects: Projects,
+    private readonly anfra: Anfra,
+    private readonly agentCommand: (dir: string) => Promise<AgentCommand>,
+  ) {
     this.current = { view: 'start', recent: projects.recent() };
     this.window = openAppWindow();
     ProjectWindow.all.add(this);
@@ -44,8 +56,13 @@ export class ProjectWindow {
     return [...ProjectWindow.all].find((candidate) => candidate.window === window);
   }
 
-  /** Resolves once every server that is stopping has stopped, or undefined when none is. */
-  static serversStopped (): Promise<unknown> | undefined {
+  /** Tells every window's page. */
+  static tellAll<Name extends EventName> (name: Name, event: Events[Name]): void {
+    for (const window of ProjectWindow.all) window.tell(name, event);
+  }
+
+  /** Resolves once every server and agent that is stopping has stopped, or undefined when none is. */
+  static allStopped (): Promise<unknown> | undefined {
     return ProjectWindow.stopping.size ? Promise.all(ProjectWindow.stopping) : undefined;
   }
 
@@ -103,8 +120,30 @@ export class ProjectWindow {
   }
 
   closeTab (id: string): void {
-    if (this.current.view === 'project') this.showTabs(withoutTab(this.current, id));
+    if (this.current.view !== 'project') return;
+    this.showTabs(withoutTab(this.current, id));
+    const chat = this.session?.chats.get(id);
+    this.session?.chats.delete(id);
+    if (chat) ProjectWindow.waitFor(chat.close());
   }
+
+  chatEvents (tab: string): ChatEvent[] { return this.session?.chats.get(tab)?.events ?? []; }
+
+  /** Sends a message in a tab's chat, which begins with the first one. */
+  sendMessage (tab: string, text: string): void {
+    const { session, project } = this;
+    if (!session || !project || this.current.view !== 'project' || !this.current.tabs.some(({ id }) => id === tab)) return;
+    const chat = session.chats.get(tab) ?? new Chat(
+      () => this.agentCommand(project.dir),
+      (event, at) => this.tell('chat.event', { tab, at, event }),
+    );
+    session.chats.set(tab, chat);
+    void chat.send(text);
+  }
+
+  stopTurn (tab: string): void { void this.session?.chats.get(tab)?.stop(); }
+
+  answerPermission (tab: string, id: string, optionId: string): void { this.session?.chats.get(tab)?.answer(id, optionId); }
 
   /** Closes the tab that shows, or the window when it has none. */
   closeActiveTab (): void {
@@ -135,12 +174,12 @@ export class ProjectWindow {
     this.endSession();
     const abort = new AbortController();
     const { signal } = abort;
-    const session: Session = { abort };
+    const session: Session = { abort, chats: new Map() };
     this.session = session;
     this.projects.opened(project);
     this.show({ view: 'starting', project });
     // The project may have just been closed: its server still answers while it stops.
-    const opening = Promise.resolve(ProjectWindow.serversStopped())
+    const opening = Promise.resolve(ProjectWindow.allStopped())
       .then(() => openProjectServer(this.anfra, project.dir, { signal }));
     // Quitting while it opens waits for the server it may have started to stop.
     signal.addEventListener('abort', () => ProjectWindow.waitFor(opening.then((server) => server.stop(), () => {})));
@@ -184,6 +223,7 @@ export class ProjectWindow {
 
   private endSession (): void {
     this.session?.views?.closeAll();
+    for (const chat of this.session?.chats.values() ?? []) ProjectWindow.waitFor(chat.close());
     this.session?.abort.abort();
     this.session = undefined;
   }
@@ -201,7 +241,7 @@ export class ProjectWindow {
   }
 
   private tell<Name extends EventName> (name: Name, event: Events[Name]): void {
-    this.window.webContents.send(channelOf(name), event);
+    if (!this.window.isDestroyed()) this.window.webContents.send(channelOf(name), event);
   }
 }
 

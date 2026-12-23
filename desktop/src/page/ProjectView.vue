@@ -4,7 +4,7 @@
 // nothing of this page can show on top of it there.
 import { X } from '@lucide/vue';
 import {
-  computed, onBeforeUnmount, onMounted, useTemplateRef, watch,
+  computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch,
 } from 'vue';
 import Logo from '@/components/Logo.vue';
 import { EmptyState, SidebarFoot } from '@/components/shell';
@@ -15,16 +15,26 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { folderPaths, type CatalogEntry } from '@/lib/catalog';
 import { useFolders } from '@/lib/folders';
 import { useTheme } from '@/lib/theme';
-import type { OpenTabs, Project } from '../bridge';
+import type { AgentInstallState, OpenTabs, Project } from '../bridge';
+import AgentSetup from './AgentSetup.vue';
+import ChatPanel from './ChatPanel.vue';
 import TabBar from './TabBar.vue';
 
 const props = defineProps<{ project: Project, dataApps: CatalogEntry[] } & OpenTabs>();
-const { request } = window.anfraDesktop;
+const { request, on } = window.anfraDesktop;
 
 const active = computed(() => props.tabs.find((tab) => tab.id === props.activeTab));
 const { choice, theme, setTheme } = useTheme();
 const { collapsed, toggle, reveal } = useFolders();
 watch(() => active.value?.path, (path) => { if (path) reveal(folderPaths(path)); }, { immediate: true });
+
+const agentInstall = ref<AgentInstallState>();
+const stopFollowing = on('agent.state', (next) => { agentInstall.value = next; });
+onMounted(async () => {
+  const now = await request('agent.state');
+  agentInstall.value ??= now;
+});
+onBeforeUnmount(stopFollowing);
 
 const room = useTemplateRef('room');
 const placed = new ResizeObserver(() => {
@@ -76,8 +86,12 @@ onBeforeUnmount(() => {
           <main ref="room" class="flex min-w-0 flex-1" :class="!active && 'rounded-xl border border-default bg-background'">
             <EmptyState v-if="!active">{{ dataApps.length ? 'Pick a Data App on the left' : 'This project has no Data Apps yet' }}</EmptyState>
           </main>
-          <aside v-if="active" class="flex w-100 shrink-0 flex-col rounded-xl border border-default bg-background" aria-label="Chat">
-            <p class="m-auto max-w-64 text-center text-placeholder">The chat with your coding agent about {{ active.label }} will be here</p>
+          <aside v-if="active && agentInstall" class="flex w-100 shrink-0 flex-col rounded-xl border border-default bg-background" aria-label="Chat">
+            <AgentSetup v-if="agentInstall.state !== 'installed'" :install="agentInstall" />
+            <!-- One for each tab, kept while the tab is open: a hidden one keeps its draft. -->
+            <template v-else>
+              <ChatPanel v-for="tab in tabs" v-show="tab.id === activeTab" :key="tab.id" :tab="tab" />
+            </template>
           </aside>
         </div>
       </div>

@@ -14,6 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
     "@holistics/anfra-design": "workspace:*",
     "@lucide/vue": "^1.56.0",
     "vue": "^3.5.43"
