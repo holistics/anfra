@@ -581,6 +581,10 @@ type AppDeclarationIssue = repoformat.AppIssue
 // It doesn't check that the datasets, fields or AQL exist, or that the definition lists its datasets
 // (<meta name="anfra-datasets">), which alone says what the app may use. An app the definition's code
 // creates beside this one isn't in the answer.
+//
+// The page can draw something else than it declares, so show a person who decides who may use the
+// app this answer, not the page. Reading takes time and memory in proportion to the definition: cap
+// its size, and keep the answer for a definition that hasn't changed.
 func ReadDeclaredApp(definition []byte) (*DeclaredApp, []AppDeclarationIssue) {
 	return appdeclaration.ReadText(definition)
 }
