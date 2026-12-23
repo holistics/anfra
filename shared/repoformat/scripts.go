@@ -2,6 +2,7 @@ package repoformat
 
 import (
 	"bytes"
+	"strings"
 
 	"golang.org/x/net/html"
 )
@@ -62,4 +63,30 @@ func AppScripts(content []byte) []AppScript {
 			}
 		}
 	}
+}
+
+// Runs is whether a browser runs s, an inline script, and whether it runs as a module: after the
+// whole page is read.
+func (s AppScript) Runs() (runs, module bool) {
+	if _, src := s.Attrs["src"]; src {
+		return false, false
+	}
+	switch kind := strings.ToLower(strings.TrimSpace(s.Attrs["type"])); {
+	case kind == "module":
+		return true, true
+	case kind == "" || javaScriptTypes[kind]:
+		_, nomodule := s.Attrs["nomodule"]
+		return !nomodule, false
+	}
+	return false, false
+}
+
+// javaScriptTypes are the type values a browser runs as a classic script (the HTML standard's
+// JavaScript MIME type essence matches).
+var javaScriptTypes = map[string]bool{
+	"application/ecmascript": true, "application/javascript": true, "application/x-ecmascript": true,
+	"application/x-javascript": true, "text/ecmascript": true, "text/javascript": true,
+	"text/javascript1.0": true, "text/javascript1.1": true, "text/javascript1.2": true,
+	"text/javascript1.3": true, "text/javascript1.4": true, "text/javascript1.5": true,
+	"text/jscript": true, "text/livescript": true, "text/x-ecmascript": true, "text/x-javascript": true,
 }
