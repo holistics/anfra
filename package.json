@@ -17,6 +17,9 @@
     "test:appserve": "pnpm --filter anfra-appserve test",
     "test:design": "pnpm --filter @holistics/anfra-design test",
     "test:web": "pnpm test:design && pnpm test:sdk && pnpm test:appserve",
+    "build:desktop": "pnpm --filter anfra-desktop build",
+    "start:desktop": "pnpm --filter anfra-desktop start",
+    "test:desktop": "pnpm --filter anfra-desktop test",
     "skills:check": "node skills/scripts/validate-frontmatter.mjs && bash skills/scripts/validate-links.sh --ignore-removals && bash skills/scripts/test.sh",
     "skills:build": "node skills/scripts/build.mjs"
   },
