@@ -3,6 +3,8 @@ export interface DataAppEntry {
   kind: 'app';
   path: string;
   label: string;
+  /** The datasets it lists in `<meta name="anfra-datasets">`; absent when it has no such `<meta>` at all. */
+  datasets?: string[];
 }
 
 export interface FolderEntry {

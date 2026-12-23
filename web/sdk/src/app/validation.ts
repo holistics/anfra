@@ -1,6 +1,6 @@
 import { FILTER_AGGREGATIONS, type FilterAggregation } from '../common/aggregations';
 import { ValidationError } from '../common/errors';
-import { suggest, withSuggestion } from './suggest';
+import { suggest, withSuggestion } from '../common/suggest';
 import type { Aggregation, ResolvedDatasetDescriptor, WeekStartDay } from '../common/types';
 
 export interface ResolvedField {

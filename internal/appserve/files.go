@@ -17,12 +17,24 @@ type Entry struct {
 	Label    string  `json:"label,omitempty"`
 	Name     string  `json:"name,omitempty"`
 	Children []Entry `json:"children,omitempty"`
+	// Datasets, of a Data App, are the datasets it lists (repoformat.AppDatasetList), so the page
+	// can tell the reader what's wrong with its list before a query fails. nil when it has no
+	// <meta name="anfra-datasets"> at all, which an empty list is not.
+	Datasets *[]string `json:"datasets,omitzero"`
 }
 
-// labelOf is what the tree calls a definition, as every host does (repoformat.AppLabel).
-func labelOf(root, rel string) string {
+// appEntry is the tree's node for the definition at rel: its label, as every host gives it
+// (repoformat.AppLabel), and the datasets it lists.
+func appEntry(root, rel string) Entry {
 	raw, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) //nolint:gosec // G304: a file Catalog found under apps/
-	return repoformat.AppLabel(rel, raw)
+	entry := Entry{Kind: "app", Path: rel, Label: repoformat.AppLabel(rel, raw)}
+	if datasets, listed := repoformat.AppDatasetList(raw); listed {
+		if datasets == nil {
+			datasets = []string{}
+		}
+		entry.Datasets = &datasets
+	}
+	return entry
 }
 
 // Datasets is the datasets the Data App named id lists as the ones it uses
@@ -61,7 +73,7 @@ func scan(root, rel string) []Entry {
 				folders = append(folders, Entry{Kind: "folder", Path: childRel, Name: d.Name(), Children: children})
 			}
 		case d.Type().IsRegular() && strings.HasSuffix(strings.ToLower(d.Name()), ".html"):
-			apps = append(apps, Entry{Kind: "app", Path: childRel, Label: labelOf(root, childRel)})
+			apps = append(apps, appEntry(root, childRel))
 		}
 	}
 	// Folders first, then Data Apps, each alphabetical (ReadDir sorts), as a file tree reads.

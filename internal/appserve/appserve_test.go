@@ -23,8 +23,9 @@ func repo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"apps/sales.html":           "<html><head><title> Sales &amp; Returns </title></head></html>",
+		"apps/sales.html":           "<html><head><title> Sales &amp; Returns </title><meta name=\"anfra-datasets\" content=\"sales hr\"></head></html>",
 		"apps/untitled.html":        "<html></html>",
+		"apps/static.html":          `<meta name="anfra-datasets" content="">`,
 		"apps/team/overview.html":   "<title>Team</title>",
 		"apps/team/logo.png":        "png",
 		"apps/empty/notes.txt":      "not a Data App",
@@ -55,8 +56,11 @@ func get(h http.Handler, path string) *httptest.ResponseRecorder {
 // else its file name; folders without Data Apps, and dot-entries, left out.
 func TestCatalog(t *testing.T) {
 	got, _ := jsonkit.Marshal(Catalog(repo(t)))
+	// A Data App's datasets are what it lists: none, for one that lists none, and left out for one
+	// with no list at all.
 	want := `[{"kind":"folder","path":"team","name":"team","children":[{"kind":"app","path":"team/overview.html","label":"Team"}]},` +
-		`{"kind":"app","path":"sales.html","label":"Sales & Returns"},{"kind":"app","path":"untitled.html","label":"untitled.html"}]`
+		`{"kind":"app","path":"sales.html","label":"Sales & Returns","datasets":["hr","sales"]},` +
+		`{"kind":"app","path":"static.html","label":"static.html","datasets":[]},{"kind":"app","path":"untitled.html","label":"untitled.html"}]`
 	if string(got) != want {
 		t.Errorf("catalog =\n  %s\nwant\n  %s", got, want)
 	}

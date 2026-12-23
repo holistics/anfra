@@ -8,6 +8,7 @@ import {
 import { useStorage } from '@vueuse/core';
 import CommandPalette, { type PaletteEntry } from '@/components/apps/CommandPalette.vue';
 import DataAppFrame from '@/components/apps/DataAppFrame.vue';
+import DatasetListBanner from '@/components/apps/DatasetListBanner.vue';
 import PluginPanel from '@/components/apps/PluginPanel.vue';
 import {
   AppHeader, AppSidebar, EmptyState, InlineCode, Scrim, SidebarPanel, SidebarPeek, SidebarResizer,
@@ -22,6 +23,7 @@ import { AppIcon } from '@/lib/appIcon';
 import {
   allApps, findApp, folderPaths, pathFromLocation, urlFor, type CatalogEntry,
 } from '@/lib/catalog';
+import { listProblem } from '@/lib/datasetList';
 import { layerOpen } from '@/lib/layers';
 import { commandIcon, overflowMenus } from '@/lib/pluginUI';
 import * as server from '@/lib/server';
@@ -43,6 +45,9 @@ const revision = ref(0);
 const health = ref<server.Health | 'unknown'>('unknown');
 const amlProblems = ref<server.AmlProblem[]>([]);
 const datasetProblems = ref<server.AmlProblem[]>([]);
+// The repo's datasets, by fqn, to check the open Data App's list against: undefined while they
+// can't be told.
+const datasetNames = ref<string[]>();
 const contextProblems = ref<server.AmlProblem[]>([]);
 const problems = computed(() => [...contextProblems.value, ...amlProblems.value, ...datasetProblems.value]);
 const repoName = ref<string>();
@@ -81,6 +86,14 @@ async function loadDatasetProblems (): Promise<void> {
   } catch { /* the status says why */ }
 }
 
+async function loadDatasetNames (): Promise<void> {
+  try {
+    datasetNames.value = await server.datasetNames();
+  } catch {
+    datasetNames.value = undefined; // the status says why
+  }
+}
+
 /** Reload the running Data App, with its datasets. */
 function reload (): void {
   frameError.value = undefined;
@@ -101,7 +114,7 @@ async function loadContext (): Promise<void> {
 }
 
 async function refreshAll (): Promise<void> {
-  await Promise.all([loadCatalog(), loadProblems(), loadDatasetProblems(), loadContext()]);
+  await Promise.all([loadCatalog(), loadProblems(), loadDatasetProblems(), loadDatasetNames(), loadContext()]);
   reload();
 }
 
@@ -244,6 +257,8 @@ function startResize (event: PointerEvent): void {
 const loading = ref(false);
 
 const selected = computed(() => (selectedPath.value ? findApp(entries.value, selectedPath.value) : undefined));
+// What's wrong with the datasets the open Data App lists, said over it.
+const listed = computed(() => selected.value && listProblem(selected.value.datasets, datasetNames.value));
 
 async function loadCatalog (): Promise<void> {
   try {
@@ -394,6 +409,7 @@ function onServerEvent (event: MessageEvent): void {
   if (message.type === 'aml') {
     void loadProblems();
     void loadDatasetProblems();
+    void loadDatasetNames();
     reload();
   }
 }
@@ -407,6 +423,7 @@ onMounted(async () => {
   void loadCatalog();
   void loadProblems();
   void loadDatasetProblems();
+  void loadDatasetNames();
   void checkHealth();
   void loadVersion();
   healthTimer = setInterval(() => { void checkHealth(); }, 10_000);
@@ -475,6 +492,7 @@ onBeforeUnmount(() => {
             </SidebarPeek>
           </template>
         </AppHeader>
+        <DatasetListBanner v-if="listed" :problem="listed" />
         <div
           ref="viewerBody"
           class="relative flex min-h-0 flex-1"

@@ -5,7 +5,7 @@
  * (./annotationBadges.ts). See docs/designs/sdk-plugins.md, Annotations.
  */
 import { ValidationError } from '../common/errors';
-import { withSuggestion } from './suggest';
+import { withSuggestion } from '../common/suggest';
 import type {
   Annotation, AnnotationInput, AnnotationKind, AnnotationSeverity, ColumnMeta, QueryResult, Row, SeriesPoint,
 } from '../common/types';

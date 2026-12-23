@@ -47,6 +47,16 @@ export async function datasetProblems (): Promise<AmlProblem[]> {
   return loaded.diagnostics.filter((d) => !d.filePath).map((d) => ({ message: d.message }));
 }
 
+/**
+ * The fqns of the repo's datasets, or undefined while the repo has problems: a dataset that doesn't
+ * compile may then be missing, and a Data App that lists it would be told it isn't a dataset.
+ */
+export async function datasetNames (): Promise<string[] | undefined> {
+  const { data } = await api.POST('/core.show', { body: { detail: 'index' } });
+  if (!data || data.diagnostics.length || data.object.kind !== 'repo') return undefined;
+  return data.object.datasets.map((d) => d.fqn);
+}
+
 /** A Data App's id: its path in the repo. `path` is under apps/. */
 export const dataAppId = (path: string) => `apps/${path}`;
 

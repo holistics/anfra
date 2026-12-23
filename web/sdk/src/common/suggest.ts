@@ -1,5 +1,5 @@
-// Typo suggestions for validation messages: an author's (or agent's) misspelt name, and the
-// closest one the dataset has.
+// Typo suggestions for messages: an author's (or agent's) misspelt name, and the closest one there
+// is, such as a dataset's field, or the repo's dataset a Data App meant to list.
 
 /**
  * Levenshtein distance, capped: only used to suggest a near-miss field name, so exact cost past a
@@ -25,7 +25,7 @@ function editDistance (a: string, b: string): number {
   return prev[cols - 1];
 }
 
-/** Returns the closest candidate within a plausible typo distance, or undefined. */
+/** The candidate closest to `value`, within a plausible typo distance, or undefined. */
 export function suggest (value: string, candidates: string[]): string | undefined {
   let best: string | undefined;
   let bestDistance = Infinity;

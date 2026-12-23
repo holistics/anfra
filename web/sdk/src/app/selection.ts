@@ -11,7 +11,7 @@
  * a query is a raw AQL body now, so the SDK has no client-side declaration to read this from.
  */
 import { ValidationError } from '../common/errors';
-import { withSuggestion } from './suggest';
+import { withSuggestion } from '../common/suggest';
 import type { Query } from './query';
 import type {
   ColumnMeta, ConditionValue, DateGrain, Row, Selection, SelectionCondition, SelectionOrCondition,

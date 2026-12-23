@@ -11,7 +11,7 @@ import {
 import {
   buildExportRequest, buildQuery, buildRequest, pageRequest, runQuery, type SubmitContext,
 } from './execution/submitQuery';
-import { withSuggestion } from './suggest';
+import { withSuggestion } from '../common/suggest';
 import { deriveSelection } from './selection';
 import { openRowsMenu } from './menu';
 import type { RevealRequest } from './reveal';
