@@ -10,12 +10,12 @@ import type { components } from '../api/schema';
 
 /**
  * The version of the contract between this bundle and the Go side that runs it
- * (internal/appdeclaration): what `setup` takes (the show op's datasets), what a definition's
- * thrown error is handed to `thrown` as, `fire`'s events, and the JSON `read` returns. The Go side
- * refuses a bundle of another protocol. Bump it, and the Go constant with it, whenever any of those
- * changes.
+ * (internal/appdeclaration): what `setup` takes (the show op's datasets), what `declare` takes (an
+ * app declaration's text), what a definition's thrown error is handed to `thrown` as, `fire`'s
+ * events, and the JSON `read` returns. The Go side refuses a bundle of another protocol. Bump it,
+ * and the Go constant with it, whenever any of those changes.
  */
-export const protocol = 1;
+export const protocol = 2;
 
 type ShowDataset = components['schemas']['ShowDataset'];
 
@@ -88,6 +88,11 @@ export function setup (shown: ShowDataset[]): void {
   sdk = createSdk({ datasets, user: NEUTRAL_READER, backend: IDLE });
   installSandbox(sdk, global);
   installed.unknownGlobals();
+}
+
+/** Adds an app declaration's script to the document, for the scripts that run after it to load. */
+export function declare (text: string): void {
+  page?.addAppDeclaration(text);
 }
 
 /** Records what a definition script threw. */

@@ -563,5 +563,196 @@
         }
       }
     ]
+  },
+  "declared": {
+    "definition": "<!doctype html>\n<title>Declared</title>\n<meta name=\"anfra-datasets\" content=\"sales\">\n<script type=\"application/anfra-app\">\n{\n  \"timezone\": \"Asia/Singapore\",\n  \"queries\": {\n    \"revenue\": {\n      \"dataset\": \"sales\",\n      \"pageSize\": 50,\n      \"aql\": `\n        explore {\n          dimensions { region: users.region }\n          measures { total: orders | sum(orders.amount) }\n        }\n      `\n    },\n    \"trend\": { \"dataset\": \"sales\", \"aql\": \"explore { dimensions { month: orders.created_at | month() } }\" }\n  },\n  \"filters\": {\n    \"region\": { \"dataset\": \"sales\", \"field\": \"users.region\", \"appliesTo\": { \"revenue\": \"users.region\" } },\n    \"big\": { \"type\": \"number\", \"appliesTo\": { \"revenue\": { \"field\": \"orders.id\", \"aggregation\": \"count\" } } }\n  },\n  \"dateDrills\": { \"grain\": { \"default\": \"month\", \"appliesTo\": { \"trend\": \"orders.created_at\" } } },\n  \"crossFilters\": { \"revenue\": { \"trend\": true } }\n}\n</script>",
+    "columns": {
+      "revenue": [
+        {
+          "name": "region",
+          "fieldName": "region",
+          "modelId": "users",
+          "label": "Region",
+          "adhoc": false,
+          "isMeasure": false,
+          "semantic_type": "text",
+          "arrow_type": {
+            "type": "utf8",
+            "label": "utf8"
+          },
+          "db_type": "text"
+        },
+        {
+          "name": "total",
+          "fieldName": "amount",
+          "label": "Sum of Amount",
+          "adhoc": false,
+          "isMeasure": true,
+          "aggregation": "sum",
+          "semantic_type": "number",
+          "arrow_type": {
+            "type": "decimal",
+            "precision": 38,
+            "scale": 2,
+            "bit_width": 128,
+            "label": "decimal(38, 2)"
+          },
+          "db_type": "numeric"
+        }
+      ]
+    },
+    "calls": [
+      {
+        "query": "revenue",
+        "dataset": "sales",
+        "aql": "\n        explore {\n          dimensions { region: users.region }\n          measures { total: orders | sum(orders.amount) }\n        }\n      ",
+        "input": {
+          "filters": [],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [],
+          "timezone": "Asia/Singapore",
+          "pagination": {
+            "page": 1,
+            "pageSize": 50
+          }
+        }
+      },
+      {
+        "query": "trend",
+        "dataset": "sales",
+        "aql": "explore { dimensions { month: orders.created_at | month() } }",
+        "input": {
+          "filters": [],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [
+            {
+              "field": "orders.created_at",
+              "grain": "month"
+            }
+          ],
+          "timezone": "Asia/Singapore"
+        }
+      },
+      {
+        "query": "revenue",
+        "dataset": "sales",
+        "aql": "\n        explore {\n          dimensions { region: users.region }\n          measures { total: orders | sum(orders.amount) }\n        }\n      ",
+        "input": {
+          "filters": [
+            {
+              "field": "users.region",
+              "operator": "is",
+              "values": [
+                "APAC",
+                "EMEA"
+              ]
+            },
+            {
+              "field": "orders.id",
+              "operator": "greater_than",
+              "values": [
+                "5"
+              ],
+              "aggregation": "count"
+            }
+          ],
+          "conditions": [],
+          "sorts": [
+            {
+              "field": "total",
+              "direction": "desc"
+            }
+          ],
+          "dateDrills": [],
+          "timezone": "Asia/Singapore",
+          "pagination": {
+            "page": 1,
+            "pageSize": 50
+          }
+        }
+      },
+      {
+        "query": "trend",
+        "dataset": "sales",
+        "aql": "explore { dimensions { month: orders.created_at | month() } }",
+        "input": {
+          "filters": [],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [
+            {
+              "field": "orders.created_at",
+              "grain": "week"
+            }
+          ],
+          "timezone": "Asia/Singapore"
+        }
+      },
+      {
+        "query": "revenue",
+        "dataset": "sales",
+        "aql": "\n        explore {\n          dimensions { region: users.region }\n          measures { total: orders | sum(orders.amount) }\n        }\n      ",
+        "input": {
+          "filters": [
+            {
+              "field": "users.region",
+              "operator": "is",
+              "values": [
+                "APAC",
+                "EMEA"
+              ]
+            },
+            {
+              "field": "orders.id",
+              "operator": "greater_than",
+              "values": [
+                "5"
+              ],
+              "aggregation": "count"
+            }
+          ],
+          "conditions": [],
+          "sorts": [
+            {
+              "field": "total",
+              "direction": "desc"
+            }
+          ],
+          "dateDrills": [],
+          "timezone": "Asia/Singapore",
+          "pagination": {
+            "page": 1,
+            "pageSize": 10
+          }
+        }
+      },
+      {
+        "query": "trend",
+        "dataset": "sales",
+        "aql": "explore { dimensions { month: orders.created_at | month() } }",
+        "input": {
+          "filters": [
+            {
+              "field": "users.region",
+              "operator": "is",
+              "values": [
+                "APAC"
+              ]
+            }
+          ],
+          "conditions": [],
+          "sorts": [],
+          "dateDrills": [
+            {
+              "field": "orders.created_at",
+              "grain": "week"
+            }
+          ],
+          "timezone": "Asia/Singapore"
+        }
+      }
+    ]
   }
 }
