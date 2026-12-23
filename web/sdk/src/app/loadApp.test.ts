@@ -157,6 +157,13 @@ describe('an app from Anfra.loadApp()', () => {
   });
 });
 
+it('says why the JSON is wrong, without the line of the text it was converted to', () => {
+  const { sdk } = pageOf(`${SCRIPT}{\n"queries": { "q": { "dataset": "sales", "aql": \`a\n\nb\` },\n x } }</script>`);
+  const message = (() => { try { sdk.loadApp(); } catch (err) { return (err as Error).message; } return ''; })();
+  expect(message).toContain("The app declaration isn't valid JSON: ");
+  expect(message).not.toMatch(/position|line \d/);
+});
+
 /** The fqns and fields `json`'s filters need, as datasets. */
 function datasetsOf (json: AppJson): Record<string, DatasetDescriptor> {
   const datasets: Record<string, DatasetDescriptor> = {};
