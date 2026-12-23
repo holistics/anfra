@@ -5,7 +5,7 @@
 import { Plus, X } from '@lucide/vue';
 import { useStorage } from '@vueuse/core';
 import {
-  computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch,
+  computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch,
 } from 'vue';
 import Logo from '@/components/Logo.vue';
 import { EmptyState, SidebarFoot } from '@/components/shell';
@@ -20,10 +20,12 @@ import { useTheme } from '@/lib/theme';
 import type { AgentInstallState, OpenTabs, Project, UnclaimedDataApp } from '../bridge';
 import AgentSetup from './AgentSetup.vue';
 import ChatPanel from './ChatPanel.vue';
+import { PROJECT_DIR } from './projectFile';
 import TabBar from './TabBar.vue';
 
 const props = defineProps<{ project: Project, dataApps: CatalogEntry[], unclaimed: UnclaimedDataApp[] } & OpenTabs>();
 const { request, on } = window.anfraDesktop;
+provide(PROJECT_DIR, props.project.dir);
 
 const active = computed(() => props.tabs.find((tab) => tab.id === props.activeTab));
 const { choice, theme, setTheme } = useTheme();

@@ -386,6 +386,7 @@ function createEngine (props: MessageScrollerProviderProps) {
   let firstItem: HTMLElement | null = null;
   let itemCount = 0;
   let lastScrollTop = 0;
+  let lastScrollHeight = 0;
   let defaultScrollPositionApplied = false;
   let preserveScrollOnPrepend = true;
   let prependRestore: PrependRestore | null = null;
@@ -414,8 +415,12 @@ function createEngine (props: MessageScrollerProviderProps) {
 
   function updateModeFromScroll (next: MessageScrollerScrollable) {
     const scrollTop = viewport?.scrollTop ?? 0;
-    const scrolledUp = scrollTop < lastScrollTop - SCROLL_EPSILON;
+    const scrollHeight = viewport?.scrollHeight ?? 0;
+    // Content that gets shorter moves the viewport up too, as plain text does when it becomes Markdown.
+    // That isn't the reader leaving the end.
+    const scrolledUp = scrollTop < lastScrollTop - SCROLL_EPSILON && scrollHeight >= lastScrollHeight;
     lastScrollTop = scrollTop;
+    lastScrollHeight = scrollHeight;
     if (
       autoScroll()
       && !next.end

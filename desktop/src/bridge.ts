@@ -77,6 +77,8 @@ export interface Requests {
   'project.close': { input: void, answer: void };
   /** Goes to the Data App's tab, opening one if it has none. */
   'dataApp.open': { input: { path: string }, answer: void };
+  /** Goes to the file's tab if it is a Data App, else shows it in its folder. `path` is under the project's folder. */
+  'file.show': { input: { path: string }, answer: void };
   /** Where the page leaves room for the active tab's Data App, which the main process draws over it. */
   'dataApp.place': { input: { area?: Area }, answer: void };
   /** Opens a tab with only a chat, for a new Data App. */

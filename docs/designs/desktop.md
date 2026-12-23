@@ -1,6 +1,6 @@
 # anfra Desktop
 
-*Being designed. Not built yet.*
+*A prototype runs from source, on Linux: `pnpm start:desktop`. [What it showed](#what-the-prototype-showed) is below.*
 
 A desktop app around `anfra serve`, for people who don't use a terminal. They install one app, open a project, ask their own coding agent for a Data App, and see it running with live data.
 
@@ -148,6 +148,22 @@ The app is part of anfra's release, at anfra's version. `install.sh` and `anfra 
 3. **Internal alpha:** many tabs and chats, the UI pages, CSV import, a form to connect a database, and errors shown on screen.
 4. **External beta:** signing, auto-update on macOS, authentication and the credential store, export, publish to anfra Cloud, and usage tracking.
 5. **Later:** the agent debugs the Data App it builds, through the Chrome DevTools Protocol. It reads errors, takes screenshots and tries the controls ([how](../research/desktop-data-app-view.md#letting-an-agent-debug-a-data-app)).
+
+## What the prototype showed
+
+We used it as a new user would, with Claude Code and anfra's skills already set up. Claude Code built a Data App from the sample project, changed it after a restart, and built another in a new project that held only a CSV file. Each opened in its chat's tab by itself.
+
+These gaps are left, the ones that matter most first:
+
+- **The agent can't see the Data App it builds.** It asks to open a browser of its own, which a user may not have set up for it. That check matters: in our test, only it found that a chart named every month one too early. This is planned [for later](#order).
+
+  > Open: whether it should come before the internal alpha.
+- **The app can't start a project.** It opens only a folder where `anfra init` has run, which takes a terminal.
+- **The app depends on the skills the user has.** With older ones, the agent ends its answers by asking the user to run `anfra agent setup` in a terminal. We haven't tried it without any.
+- **An error doesn't reach the chat.** The Data App's header marks it, but the user has to tell the agent about it.
+- **A Data App's chat can't be started afresh.** Its one chat only gets longer.
+- **A file in the project only shows in its folder** when the user follows a link to it, unless it is a Data App. The app doesn't open it, because the agent wrote the link, and opening a file can run it.
+- **A crash of the app leaves its server running.** The fix is a change in core.
 
 ## Known limits
 

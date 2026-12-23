@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { BrowserWindow, dialog, shell } from 'electron';
-import { allApps } from '@/lib/catalog';
+import { allApps, findApp, pathFromLocation } from '@/lib/catalog';
 import {
   channelOf, type Area, type ChatEvent, type EventName, type Events, type FormAnswers, type Project, type WindowState,
 } from '../bridge';
@@ -24,6 +24,7 @@ import {
 interface Session {
   abort: AbortController;
   memory: ProjectMemory;
+  serverUrl?: string;
   views?: DataAppViews;
   /** The chats begun in the tabs open now, by their tab's id. */
   chats: Map<string, Chat>;
@@ -49,7 +50,7 @@ export class ProjectWindow {
     private readonly dataDir: string,
   ) {
     this.current = { view: 'start', recent: projects.recent() };
-    this.window = openAppWindow();
+    this.window = openAppWindow((url) => this.openLink(url));
     ProjectWindow.all.add(this);
     this.window.on('closed', () => {
       ProjectWindow.all.delete(this);
@@ -122,6 +123,26 @@ export class ProjectWindow {
     const id = this.session?.memory.chatOf(dataAppPath) ?? randomUUID();
     const unclaimed = this.current.unclaimed.filter(({ path: asked }) => asked !== dataAppPath);
     this.showTabs({ ...this.current, unclaimed, ...withDataApp(this.current, dataApp, id) });
+  }
+
+  showFile (filePath: string): void {
+    if (this.current.view !== 'project') return;
+    const { dir } = this.current.project;
+    const file = path.resolve(dir, filePath);
+    if (!file.startsWith(dir + path.sep)) return;
+    const dataApp = allApps(this.current.dataApps).find((entry) => dataAppFile({ dir }, entry.path) === file);
+    if (dataApp) this.openDataApp(dataApp.path);
+    else shell.showItemInFolder(file); // never opened: the agent wrote the link, and opening a file can run it
+  }
+
+  /** Opens a web link in the browser, but a Data App of the project in its tab. */
+  private openLink (url: string): void {
+    if (!/^https?:/.test(url)) return;
+    const { origin, pathname } = new URL(url.replace('//localhost:', '//127.0.0.1:'));
+    const urlPath = origin === this.session?.serverUrl ? pathFromLocation(pathname) : undefined;
+    const dataApp = urlPath && this.current.view === 'project' ? findApp(this.current.dataApps, urlPath) : undefined;
+    if (dataApp) this.openDataApp(dataApp.path);
+    else void shell.openExternal(url);
   }
 
   /** Opens a tab with only a chat, for a new Data App. */
@@ -268,6 +289,7 @@ export class ProjectWindow {
       signal.throwIfAborted();
       const dataApps = await listDataApps(server.url, signal);
       signal.throwIfAborted();
+      session.serverUrl = server.url;
       session.views = new DataAppViews(this.window, server.url);
       session.views.place(this.area);
       this.current = { view: 'project', project, dataApps, unclaimed: [], tabs: [] };
@@ -333,10 +355,10 @@ export class ProjectWindow {
   }
 }
 
-const dataAppFile = ({ dir }: Project, dataAppPath: string): string => path.join(dir, 'apps', dataAppPath);
+const dataAppFile = ({ dir }: Pick<Project, 'dir'>, dataAppPath: string): string => path.join(dir, 'apps', dataAppPath);
 
-/** Opens a window on the app's page, which has the bridge. */
-function openAppWindow (): BrowserWindow {
+/** Opens a window on the app's page, which has the bridge. `onLink` is told of a link followed there. */
+function openAppWindow (onLink: (url: string) => void): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -351,9 +373,9 @@ function openAppWindow (): BrowserWindow {
   window.once('ready-to-show', () => window.show());
   // The project's name, not the page's title.
   window.on('page-title-updated', (event) => event.preventDefault());
-  // The app's page never goes elsewhere: a web link opens in the browser instead.
+  // The app's page never goes elsewhere.
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) void shell.openExternal(url);
+    onLink(url);
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event) => event.preventDefault());

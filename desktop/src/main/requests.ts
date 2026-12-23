@@ -17,6 +17,7 @@ const answersWith = (agentInstall: AgentInstall): Answers => ({
   'project.retry': (window) => window.retry(),
   'project.close': (window) => window.closeProject(),
   'dataApp.open': (window, input) => window.openDataApp(input.path),
+  'file.show': (window, input) => window.showFile(input.path),
   'dataApp.place': (window, { area }) => window.placeDataApp(area),
   'tab.new': (window) => window.newTab(),
   'tab.show': (window, { id }) => window.showTab(id),
