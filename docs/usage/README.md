@@ -8,6 +8,7 @@ Guides for running and building on anfra, beyond using it to write models, queri
 | [docker](docker.md) | Running anfra from its Docker image, and building images on it. |
 | [configs](configs.md) | Configuring a setup: a repo's `.anfra/`, `anfra serve`'s flags, environment variables. |
 | [publishing and login](publishing.md) | Signing in to an organization, publishing a repo, and managing stored credentials. |
+| [usage stats](usage-stats.md) | What anfra records about how it's used, and how to read it or turn it off. |
 | [SDK plugins](sdk-plugins.md) | Writing a plugin for Data Apps on your host: its host half, frame half, types, tests. |
 
 > TODO: decide how these guides and the user docs at [anfra.ai/docs](https://anfra.ai/docs) relate: for example, moving them there, or the docs site publishing them from here, so they're written next to the code they describe. Either way, streamline what overlaps.

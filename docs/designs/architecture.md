@@ -94,12 +94,14 @@ Two places, with different owners.
 ├── bin/anfra                  the installer's binary (install.sh; bin\anfra.exe from install.ps1 on Windows)
 ├── sidecars/<name>-<hash>     embedded sidecars, unpacked to run (internal/sidecar/binary.go)
 ├── update-check.json          the last update check (internal/update)
+├── usage/                     usage stats: the choice, the events, what was sent (internal/usagestats)
 └── repos/<repo id>/           one per repo: <folder name>-<hash of its path>
     ├── logs/anfra.log         anfra's and the sidecars' log
     ├── cache/
     │   ├── compile-cache/     anfra-node's compile cache
     │   └── query/             the query cache: its store (store.sqlite) and canal-lake's files (lake/)
     ├── runtime/serve.json     the running server, while there is one
+    ├── usage-stats.json       the day usage stats last described the repo
     └── catalog/               the local search catalog
 ```
 

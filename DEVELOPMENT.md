@@ -157,6 +157,14 @@ the scheme and hostname and removes the default port and final slash.
 For a local cloud server, run `ANFRA_CLOUD_URL=http://127.0.0.1:5173 bin/anfra auth login`.
 Use the cloud's public origin (Vite in local development), not `localhost` for HTTP.
 
+### Usage stats
+
+In a build from source, usage stats are off until you run `anfra usage-stats on`. To see each event
+printed instead of recorded, set `ANFRA_USAGE_STATS_LOG=1`.
+
+anfra sends them to the address in `usageStatsURL` (`cmd/anfra/usage.go`). To send to staging, build
+with `-ldflags "-X main.usageStatsURL=<the staging URL>"`.
+
 ## Debugging
 
 - **Logs:** each repo's go to `<ANFRA_HOME>/repos/<repo id>/logs/anfra.log` (`~/.anfra` by default; `anfra status` in the repo prints the path), anfra's records and the sidecars' stderr together. `anfra serve` also writes them to stderr, and `ANFRA_LOG_STDERR` changes that for any command (`1` on, `0` off); `LOG_LEVEL` sets the level. A Data App open in `anfra serve` adds its runtime errors and console warnings there too, as `"service":"app"` lines with the app's path (`ANFRA_NO_APP_LOGS=1` turns that off); see [errors in a Data App](docs/designs/errors/data-apps.md#where-they-go-per-host).

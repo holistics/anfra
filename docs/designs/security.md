@@ -78,6 +78,12 @@ The engine has no principal, role, policy or tenant. A platform decides whether 
 - Sidecars run as child processes of anfra, under the same user, and stop with it. Each listens on a Unix socket in a directory only that user can open, at a path no one else can guess, so another user on the host can neither reach it nor take its address first ([sidecars.md](sidecars.md#sockets-and-ports)).
 - The Docker image runs anfra as a non-root user, `anfra`, with tini as PID 1 (`Dockerfile`).
 
+## What anfra sends to Holistics by itself
+
+anfra sends usage stats by default, until the user runs `anfra usage-stats off` or `local` ([usage-stats.md](usage-stats.md)). They're kept in `<ANFRA_HOME>/usage`, where only their owner can read them. On Windows, they have the permissions of that folder.
+
+A detached process posts them over HTTPS and follows no redirect. The address is built into anfra, and no setting or variable changes it. An event's fields hold only booleans, numbers and values from fixed lists (`shared/usagestats`), so there is nowhere to put a query, a name, a path or a credential.
+
 ## What is not protected
 
 These are the operator's or the platform's to handle:

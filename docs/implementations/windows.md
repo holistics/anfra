@@ -86,6 +86,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 | Replacing a file | `internal/robustio` (`Rename`) | Windows refuses a rename while another program has the file open, briefly, such as antivirus. Save files through `robustio.Rename`, not `os.Rename`. |
 | Private files | `internal/fileperm` (`OwnerOnly`, `IsOwnerOnly`) | Windows ignores `chmod`. A login or token file is made private with `fileperm.OwnerOnly`, which sets an owner-only access list. |
 | Publish and pull | `internal/publish/workdir` (`AsPublished`, `nameProblem` in `names.go`) | Read a repo's text files through `workdir.ReadFile`, which on Windows turns CRLF into LF, before hashing or comparing. A name Windows can't hold (`CON`, a trailing dot) is refused on pull. |
+| A setting for the whole machine | `internal/usagestats/machinefile_windows.go` | `/etc` is `%ProgramData%` on Windows. Ask Windows for the folder (`windows.KnownFolderPath`) and don't read the variable, which a user can change. |
 | The terminal | `internal/cliui/escapes_windows.go`, `internal/pretty` (`utf8Terminal`), `internal/cancelreader` | Write output through `internal/cliui`. Read typed answers through `internal/cancelreader`, not `muesli/cancelreader` directly: reading a typed answer must give the console its mode back afterwards, or the next prompt can't be typed into. |
 | Processes anfra starts or replaces | `internal/proc` (`Detach`, `NewGroup`, `Interrupt`, `Exec`) | Start, stop and replace anfra's own processes through it. Windows has no `exec`: `proc.Exec` runs the new anfra as a child, waits, and exits with its code. |
 | Update | `internal/update` (`unpack.go`, `oldbinary_windows.go`) | Windows lets a running `.exe` be renamed but not overwritten, so update moves it aside to `.anfra.exe.old` and cleans it up the next time. |
@@ -116,7 +117,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 | A new skill, hook or doc page with shell commands | It works only in bash | None: review |
 | Signing, once added | An expired certificate stops releases | Not signed yet |
 
-Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `internal/cliauth`, `cmd/anfra`, `internal/publish`, `internal/exports`, `internal/home`, `internal/update`, `internal/fileperm`, `internal/robustio`, `internal/appserve`, `internal/cliui`, `internal/pretty` and `internal/filelock` fails the pull request (`GOOS=windows go vet`, and the `windows` job). The job's list of packages is written by hand: a package that gets a `_windows.go` file goes on it, or its Windows tests never run.
+Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `internal/cliauth`, `cmd/anfra`, `internal/publish`, `internal/exports`, `internal/home`, `internal/update`, `internal/fileperm`, `internal/robustio`, `internal/appserve`, `internal/cliui`, `internal/pretty`, `internal/filelock` and `internal/usagestats` fails the pull request (`GOOS=windows go vet`, and the `windows` job). The job's list of packages is written by hand: a package that gets a `_windows.go` file goes on it, or its Windows tests never run.
 
 ## What's left
 

@@ -463,7 +463,7 @@ error:
 - **Where:** off a terminal only, so a person's typos never trigger it, and never in CI or with `ANFRA_NO_UPDATE_NOTIFIER`.
 - **When it says anything:** only when an agent is detected on the machine and no skills are installed: no plugin recorded, and none in a folder the agents read. When the plugins were never recorded, it can't be sure, and says "If the anfra skills aren't installed for you, run `anfra agent setup`…".
 - **Once per streak:** a success ends the streak, and a new streak can hint again.
-- **The count** is in `~/.anfra/agents-failures.json`, apart from the plugins' record, which the background check rewrites. It's written only when a command fails; a success removes it.
+- **The count** is in `~/.anfra/agents-failures.json`, apart from the plugins' record, which the background check rewrites. It's written only when a command fails; a success removes it, unless anfra ran the command by itself.
 - **The CLI only:** an MCP or HTTP caller of `anfra serve` gets the core API's error, which stays the same on every host.
 
 ### The `agent-setup` skill
