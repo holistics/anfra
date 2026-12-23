@@ -14,8 +14,7 @@ func TestSLOutputAndSchema(t *testing.T) {
 	t.Cleanup(func() { resetOutput(); output.pretty = false })
 	t.Chdir(t.TempDir())
 
-	changed := false
-	result := sl.Result{Message: "Model is up to date.", ModelName: "orders", Path: "models/orders.model.aml", WarningList: []string{"Check the type."}, Changed: &changed}
+	result := sl.SLResult{Message: "1 model is up to date.", Models: []sl.SLModel{{Name: "orders", Path: "models/orders.model.aml", Warnings: []string{"Check the type."}}}}
 	body, err := jsonkit.Marshal(result)
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +28,7 @@ func TestSLOutputAndSchema(t *testing.T) {
 		}
 
 		got := stdout.String()
-		if !strings.Contains(got, result.Message) || !strings.Contains(got, result.Path) || !strings.Contains(got, "Check the type.") || stderr.Len() != 0 {
+		if !strings.Contains(got, result.Message) || !strings.Contains(got, result.Models[0].Path) || !strings.Contains(got, "Check the type.") || stderr.Len() != 0 {
 			t.Fatalf("stdout = %q, stderr = %q", got, stderr.String())
 		}
 

@@ -1,17 +1,41 @@
-// Package postgres reads the SchemaSnapshot of a PostgreSQL data source.
+// Package postgres is the warehouse.Connector of a PostgreSQL data source.
 package postgres
 
-import "github.com/holistics/anfra/internal/warehouse"
+import (
+	"context"
 
-// Reader reads a PostgreSQL data source's schema: its tables, not its views,
-// with their columns and keys. The queries keep the warehouse's own data types
-// and pair the columns of a composite foreign key by position. The key queries
-// alias their columns to the names warehouse.SchemaReader reads.
-var Reader = warehouse.SchemaReader{
-	Tables:      tablesSQL,
-	Columns:     columnsSQL,
-	PrimaryKeys: primaryKeysSQL,
-	ForeignKeys: foreignKeysSQL,
+	"github.com/holistics/anfra/internal/warehouse"
+	"github.com/holistics/anfra/internal/warehouse/sqlrun"
+)
+
+// Connector reads a PostgreSQL data source's tables, not its views, with their
+// columns and keys, by SQL on its system catalog. The queries keep the
+// warehouse's own data types, pair the columns of a composite foreign key by
+// position, and alias their columns to the names sqlrun.TablesOf and
+// its siblings read.
+type Connector struct{ runner sqlrun.Runner }
+
+// New is the Connector of the data source runner runs statements on.
+func New(runner sqlrun.Runner) Connector { return Connector{runner: runner} }
+
+func (c Connector) Tables(ctx context.Context) (warehouse.List[warehouse.Table], error) {
+	rows, err := c.runner.Run(ctx, tablesSQL)
+	return sqlrun.TablesOf(rows), err
+}
+
+func (c Connector) Columns(ctx context.Context) (warehouse.List[warehouse.TableColumn], error) {
+	rows, err := c.runner.Run(ctx, columnsSQL)
+	return sqlrun.ColumnsOf(rows), err
+}
+
+func (c Connector) PrimaryKeys(ctx context.Context) (warehouse.List[warehouse.Key], error) {
+	rows, err := c.runner.Run(ctx, primaryKeysSQL)
+	return sqlrun.PrimaryKeysOf(rows), err
+}
+
+func (c Connector) ForeignKeys(ctx context.Context) (warehouse.List[warehouse.Key], error) {
+	rows, err := c.runner.Run(ctx, foreignKeysSQL)
+	return sqlrun.ForeignKeysOf(rows), err
 }
 
 const tablesSQL = `

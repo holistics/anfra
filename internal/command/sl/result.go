@@ -2,42 +2,68 @@ package sl
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/holistics/anfra/internal/command"
-	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/internal/semanticlayer"
 )
 
-// Result is the model a semantic-layer operation wrote, or found up to date,
-// and its warnings. The AML itself is in the file at Path.
-type Result struct {
-	Message     string   `json:"message" doc:"what was generated or whether the model is already up to date"`
-	ModelName   string   `json:"model_name" doc:"the model's fully qualified name"`
-	Path        string   `json:"path" doc:"the AML file's path relative to the repo"`
-	WarningList []string `json:"warnings" pretty:"-" doc:"columns or fields that need attention"`
-	Changed     *bool    `json:"changed,omitempty" doc:"whether the content differs from the existing file. Present for sl.update."`
-	Hints       []string `json:"hints,omitempty" doc:"what to do next, if any"`
+// SLResult is the models a semantic-layer command generated, written or found up
+// to date. Each model's AML is in its file.
+type SLResult struct {
+	Message string    `json:"message" doc:"how many models were written, and how many were already up to date"`
+	Models  []SLModel `json:"models" doc:"each model generated, in the order asked for"`
 }
 
-func newResult(model anfranode.SLGeneratedModel, written bool) Result {
-	message := fmt.Sprintf("Model %q is up to date.", model.ModelName)
-	if written {
-		message = fmt.Sprintf("Wrote model %q to %q.", model.ModelName, model.Path)
-	}
-
-	warnings := model.Warnings
-	if warnings == nil {
-		warnings = []string{}
-	}
-
-	return Result{Message: message, ModelName: model.ModelName, Path: model.Path, WarningList: warnings}
+// SLModel is one model a semantic-layer command generated.
+type SLModel struct {
+	Name     string   `json:"name" doc:"the model's fully qualified name"`
+	Path     string   `json:"path" doc:"the AML file's path relative to the repo"`
+	Changed  bool     `json:"changed" doc:"whether the file was written: a new model, or one whose content changed"`
+	Warnings []string `json:"warnings" pretty:"-" doc:"columns or fields that need attention"`
 }
 
-// Warnings lets pretty output report conversion warnings on stderr.
-func (r Result) Warnings() []command.AnswerWarning {
-	warnings := make([]command.AnswerWarning, len(r.WarningList))
-	for i, message := range r.WarningList {
-		warnings[i] = command.AnswerWarning{Code: "sl_warning", Message: message}
+func newResult(models []semanticlayer.Model) SLResult {
+	result := SLResult{Models: make([]SLModel, len(models))}
+	written := 0
+	for i, m := range models {
+		result.Models[i] = SLModel{Name: m.Name, Path: m.Path, Changed: m.Changed, Warnings: m.Warnings}
+		if m.Changed {
+			written++
+		}
 	}
+	result.Message = message(written, len(models)-written)
+	return result
+}
 
+// message says how many models were written, and how many were up to date.
+func message(written, upToDate int) string {
+	var sentences []string
+	if written > 0 || upToDate == 0 {
+		sentences = append(sentences, fmt.Sprintf("Wrote %s.", countOf(written)))
+	}
+	if upToDate == 1 {
+		sentences = append(sentences, "1 model is up to date.")
+	} else if upToDate > 1 {
+		sentences = append(sentences, fmt.Sprintf("%d models are up to date.", upToDate))
+	}
+	return strings.Join(sentences, " ")
+}
+
+func countOf(models int) string {
+	if models == 1 {
+		return "1 model"
+	}
+	return fmt.Sprintf("%d models", models)
+}
+
+// Warnings lets the pretty format report each model's warnings on stderr.
+func (r SLResult) Warnings() []command.AnswerWarning {
+	var warnings []command.AnswerWarning
+	for _, m := range r.Models {
+		for _, warning := range m.Warnings {
+			warnings = append(warnings, command.AnswerWarning{Code: "sl_warning", Message: fmt.Sprintf("Model %q: %s", m.Name, warning)})
+		}
+	}
 	return warnings
 }
