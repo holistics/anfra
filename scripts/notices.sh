@@ -1,39 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Writes the third-party notices one target's anfra embeds, which `anfra
-# licenses` prints: anfra's own (Go, its modules, and the JS and fonts of its
-# pages and the SDK), then anfra-canal's and anfra-node's files as their
-# releases ship them (docs/implementations/third-party-notices.md).
+# Writes the third-party notices every anfra ships into third_party_notices/,
+# which is committed so a change in them shows in a diff
+# (docs/implementations/third-party-notices.md):
 #
-#   scripts/notices.sh linux-x64 0.40.0 sidecars internal/licenses/files/THIRD_PARTY_NOTICES.txt
+# - anfra.txt, anfra's own: Go, its modules on every target, and the JS and
+#   fonts of its pages and the SDK;
+# - anfra-canal.txt and anfra-node.txt, the sidecars' notices as their repos
+#   commit them, at the tags manifest.yml pins.
+#
+# The notices workflow (notices.yml) runs it on pull requests and commits what
+# changed, so the change shows in their diff. The release joins these files
+# (scripts/join-notices.sh) and generates nothing. Reading the sidecars' repos
+# needs gh signed in, or ANFRA_DIST_TOKEN.
+#
+#   scripts/notices.sh
 #
 # Which licenses are allowed is the dependency-review job's to check, on the
 # PR; this fails only where a notice can't be written.
 
-target="${1:?usage: scripts/notices.sh <target> <version> <sidecars dir> <out>}"
-version="${2:?}"
-sidecars="${3:?}"
-out="${4:?}"
-
-case "$target" in
-linux-x64) goos=linux goarch=amd64 ;;
-linux-arm64) goos=linux goarch=arm64 ;;
-darwin-x64) goos=darwin goarch=amd64 ;;
-darwin-arm64) goos=darwin goarch=arm64 ;;
-windows-x64) goos=windows goarch=amd64 ;;
-*) echo "unknown target $target" >&2 && exit 1 ;;
-esac
-
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$here/.."
+root="$(cd "$here/.." && pwd)"
 notices="$here/notices"
-canal="$sidecars/anfra-canal-$target-NOTICES.txt"
-node="$sidecars/anfra-node-NOTICES.txt"
-for f in "$canal" "$node"; do
-  [ -f "$f" ] || { echo "$f is missing: the pinned sidecar release must ship it" >&2; exit 1; }
-  head -n1 "$f" | grep -q ' third-party notices$' || { echo "$f doesn't start with a notices title" >&2; exit 1; }
-done
+dir="$root/third_party_notices"
+mkdir -p "$dir"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -42,8 +33,12 @@ modules="$tmp/modules"
 # build it for the target instead.
 (cd "$root" && go build -modfile=tools/go.mod -o "$tmp/go-licenses" github.com/google/go-licenses/v2)
 # One line per module and license: name, version, license, its URL, its file.
-(cd "$root" && GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 "$tmp/go-licenses" report ./cmd/anfra \
-  --ignore github.com/holistics/anfra --template "$notices/modules.tmpl") 2> >(grep -v "contains non-Go code" >&2) >"$modules"
+# Every target's, merged: a few modules are built only on some, and a notice
+# for a module that isn't in one target's build does no harm.
+for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+  (cd "$root" && GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 "$tmp/go-licenses" report ./cmd/anfra \
+    --ignore github.com/holistics/anfra --template "$notices/modules.tmpl") 2> >(grep -v "contains non-Go code" >&2)
+done | sort -u >"$modules"
 if missing="$(awk -F'\t' '$3 == "" || $3 == "Unknown" || $5 == "" {print $1}' "$modules" | sort -u)" && [ -n "$missing" ]; then
   echo "No license found for: $missing" >&2
   exit 1
@@ -86,10 +81,6 @@ writeFileSync(join(process.env.OUT, "texts"), packages.map((p) => banner(`${p.na
 '
 
 {
-  title="anfra $version ($target) third-party notices"
-  echo "$title"
-  echo "${title//?/=}"
-  echo
   echo "Go ($go_version) - BSD-3-Clause - https://go.dev/LICENSE"
   awk -F'\t' '{print $1 " (" $2 ") - " $3 " - " $4}' "$modules" | sort -u
   cat "$npm/summary"
@@ -108,9 +99,20 @@ writeFileSync(join(process.env.OUT, "texts"), packages.map((p) => banner(`${p.na
     done
   done
   cat "$npm/texts"
+} >"$dir/anfra.txt"
+echo "wrote $dir/anfra.txt"
 
-  echo
-  cat "$canal"
-  echo
-  cat "$node"
-} >"$out"
+# The sidecars' notices, as each repo commits them, at the tag manifest.yml
+# pins, with a title naming that version (scripts/join-notices.sh checks it).
+pin() { sed -n "s/^  $1: *\([^ #]*\).*/\1/p" "$root/manifest.yml"; }
+sidecar() { # <name> <repo> <tag> <path in the repo>
+  local title="$1 ${3#"$1"-v} third-party notices" body
+  body="$(
+    [ -z "${ANFRA_DIST_TOKEN:-}" ] || export GH_TOKEN="$ANFRA_DIST_TOKEN"
+    gh api "repos/$2/contents/$4?ref=$3" -H "Accept: application/vnd.github.raw"
+  )" || { echo "Couldn't read $4 from $2 at $3: the release manifest.yml pins must have it committed" >&2; exit 1; }
+  printf '%s\n%s\n\n%s\n' "$title" "${title//?/=}" "$body" >"$dir/$1.txt"
+  echo "wrote $dir/$1.txt, from $2 at $3"
+}
+sidecar anfra-canal holistics/canal "$(pin anfra_canal)" third_party_notices/anfra-canal.txt
+sidecar anfra-node holistics/holistics-core "$(pin anfra_node)" apps/anfra-node/third_party_notices/anfra-node.txt
