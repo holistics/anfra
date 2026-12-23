@@ -1,5 +1,7 @@
 // What the app's page may ask the main process, and what the main process tells it: the page has no
 // Node. Both sides and the preload between them import these types.
+import type { CatalogEntry } from '@/lib/catalog';
+import type { ThemeChoice } from '@/lib/theme';
 
 /** A folder with an anfra project in it. */
 export interface Project { name: string, dir: string }
@@ -10,12 +12,13 @@ export type WindowState =
   /** The user hasn't said yet whether they trust the project. */
   | { view: 'trust', project: Project }
   | { view: 'starting', project: Project }
-  /** The project's server didn't start, or stopped. `log` is the end of what it wrote. */
-  | { view: 'failed', project: Project, problem: string, log: string }
-  | { view: 'project', project: Project, server: ServerInfo };
+  /** The project's server didn't start, for the reason `problem`, or stopped. `log` is the end of what it wrote. */
+  | { view: 'failed', project: Project, title: string, problem?: string, log: string }
+  /** `openDataApp` is the path of the Data App that shows, under the project's apps/. Without one, the user hasn't picked one yet. */
+  | { view: 'project', project: Project, dataApps: CatalogEntry[], openDataApp?: string };
 
-/** The project's `anfra serve`. The app only stops one it started. */
-export interface ServerInfo { url: string, startedByApp: boolean }
+/** An area of the page, in CSS pixels. */
+export interface Area { x: number, y: number, width: number, height: number }
 
 /** Each request the page can make: what it sends, and what it gets back. */
 export interface Requests {
@@ -28,6 +31,12 @@ export interface Requests {
   'project.retry': { input: void, answer: void };
   /** Back to the start screen. */
   'project.close': { input: void, answer: void };
+  /** Shows the Data App instead of the one that shows. */
+  'dataApp.open': { input: { path: string }, answer: void };
+  /** Where the page leaves room for the Data App, which the main process draws over it. */
+  'dataApp.place': { input: { area?: Area }, answer: void };
+  /** The theme of the whole app, its Data Apps' pages included. */
+  'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }
 
 /** What the main process tells the page as it happens. */

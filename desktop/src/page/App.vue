@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import {
+  onBeforeUnmount, onMounted, ref, watch,
+} from 'vue';
+import { useTheme } from '@/lib/theme';
 import type { WindowState } from '../bridge';
 import ProjectView from './ProjectView.vue';
 import ServerFailed from './ServerFailed.vue';
@@ -15,14 +18,18 @@ onMounted(async () => {
   state.value ??= now;
 });
 onBeforeUnmount(stop);
+
+// This page keeps the choice. The main process gives it to the Data Apps' pages, which follow the device.
+const { choice } = useTheme();
+watch(choice, (next) => { void window.anfraDesktop.request('theme.set', { choice: next }); }, { immediate: true });
 </script>
 
 <template>
-  <WindowPanel>
+  <ProjectView v-if="state?.view === 'project'" :project="state.project" :data-apps="state.dataApps" :open-data-app="state.openDataApp" />
+  <WindowPanel v-else>
     <StartScreen v-if="state?.view === 'start'" :recent="state.recent" :problem="state.problem" />
     <TrustScreen v-else-if="state?.view === 'trust'" :project="state.project" />
     <p v-else-if="state?.view === 'starting'" class="m-auto text-weak" role="status">Opening {{ state.project.name }}…</p>
-    <ServerFailed v-else-if="state?.view === 'failed'" :project="state.project" :problem="state.problem" :log="state.log" />
-    <ProjectView v-else-if="state?.view === 'project'" :project="state.project" :server="state.server" />
+    <ServerFailed v-else-if="state?.view === 'failed'" :title="state.title" :problem="state.problem" :log="state.log" />
   </WindowPanel>
 </template>

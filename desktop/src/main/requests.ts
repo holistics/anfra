@@ -1,5 +1,5 @@
 // Answers the page's requests (src/bridge.ts).
-import { BrowserWindow, ipcMain } from 'electron';
+import { BrowserWindow, ipcMain, nativeTheme } from 'electron';
 import { channelOf, type RequestName, type Requests } from '../bridge';
 import { isAppPage } from './appPage';
 import { ProjectWindow } from './projectWindow';
@@ -15,6 +15,10 @@ const answers: Answers = {
   'project.trust': (window) => window.trustProject(),
   'project.retry': (window) => window.retry(),
   'project.close': (window) => window.closeProject(),
+  'dataApp.open': (window, input) => window.openDataApp(input.path),
+  'dataApp.place': (window, { area }) => window.placeDataApp(area),
+  // Every page of the app that follows the device then follows this.
+  'theme.set': (_window, { choice }) => { nativeTheme.themeSource = choice; },
 };
 
 /** Answers every request. Only a window's own page is answered: any other frame is refused. */
