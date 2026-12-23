@@ -20,7 +20,7 @@ type AppScript struct {
 func AppScripts(content []byte) []AppScript {
 	var scripts []AppScript
 	z := html.NewTokenizer(bytes.NewReader(content))
-	line, templates := 1, 0
+	line, templates, foreign := 1, 0, 0
 	var open *AppScript
 	for {
 		tt := z.Next()
@@ -30,11 +30,20 @@ func AppScripts(content []byte) []AppScript {
 		raw := z.Raw()
 		at := line
 		line += bytes.Count(raw, []byte("\n"))
+		if tt == html.SelfClosingTagToken && foreign > 0 {
+			// In an <svg> or a <math>, <title/> is a whole element, and no text follows it.
+			z.NextIsNotRawText()
+			continue
+		}
 		switch tt {
 		// A browser reads <script/> and <template/> as opening tags.
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, more := z.TagName()
 			switch string(name) {
+			case "svg", "math":
+				if tt == html.StartTagToken {
+					foreign++
+				}
 			case "template":
 				templates++
 			case "script":
@@ -53,6 +62,8 @@ func AppScripts(content []byte) []AppScript {
 			}
 		case html.EndTagToken:
 			switch name, _ := z.TagName(); string(name) {
+			case "svg", "math":
+				foreign = max(0, foreign-1)
 			case "template":
 				templates = max(0, templates-1)
 			case "script":
