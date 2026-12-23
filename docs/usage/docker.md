@@ -63,9 +63,9 @@ Another UID is not supported today. anfra's home is `anfra`'s, and canal-query l
 
 `anfra serve` writes its log, with its sidecars', to stderr, so it is in `docker logs`, and to `/home/anfra/.anfra/repos/<repo id>/logs/anfra.log` in the container (`docker exec <container> anfra status` prints the path). `ANFRA_LOG_STDERR=0` keeps it to the file. `LOG_LEVEL` sets the level. To keep state across container restarts (logs, the compile cache and the query cache), mount a volume at `/home/anfra/.anfra`.
 
-## Telemetry
+## Observability
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` to an OTLP/HTTP collector the container can reach, and anfra exports traces, its sidecars' included. See [configs.md](configs.md#telemetry).
+Set `ANFRA_EXPERIMENTAL_OBSERVABILITY=1`, and `OTEL_EXPORTER_OTLP_ENDPOINT` to an OTLP/HTTP collector the container can reach, and anfra records each command's trace there, its sidecars' included. To run anfra's observability stack beside the container, see [command tracing](observability-and-eval/command-tracing.md#in-a-container). Settings: [configs.md](configs.md#observability). Observability is experimental: its settings may change in a minor release.
 
 ## Platforms
 

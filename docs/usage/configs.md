@@ -1,6 +1,6 @@
 # Configuring anfra
 
-How to configure an anfra setup: the repo, `anfra serve`, and the environment.
+How to configure an anfra setup: the repo, your own settings for it, where a setting goes, `anfra serve`, observability, and the environment.
 
 ## The repo: `.anfra/`
 
@@ -38,7 +38,7 @@ The repo's settings, written by hand and committed. It never holds a credential.
 | `query.cache.max_duration` | The longest a query's result may be cached, from `1s` to `168h` (7 days). A query that asks for longer, by its own `cache.duration`, is refused with the cap to use, rather than cached for less than it asked. A `query.default.cache.duration` over it is an error in the file. Default: `168h`. |
 | `aql.compiler.version` | The AQL compiler that queries and `anfra validate` use: `v1` (default) or `v2` (experimental). anfra reads it on every command. |
 
-`anfra serve` reads the `query` settings when it starts: restart it after changing them. The same goes for `config.local.yml`.
+`anfra serve` reads the `query` and `experimental.observability` settings when it starts: restart it after changing them. The same goes for `config.local.yml`.
 
 If `config.yml` holds a key or a value anfra doesn't take, every query fails with `repo_settings_invalid` and the file's error, rather than run with defaults the repo may not mean.
 
@@ -81,6 +81,20 @@ aql:
     version: v2
 ```
 
+## Where a setting goes
+
+A setting goes where the person who decides it can set it:
+
+| Where | What goes there | Who sets it |
+|---|---|---|
+| The repo's `.anfra/` | What describes the repo, and is the same for everyone who clones it | The repo's authors, through Git |
+| The repo's `.anfra/config.local.yml` | Your own values for the repo's settings, on this machine, such as where your traces go. They reach your agents' commands too | You, or your agent, by editing the file |
+| The environment | Choices for one process or deployment: a container, a service, CI, or `anfra serve` run for others | Whoever starts the process |
+
+When a setting can come from more than one place, the first one set wins: the environment, then `.anfra/config.local.yml`, then `.anfra/config.yml`. `anfra status` shows where the observability endpoint came from.
+
+A repo is often someone else's work, and anfra doesn't ask whether you trust it. A repo's `config.yml` can ask for your traces, but anfra sends none to another machine until you [allow it](observability-and-eval/command-tracing.md#allow-the-endpoint).
+
 ## `anfra serve`
 
 `anfra serve` serves everything unless turned off (`anfra serve --help`, `cmd/anfra/serve.go`):
@@ -113,9 +127,61 @@ At either level:
 
 See [security](../designs/security.md#the-server-has-no-authentication) for the design.
 
+## Observability
+
+anfra can record each command's trace and send it, over OTLP/HTTP, to an OpenTelemetry endpoint you choose ([command tracing](observability-and-eval/command-tracing.md)). It is off until you turn it on, and nothing is sent to the internet unless you set an endpoint there. This is not usage tracking by the developers of anfra or Holistics. Observability is experimental, as the `EXPERIMENTAL` in its settings says, so they may change in a minor release.
+
+**By default, set it in the environment** anfra runs in: `ANFRA_EXPERIMENTAL_OBSERVABILITY=1` to turn it on, `OTEL_EXPORTER_OTLP_ENDPOINT` for where traces go, and [the other variables](#observabilitys-variables).
+
+**To trace your team,** set it in the repo's `.anfra/config.yml`, under `experimental.observability`. To reach every command in the repo on your machine only, including those of an agent that doesn't get your variables, set the same keys in `.anfra/config.local.yml`:
+
+```yaml
+experimental:
+  observability:
+    enabled: true
+    endpoint: http://localhost:4318
+```
+
+| Setting | Effect | Its variable |
+|---|---|---|
+| `enabled` | `true` or `false`: whether observability is on. It also needs an `endpoint` | `ANFRA_EXPERIMENTAL_OBSERVABILITY` |
+| `endpoint` | Where traces go. Alone, it turns nothing on | `OTEL_EXPORTER_OTLP_ENDPOINT` |
+| `headers` | Headers sent with each export, one `name: value` per line, such as a hosted backend's API key. Sent only to the file's own `endpoint` | `OTEL_EXPORTER_OTLP_HEADERS` |
+| `data` | `true` or `false`: whether traces record your data | `ANFRA_EXPERIMENTAL_TRACE_DATA` |
+| `payload_limit` | The bytes kept of each input, answer and query | `ANFRA_EXPERIMENTAL_TRACE_PAYLOAD_LIMIT` |
+| `agent_tracing` | `true` or `false`: whether traces name the coding agent's session and task ([agent tracing](observability-and-eval/agent-tracing.md)) | `ANFRA_EXPERIMENTAL_AGENT_TRACING` |
+| `baggage_include` | A list of the baggage keys anfra records. `[]` lets none in | `ANFRA_EXPERIMENTAL_TRACE_BAGGAGE_INCLUDE` |
+
+- **The first one set wins,** setting by setting: the environment, then `config.local.yml`, then `config.yml`.
+- **Headers go only to the endpoint in the same file,** and are never merged with the other file's. To add your own key for the team's endpoint, set `endpoint` and every header it needs in `config.local.yml`. Never commit a key in `config.yml`.
+- **An endpoint on another machine needs your approval once** ([allow the endpoint](observability-and-eval/command-tracing.md#allow-the-endpoint)).
+- **A wrong value stops the command,** naming the line.
+- **An edit applies to the next command.** `anfra serve` reads the section when it starts, so restart it.
+
+### Observability's variables
+
+| Variable | Effect |
+|---|---|
+| `ANFRA_EXPERIMENTAL_OBSERVABILITY` | `1` turns observability on. anfra then sends traces to the endpoint, and warns when none is set. `0` turns it off, whatever the settings files say. Default: `0`. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP: the collector's base URL, e.g. `http://localhost:4318`. anfra points anfra-node and canal-query at it too. Default: none. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | anfra sends over HTTP only, and warns when this is `grpc`. Point the endpoint at an HTTP receiver (usually port 4318). |
+| `ANFRA_CANAL_QUERY_ENV_OTEL_EXPORTER_OTLP_ENDPOINT` | Another endpoint for canal-query's traces, instead of anfra's. It exports over gRPC then, unless `ANFRA_CANAL_QUERY_ENV_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`. Default: anfra's endpoint, over HTTP. |
+| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT`, `OTEL_BSP_EXPORT_TIMEOUT` | How long one export may take, in milliseconds. Default: 1500, so a collector that is down delays a command by no more than that. |
+| `ANFRA_EXPERIMENTAL_TRACE_DATA` | Whether traces record your data: what a command asked for, the SQL it ran, what came back (never a query's rows), and an error's message and stack. These can hold your filter values ([what a trace holds](observability-and-eval/command-tracing.md#what-a-trace-holds)). `0` leaves it out. Default: `1`, with a warning on every command when `OTEL_EXPORTER_OTLP_ENDPOINT` sends traces to another machine. |
+| `ANFRA_EXPERIMENTAL_TRACE_PAYLOAD_LIMIT` | The bytes kept of each input, answer and query; a longer one is cut and marked. A whole number. Default: `16384`. |
+| `ANFRA_EXPERIMENTAL_AGENT_TRACING` | `1` labels each command's trace and log records with the session of the coding agent that ran it, and the task it ran it for ([agent tracing](observability-and-eval/agent-tracing.md)). `0` leaves both out, and `task start` and `task note` record nothing. It needs `ANFRA_EXPERIMENTAL_OBSERVABILITY` on. Default: `0`. |
+| `ANFRA_SESSION_ID` | With agent tracing on, the session of the agent that runs anfra's commands, for an agent anfra doesn't detect. Set it where the agent starts, and every command the agent runs inherits it. A detected agent's own id wins over it ([agent tracing](observability-and-eval/agent-tracing.md)). Default: none. |
+| `ANFRA_EXPERIMENTAL_TRACE_BAGGAGE_INCLUDE` | The keys of a caller's W3C baggage that anfra records, on every span of the call: from `BAGGAGE` for the CLI, or the `baggage` header or MCP's `_meta.baggage` for `anfra serve`. A comma-separated list of keys, where `*` and `?` are wildcards, such as `gen_ai.conversation.id,run.id`. `none` lets no baggage in. A key starting with `anfra.` is never let in, except a task's id, `anfra.task.id`, which always is while agent tracing is on, in a task id's format only. Default: `gen_ai.conversation.id` with agent tracing on, otherwise none. |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | The traces endpoint alone, a full URL ending in `/v1/traces`, instead of the base URL. |
+| `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | Headers sent with each export, such as a hosted backend's API key, as `key=value,key=value`. See [a backend that needs a key](observability-and-eval/command-tracing.md#a-backend-that-needs-a-key). Default: none, which is what the observability stack needs. |
+| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | Label anfra's traces, in OpenTelemetry's format (`key=value,key=value` for the attributes). Default service name: `anfra`. The sidecars don't inherit them; set theirs with `ANFRA_CANAL_QUERY_ENV_` or `ANFRA_NODE_ENV_` (above). |
+| `OTEL_SDK_DISABLED` | `true` exports nothing, whatever else is set. |
+
 ## Environment
 
 Set these in the environment anfra runs in: the shell, a container's environment, a service's unit file. With `anfra serve` running, CLI commands in that repo run on the server, so it's the server's environment that counts for them.
+
+Observability's variables are listed in [Observability](#observability).
 
 anfra's on/off switches take `1` (on) or `0` (off); unset means off. Any other value is refused when anfra starts, naming the variable, so a mistyped switch never silently does the opposite. Standard variables (`CI`, the `OTEL_*` ones) keep their own conventions.
 
@@ -208,19 +274,6 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 | Variable | Effect |
 |---|---|
 | `ANFRA_HIDE_ERROR_CAUSES` | `1`: hide errors' causes from clients, showing only their message. Default: causes shown, since anfra's user is usually its operator. Set it when `anfra serve` serves other people: a cause can carry SQL, database errors and paths. It hides them at the terminal too; every cause is still in `anfra.log`. |
-
-### Telemetry
-
-anfra exports traces over OTLP/HTTP when an endpoint is set, through the standard OpenTelemetry variables (`internal/telemetry`). Default: no endpoint, nothing exported.
-
-| Variable | Effect |
-|---|---|
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP, for anfra and anfra-node: the collector's base URL, e.g. `http://localhost:4318`. anfra points anfra-node at it. |
-| `ANFRA_CANAL_QUERY_ENV_OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/gRPC, for canal-query: the collector's gRPC receiver, e.g. `http://localhost:4317`. |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | The traces endpoint alone, a full URL ending in `/v1/traces`, instead of the base URL. |
-| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | Label anfra's traces, in OpenTelemetry's format (`key=value,key=value` for the attributes). Default service name: `anfra`. The sidecars don't inherit them; set theirs with `ANFRA_CANAL_QUERY_ENV_` or `ANFRA_NODE_ENV_` (above). |
-| `OTEL_SDK_DISABLED` | `true` exports nothing, whatever else is set. |
-| `H_OTEL_ENABLED`, `H_OTEL_INTERNAL_EXPORTER_URL` | anfra-node's own tracing settings (`1`; a base URL). anfra sets them from the endpoint above, unless they are set already. |
 
 ### Profiling
 

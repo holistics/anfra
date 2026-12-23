@@ -42,6 +42,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [init sample](designs/init-sample.md) | `anfra init --example`: the e-commerce sample from its own public repo, asked in a terminal and offered to agents. |
 | [anfra console](designs/console.md) | A session at a terminal: AQL typed directly, commands behind a `\`, the output coloured for the person typing, a warm server. |
 | [agent setup](designs/agent-setup.md) | Installing the anfra skills into coding agents, keeping them current, and telling agents when they aren't. |
+| [observability](designs/observability.md) | The spec for the traces anfra records: what a trace holds, what user data may leave the machine, settings, agent sessions and tasks, security, and the open work. |
 | [readable prose](designs/readable-prose.md) | How to write error messages, notices, help and docs that a person or an agent can read and act on. |
 
 ## Research
@@ -51,6 +52,7 @@ Findings and options for work not yet designed.
 | Doc | Covers |
 |---|---|
 | [skills install](research/skills-install.md) | Installing the anfra skills into every coding agent, keeping them current, and what each agent supports. |
+| [observability](research/observability.md) | How coding agents and tracing tools name sessions, pass traces on and mark tasks, and the designs set aside for anfra. |
 
 ## Implementations
 
@@ -63,6 +65,7 @@ Plans for work being built: the steps, their order, and where each stands.
 | [revamp query result data types](implementations/revamp-query-result-data-types.md) | Encoded values (every number a string) and each column's semantic, Arrow and database types, across canal-query, amql, the core and the SDK. |
 | [a query's input](implementations/query-input.md) | `input` holding the page, time zone and seeds, across anfra-node, the core API, the CLI, the engine's types and the SDK: what changed shape on each surface, who it affects, and the release order. |
 | [anfra on Windows](implementations/windows.md) | Native Windows across anfra, canal and holistics-core: the decisions, where each piece stands, what's left, and the release order. |
+| [the trace sample](implementations/observability-trace-sample.md) | The data source, model, dataset and AQL questions for reading anfra's traces, until the sample repo ships. |
 
 ## Todos
 

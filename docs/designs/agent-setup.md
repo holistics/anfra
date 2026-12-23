@@ -348,6 +348,8 @@ hints:
 - equal: current;
 - different: behind.
 
+The answer can also hold `instructions`: what the agent does throughout its session because of how the repo is set up, such as [marking tasks](observability.md#tasks). They aren't `hints`, which the session hook passes on as something to mention to the user.
+
 `hints` are for agents. `update` keeps its shape, `available` included, since it's an existing contract, and the session hook's parsing of `available: true` still works.
 
 Without `--skills`, the answer is today's, plus `hints` when anfra is behind, so agents that already run plain `anfra version`, such as the `anfra-setup-repo` skill, get that hint too:
