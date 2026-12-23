@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ValidationError } from '../common/errors';
 import { testFrame } from './testFrame';
 import type { FrameKernel } from './kernel';
 import { textTypes } from './testSupport';
@@ -45,6 +46,22 @@ describe('kernel.queryRequest', () => {
     const other = testFrame().anfra.createApp().createQuery('revenue', { dataset: 'sales', aql: 'explore {}' });
     f.anfra.createApp();
     expect(() => kernel.queryRequest(other)).toThrow(/belongs to no app/);
+  });
+});
+
+describe('kernel.onApp', () => {
+  it('hears of an app the page loads once it is whole, and of none for one that is wrong', () => {
+    const heard: string[][] = [];
+    const f = testFrame({ setups: [['notes', (k) => { k.onApp((app) => heard.push(Object.keys(app.queries))); }]] });
+    const declare = (aql: string) => {
+      document.body.innerHTML = `<script type="application/anfra-app">{ "queries": { "revenue": { "dataset": "sales", "aql": ${aql} } } }</script>`;
+    };
+    declare('""');
+    expect(() => f.anfra.loadApp()).toThrow(ValidationError);
+    declare('`explore {}`');
+    f.anfra.loadApp();
+    document.body.innerHTML = '';
+    expect(heard).toEqual([['revenue']]);
   });
 });
 

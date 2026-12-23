@@ -83,13 +83,10 @@ export function bootstrap (win: Window, setups: readonly PluginSetup[] = []): vo
 
   // Lifecycle: tell the plugins of each app the definition creates.
   const appListeners = new Set<(app: App) => void>();
-  const createApp = instance.createApp.bind(instance);
-  instance.createApp = (declaration) => {
-    const app = createApp(declaration);
+  instance.onApp = (app) => {
     appListeners.forEach((listener) => {
       try { listener(app); } catch { /* a plugin's failure must not break the author's app */ }
     });
-    return app;
   };
 
   const shared: KernelShared = {
