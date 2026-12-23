@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/holistics/anfra/internal/querycache"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -219,7 +220,7 @@ func parseAppDeclaration(text string, line int) (*AppDeclaration, []AppIssue) {
 	}
 	jsonLineAt := func(offset int64) int { return lineAt(quoted.sourceOffset(int(offset))) }
 
-	d := &AppDeclaration{source: appDeclarationSource{lines: map[jsontext.Pointer]int{}, raw: map[jsontext.Pointer]bool{}}}
+	d := &AppDeclaration{source: appDeclarationSource{inside: map[valueKey]int{}}}
 	if issue := d.source.scan(quoted, jsonLineAt); issue != nil {
 		return nil, []AppIssue{*issue}
 	}
@@ -338,22 +339,42 @@ func appendQuoted(b []byte, s string) []byte {
 	return append(b, '"')
 }
 
-// appDeclarationSource is where each part of an app declaration is in the definition.
+// appDeclarationSource is where each value of an app declaration is in the definition.
 type appDeclarationSource struct {
-	// lines is the line each value starts on.
-	lines map[jsontext.Pointer]int
-	// raw says which values are written between backticks.
-	raw map[jsontext.Pointer]bool
+	// values is every value, the whole of the app declaration first.
+	values []sourceValue
+	// inside is the index in values of what an object or a list holds.
+	inside map[valueKey]int
 }
 
-// maxAppDeclarationDepth is deeper than any key of an app declaration nests. Recording where each
-// value is takes memory for each key above it, so a definition can't be let nest without end.
-const maxAppDeclarationDepth = 8
+// sourceValue is the line a value starts on, and whether it's written between backticks.
+type sourceValue struct {
+	line int
+	raw  bool
+}
 
-// scan records where q's values are, and finds what keeps it from being JSON, and a null, which
-// would otherwise read as a value left out.
-func (s appDeclarationSource) scan(q quotedJSON, lineAt func(int64) int) *AppIssue {
+// valueKey is a key of an object, or an index of a list, that is itself at container in values.
+type valueKey struct {
+	container int
+	key       string
+}
+
+const (
+	// maxAppDeclarationDepth is deeper than any key of an app declaration nests.
+	maxAppDeclarationDepth = 8
+	// maxAppNameLength is the longest a name can be, in characters. A mapping's id repeats the
+	// names it's between, and a message the names above a mistake. The SDK has the same limit.
+	maxAppNameLength = 100
+	// maxAppDeclarationIssues is how many mistakes are told at once.
+	maxAppDeclarationIssues = 20
+)
+
+// scan records where q's values are, and finds what keeps it from being JSON, a name that's too
+// long, and a null, which would otherwise read as a value left out.
+func (s *appDeclarationSource) scan(q quotedJSON, lineAt func(int64) int) *AppIssue {
 	dec := jsontext.NewDecoder(bytes.NewReader(q.json))
+	var open []int  // the objects and lists being read, by index in s.values, the outermost first
+	var name string // the last name read, whose value comes next
 	for {
 		token, err := dec.ReadToken()
 		if errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
@@ -367,37 +388,63 @@ func (s appDeclarationSource) scan(q quotedJSON, lineAt func(int64) int) *AppIss
 		if dec.StackDepth() > maxAppDeclarationDepth {
 			return &AppIssue{Line: lineAt(end), Message: "The app declaration nests objects and lists deeper than any of its keys take"}
 		}
-		at := dec.StackPointer()
-		switch token.Kind() {
+		kind := token.Kind()
+		switch kind {
 		case jsontext.KindEndObject, jsontext.KindEndArray:
+			open = open[:len(open)-1]
 			continue
 		case jsontext.KindNull:
-			return &AppIssue{Line: lineAt(end), Message: fmt.Sprintf("In the app declaration, %s is null. Give it a value, or leave it out", place(at))}
+			return &AppIssue{Line: lineAt(end), Message: fmt.Sprintf("In the app declaration, %s is null. Give it a value, or leave it out", place(dec.StackPointer()))}
 		}
-		s.lines[at] = lineAt(end)
-		s.raw[at] = q.endsRaw(int(end))
+		if len(open) > 0 {
+			// An object's length counts its names and its values.
+			container, length := dec.StackIndex(len(open))
+			key := strconv.FormatInt(length-1, 10)
+			if container == jsontext.KindBeginObject {
+				if length%2 == 1 {
+					name = token.String()
+					if n := utf8.RuneCountInString(name); n > maxAppNameLength {
+						return &AppIssue{Line: lineAt(end), Message: fmt.Sprintf("The app declaration has a name of %d characters, and the longest it can be is %d. Shorten it", n, maxAppNameLength)}
+					}
+					continue
+				}
+				key = name
+			}
+			s.inside[valueKey{open[len(open)-1], key}] = len(s.values)
+		}
+		if kind == jsontext.KindBeginObject || kind == jsontext.KindBeginArray {
+			open = append(open, len(s.values))
+		}
+		s.values = append(s.values, sourceValue{line: lineAt(end), raw: q.endsRaw(int(end))})
 	}
+}
+
+// at is the value at path, and whether there is one.
+func (s *appDeclarationSource) at(path ...string) (sourceValue, bool) {
+	i := 0
+	for _, key := range path {
+		var ok bool
+		if i, ok = s.inside[valueKey{i, key}]; !ok {
+			return sourceValue{}, false
+		}
+	}
+	return s.values[i], true
 }
 
 // Line is the line of the definition that the value at path starts on, such as that of
 // Line("filters", "dates", "field").
-func (d *AppDeclaration) Line(path ...string) int { return d.source.lines[pointer(path)] }
+func (d *AppDeclaration) Line(path ...string) int {
+	v, _ := d.source.at(path...)
+	return v.line
+}
 
 // AQLLine is the line of the definition that line n of a query's AQL is on, counting from 1.
 func (d *AppDeclaration) AQLLine(query string, n int) int {
-	path := []string{"queries", query, "aql"}
-	if d.source.raw[pointer(path)] {
-		return d.Line(path...) + n - 1
+	aql, _ := d.source.at("queries", query, "aql")
+	if aql.raw {
+		return aql.line + n - 1
 	}
-	return d.Line(path...)
-}
-
-func pointer(path []string) jsontext.Pointer {
-	var p jsontext.Pointer
-	for _, key := range path {
-		p = p.AppendToken(key)
-	}
-	return p
+	return aql.line
 }
 
 // place is how a message names the value at p: queries.kpis.aql.
@@ -475,19 +522,25 @@ var (
 
 // check is what's wrong with d beyond its format: a value out of its choices, a query or filter
 // that lacks what it needs, and a mapping between things that aren't declared. The SDK refuses the
-// same as it builds the app. In the order of the lines.
+// same as it builds the app. In the order of the lines, and at most maxAppDeclarationIssues, with one
+// more to say there are others.
 func (d *AppDeclaration) check() []AppIssue {
 	var issues []AppIssue
+	more := false
 	add := func(path []string, format string, args ...any) {
+		if len(issues) >= maxAppDeclarationIssues {
+			more = true
+			return
+		}
 		issues = append(issues, AppIssue{Line: d.Line(path...), Message: "In the app declaration, " + strings.Join(path, ".") + " " + fmt.Sprintf(format, args...)})
 	}
 	choice := func(value string, choices []string, path ...string) {
-		if _, given := d.source.lines[pointer(path)]; given && !slices.Contains(choices, value) {
+		if _, given := d.source.at(path...); given && !slices.Contains(choices, value) {
 			add(path, "is %q. Use %s", value, oneOf(choices))
 		}
 	}
 	duration := func(value string, path ...string) {
-		if _, given := d.source.lines[pointer(path)]; !given {
+		if _, given := d.source.at(path...); !given {
 			return
 		}
 		if parsed, err := time.ParseDuration(value); err != nil || parsed < 0 || strings.HasPrefix(value, "+") {
@@ -501,6 +554,7 @@ func (d *AppDeclaration) check() []AppIssue {
 	choice(d.Query.Default.Input.WeekStartDay, weekStartDays, "query", "default", "input", "weekStartDay")
 	duration(d.Query.Default.Cache.Duration, "query", "default", "cache", "duration")
 
+	queryChoices := d.queryChoices()
 	declared := map[string][]string{}
 	for _, part := range []struct {
 		key   string
@@ -533,7 +587,7 @@ func (d *AppDeclaration) check() []AppIssue {
 		for _, query := range names(targets) {
 			path := append(slices.Clone(control), "appliesTo", query)
 			if _, ok := d.Queries[query]; !ok {
-				add(path, "names a query that isn't declared. %s", d.queryChoices())
+				add(path, "names a query that isn't declared. %s", queryChoices)
 			}
 			if targets[query].Field == "" {
 				add(path, "has no field. Name the query's field it applies to")
@@ -571,7 +625,7 @@ func (d *AppDeclaration) check() []AppIssue {
 		appliesTo([]string{"dateDrills", name}, g.AppliesTo)
 		for _, query := range names(g.AppliesTo) {
 			path := []string{"dateDrills", name, "appliesTo", query, "aggregation"}
-			if _, given := d.source.lines[pointer(path)]; given {
+			if _, given := d.source.at(path...); given {
 				add(path, "can't be set: a date drill changes a field's grain, and only a filter applies to an aggregation")
 			}
 		}
@@ -579,7 +633,7 @@ func (d *AppDeclaration) check() []AppIssue {
 	for _, from := range names(d.CrossFilters) {
 		source, ok := d.Queries[from]
 		if !ok {
-			add([]string{"crossFilters", from}, "names a query that isn't declared. %s", d.queryChoices())
+			add([]string{"crossFilters", from}, "names a query that isn't declared. %s", queryChoices)
 			continue
 		}
 		for _, to := range names(d.CrossFilters[from]) {
@@ -587,7 +641,7 @@ func (d *AppDeclaration) check() []AppIssue {
 			target, ok := d.Queries[to]
 			switch {
 			case !ok:
-				add(path, "names a query that isn't declared. %s", d.queryChoices())
+				add(path, "names a query that isn't declared. %s", queryChoices)
 			case from == to:
 				add(path, "makes a query cross-filter itself. Remove it")
 			case source.Dataset != target.Dataset:
@@ -596,6 +650,9 @@ func (d *AppDeclaration) check() []AppIssue {
 		}
 	}
 	slices.SortStableFunc(issues, func(a, b AppIssue) int { return cmp.Compare(a.Line, b.Line) })
+	if more {
+		issues = append(issues, AppIssue{Line: issues[len(issues)-1].Line, Message: "The app declaration has more mistakes than these. Fix these, then check it again"})
+	}
 	return issues
 }
 
