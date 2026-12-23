@@ -2,7 +2,9 @@ package appdeclaration_test
 
 import (
 	"cmp"
+	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -144,5 +146,49 @@ func TestAScriptLoadsTheAppDeclaredAboveIt(t *testing.T) {
 	res := read(t, load+declared)
 	if len(res.Apps) != 0 || len(res.Problems) != 1 || res.Problems[0].Line != 3 || !strings.Contains(res.Problems[0].Message, "above the script that calls it") {
 		t.Errorf("declared below: %s", asJSON(t, res))
+	}
+}
+
+// Reading an app declaration takes memory in proportion to its size, whatever it's made of.
+func TestReadingAnAppDeclarationTakesMemoryInProportionToItsSize(t *testing.T) {
+	const size = 256 << 10
+	// fill is as many of item as take up size, told apart by their number.
+	fill := func(item string) string {
+		var items []string
+		for n := 0; n < size; n += len(item) {
+			items = append(items, strings.ReplaceAll(item, "#", fmt.Sprintf("%06d", len(items))))
+		}
+		return strings.Join(items, ", ")
+	}
+	long, name := strings.Repeat("a", size), strings.Repeat("é", 100)
+	const query = `"q#": { "dataset": "d", "aql": "x" }`
+	for _, c := range []struct {
+		name, script string
+		good         bool
+	}{
+		{"many values under a long name", `{ "filters": { "` + long + `": { "type": "string", "suggestedOptions": [` + fill(`{ "value": "a" }`) + `] } } }`, false},
+		{"many mistakes under a long name", `{ "filters": { "` + long + `": { "type": "string", "suggestedOptions": [` + fill(`{}`) + `] } } }`, false},
+		{"many mappings of a long name", `{ "queries": { ` + fill(query) + ` }, "filters": { "` + long + `": { "type": "string", "appliesTo": { ` + fill(`"q#": "f"`) + ` } } } }`, false},
+		{"many values under the longest name", `{ "filters": { "` + name + `": { "type": "string", "suggestedOptions": [` + fill(`{ "value": "a" }`) + `] } } }`, true},
+		{"many mappings of the longest name", `{ "queries": { ` + fill(query) + ` }, "filters": { "` + name + `": { "type": "string", "appliesTo": { ` + strings.ReplaceAll(fill(query), `{ "dataset": "d", "aql": "x" }`, `"f"`) + ` } } } }`, true},
+		{"many mistakes under the longest name", `{ "filters": { "` + name + `": { "type": "string", "suggestedOptions": [` + fill(`{}`) + `] } } }`, false},
+		{"many queries, and many names that are none of them", `{ "queries": { ` + fill(query) + ` }, "crossFilters": { ` + fill(`"x#": {}`) + ` } }`, false},
+		{"many cross-filters from a long dataset", `{ "queries": { "from": { "dataset": "` + long + `", "aql": "x" }, ` + fill(query) + ` }, "crossFilters": { "from": { ` + strings.ReplaceAll(fill(query), `{ "dataset": "d", "aql": "x" }`, `true`) + ` } } }`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			definition := []byte(`<script type="application/anfra-app">` + c.script + `</script>`)
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			app, issues := appdeclaration.ReadText(definition)
+			runtime.ReadMemStats(&after)
+			if (app != nil) != c.good {
+				t.Errorf("read an app: %t, want %t (%d issues)", app != nil, c.good, len(issues))
+			}
+			times := (after.TotalAlloc - before.TotalAlloc) / uint64(len(definition))
+			t.Logf("%d KB allocated %d times its size", len(definition)>>10, times)
+			if times > 200 {
+				t.Errorf("allocated %d times the definition's size, want at most 200", times)
+			}
+		})
 	}
 }

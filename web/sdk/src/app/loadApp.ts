@@ -156,9 +156,12 @@ function refuse (path: Path, why: string): never {
   throw new ValidationError(`In the app declaration, ${place} ${why}${/[.?]$/.test(why) ? '' : '.'}`, path[1]);
 }
 
+/** The longest a name can be, in characters. The server's reader has the same limit. */
+const MAX_NAME_LENGTH = 100;
+
 /**
  * Refuses what the server's reader does and `JSON.parse` lets through, at any depth: `null`, a
- * number too large to hold, and a broken Unicode escape.
+ * number too large to hold, a broken Unicode escape, and a name that's too long.
  */
 function assertReadable (value: unknown, path: Path): void {
   if (value === null) refuse(path, 'is null. Give it a value, or leave it out');
@@ -167,6 +170,8 @@ function assertReadable (value: unknown, path: Path): void {
   if (typeof value !== 'object') return;
   Object.entries(value as object).forEach(([key, inner]) => {
     if (hasLoneSurrogate(key)) refuse(path, 'has a key with a broken Unicode escape');
+    const { length } = [...key];
+    if (length > MAX_NAME_LENGTH) refuse(path, `has a name of ${length} characters, and the longest it can be is ${MAX_NAME_LENGTH}. Shorten it`);
     assertReadable(inner, [...path, key]);
   });
 }
