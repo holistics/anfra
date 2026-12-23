@@ -378,6 +378,7 @@ jobs:
   # The third-party notices are current: scripts/notices.sh writes them again and fails if they
   # differ from what's committed, saying to run `pnpm notices:generate` (docs/implementations/third-party-notices.md).
   notices:
+    name: Third-party notices check
     needs: changes
     if: needs.changes.outputs.notices == 'true'
     runs-on: ubuntu-latest
