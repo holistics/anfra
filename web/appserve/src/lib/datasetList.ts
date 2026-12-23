@@ -6,10 +6,11 @@ import { suggest } from '@holistics/anfra-sdk/common';
 /** A piece of a banner line: text, or code the reader writes, as the code it is. */
 export type Segment = string | { code: string };
 
-/** A banner: what fails and why, then how to fix it. */
+/** A banner: what fails and why, then how to fix it, and what to ask an agent, when it can. */
 export interface ListProblem {
   cause: Segment[];
   fix: Segment[];
+  agentHint?: string;
 }
 
 const META = '<meta name="anfra-datasets">';
@@ -31,6 +32,7 @@ export function listProblem (listed: string[] | undefined, known: string[] | und
     return {
       cause: ["This app doesn't list the datasets it uses, so all its queries fail."],
       fix: ["List each one's full name in its ", { code: '<head>' }, ': ', { code: '<meta name="anfra-datasets" content="…">' }],
+      agentHint: 'You may ask your agent to "Fix missing anfra-datasets in data apps".',
     };
   }
   if (!known) return undefined;

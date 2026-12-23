@@ -10,7 +10,7 @@ import { IS_MAC, keyLabels } from '@/lib/shortcut';
 import LoadingBar from './LoadingBar.vue';
 import RepoProblems from './RepoProblems.vue';
 
-defineProps<{
+const props = defineProps<{
   hasApp: boolean;
   title: string;
   crumbs: { path: string, name: string }[];
@@ -25,6 +25,12 @@ const emit = defineEmits<{
   revealFolder: [path: string];
   run: [command: Command];
 }>();
+
+/** A command's name, and the errors it has for the reader: "Inspect, 3 errors". */
+function labelOf (command: Command): string {
+  const errors = props.commandState(command).errors;
+  return errors ? `${command.title}, ${errors === 1 ? '1 error' : `${errors} errors`}` : command.title;
+}
 </script>
 
 <template>
@@ -54,14 +60,22 @@ const emit = defineEmits<{
         :key="command.id"
         variant="ghost"
         size="icon-sm"
-        :aria-label="command.title"
-        :title="commandState(command).disabled ?? (command.shortcut ? `${command.title} (${keyLabels(command.shortcut).join(IS_MAC ? '' : '+')})` : command.title)"
+        class="relative"
+        :aria-label="labelOf(command)"
+        :title="commandState(command).disabled ?? labelOf(command) + (command.shortcut ? ` (${keyLabels(command.shortcut).join(IS_MAC ? '' : '+')})` : '')"
         :data-testid="`command-${command.id}`"
         :aria-pressed="commandState(command).pressed ?? false"
         :disabled="!hasApp || !!commandState(command).disabled"
         @click="emit('run', command)"
       >
         <component :is="commandIcon(command)" />
+        <!-- The command has errors for the reader, such as Inspect's unseen ones: a red dot on its corner, cut out from the icon by a ring of the header's own colour, the count in its name. -->
+        <span
+          v-if="commandState(command).errors"
+          class="absolute top-0.5 right-0.5 size-2 rounded-pill bg-danger-default ring-2 ring-background"
+          aria-hidden="true"
+          :data-testid="`command-${command.id}-errors`"
+        />
       </Button>
       <DropdownMenu v-for="menu in menus" :key="menu.key">
         <DropdownMenuTrigger as-child>

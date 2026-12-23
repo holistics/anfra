@@ -9,7 +9,7 @@ import type { TabContribution } from '../../host/contributions';
 import { definePlugin, type Plugin } from '../../host/plugin';
 import { PLUGIN_VERSION } from '../version';
 import { OVERVIEW_TAB } from './model/types';
-import { dropState, stateOf } from './state';
+import { dropState, showsInspect, stateOf } from './state';
 
 const tab = (id: string, title: string, icon: string, order: number, load: () => Promise<{ default: TabContribution['mount'] }>, selection?: TabContribution['selection']): TabContribution => ({
   id,
@@ -51,6 +51,8 @@ export function inspectPlugin (): Plugin {
         placement: 'primary',
         shortcut: 'Alt+Shift+I',
         run: { tab: OVERVIEW_TAB },
+        // Pressed while a tab of ours shows, and with the errors the reader hasn't seen in one.
+        state: ({ mount, panel }) => ({ pressed: showsInspect(panel), errors: stateOf(mount).unseenErrors }),
       }, {
         // In the menu on a chart's rows: the panel's reveal of their query, on the host's tab
         // for one (Data unless it set another). Never on a block: a block isn't revealed.

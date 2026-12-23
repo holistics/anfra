@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { listProblem, type ListProblem } from './datasetList';
 
 const known = ['ecommerce.orders', 'hr.staff', 'finance.invoices'];
-const say = (problem: ListProblem | undefined) => problem
-  && [problem.cause, problem.fix].map((line) => line.map((s) => (typeof s === 'string' ? s : `\`${s.code}\``)).join(''));
+const say = (problem: ListProblem | undefined) => problem && [
+  ...[problem.cause, problem.fix].map((line) => line.map((s) => (typeof s === 'string' ? s : `\`${s.code}\``)).join('')),
+  ...(problem.agentHint ? [problem.agentHint] : []),
+];
 
 describe('listProblem', () => {
   it('tells a Data App with no list to give one, without naming datasets it can not know', () => {
     expect(say(listProblem(undefined, known))).toEqual([
       "This app doesn't list the datasets it uses, so all its queries fail.",
       'List each one\'s full name in its `<head>`: `<meta name="anfra-datasets" content="…">`',
+      'You may ask your agent to "Fix missing anfra-datasets in data apps".',
     ]);
   });
 

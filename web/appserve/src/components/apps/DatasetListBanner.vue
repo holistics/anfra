@@ -26,6 +26,7 @@ defineProps<{ problem: ListProblem }>();
           <InlineCode v-if="typeof segment !== 'string'">{{ segment.code }}</InlineCode><template v-else>{{ segment }}</template>
         </template>
       </p>
+      <p v-if="problem.agentHint" class="text-weak" data-testid="dataset-list-agent-hint">{{ problem.agentHint }}</p>
     </div>
   </div>
 </template>

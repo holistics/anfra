@@ -29,6 +29,11 @@ export interface InspectState {
    * says whether it is failing now.
    */
   readonly errors: readonly RuntimeEntry[];
+  /**
+   * How many runtime errors, a query's among them, the frame had while no tab of `inspect` showed:
+   * none since one last did. Toggle's state shows them, so the reader opens the panel to see them.
+   */
+  readonly unseenErrors: number;
   /** The frame's console lines, oldest first, when the host captures them. */
   readonly console: readonly AppConsoleEvent[];
   addError: (event: AppErrorEvent) => void;
@@ -47,8 +52,8 @@ export interface InspectState {
   reveal: (panel: Panel, target: InspectLink) => void;
   /**
    * Keep what the tabs hold in step with the panel's snapshots: what they kept of a query or a
-   * control the app removed is forgotten, so one made again by its name starts afresh. Once per
-   * mount; the tabs call it when they mount.
+   * control the app removed is forgotten, so one made again by its name starts afresh. And count the
+   * errors as seen while a tab of `inspect` shows. Once per mount; the tabs call it when they mount.
    */
   follow: (panel: Panel) => void;
   /** Forget what the tabs keep of the queries and controls not in `apps`. */
@@ -69,7 +74,7 @@ export function follow (panel: Panel, state: InspectState, target: LinkTarget): 
 export function stateOf (mount: MountContext): InspectState {
   let state = states.get(mount);
   if (!state) {
-    state = createState();
+    state = createState(mount);
     states.set(mount, state);
   }
   return state;
@@ -80,7 +85,10 @@ export function dropState (mount: MountContext): void {
   states.delete(mount);
 }
 
-function createState (): InspectState {
+/** Whether the panel shows one of `inspect`'s tabs. */
+export const showsInspect = (panel: Panel) => panel.open && (panel.tab?.startsWith('inspect.') ?? false);
+
+function createState (mount: MountContext): InspectState {
   const recorder = createRequestLog();
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach((listener) => {
@@ -88,13 +96,21 @@ function createState (): InspectState {
   });
   let nonce = 0;
   let following = false;
+  // Whether a tab of `inspect` shows: known once one has mounted (follow), and none has before.
+  let shown = false;
+  let unseen = 0;
   const errors: RuntimeEntry[] = [];
   const lines: AppConsoleEvent[] = [];
   const state: InspectState = {
     requests: recorder.log,
     errors,
+    get unseenErrors () { return unseen; },
     console: lines,
     addError (event) {
+      if (!shown) {
+        unseen += 1;
+        mount.commandsChanged();
+      }
       if (event.kind === 'call.query') return;
       const same = errors.find((entry) => entry.event.kind === event.kind && entry.event.message === event.message && entry.event.call === event.call);
       if (same) {
@@ -138,8 +154,17 @@ function createState (): InspectState {
     follow (panel) {
       if (following) return;
       following = true;
+      const see = () => {
+        shown = showsInspect(panel);
+        if (shown && unseen) {
+          unseen = 0;
+          mount.commandsChanged();
+        }
+      };
+      see();
       panel.subscribe(() => {
         if (panel.snapshot) state.prune(panel.snapshot.apps);
+        see();
       });
     },
     prune (apps) {
