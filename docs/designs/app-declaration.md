@@ -59,7 +59,7 @@ A chart with variants declares a query for each, and `app.execute()` runs them a
 
 ### How it's read
 
-There are two readers, one in Go and one in the SDK (`web/sdk/src/app/loadApp.ts`). Each turns the backtick strings into JSON strings with the same small scan, passes the rest to its platform's JSON parser, and then checks what JSON doesn't: keys, types and names. The Go one is in two parts. `repoformat.ReadAppDeclaration` finds the script with an HTML tokenizer and reads it, with the line of each value. It tells at most 20 mistakes at once. `appdeclaration.ReadText` turns that into the `App` that `toJSON()` would give. Both readers refuse:
+There are two readers, one in Go and one in the SDK (`web/sdk/src/app/loadApp.ts`). Each turns the backtick strings into JSON strings with the same small scan, passes the rest to its platform's JSON parser, and then checks what JSON doesn't: keys, types and names. The Go one is in two parts. `repoformat.ReadAppDeclaration` finds the script with an HTML tokenizer and reads it, with the line of each value. It also builds the document as a browser would, and refuses the script when the two disagree on it, or when it is in an `<svg>` or a `<math>`. It tells at most 20 mistakes at once. `appdeclaration.ReadText` turns that into the `App` that `toJSON()` would give. Both readers refuse:
 
 - a second app declaration. One in a comment or a `<template>` doesn't count;
 - an unknown key, or a known one in another case;
@@ -85,7 +85,7 @@ A page may have an app from `createApp()` beside the one it loads, which this an
 
 ### What validate checks
 
-`anfra validate`, and `anfra publish` before it publishes, report what's wrong with an app declaration as `data_app` warnings, each with its line in the file: what the reader refuses, a dataset the list or the repo lacks, a field its dataset lacks, AQL that fails the check `anfra query validate` makes, and a script that calls `Anfra.loadApp()` above it. They are warnings, as all of an app's are, since a copy may hold only part of the repo. What needs the repo is checked only when it compiles. The app's own JavaScript isn't checked, such as a chart that reads a column its query lacks.
+`anfra validate`, and `anfra publish` before it publishes, report what's wrong with an app declaration as `data_app` warnings, each with its line in the file: what the reader refuses, a dataset the list or the repo lacks, a field its dataset lacks, AQL that fails the check `anfra query validate` makes, and a script that calls `Anfra.loadApp()` above it, or with none on the page. They are warnings, as all of an app's are, since a copy may hold only part of the repo. What needs the repo is checked only when it compiles. The app's own JavaScript isn't checked, such as a chart that reads a column its query lacks.
 
 ## Why it runs an imperative definition
 

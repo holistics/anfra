@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/net/html"
+
 	"github.com/holistics/anfra/internal/querycache"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -175,6 +177,7 @@ func refuse(dec *jsontext.Decoder, why string) error {
 // issues for one that isn't right, or the app declaration. It never answers part of one.
 func ReadAppDeclaration(content []byte) (*AppDeclaration, []AppIssue) {
 	text, line := "", 0
+	page, ok := pageAppDeclarations(content)
 	for _, s := range AppScripts(content) {
 		t, ok := s.AppDeclarationText()
 		if !ok {
@@ -185,20 +188,60 @@ func ReadAppDeclaration(content []byte) (*AppDeclaration, []AppIssue) {
 		}
 		text, line = t, s.Line
 	}
-	if line == 0 {
+	if line == 0 && len(page) == 0 && ok {
 		return nil, nil
+	}
+	if !ok || len(page) != 1 || line == 0 || page[0] != text {
+		return nil, []AppIssue{{Line: max(line, 1), Message: fmt.Sprintf(`The page's HTML leaves it unclear where its <script type=%q> is or what it holds. Close the script, put it directly in the <head> or <body>, outside any <svg> or <math>, and fix any tag before it that isn't closed`, appDeclarationType)}}
 	}
 	return parseAppDeclaration(text, line)
 }
 
+// pageAppDeclarations is the text of each app declaration in the document a browser builds from
+// content. AppScripts knows their lines but only follows the tags, so what the two don't agree on
+// isn't read. One in an <svg> or a <math> reads as "", which no app declaration does. It is not ok
+// when there is no document to compare with.
+func pageAppDeclarations(content []byte) (texts []string, ok bool) {
+	if !bytes.Contains(bytes.ToLower(content), []byte("anfra-app")) {
+		return nil, true
+	}
+	doc, err := html.Parse(bytes.NewReader(content))
+	if err != nil {
+		return nil, false
+	}
+	var walk func(n *html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "template" && n.Namespace == "" {
+			return
+		}
+		if n.Type == html.ElementNode && n.Data == "script" {
+			script := AppScript{Attrs: map[string]string{}}
+			for _, a := range n.Attr {
+				script.Attrs[a.Key] = a.Val
+			}
+			for c := n.FirstChild; c != nil && n.Namespace == ""; c = c.NextSibling {
+				script.Source += c.Data
+			}
+			if text, ok := script.AppDeclarationText(); ok {
+				texts = append(texts, text)
+			}
+			return
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return texts, true
+}
+
 var loadAppCallRe = regexp.MustCompile(`\bloadApp\s*\(`)
 
-// AppDeclaredTooLate is the issue of a definition whose only calls to Anfra.loadApp() are in
-// scripts a browser runs before it reaches the app declaration, so they don't find it, or nil. It
-// looks for the calls in the scripts' text, so one that waits for the page to load is an issue too.
-// Nothing about access rests on it.
-func AppDeclaredTooLate(content []byte) *AppIssue {
-	called, declared := 0, 0
+// LoadAppIssue is the issue of a definition whose calls to Anfra.loadApp() find no app declaration,
+// or nil: it has none, or it's below the scripts that call. It looks for the calls in the scripts'
+// text, so one that waits for the page to load is an issue too. Nothing about access rests on it.
+func LoadAppIssue(content []byte) *AppIssue {
+	called, declared, inModule := 0, 0, false
 	for _, s := range AppScripts(content) {
 		if _, ok := s.AppDeclarationText(); ok {
 			if declared == 0 {
@@ -211,15 +254,21 @@ func AppDeclaredTooLate(content []byte) *AppIssue {
 		if !runs || call == nil {
 			continue
 		}
-		if module || declared > 0 {
+		if declared > 0 {
 			return nil
 		}
 		if called == 0 {
 			called = s.Line + strings.Count(s.Source[:call[0]], "\n")
 		}
+		if module {
+			inModule = true
+		}
 	}
-	if called == 0 || declared == 0 {
+	switch {
+	case called == 0, declared > 0 && inModule:
 		return nil
+	case declared == 0:
+		return &AppIssue{Line: called, Message: fmt.Sprintf("Anfra.loadApp() is called, but the page has no <script type=%q> for it to load. Add one above this script, or fix its type", appDeclarationType)}
 	}
 	return &AppIssue{Line: called, Message: fmt.Sprintf("Anfra.loadApp() is called above the app declaration, which starts on line %d, so it won't find it. Move the <script type=%q> above this script", declared, appDeclarationType)}
 }
@@ -227,7 +276,7 @@ func AppDeclaredTooLate(content []byte) *AppIssue {
 // AppDeclarationText is what's in s when it's an app declaration, as a page's script reads it: a
 // browser turns each line ending into a line feed, and a NUL into U+FFFD.
 func (s AppScript) AppDeclarationText() (text string, ok bool) {
-	if strings.ToLower(strings.Trim(s.Attrs["type"], "\t\n\f\r ")) != appDeclarationType {
+	if !strings.EqualFold(strings.Trim(s.Attrs["type"], "\t\n\f\r "), appDeclarationType) {
 		return "", false
 	}
 	return strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\uFFFD").Replace(s.Source), true
