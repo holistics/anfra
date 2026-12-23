@@ -343,3 +343,27 @@ func TestStdinIsNotedNotRecorded(t *testing.T) {
 		t.Errorf("attributes = %v, want anfra.command.stdin alone", got)
 	}
 }
+
+// A command run by a coding agent names the agent's session; one run outside
+// any agent names none.
+func TestACommandNamesItsAgentsSession(t *testing.T) {
+	got := sessionAttribution(func(k string) string {
+		return map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}[k]
+	})
+	if got["gen_ai.conversation.id"] != "s-1" || got["gen_ai.agent.name"] != "claude-code" {
+		t.Errorf("got %v", got)
+	}
+	if got := sessionAttribution(func(string) string { return "" }); got != nil {
+		t.Errorf("outside an agent: got %v", got)
+	}
+	got = sessionAttribution(func(k string) string {
+		return map[string]string{"ANFRA_SESSION_ID": "run-1", "CLAUDE_CODE_SESSION_ID": "s-1"}[k]
+	})
+	if got["gen_ai.conversation.id"] != "s-1" || got["gen_ai.agent.name"] != "claude-code" {
+		t.Errorf("set by the launcher, under a known agent: got %v, want the agent's", got)
+	}
+	got = sessionAttribution(func(k string) string { return map[string]string{"ANFRA_SESSION_ID": "run-1"}[k] })
+	if _, named := got["gen_ai.agent.name"]; got["gen_ai.conversation.id"] != "run-1" || named {
+		t.Errorf("set by the launcher, no known agent: got %v", got)
+	}
+}

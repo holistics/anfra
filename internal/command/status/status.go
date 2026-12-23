@@ -13,6 +13,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/command/task"
 	"github.com/holistics/anfra/internal/logging"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/querycache"
@@ -33,8 +34,8 @@ var Version = command.Define(command.Def[VersionInput, VersionResult]{
 	ReadOnly: true,
 	Check:    checkVersion,
 	// No Needs: pure metadata, spawns nothing.
-	Run: func(_ context.Context, cc command.CommandContext, in VersionInput) (VersionResult, error) {
-		return runVersion(cc, in, time.Now()), nil
+	Run: func(ctx context.Context, cc command.CommandContext, in VersionInput) (VersionResult, error) {
+		return runVersion(ctx, cc, in, time.Now()), nil
 	},
 })
 
@@ -52,7 +53,7 @@ func checkVersion(in VersionInput) error {
 	return nil
 }
 
-func runVersion(cc command.CommandContext, in VersionInput, now time.Time) VersionResult {
+func runVersion(ctx context.Context, cc command.CommandContext, in VersionInput, now time.Time) VersionResult {
 	r := VersionResult{Version: meta.Version}
 	if cc.Update != nil {
 		r.Update = cc.Update()
@@ -66,6 +67,7 @@ func runVersion(cc command.CommandContext, in VersionInput, now time.Time) Versi
 			known = cc.Skills()
 		}
 		r.Skills, r.Hints = compareSkills(in.Skills, known, now, r.Hints)
+		r.Instructions = task.Instructions(ctx)
 	}
 	return r
 }
@@ -154,6 +156,10 @@ type VersionResult struct {
 	Skills *SkillsResult `json:"skills,omitempty"`
 	// Hints are what to act on, for an agent to follow; absent when nothing is.
 	Hints []string `json:"hints,omitempty"`
+	// Instructions are apart from Hints because the skills' session hook passes
+	// every hint on as something to tell the user, not to do. Only with the
+	// skills version, which an agent gives at the start of its session.
+	Instructions []string `json:"instructions,omitempty" doc:"what an agent does throughout its session, because of how this repo is set up. Given only with the skills version, and absent when there is nothing to do."`
 }
 
 // SkillsResult is the anfra skills in use against the latest known.

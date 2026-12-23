@@ -10,11 +10,14 @@ import (
 	"testing"
 	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/querycache"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/jsonkit"
+	"github.com/holistics/anfra/shared/telemetry"
 )
 
 // status answers its verdict as state: not_running without a warm server,
@@ -174,18 +177,49 @@ func TestVersionHints(t *testing.T) {
 		Update: func() *command.UpdateInfo { return &command.UpdateInfo{Latest: "9.0.0", Available: true} },
 		Skills: func() *command.SkillsInfo { return &command.SkillsInfo{Latest: "0.16.0", CheckedAt: now} },
 	}
-	plain := runVersion(cc, VersionInput{}, now)
+	plain := runVersion(t.Context(), cc, VersionInput{}, now)
 	if plain.Skills != nil || len(plain.Hints) != 1 || plain.Hints[0] != "anfra 9.0.0 is out: ask the user to run `anfra update`." {
 		t.Errorf("without --skills: %+v", plain)
 	}
-	both := runVersion(cc, VersionInput{Skills: "0.15.0"}, now)
+	both := runVersion(t.Context(), cc, VersionInput{Skills: "0.15.0"}, now)
 	if both.Skills == nil || both.Skills.Latest != "0.16.0" || len(both.Hints) != 2 {
 		t.Errorf("with --skills: %+v", both)
 	}
 
 	// A host that doesn't check (an embedding platform, a user who opted out).
-	if r := runVersion(command.CommandContext{}, VersionInput{Skills: "0.15.0"}, now); r.Update != nil || r.Skills.Latest != "" {
+	if r := runVersion(t.Context(), command.CommandContext{}, VersionInput{Skills: "0.15.0"}, now); r.Update != nil || r.Skills.Latest != "" {
 		t.Errorf("no checks: %+v", r)
+	}
+}
+
+// An agent is told to mark tasks only while they are recorded, and never as a
+// hint, which the skills' session hook passes on as something to tell the user.
+func TestVersionTellsAnAgentOfTasksOnlyWithAgentTracing(t *testing.T) {
+	recording, span := sdktrace.NewTracerProvider().Tracer("t").Start(t.Context(), "op")
+	defer span.End()
+	with := func(ctx context.Context, on bool) context.Context {
+		return telemetry.WithSettings(ctx, telemetry.Defaults().WithAgentTracing(on))
+	}
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		skills string
+		want   bool
+	}{
+		{"agent tracing on", with(recording, true), "0.16.0", true},
+		{"agent tracing off", with(recording, false), "0.16.0", false},
+		{"observability off", with(t.Context(), true), "0.16.0", false},
+		{"not an agent's check", with(recording, true), "", false},
+	} {
+		r := runVersion(tc.ctx, command.CommandContext{}, VersionInput{Skills: tc.skills}, time.Now())
+		for _, command := range []string{"task start", "task note --task <id> --kind summary"} {
+			if got := strings.Contains(strings.Join(r.Instructions, "\n"), command); got != tc.want {
+				t.Errorf("%s: instructions %q, want %q in them: %v", tc.name, r.Instructions, command, tc.want)
+			}
+		}
+		if strings.Contains(strings.Join(r.Hints, "\n"), "task start") {
+			t.Errorf("%s: tasks are in the hints: %q", tc.name, r.Hints)
+		}
 	}
 }
 

@@ -93,6 +93,21 @@ func TestACommandFollowsItsCallersTrace(t *testing.T) {
 	}
 }
 
+// A command names its agent's session and its task only while agent tracing is
+// on, which it isn't by default.
+func TestACommandNamesItsAgentOnlyWithAgentTracing(t *testing.T) {
+	const id = "t_7f3a91c0d2e4"
+	for value, want := range map[string][3]string{"": {}, "1": {"s-1", "claude-code", id}} {
+		withTelemetrySettings(t, map[string]string{sharedtelemetry.EnabledVar: "1", sharedtelemetry.AgentTracingVar: value})
+		rec := commandSession(t, "s-1")
+		spans, _, _, _ := anfraRun(t, rec, "version", "--yaml", "--task", id)
+		a := attrsOf(named(t, spans, "anfra version"))
+		if got := [3]string{a["gen_ai.conversation.id"], a["gen_ai.agent.name"], a["anfra.task.id"]}; got != want {
+			t.Errorf("%s=%q: got %v, want %v", sharedtelemetry.AgentTracingVar, value, got, want)
+		}
+	}
+}
+
 // The caller's baggage in the environment (BAGGAGE) names a command's spans
 // with the members the settings include, and the command leaves the
 // environment as it found it.

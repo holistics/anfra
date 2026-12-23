@@ -38,7 +38,8 @@ func newExperimentalCmd() *cobra.Command {
 
 // newObservabilityCmd groups the commands for recording what anfra does in the
 // user's own endpoint (docs/designs/observability.md). Its own commands are
-// CLI-only.
+// CLI-only. The task ops (internal/command/task) join them, under task
+// (appCommands).
 func newObservabilityCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "observability",
@@ -62,6 +63,8 @@ func newObservabilityCmd() *cobra.Command {
 			"on by default and the endpoint is on another machine.\n\n" +
 			"When a settings file sets an endpoint on another machine, nothing goes there until you allow it, with\n" +
 			"`" + observability.AllowCommand + " <addr>`.\n\n" +
+			"To also label each command with the coding agent's session and task it ran for, so an agent's work can be\n" +
+			"read together, set " + sharedtelemetry.AgentTracingVar + "=1, or agent_tracing: true beside endpoint. It is off by default.\n\n" +
 			"`anfra status` shows where anfra records, whether the endpoint answers, and each setting with what set it.",
 	}
 	cmd.AddCommand(newObservabilityInitCmd(), newObservabilityAllowCmd())

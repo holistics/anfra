@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -19,11 +20,15 @@ import (
 	otelcodes "go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/holistics/anfra/internal/agentsession"
+	"github.com/holistics/anfra/internal/attribution"
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/command/task"
 	"github.com/holistics/anfra/internal/experimental/observability"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/telemetry"
+	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/apptracing"
 	"github.com/holistics/anfra/shared/logkit"
 	sharedrepoconfig "github.com/holistics/anfra/shared/repoconfig"
@@ -68,6 +73,13 @@ func traceCommands(ctx context.Context, root *cobra.Command, args []string) (end
 		if dir, err := os.Getwd(); err == nil {
 			ctx = sharedtelemetry.WithLabels(ctx, repoAttribution(repo.Resolve(dir)))
 		}
+		if observabilitySettings.AgentTracing() {
+			named := attribution.Fields{}
+			maps.Copy(named, sessionAttribution(os.Getenv))
+			tasks, _ := task.Fields(commandTask(cmd)) // checkTaskFlag refuses a malformed id
+			maps.Copy(named, tasks)
+			ctx = sharedtelemetry.WithPropagatedLabels(ctx, named, observabilitySettings.Settings)
+		}
 		ctx, span = otel.Tracer(tracerName).Start(ctx, cmd.CommandPath()) //nolint:spancheck // ended by end, once the command returns
 		apptracing.SetAttributes(ctx, sharedtelemetry.Command.Is(true))
 		ctx = sharedtelemetry.WithLabels(ctx, map[string]string{sharedtelemetry.CommandID.String(): span.SpanContext().SpanID().String()})
@@ -77,6 +89,9 @@ func traceCommands(ctx context.Context, root *cobra.Command, args []string) (end
 	pre := root.PersistentPreRunE
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error { //nolint:contextcheck // the command's own context, which cobra passes as cmd.Context()
 		cmd.SetContext(start(cmd.Context(), cmd))
+		if err := checkTaskFlag(cmd); err != nil {
+			return err
+		}
 		if pre == nil {
 			return nil
 		}
@@ -114,6 +129,77 @@ func traceCommands(ctx context.Context, root *cobra.Command, args []string) (end
 		sharedtelemetry.RecordError(span, observabilitySettings.Settings, err, false)
 		span.SetStatus(otelcodes.Error, resp.Code)
 	}
+}
+
+// sessionAttribution names the session a command runs in, found in its
+// environment through getenv, on every span and log record of the command, so
+// all of one session's calls are found together (internal/agentsession): the
+// coding agent's own, with the agent's name, or else the one its launcher set.
+// Nothing outside either. anfra
+// serve is untraced, so never named: it outlives the session it was started in.
+func sessionAttribution(getenv func(string) string) attribution.Fields {
+	s, ok := agentsession.FromEnv(getenv)
+	if !ok {
+		return nil
+	}
+	return s.Fields()
+}
+
+// addTaskFlag puts --task on every command: the task a command is run for
+// (internal/command/task).
+func addTaskFlag(root *cobra.Command) {
+	root.PersistentFlags().String(task.Flag, "", task.FlagUsage)
+}
+
+// commandTask is the --task cmd is run with, "" for none.
+func commandTask(cmd *cobra.Command) string {
+	f := cmd.Flags().Lookup(task.Flag)
+	if f == nil {
+		return ""
+	}
+	return strings.TrimSpace(f.Value.String())
+}
+
+// checkTaskFlag refuses a --task that isn't a task's id (task.Fields), so a
+// typo fails at once instead of recording the command in no task.
+func checkTaskFlag(cmd *cobra.Command) error {
+	if _, err := task.Fields(commandTask(cmd)); err != nil {
+		return flagViolated("--"+task.Flag, err.Error())
+	}
+	return nil
+}
+
+// mcpTask names the task an MCP tool call is made for, from its task
+// argument, for apikit.MCP.CallArgs, and refuses an id that isn't a task's
+// (task.Fields), as checkTaskFlag does. It names none while agent tracing is
+// off.
+func mcpTask(id string) (map[string]string, error) {
+	fields, err := task.Fields(id)
+	if err != nil {
+		return nil, apperr.NewWith(apperr.ValidationFailed, err.Error(),
+			apperr.Violate(apperr.Violation{Field: task.Flag, Code: "invalid", Message: err.Error()}))
+	}
+	if !observabilitySettings.AgentTracing() {
+		return nil, nil
+	}
+	return fields, nil
+}
+
+// metaSession names the session of the agent that makes an MCP tool call, from
+// the call's _meta (agentsession.FromMeta), for apikit.MCP.MetaCaller. It names
+// none while agent tracing is off.
+func metaSession(meta map[string]any) map[string]string {
+	if !observabilitySettings.AgentTracing() {
+		return nil
+	}
+	s, ok := agentsession.FromMeta(func(key string) string {
+		v, _ := meta[key].(string)
+		return v
+	})
+	if !ok {
+		return nil
+	}
+	return s.Fields()
 }
 
 // callerTrace is ctx under the trace its caller passed in the environment, as

@@ -188,11 +188,15 @@ func modeArg(c *cobra.Command) (words, ok bool) {
 }
 
 // modeCommands are the commands a console can take text for, as named:
-// query, query compile, …, search.
+// query, query compile, …, search. The experimental ones are left out: they are
+// for agents, which mark their work with them, not for a person typing.
 func modeCommands(root *cobra.Command) []string {
 	var names []string
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
+		if c.Parent() == root && c.Name() == "experimental" {
+			return
+		}
 		if _, ok := modeArg(c); ok && !c.Hidden {
 			names = append(names, strings.TrimPrefix(c.CommandPath(), root.Name()+" "))
 		}

@@ -103,6 +103,8 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		{"show, a dataset that is not there", valid, clients, Request{Command: "show", Args: map[string]any{"fqn": "nosuch"}}, "", apperr.ValidationFailed},
 		{"validate, valid", valid, clients, Request{Command: "validate"}, ok, nil},
 		{"validate, invalid", broken, clients, Request{Command: "validate"}, invalid, nil},
+		{"task start, observability off", valid, clients, Request{Command: "experimental.observability.task.start", Args: map[string]any{"goal": "how many products are there?"}}, ok, nil},
+		{"task note, observability off", valid, clients, Request{Command: "experimental.observability.task.note", Args: map[string]any{"kind": "finding", "text": "ids are unique"}}, ok, nil},
 	}
 
 	t.Setenv("TMPDIR", t.TempDir())
