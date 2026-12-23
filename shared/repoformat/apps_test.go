@@ -113,7 +113,7 @@ func TestAppDatasets(t *testing.T) {
 	}
 }
 
-func TestAppDeclaredTooLate(t *testing.T) {
+func TestLoadAppIssue(t *testing.T) {
 	const declared = "<script type=\"application/anfra-app\">{}</script>\n"
 	const load = "<script>\nconst app = Anfra.loadApp();\n</script>\n"
 	for _, c := range []struct {
@@ -125,12 +125,15 @@ func TestAppDeclaredTooLate(t *testing.T) {
 		{"a module runs after the whole page", `<script type="module">Anfra.loadApp()</script>` + declared, 0},
 		{"a later script loads it", "<script>// Anfra.loadApp() comes later</script>" + declared + load, 0},
 		{"a script that doesn't run", `<script type="text/plain">Anfra.loadApp()</script>` + declared, 0},
-		{"no app declaration", load, 0},
+		{"no app declaration", load, 2},
+		{"no app declaration for a module", `<script type="module">Anfra.loadApp()</script>`, 1},
+		{"a misspelled type", strings.Replace(declared, "-app", "_app", 1) + load, 3},
+		{"an app built in code", "<script>Anfra.createApp()</script>", 0},
 		{"no call", declared, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := 0
-			if issue := AppDeclaredTooLate([]byte(c.html)); issue != nil {
+			if issue := LoadAppIssue([]byte(c.html)); issue != nil {
 				got = issue.Line
 			}
 			if got != c.line {
