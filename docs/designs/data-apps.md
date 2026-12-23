@@ -18,7 +18,7 @@ A definition can come from many authors, people and agents, and an agent busy bu
 |---|---|---|
 | Data App definition | the repo's `apps/**/*.html` | The author's part: one HTML file that declares its queries, controls and cross-filters through the `Anfra` global, and renders the results with its own HTML, CSS and JavaScript. It runs in the frame. |
 | `@holistics/anfra-sdk/common` | `web/sdk/src/common` | The contract the others share: types (`Backend`, its requests and results, `DatasetDescriptor`, `User`), the error classes, the bridge's messages. No DOM, no network: all of it can end up in a frame. |
-| `@holistics/anfra-sdk/app` | `web/sdk/src/app` | What runs in the frame: the **app runtime** (`createApp`, queries, controls, cross-filters, results, state), given a `Backend` and implementing none, and the **frame bootstrap** (the kernel), which provisions it from the host, runs the plugins' frame setups and installs `Anfra`. |
+| `@holistics/anfra-sdk/app` | `web/sdk/src/app` | What runs in the frame: the **app runtime** (`loadApp`, `createApp`, queries, controls, cross-filters, results, state), given a `Backend` and implementing none, and the **frame bootstrap** (the kernel), which provisions it from the host, runs the plugins' frame setups and installs `Anfra`. |
 | `@holistics/anfra-sdk/host` | `web/sdk/src/host` | What hosts a Data App, in the page around it: the **host runtime**, which holds the page's plugins and middleware, provisions each frame's document, mounts it sandboxed, and answers its calls over the bridge ([sdk-plugins.md](sdk-plugins.md)). |
 | `@holistics/anfra-sdk/plugins` | `web/sdk/src/plugins` | anfra's own plugins: `core` (queries and suggestions), `export`, `lineage`, `render`, `inspect`, `view-underlying-data`. |
 | `@holistics/anfra-sdk/api` | `web/sdk/src/api` | The core API for the code around a Data App (the page hosting it, scripts, tests): a client generated from `api/openapi.yaml`, `coreApiBackend` (a `Backend` as core ops), `loadDatasets` (what a Data App is provisioned with). |
@@ -94,6 +94,8 @@ The app can use only those, whoever opens it. The list narrows what an app can u
 - It keeps the app from using a dataset by mistake.
 - It limits what malicious code in the page can reach, such as a tampered library.
 
+**The list is the only place that gives an app a dataset**, whether its page [writes its declaration out as data](app-declaration.md#written-as-data) or creates it in code. A dataset that an app declaration names and the list lacks is refused like any other, and `anfra validate` says to add it.
+
 **anfra reads the list from the definition's text**, without running it (`repoformat.AppDatasets`), so `anfra serve` and a platform read the same list, and a script can't add to it. `anfra validate` warns about an app with no list, which can't query anything, and about each name on it that isn't a dataset of the repo. An app that queries nothing has an empty list, so that it isn't warned about.
 
 **The server holds each call to it.** The page's host names the Data App in `call_origin.data_app` on every call it makes for the frame: `show`, `query`, `query.export` and `lineage`. App code can't change the name, since it reaches the server only through the host. `anfra serve` (`cmd/anfra/appdatasetlimit.go`) reads that Data App's file at each call, so an edit applies at once:
@@ -108,8 +110,6 @@ The app can use only those, whoever opens it. The list narrows what an app can u
 A call that names no Data App, such as the CLI's or an agent's over MCP, isn't held to any list.
 
 **A listed dataset the reader has no access to doesn't stop the app.** A platform shows it by name only, marked `permissions.read: none`. The SDK then creates the app's queries and filters on it without checking their fields, so the script goes on, and each of those queries fails on its own. A dataset the app doesn't list still throws as the page loads, with where to list it.
-
-TODO: `anfra validate` doesn't check the list yet, such as a name that is no dataset.
 
 ## Where it runs, and how it reaches out: the frame and the bridge
 
@@ -154,7 +154,7 @@ So reader input is never spliced into AQL text, and the executed AQL comes back 
 
 ## Declared, edited, removed: an entity's lifecycle
 
-Most definitions declare their queries, controls and edges once, as the page loads. An app can also change them while it runs, as a chart or dashboard builder does when a reader adds, edits or deletes a widget. This section says why the lifecycle works as it does. The API is in the author reference ([changing the app while it runs](../../skills/plugins/anfra/skills/anfra-build-data-app/references/api.md#changing-the-app-while-it-runs)).
+Most definitions declare their queries, controls and edges once, as data that `Anfra.loadApp()` loads ([app-declaration.md](app-declaration.md#written-as-data)), and nothing changes them. An app made with `Anfra.createApp()` can also change them while it runs, as a chart or dashboard builder does when a reader adds, edits or deletes a widget. This section says why the lifecycle works as it does. The API is in the author reference ([changing the app while it runs](../../skills/plugins/anfra/skills/anfra-build-data-app/references/api.md#changing-the-app-while-it-runs)).
 
 **A name is an entity's identity.** An edge's id, the selection's source, the frame's stamp on a query's calls, and inspect's request log and open sections all name a query or control by its name. The stamp also carries the query's id, so a query removed and created again by its name starts with no requests in inspect. So a name never changes, and there is no rename: a new name is `remove()`, then `create…`. Renaming would have to rewrite every one of those, for nothing a stable name doesn't give. A builder names its entities with stable ids (`widget-7f3a`) and keeps the titles a reader sees in its own markup.
 
@@ -163,7 +163,7 @@ Most definitions declare their queries, controls and edges once, as the page loa
 - An edited query goes back to its first page.
 - A run or a page in flight was asked for the old declaration, so it is aborted and its late answer dropped. The result kept on screen has no more pages until the rerun, so `fetchMore` does nothing: a second page of the new AQL must not be appended to the old first page.
 - The input its last run came back with (`input.seeds`) belonged to the old declaration, so it is dropped: until the next run, a page or an export builds its input from what the app has applied.
-- A new AQL or dataset gives the query new columns. So its sort is cleared, unless the edit passes one, and so is a selection made in its rows (the reader's and the applied one). A new page size or cache duration alone keeps both.
+- A new AQL or dataset gives the query new columns. So its sort is cleared, unless the edit passes one, and so is a selection made in its rows (the reader's and the applied one). A new page size or cache duration alone keeps both. A page size is also a reader's to pick, so `query.setPageSize` changes it alone, in either kind of app.
 - A filter given a new field, dataset or type goes back to its new default, and drops the suggested options it loaded and any `loadSuggestedOptions` in flight, because the old values filtered something else. A new label, suggested options or default keeps the reader's condition, and `reset()` then goes to the new default.
 - No mapping changes. Each mapping names its own field, which decides what the control's condition applies to.
 
