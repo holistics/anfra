@@ -56,6 +56,22 @@ make build                           # bin/anfra, with the frontend and the side
 cd <repo> && <path to>/bin/anfra show
 ```
 
+## Desktop app
+
+[anfra Desktop](docs/designs/desktop.md) is in `desktop/`, an Electron app in the pnpm workspace. To build it and run it from source:
+
+```sh
+pnpm install
+pnpm build:sdk        # once: the page's typecheck reads the SDK's types
+pnpm start:desktop
+```
+
+The first start downloads Electron. If it stops with an error about the SUID sandbox, Linux is keeping programs from making their own sandbox, as Ubuntu 24.04 does. Run `pnpm start:desktop --no-sandbox` instead, for development only.
+
+- `src/main/` is the main process, which reaches the machine.
+- `src/page/` is the app's page. It uses appserve's components, through `@/`.
+- `src/bridge.ts` lists what the page may ask the main process.
+
 ## Checks
 
 CI (`.github/workflows/continuous_integration.yml`) runs one job per area of the repo, and only the jobs whose area a change touches ([CI](docs/designs/ci.md)). Each job runs a make target, so you can run the same checks:

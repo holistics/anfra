@@ -207,11 +207,15 @@ web-static:
 	pnpm --filter @holistics/anfra-sdk typecheck
 	pnpm build:sdk >/dev/null
 	pnpm --filter anfra-appserve typecheck
+	pnpm --filter anfra-desktop typecheck
 
-# The build a release embeds, then the tests: the frontend's import the built SDK.
+# The build a release embeds, then the tests: the frontend's import the built SDK. Then the desktop
+# app's, whose page uses the frontend's components.
 web-runtime:
 	pnpm build:web
 	pnpm test:web
+	pnpm build:desktop
+	pnpm test:desktop
 
 skills-runtime:
 	pnpm skills:check
