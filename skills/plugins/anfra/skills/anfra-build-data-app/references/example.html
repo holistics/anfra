@@ -3,7 +3,8 @@
   A complete Data App in the default look. Dataset `ecommerce` and its fields are placeholders:
   replace them with names from `anfra show`, and the formatters' locale and currency with the
   dataset's. The design layer (links, <style>, markup,
-  chartTheme(), formatters) and the SDK wiring (the last <script>) change independently.
+  chartTheme(), formatters) and the SDK wiring (the app declaration and the last <script>) change
+  independently.
 -->
 <html lang="en">
 <head>
@@ -331,6 +332,78 @@
     </section>
   </main>
 
+  <!--
+    The app declaration: what the page queries and what its controls reach. It is JSON, plus text
+    between backticks, which is kept exactly as written.
+    - The queries answer from results cached up to 5 minutes ago; the host's Refresh reads them again.
+    - kpis and trend have each figure and the same figure one year earlier. relative_period shifts the
+      period filter.
+    - No alias is named after a model (orders), because it would hide the model from the others.
+    - The page opens on the last 12 months: a comparison needs a period, and "all time" has none.
+  -->
+  <script type="application/anfra-app">
+  {
+    "title": "Sales",
+    "query": { "default": { "cache": { "duration": "5m" } } },
+    "queries": {
+      "kpis": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          measures {
+            revenue: orders | sum(orders.amount),
+            revenue_ly: orders | sum(orders.amount) | relative_period(orders.created_at, interval(-1 year)),
+            order_count: orders | count(orders.id),
+            order_count_ly: orders | count(orders.id) | relative_period(orders.created_at, interval(-1 year)),
+            aov: safe_divide(orders | sum(orders.amount), orders | count(orders.id)),
+            aov_ly: safe_divide(orders | sum(orders.amount), orders | count(orders.id)) | relative_period(orders.created_at, interval(-1 year)),
+            latest: orders | max(orders.created_at)
+          }
+        }
+      `
+      },
+      "trend": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          dimensions { period: orders.created_at | month() }
+          measures {
+            revenue: orders | sum(orders.amount),
+            revenue_ly: orders | sum(orders.amount) | relative_period(orders.created_at, interval(-1 year))
+          }
+          sorts { period asc }
+        }
+      `
+      },
+      "byRegion": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          dimensions { region: users.region }
+          measures { revenue: orders | sum(orders.amount) }
+          sorts { revenue desc }
+        }
+      `
+      }
+    },
+    "filters": {
+      "period": {
+        "dataset": "ecommerce", "field": "orders.created_at",
+        "default": { "operator": "matches", "values": ["last 12 months"] },
+        "appliesTo": { "kpis": "orders.created_at", "trend": "orders.created_at", "byRegion": "orders.created_at" }
+      },
+      "region": {
+        "dataset": "ecommerce", "field": "users.region",
+        "appliesTo": { "kpis": "users.region", "trend": "users.region", "byRegion": "users.region" }
+      }
+    },
+    "dateDrills": {
+      "grain": { "default": "month", "appliesTo": { "trend": "orders.created_at" } }
+    },
+    "crossFilters": { "byRegion": { "kpis": true, "trend": true } }
+  }
+  </script>
+
   <script>
     // ---- Design layer: follow the OS light/dark setting (no storage: the frame is sandboxed). ----
     const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -402,68 +475,9 @@
     const arrows = { up: '↑', down: '↓' };
 
     // ---- SDK wiring ----
-    // Queries answer from results cached up to 5 minutes ago; the host's Refresh reads them again.
-    const app = Anfra.createApp({ title: 'Sales', query: { default: { cache: { duration: '5m' } } } });
-
-    // Each figure and the same figure one year earlier. relative_period shifts the period filter.
-    // No alias is named after a model (orders), because it would hide the model from the others.
-    const kpis = app.createQuery('kpis', {
-      dataset: 'ecommerce',
-      aql: `
-        explore {
-          measures {
-            revenue: orders | sum(orders.amount),
-            revenue_ly: orders | sum(orders.amount) | relative_period(orders.created_at, interval(-1 year)),
-            order_count: orders | count(orders.id),
-            order_count_ly: orders | count(orders.id) | relative_period(orders.created_at, interval(-1 year)),
-            aov: safe_divide(orders | sum(orders.amount), orders | count(orders.id)),
-            aov_ly: safe_divide(orders | sum(orders.amount), orders | count(orders.id)) | relative_period(orders.created_at, interval(-1 year)),
-            latest: orders | max(orders.created_at)
-          }
-        }
-      `,
-    });
-
-    const trend = app.createQuery('trend', {
-      dataset: 'ecommerce',
-      aql: `
-        explore {
-          dimensions { period: orders.created_at | month() }
-          measures {
-            revenue: orders | sum(orders.amount),
-            revenue_ly: orders | sum(orders.amount) | relative_period(orders.created_at, interval(-1 year))
-          }
-          sorts { period asc }
-        }
-      `,
-    });
-
-    const byRegion = app.createQuery('byRegion', {
-      dataset: 'ecommerce',
-      aql: `
-        explore {
-          dimensions { region: users.region }
-          measures { revenue: orders | sum(orders.amount) }
-          sorts { revenue desc }
-        }
-      `,
-    });
-
-    // The page opens on the last 12 months: a comparison needs a period, and "all time" has none.
-    const period = app.createFilter('period', {
-      dataset: 'ecommerce', field: 'orders.created_at',
-      default: { operator: 'matches', values: ['last 12 months'] },
-    });
-    const region = app.createFilter('region', { dataset: 'ecommerce', field: 'users.region' });
-    const grain = app.createDateDrill('grain', { default: 'month' });
-
-    for (const query of [kpis, trend, byRegion]) {
-      app.mapControl(period, query, { field: 'orders.created_at' });
-      app.mapControl(region, query, { field: 'users.region' });
-    }
-    app.mapControl(grain, trend, { field: 'orders.created_at' });
-    app.mapCrossFilter(byRegion, kpis);
-    app.mapCrossFilter(byRegion, trend);
+    const app = Anfra.loadApp();
+    const { kpis, trend, byRegion } = app.queries;
+    const { period, region, grain } = app.controls;
 
     const trendChart = echarts.init(document.getElementById('trend'));
     const byRegionChart = echarts.init(document.getElementById('by-region'));
