@@ -100,11 +100,7 @@ var Validate = command.Define(command.Def[QueryDefinition, query.QueryValidation
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true}); err != nil {
 			return query.QueryValidation{}, err
 		}
-		src, err := sourceOf(cc)
-		if err != nil {
-			return query.QueryValidation{}, err
-		}
-		return checkAQL(ctx, cc, src, in.Dataset, aql)
+		return CheckAQL(ctx, cc, in.Dataset, aql)
 	},
 	Valid: func(r query.QueryValidation) bool { return r.Valid },
 })
