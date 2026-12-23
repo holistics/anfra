@@ -658,11 +658,13 @@ func (c *Client) ValidateAQL(ctx context.Context, req CompileToSQLRequest) (Vali
 }
 
 // CatalogIngestRequest mirrors anfra-node's catalog.ingest params: the
-// catalog's context, and optionally the one context source to ingest.
-// anfra-node owns source parsing and ingestion internals.
+// catalog's context, optionally the one context source to ingest, and the
+// data sources whose warehouses the catalog holds. anfra-node owns source
+// parsing and ingestion internals.
 type CatalogIngestRequest struct {
-	Context CatalogContext `json:"context"`
-	Source  string         `json:"source,omitempty"`
+	Context     CatalogContext      `json:"context"`
+	Source      string              `json:"source,omitempty"`
+	DataSources []CatalogDataSource `json:"dataSources,omitempty"`
 }
 
 // CatalogContext is the repo a catalog call is about, as anfra-node needs it:
@@ -676,9 +678,6 @@ type CatalogIngestRequest struct {
 type CatalogContext struct {
 	RepoRef
 	CanalQueryBaseURL string `json:"canalQueryBaseUrl"`
-
-	// DataSources is sent by ingest only. Other catalog calls read the kept catalog.
-	DataSources []CatalogDataSource `json:"dataSources,omitempty"`
 }
 
 // CatalogDataSource is a data source the catalog is built from: its name,

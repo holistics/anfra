@@ -43,8 +43,8 @@ func TestCommandsRefuseWithoutTheirSidecars(t *testing.T) {
 		"validate":  `{}`,
 		"query":     `{"query":"q","dataset":"d"}`,
 		"show":      `{"fqn":"ecommerce"}`,
-		"sl.add":    `{"table":"public.orders","data_source":"warehouse"}`,
-		"sl.update": `{"model_name":"public_orders"}`,
+		"sl.add":    `{"tables":["public.orders"],"data_source":"warehouse"}`,
+		"sl.update": `{"models":["public_orders"]}`,
 	} {
 		if _, err := Invoke(context.Background(), cc, cmd, []byte(input)); !errors.Is(err, errcode.SidecarUnavailable) {
 			t.Errorf("%s: got %v, want sidecar_unavailable", cmd, err)

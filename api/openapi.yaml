@@ -17,21 +17,6 @@ components:
         - message
         - severity
       type: object
-    AddInput:
-      additionalProperties: false
-      properties:
-        data_source:
-          description: the ingested data source that contains the table
-          minLength: 1
-          type: string
-        table:
-          description: the table name in the data source's SQL dialect
-          minLength: 1
-          type: string
-      required:
-        - table
-        - data_source
-      type: object
     CacheCleanRequestParams:
       additionalProperties: false
       properties:
@@ -1801,21 +1786,38 @@ components:
         - message
         - request_id
       type: object
-    Result:
+    ResultLimit:
       additionalProperties: false
       properties:
-        changed:
-          description: whether the content differs from the existing file. Present for sl.update.
-          type: boolean
-        hints:
-          description: what to do next, if any
+        max_bytes:
+          format: int64
+          type: integer
+        max_rows:
+          format: int64
+          type: integer
+      type: object
+    SLAddInput:
+      additionalProperties: false
+      properties:
+        data_source:
+          description: the ingested data source that holds the tables
+          minLength: 1
+          type: string
+        tables:
+          description: the tables to add, each named in the data source's SQL dialect
           items:
             type: string
           type: array
-        message:
-          description: what was generated or whether the model is already up to date
-          type: string
-        model_name:
+      required:
+        - data_source
+      type: object
+    SLModel:
+      additionalProperties: false
+      properties:
+        changed:
+          description: "whether the file was written: a new model, or one whose content changed"
+          type: boolean
+        name:
           description: the model's fully qualified name
           type: string
         path:
@@ -1827,20 +1829,34 @@ components:
             type: string
           type: array
       required:
-        - message
-        - model_name
+        - name
         - path
+        - changed
         - warnings
       type: object
-    ResultLimit:
+    SLResult:
       additionalProperties: false
       properties:
-        max_bytes:
-          format: int64
-          type: integer
-        max_rows:
-          format: int64
-          type: integer
+        message:
+          description: how many models were written, and how many were already up to date
+          type: string
+        models:
+          description: each model generated, in the order asked for
+          items:
+            $ref: "#/components/schemas/SLModel"
+          type: array
+      required:
+        - message
+        - models
+      type: object
+    SLUpdateInput:
+      additionalProperties: false
+      properties:
+        models:
+          description: "the AML table models to update, by name, with dots or :: separating namespaces"
+          items:
+            type: string
+          type: array
       type: object
     SearchInput:
       additionalProperties: false
@@ -2423,16 +2439,6 @@ components:
       required:
         - latest
         - available
-      type: object
-    UpdateInput:
-      additionalProperties: false
-      properties:
-        model_name:
-          description: "the AML table model's name, with dots or :: separating namespaces"
-          minLength: 1
-          type: string
-      required:
-        - model_name
       type: object
     ValidateInput:
       additionalProperties: false
@@ -3236,7 +3242,7 @@ paths:
   /core.sl.add:
     post:
       description: |-
-        Add a table or view to the semantic layer. This generates an AML model from the table's columns in the catalog and writes it under models in the repo.
+        Add tables or views to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo.
 
         Run ingest first against the same running server.
       operationId: core.sl.add
@@ -3244,14 +3250,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AddInput"
+              $ref: "#/components/schemas/SLAddInput"
         required: true
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Result"
+                $ref: "#/components/schemas/SLResult"
           description: OK
         "400":
           content:
@@ -3299,29 +3305,29 @@ paths:
                   - error
                 type: object
           description: sidecar_unavailable
-      summary: Add a table to the semantic layer
+      summary: Add tables to the semantic layer
       x-destructive: true
       x-idempotent: true
       x-read-only: false
   /core.sl.update:
     post:
       description: |-
-        Update an AML table model in the repo from its table's columns in the catalog. Keep custom fields, comments, and user properties. Write the file only when its content changes.
+        Update AML table models in the repo from their tables' columns in the catalog. Keep custom fields, comments, and user properties. Write a model's file only when its content changes.
 
-        Run ingest against the same running server first, so the catalog has the table's current columns.
+        Run ingest against the same running server first, so the catalog has the tables' current columns.
       operationId: core.sl.update
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateInput"
+              $ref: "#/components/schemas/SLUpdateInput"
         required: true
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Result"
+                $ref: "#/components/schemas/SLResult"
           description: OK
         "400":
           content:
@@ -3369,7 +3375,7 @@ paths:
                   - error
                 type: object
           description: sidecar_unavailable
-      summary: Update a table's model in the semantic layer
+      summary: Update table models in the semantic layer
       x-destructive: true
       x-idempotent: true
       x-read-only: false

@@ -415,7 +415,6 @@ func runCommand(ctx context.Context, c command.Command, args map[string]any, d d
 	if err != nil {
 		return err
 	}
-
 	return deliver(ctx, c, body, d)
 }
 
