@@ -32,7 +32,7 @@ attached to anfra's release, next to the binaries
 
 - **The file:** a title line (`anfra-canal 1.3.0 (linux-x64) third-party notices`), a summary line per part (`name (version) - license - url`, GitHub CLI's layout), then each part's full texts under a banner. Each repo writes the same format, so anfra joins them by putting one after another.
 - **Lists come from tools,** never by hand: `go-licenses` for Go modules (anfra, canal), `pnpm licenses list` for npm packages (anfra's pages and SDK, anfra-node). Our scripts decide what goes in and lay it out.
-- **What no tool can see** is a text: DuckDB's and MinGW-w64's are committed in canal, with a version check; Bun's and chrono's are fetched from their repos at the version built in.
+- **What no tool can see** is a text, fetched from its repo at the version built in: DuckDB's and the libraries it builds in, and, on Windows, the MinGW-w64 runtime's (canal); Bun's and chrono's (anfra-node).
 - **A build without notices** (from source, or `make build`) has none embedded, and `anfra licenses` says so.
 
 ## Decisions
@@ -43,6 +43,7 @@ attached to anfra's release, next to the binaries
 | How users see them | Embedded in the binary, printed by `anfra licenses`, on every OS | Linux and macOS ship a bare `.gz`, which can't hold a second file, and a file next to the binary gets lost. GitHub CLI does the same (`gh licenses`) |
 | Format | One plain text file per sidecar: per target for anfra-canal, one for anfra-node | anfra-canal's Windows build holds MinGW and `duckdb.dll`, the others don't. anfra-node's packages and Bun are the same everywhere |
 | Full texts | Each package's own license and NOTICE files, as they are | A summary would mean judging what each license allows; one wrong call is a breach |
+| Texts no tool can see | Fetched when the notices are written, from each project's repo at the version built in: DuckDB's (and its libraries', about 30 GitHub API calls, with the workflow's own token), MinGW-w64's runtime notice on Windows, Bun's, chrono's | Nothing to update by hand when a version changes. The cost: a release needs GitHub to answer; when it doesn't, the build fails, and never ships without notices |
 | A package with no license file | Its `package.json`'s license, by SPDX id with a link to its text, and its author | What common tools do. 15 of anfra-node's packages have none |
 | Packages not shipped | Left out by name, each with why: ag-grid's, which `@holistics/design-system` brings and anfra-node never imports | `pnpm licenses` lists everything installed. Checked: they're not in the binary |
 | Holistics' own packages | Left out (`@holistics/*`), but for forks of others' code: `@holistics/chrono` | A Holistics name doesn't make the code Holistics'. chrono is MIT code that's in the binary ([details](#chrono)) |
@@ -63,7 +64,7 @@ attached to anfra's release, next to the binaries
 | anfra-node's terms, the LGPL texts, the rebuild steps and `anfra-node.js` | holistics/holistics-core#3411 | Written, tested locally: the binary comes out as before, and a stock Bun 1.4.4 rebuilds a working anfra-node from `anfra-node.js` alone. Not yet run in its CI |
 | `ANFRA_NODE_BIN` wins over the embedded anfra-node | holistics/anfra#239 | Done |
 | anfra's own notices (`scripts/notices.sh`) and `anfra licenses` | holistics/anfra#239 | Done, tested locally with the sidecars' files from those runs |
-| The release joins and embeds them | holistics/anfra#239 | Waits for the two sidecar releases and holistics/anfra#172 ([What's left](#whats-left)) |
+| The release joins and embeds them, and publishes `anfra-node.js` (`build_release.yml`) | holistics/anfra#239 | Written. Runs once `manifest.yml` pins sidecar releases that ship the files ([What's left](#whats-left)) |
 | `anfra licenses` in the docs site's CLI reference | holistics/anfra-docs#86 | Draft, to merge with the release |
 
 ## Keeping it working
@@ -73,8 +74,8 @@ The notices are generated, so a new dependency updates them by itself. What need
 | When you | Then |
 |---|---|
 | Add, remove or bump a Go module or npm package | Nothing: the next release lists it. A license outside the allowed lists fails the PR (anfra, canal, anfra-node) |
-| Bump DuckDB in canal | canal's notices script fails until you run `scripts/notices/duckdb.sh <version>` and commit `duckdb.txt`, as its message says |
-| Change canal's MinGW toolchain (`MINGW_URL`) | The script fails until `scripts/notices/mingw-w64.txt` is updated from mingw-w64's `COPYING.MinGW-w64-runtime.txt` at that version |
+| Bump DuckDB in canal | Nothing: its licenses are fetched at the version `go.mod`'s `duckdb-go-bindings` names. A new library under DuckDB's `third_party/` with no license file fails the script, naming it |
+| Change canal's MinGW toolchain (`MINGW_URL`) | Nothing: the runtime's notice is fetched at its version, the URL's `rt_vN` |
 | Bump Bun in anfra-node's workflow | Nothing: its license is fetched at the version used |
 | Add a C library to canal through cgo | Check its license is in the notices: `go-licenses` sees Go modules, not C code a module doesn't carry the license of |
 | Add a fork of someone's code under `@holistics/` | Add it to `forks` in anfra-node's `notices.mjs`, with the original's license URL, or the fork's own `LICENSE` will be needed |
@@ -85,7 +86,7 @@ The notices are generated, so a new dependency updates them by itself. What need
 ## What's left
 
 1. **Release the sidecars:** merge holistics/canal#146, then an anfra-canal release (`pnpm bump app/anfra-canal <version>`); merge holistics/holistics-core#3411, which releases anfra-node.
-2. **Join them in anfra's release** (holistics/anfra#239): pin both releases in `manifest.yml`; in `build_release.yml`, download canal's five notices files and anfra-node's one with the binaries (the missing-files check names them), and run `scripts/notices.sh` for each target before its `go build`; download `anfra-node.js` too, and attach it to the release. Then `docs/designs/release.md` and `docs/implementations/windows.md` say the notices are embedded.
+2. **Pin both releases in `manifest.yml`** (holistics/anfra#239), and merge it with the pin: from then on, the release stops, naming the files, if a pinned release lacks its notices or `anfra-node.js`. `build_release.yml` already downloads them, runs `scripts/notices.sh` for each target before its `go build`, and attaches `anfra-node.js` to the release.
 3. **A release dry run:** the release workflow on the branch, without publishing, then `anfra licenses` from the Linux binary and the Windows zip, and a rebuild from the release's `anfra-node.js` run with `ANFRA_NODE_BIN`.
 4. **The docs site:** holistics/anfra-docs#86, with that release.
 5. **A lawyer reviews anfra-node's terms** (`apps/anfra-node/LICENSE` in holistics-core), and **the licensing owner confirms** that leaving the Rust AML engine's add-ons out of `anfra-node.js` is enough ([anfra-node's licenses](#anfra-node-the-lgpl-and-its-own-terms)). The terms ship only once reviewed.
