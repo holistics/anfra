@@ -6,12 +6,16 @@ import { agent, methods, ndJsonStream, RequestError } from '@agentclientprotocol
 
 const turns = new Map(); // the prompt being worked on, by session: ends it as cancelled
 let sessions = 0;
+let canAsk = false;
 
 appendFileSync('starts', 'started\n');
 process.on('SIGTERM', () => { appendFileSync('stops', 'stopped\n'); process.exit(0); });
 
 const app = agent({ name: 'fake' })
-  .onRequest(methods.agent.initialize, ({ params }) => ({ protocolVersion: params.protocolVersion, agentCapabilities: {} }))
+  .onRequest(methods.agent.initialize, ({ params }) => {
+    canAsk = Boolean(params.clientCapabilities.elicitation?.form);
+    return { protocolVersion: params.protocolVersion, agentCapabilities: {} };
+  })
   .onRequest(methods.agent.session.new, () => {
     if (process.env.FAKE_AGENT === 'signed out') throw RequestError.authRequired();
     sessions += 1;
@@ -33,6 +37,14 @@ const app = agent({ name: 'fake' })
       });
       if (outcome.outcome === 'cancelled') return { stopReason: 'cancelled' };
       await say(`you chose ${outcome.optionId}`);
+      return { stopReason: 'end_turn' };
+    }
+    if (text === 'question' && canAsk) {
+      const answer = await client.request(methods.client.elicitation.create, {
+        sessionId, toolCallId: 'call-2', mode: 'form', message: 'Which colour?', requestedSchema: { type: 'object', properties: { colour: { type: 'string' } } },
+      });
+      if (answer.action === 'cancel') return { stopReason: 'cancelled' };
+      await say(`you like ${answer.content.colour}`);
       return { stopReason: 'end_turn' };
     }
     if (text === 'work') {

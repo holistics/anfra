@@ -1,7 +1,7 @@
 // What the app's page may ask the main process, and what the main process tells it: the page has no
 // Node. Both sides and the preload between them import these types.
 import type {
-  PermissionOption, SessionUpdate, StopReason, ToolCallUpdate,
+  ElicitationContentValue, ElicitationSchema, PermissionOption, SessionUpdate, StopReason, ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
 import type { CatalogEntry } from '@/lib/catalog';
 import type { ThemeChoice } from '@/lib/theme';
@@ -33,6 +33,9 @@ export type AgentInstallState =
   | { state: 'failed', problem: string, bytes: number }
   | { state: 'installed' };
 
+/** The user's answers to the agent's questions, by the name of the form's field. */
+export type FormAnswers = Record<string, ElicitationContentValue>;
+
 /** Something that happened in a chat. A chat is the list of them, and is only ever added to. */
 export type ChatEvent =
   /** The user sent a message, and the agent's turn began. */
@@ -42,6 +45,10 @@ export type ChatEvent =
   | { type: 'permissionAsked', id: string, toolCall: ToolCallUpdate, options: PermissionOption[] }
   /** Without an option, the turn ended before the user answered. */
   | { type: 'permissionAnswered', id: string, optionId?: string }
+  /** The agent asked the user to fill in a form. `toolCallId` is the tool call that asks, if one does. */
+  | { type: 'questionsAsked', id: string, message: string, form: ElicitationSchema, toolCallId?: string }
+  /** Without answers, the turn ended before the user gave them. */
+  | { type: 'questionsAnswered', id: string, answers?: FormAnswers }
   | { type: 'turnEnded', stopReason: StopReason }
   /** `log` is the end of what the agent wrote, if it stopped. */
   | { type: 'turnFailed', problem: string, log: string };
@@ -75,7 +82,9 @@ export interface Requests {
   /** Stops the agent's work on the last message. */
   'chat.stop': { input: { tab: string }, answer: void };
   /** Answers the chat's permission request `id`. */
-  'chat.answer': { input: { tab: string, id: string, optionId: string }, answer: void };
+  'chat.answerPermission': { input: { tab: string, id: string, optionId: string }, answer: void };
+  /** Answers the agent's questions `id`. One that is left out is skipped. */
+  'chat.answerQuestions': { input: { tab: string, id: string, answers: FormAnswers }, answer: void };
   /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }

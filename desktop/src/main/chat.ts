@@ -1,6 +1,5 @@
 // A tab's chat with the agent: everything that happened in it, in order, which is all the page draws.
-import type { RequestPermissionOutcome } from '@agentclientprotocol/sdk';
-import type { ChatEvent } from '../bridge';
+import type { ChatEvent, FormAnswers } from '../bridge';
 import { AgentError, AgentSession, type AgentCommand } from './agentSession';
 
 export class Chat {
@@ -9,8 +8,9 @@ export class Chat {
   private working = false;
   private stopAsked = false;
   private closed = false;
-  /** The permission requests the user hasn't answered, by id. */
-  private readonly unanswered = new Map<string, (outcome: RequestPermissionOutcome) => void>();
+  /** What the agent asked and the user hasn't answered, by id: each takes the answer, or none when it is too late for one. */
+  private readonly permissions = new Map<string, (optionId?: string) => void>();
+  private readonly questions = new Map<string, (answers?: FormAnswers) => void>();
 
   /** `agentCommand` is asked for at the first message, which starts the agent. */
   constructor (
@@ -47,9 +47,10 @@ export class Chat {
   }
 
   /** Answers a permission request with one of its options. */
-  answer (id: string, optionId: string): void {
-    this.settle(id, { outcome: 'selected', optionId });
-  }
+  answerPermission (id: string, optionId: string): void { this.permissions.get(id)?.(optionId); }
+
+  /** Answers the agent's questions. One that is left out is skipped. */
+  answerQuestions (id: string, answers: FormAnswers): void { this.questions.get(id)?.(answers); }
 
   /** Ends the chat, and its agent. */
   async close (): Promise<void> {
@@ -66,8 +67,22 @@ export class Chat {
       onUpdate: (update) => this.add({ type: 'update', update }),
       onPermission: ({ toolCall, options }) => new Promise((resolve) => {
         const id = String(this.events.length);
-        this.unanswered.set(id, resolve);
+        this.permissions.set(id, (optionId) => {
+          this.permissions.delete(id);
+          this.add({ type: 'permissionAnswered', id, optionId });
+          resolve(optionId === undefined ? { outcome: 'cancelled' } : { outcome: 'selected', optionId });
+        });
         this.add({ type: 'permissionAsked', id, toolCall, options });
+      }),
+      onQuestions: ({ message, requestedSchema, ...scope }) => new Promise((resolve) => {
+        const id = String(this.events.length);
+        this.questions.set(id, (answers) => {
+          this.questions.delete(id);
+          this.add({ type: 'questionsAnswered', id, answers });
+          resolve(answers ? { action: 'accept', content: answers } : { action: 'cancel' });
+        });
+        const toolCallId = 'toolCallId' in scope ? scope.toolCallId ?? undefined : undefined;
+        this.add({ type: 'questionsAsked', id, message, form: requestedSchema, toolCallId });
       }),
     });
     this.session = session;
@@ -81,15 +96,7 @@ export class Chat {
   }
 
   private cancelRequests (): void {
-    for (const id of [...this.unanswered.keys()]) this.settle(id, { outcome: 'cancelled' });
-  }
-
-  private settle (id: string, outcome: RequestPermissionOutcome): void {
-    const resolve = this.unanswered.get(id);
-    if (!resolve) return;
-    this.unanswered.delete(id);
-    this.add({ type: 'permissionAnswered', id, optionId: outcome.outcome === 'selected' ? outcome.optionId : undefined });
-    resolve(outcome);
+    for (const giveUp of [...this.permissions.values(), ...this.questions.values()]) giveUp();
   }
 
   private add (event: ChatEvent): void {

@@ -3,6 +3,7 @@
 // chat. The main process draws the Data App's web view over the room this page leaves for it, so
 // nothing of this page can show on top of it there.
 import { X } from '@lucide/vue';
+import { useStorage } from '@vueuse/core';
 import {
   computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch,
 } from 'vue';
@@ -13,6 +14,7 @@ import { sidebarGroupLabel } from '@/components/shell/sidebar-menu';
 import { Button } from '@/components/ui/button';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { folderPaths, type CatalogEntry } from '@/lib/catalog';
+import { startEdgeDrag } from '@/lib/edgeDrag';
 import { useFolders } from '@/lib/folders';
 import { useTheme } from '@/lib/theme';
 import type { AgentInstallState, OpenTabs, Project } from '../bridge';
@@ -35,6 +37,18 @@ onMounted(async () => {
   agentInstall.value ??= now;
 });
 onBeforeUnmount(stopFollowing);
+
+// The chat's width, dragged on its edge or moved with the arrow keys, and kept for the next time.
+const MIN_CHAT_WIDTH = 320;
+/** The Data App keeps at least this much room. */
+const MIN_ROOM_WIDTH = 280;
+const chatWidth = useStorage('anfra-desktop:chat-width', 400);
+const beside = useTemplateRef('beside');
+const fitted = (width: number) => Math.round(Math.max(MIN_CHAT_WIDTH, Math.min(width, beside.value!.clientWidth - MIN_ROOM_WIDTH)));
+function resizeChat (event: PointerEvent) {
+  const right = beside.value!.getBoundingClientRect().right;
+  startEdgeDrag(event, { move: (_dx, moved) => { chatWidth.value = fitted(right - moved.clientX); }, end: () => {} });
+}
 
 const room = useTemplateRef('room');
 const placed = new ResizeObserver(() => {
@@ -82,11 +96,30 @@ onBeforeUnmount(() => {
           @show="request('tab.show', { id: $event })"
           @close="request('tab.close', { id: $event })"
         />
-        <div class="flex min-h-0 flex-1 gap-2">
+        <div ref="beside" class="flex min-h-0 flex-1">
           <main ref="room" class="flex min-w-0 flex-1" :class="!active && 'rounded-xl border border-default bg-background'">
             <EmptyState v-if="!active">{{ dataApps.length ? 'Pick a Data App on the left' : 'This project has no Data Apps yet' }}</EmptyState>
           </main>
-          <aside v-if="active && agentInstall" class="flex w-100 shrink-0 flex-col rounded-xl border border-default bg-background" aria-label="Chat">
+          <!-- The gap between the two, as wide as the page's others. The Data App's view would cover anything wider. -->
+          <div
+            v-if="active && agentInstall"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Width of the chat"
+            :aria-valuenow="chatWidth"
+            :aria-valuemin="MIN_CHAT_WIDTH"
+            tabindex="0"
+            class="relative w-2 shrink-0 cursor-col-resize touch-none after:absolute after:inset-y-0 after:start-1/2 after:w-0.5 after:-translate-x-1/2 after:bg-linear-to-b after:from-transparent after:via-primary after:to-transparent after:opacity-0 after:transition-opacity after:duration-160 after:ease-anfra-out hover:after:opacity-100 active:after:opacity-100"
+            @pointerdown="resizeChat"
+            @keydown.left.prevent="chatWidth = fitted(chatWidth + 16)"
+            @keydown.right.prevent="chatWidth = fitted(chatWidth - 16)"
+          />
+          <aside
+            v-if="active && agentInstall"
+            class="flex shrink-0 flex-col overflow-hidden rounded-xl border border-default bg-background"
+            :style="{ width: `min(${chatWidth}px, 100% - ${MIN_ROOM_WIDTH}px)` }"
+            aria-label="Chat"
+          >
             <AgentSetup v-if="agentInstall.state !== 'installed'" :install="agentInstall" />
             <!-- One for each tab, kept while the tab is open: a hidden one keeps its draft. -->
             <template v-else>

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { BrowserWindow, dialog, shell } from 'electron';
 import { allApps } from '@/lib/catalog';
 import {
-  channelOf, type Area, type ChatEvent, type EventName, type Events, type OpenTabs, type Project, type WindowState,
+  channelOf, type Area, type ChatEvent, type EventName, type Events, type FormAnswers, type OpenTabs, type Project, type WindowState,
 } from '../bridge';
 import type { AgentCommand } from './agentSession';
 import type { Anfra } from './anfra';
@@ -143,7 +143,9 @@ export class ProjectWindow {
 
   stopTurn (tab: string): void { void this.session?.chats.get(tab)?.stop(); }
 
-  answerPermission (tab: string, id: string, optionId: string): void { this.session?.chats.get(tab)?.answer(id, optionId); }
+  answerPermission (tab: string, id: string, optionId: string): void { this.session?.chats.get(tab)?.answerPermission(id, optionId); }
+
+  answerQuestions (tab: string, id: string, answers: FormAnswers): void { this.session?.chats.get(tab)?.answerQuestions(id, answers); }
 
   /** Closes the tab that shows, or the window when it has none. */
   closeActiveTab (): void {
