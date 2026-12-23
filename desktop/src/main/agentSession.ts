@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import {
   client, methods, ndJsonStream, PROTOCOL_VERSION, RequestError,
-  type ClientConnection, type RequestPermissionOutcome, type RequestPermissionRequest, type SessionUpdate, type StopReason,
+  type ClientConnection, type CreateElicitationResponse, type ElicitationFormMode, type RequestPermissionOutcome, type RequestPermissionRequest, type SessionUpdate, type StopReason,
 } from '@agentclientprotocol/sdk';
 
 export interface AgentCommand { program: string, cwd: string, env: NodeJS.ProcessEnv }
@@ -11,6 +11,7 @@ export interface AgentCommand { program: string, cwd: string, env: NodeJS.Proces
 export interface AgentListener {
   onUpdate (update: SessionUpdate): void;
   onPermission (request: RequestPermissionRequest): Promise<RequestPermissionOutcome>;
+  onQuestions (form: ElicitationFormMode & { message: string }): Promise<CreateElicitationResponse>;
 }
 
 /** The agent couldn't answer. `log` is the end of what it wrote, when it stopped. */
@@ -44,9 +45,14 @@ export class AgentSession {
       const end = () => { this.ended = true; resolve(); };
       child.once('error', (error) => { append(error.message); end(); });
       child.once('close', end);
-    });    this.connection = client({ name: 'anfra-desktop' })
+    });
+    this.connection = client({ name: 'anfra-desktop' })
       .onNotification(methods.client.session.update, ({ params }) => listener.onUpdate(params.update))
       .onRequest(methods.client.session.requestPermission, async ({ params }) => ({ outcome: await listener.onPermission(params) }))
+      // The app takes no other kind of question, and says so when the session opens.
+      .onRequest(methods.client.elicitation.create, ({ params }) => (params.mode === 'form'
+        ? listener.onQuestions(params as ElicitationFormMode & { message: string })
+        : { action: 'cancel' }))
       .connect(ndJsonStream(
         Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
         Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
@@ -60,7 +66,10 @@ export class AgentSession {
   async open (): Promise<void> {
     await this.asked(async ({ agent }) => {
       await agent.request(methods.agent.initialize, {
-        protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: 'anfra-desktop', title: 'anfra Desktop', version: '0.0.0' },
+        protocolVersion: PROTOCOL_VERSION,
+        // Without this, the agent can't use its tool for asking the user.
+        clientCapabilities: { elicitation: { form: {} } },
+        clientInfo: { name: 'anfra-desktop', title: 'anfra Desktop', version: '0.0.0' },
       });
       const { sessionId } = await agent.request(methods.agent.session.new, { cwd: this.command.cwd, mcpServers: [] });
       this.id = sessionId;

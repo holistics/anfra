@@ -23,7 +23,8 @@ const answersWith = (agentInstall: AgentInstall): Answers => ({
   'chat.events': (window, { chat }) => window.chatEvents(chat),
   'chat.send': (window, { chat, text }) => window.sendMessage(chat, text),
   'chat.stop': (window, { chat }) => window.stopTurn(chat),
-  'chat.answer': (window, { chat, id, optionId }) => window.answerPermission(chat, id, optionId),
+  'chat.answerPermission': (window, { chat, id, optionId }) => window.answerPermission(chat, id, optionId),
+  'chat.answerQuestions': (window, { chat, id, answers }) => window.answerQuestions(chat, id, answers),
   // Every page of the app that follows the device then follows this.
   'theme.set': (_window, { choice }) => { nativeTheme.themeSource = choice; },
 });

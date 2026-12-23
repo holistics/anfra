@@ -39,9 +39,19 @@ describe('Chat', () => {
     const turn = chat.send('ask');
     const event = await asked;
     expect(event).toMatchObject({ toolCall: { title: 'rm -r build' } });
-    chat.answer((event as { id: string }).id, 'no');
+    chat.answerPermission((event as { id: string }).id, 'no');
     await turn;
     expect(said()).toEqual(['you chose no']);
+  });
+
+  it("gives the agent the user's answers to its questions", async () => {
+    const asked = until('questionsAsked');
+    const turn = chat.send('question');
+    const event = await asked;
+    expect(event).toMatchObject({ message: 'Which colour?', form: { properties: { colour: { type: 'string' } } }, toolCallId: 'call-2' });
+    chat.answerQuestions((event as { id: string }).id, { colour: 'green' });
+    await turn;
+    expect(said()).toEqual(['you like green']);
   });
 
   it('stops a turn, and takes back what it asked', async () => {
@@ -52,11 +62,18 @@ describe('Chat', () => {
     await turn;
     expect(chat.events.slice(-2)).toEqual([expect.objectContaining({ type: 'permissionAnswered', optionId: undefined }), { type: 'turnEnded', stopReason: 'cancelled' }]);
 
-    const working = until('update');
-    const second = chat.send('work');
-    await working;
+    const questions = until('questionsAsked');
+    const second = chat.send('question');
+    await questions;
     await chat.stop();
     await second;
+    expect(chat.events.slice(-2)).toEqual([expect.objectContaining({ type: 'questionsAnswered', answers: undefined }), { type: 'turnEnded', stopReason: 'cancelled' }]);
+
+    const working = until('update');
+    const third = chat.send('work');
+    await working;
+    await chat.stop();
+    await third;
     expect(chat.events.at(-1)).toEqual({ type: 'turnEnded', stopReason: 'cancelled' });
   });
 

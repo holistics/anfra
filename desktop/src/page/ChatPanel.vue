@@ -1,11 +1,20 @@
 <script setup lang="ts">
-// The chat with the agent. The main process keeps it, and this draws it as plain text for now.
+// The chat with the agent. The main process keeps what happened in it, and tells what happens next.
+import { ArrowUp, LoaderCircle, Square } from '@lucide/vue';
 import {
-  computed, nextTick, onBeforeUnmount, onMounted, shallowReactive, ref, useTemplateRef, watch,
+  computed, onBeforeUnmount, onMounted, reactive, ref,
 } from 'vue';
 import { Button } from '@/components/ui/button';
 import type { ChatEvent, OpenChat } from '../bridge';
-import { chatEntries, isWorking } from './chatEntries';
+import {
+  MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport,
+} from './components/ui/message-scroller';
+import MarkdownText from './MarkdownText.vue';
+import PlanProgress from './PlanProgress.vue';
+import QuestionCard from './QuestionCard.vue';
+import ThinkingRow from './ThinkingRow.vue';
+import ToolCallRow from './ToolCallRow.vue';
+import { addEvent, asksPermission, emptyTranscript } from './transcript';
 
 const props = defineProps<{
   chat: OpenChat;
@@ -14,23 +23,32 @@ const props = defineProps<{
 }>();
 const { request, on } = window.anfraDesktop;
 
-// By their place in the chat: a new one can arrive before the answer with those before it, which may
-// have it too.
-const received = shallowReactive<ChatEvent[]>([]);
-const stop = on('chat.event', ({ chat, at, event }) => { if (chat === props.chat.id) received[at] = event; });
+const transcript = reactive(emptyTranscript());
+// Events can arrive before the answer with those that came earlier, so each waits for its turn.
+const waiting = new Map<number, ChatEvent>();
+let next = 0;
+function receive (at: number, event: ChatEvent) {
+  if (at < next) return;
+  waiting.set(at, event);
+  for (let due = waiting.get(next); due; due = waiting.get(next)) {
+    waiting.delete(next);
+    next += 1;
+    addEvent(transcript, due);
+  }
+}
+const stopFollowing = on('chat.event', ({ chat, at, event }) => { if (chat === props.chat.id) receive(at, event); });
 onMounted(async () => {
-  for (const [at, event] of (await request('chat.events', { chat: props.chat.id })).entries()) received[at] = event;
+  for (const [at, event] of (await request('chat.events', { chat: props.chat.id })).entries()) receive(at, event);
 });
-onBeforeUnmount(stop);
+onBeforeUnmount(stopFollowing);
 
-const events = computed(() => received.filter(Boolean));
-const entries = computed(() => chatEntries(events.value));
-const working = computed(() => isWorking(events.value));
+/** Whether the agent waits for the user, who then has something to answer in the chat. */
+const asking = computed(() => transcript.entries.some((entry) => (entry.kind === 'questions' ? entry.open : entry.kind === 'tool' && asksPermission(entry))));
 
 const draft = ref('');
 function send () {
   const text = draft.value.trim();
-  if (!text || working.value) return;
+  if (!text || transcript.working) return;
   draft.value = '';
   void request('chat.send', { chat: props.chat.id, text });
 }
@@ -39,60 +57,54 @@ function onEnter (event: KeyboardEvent) {
   event.preventDefault();
   send();
 }
-
-// Follows the chat's end, unless the user scrolled up to read.
-const list = useTemplateRef('list');
-watch(entries, async () => {
-  const box = list.value;
-  if (!box || box.scrollHeight - box.scrollTop - box.clientHeight > 40) return;
-  await nextTick();
-  box.scrollTop = box.scrollHeight;
-});
+const answerPermission = (id: string, optionId: string) => request('chat.answerPermission', { chat: props.chat.id, id, optionId });
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div ref="list" class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 *:shrink-0" role="log" aria-label="Messages">
-      <p v-if="!entries.length" class="m-auto max-w-64 text-center text-placeholder">Ask Claude Code to change {{ label ?? 'this Data App' }}, or ask about its data</p>
-      <template v-for="(entry, at) in entries" :key="at">
-        <p v-if="entry.kind === 'user'" class="ml-8 self-end rounded-lg bg-secondary-default px-3 py-2 break-words whitespace-pre-wrap">{{ entry.text }}</p>
-        <p v-else-if="entry.kind === 'agent'" class="break-words whitespace-pre-wrap">{{ entry.text }}</p>
-        <p v-else-if="entry.kind === 'tool'" class="truncate font-mono text-caption" :class="entry.failed ? 'text-danger-default' : 'text-weak'" :title="entry.title">{{ entry.title }}{{ entry.failed ? ' (failed)' : '' }}</p>
-        <div v-else-if="entry.kind === 'permission'" class="flex flex-col gap-2 rounded-lg border border-default p-3">
-          <p class="text-label">Claude Code asks for permission</p>
-          <p class="max-h-40 overflow-y-auto font-mono text-caption break-all whitespace-pre-wrap">{{ entry.title }}</p>
-          <div v-if="entry.open" class="flex flex-wrap gap-2">
-            <Button
-              v-for="option in entry.options"
-              :key="option.optionId"
-              size="sm"
-              variant="outline"
-              @click="request('chat.answer', { chat: chat.id, id: entry.id, optionId: option.optionId })"
-            >
-              {{ option.name }}
-            </Button>
-          </div>
-          <p v-else class="text-caption text-weak">{{ entry.answer ?? 'Not answered' }}</p>
+    <p v-if="!transcript.entries.length" class="m-auto max-w-64 p-4 text-center text-placeholder">Ask Claude Code to change {{ label ?? 'this Data App' }}, or ask about its data</p>
+    <MessageScrollerProvider v-else auto-scroll>
+      <MessageScroller class="flex-1">
+        <MessageScrollerViewport>
+          <MessageScrollerContent class="gap-3 p-4">
+            <MessageScrollerItem v-for="(entry, at) in transcript.entries" :key="`${at} ${entry.kind}`" :message-id="String(at)" :scroll-anchor="entry.kind === 'user'">
+              <p v-if="entry.kind === 'user'" class="ml-auto w-fit max-w-[85%] rounded-lg bg-secondary-default px-3 py-2 break-words whitespace-pre-wrap">{{ entry.text }}</p>
+              <MarkdownText v-else-if="entry.kind === 'agent'" :text="entry.text" :streaming="transcript.working && at === transcript.entries.length - 1" />
+              <ThinkingRow v-else-if="entry.kind === 'thinking'" :text="entry.text" :ongoing="transcript.working && at === transcript.entries.length - 1" />
+              <ToolCallRow v-else-if="entry.kind === 'tool'" :call="entry" @answer="answerPermission" />
+              <QuestionCard v-else-if="entry.kind === 'questions'" :asked="entry" @answer="request('chat.answerQuestions', { chat: chat.id, id: entry.id, answers: $event })" />
+              <p v-else-if="entry.kind === 'note'" class="text-caption text-weak">{{ entry.text }}</p>
+              <div v-else class="flex flex-col gap-2" role="alert">
+                <p class="break-words text-danger-default">{{ entry.text }}</p>
+                <pre v-if="entry.log" tabindex="0" class="max-h-40 overflow-y-auto rounded-lg bg-secondary-default p-3 font-mono text-caption break-all whitespace-pre-wrap" aria-label="The end of the agent's log">{{ entry.log.trim() }}</pre>
+              </div>
+            </MessageScrollerItem>
+            <p v-if="transcript.working" class="flex items-center gap-2 text-caption text-weak" role="status">
+              <template v-if="asking">Waiting for your answer</template>
+              <template v-else><LoaderCircle class="size-4 animate-spin" aria-hidden="true" />Working…</template>
+            </p>
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+        <MessageScrollerButton />
+      </MessageScroller>
+    </MessageScrollerProvider>
+    <PlanProgress v-if="transcript.plan.length" :plan="transcript.plan" class="shrink-0 border-t border-default px-4 py-2" />
+    <div class="p-3 pt-0">
+      <div class="flex flex-col rounded-lg border border-field bg-background outline-focus has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:-outline-offset-2">
+        <textarea
+          v-model="draft"
+          rows="2"
+          data-slot="chat-input"
+          class="field-sizing-content max-h-48 resize-none px-3 pt-2 placeholder:text-placeholder"
+          placeholder="Message Claude Code"
+          aria-label="Message"
+          @keydown.enter="onEnter"
+        />
+        <div class="flex justify-end p-2">
+          <Button v-if="transcript.working" variant="outline" size="icon" aria-label="Stop" title="Stop" @click="request('chat.stop', { chat: chat.id })"><Square /></Button>
+          <Button v-else size="icon" aria-label="Send" title="Send" :disabled="!draft.trim()" @click="send"><ArrowUp /></Button>
         </div>
-        <p v-else-if="entry.kind === 'note'" class="text-caption text-weak">{{ entry.text }}</p>
-        <div v-else class="flex flex-col gap-2" role="alert">
-          <p class="text-danger-default">{{ entry.text }}</p>
-          <pre v-if="entry.log" tabindex="0" class="max-h-40 overflow-y-auto rounded-lg bg-secondary-default p-3 font-mono text-caption break-all whitespace-pre-wrap" aria-label="The end of the agent's log">{{ entry.log.trim() }}</pre>
-        </div>
-      </template>
-      <p v-if="working" class="text-caption text-weak" role="status">Working…</p>
-    </div>
-    <div class="flex flex-col gap-2 border-t border-default p-3">
-      <textarea
-        v-model="draft"
-        rows="3"
-        class="resize-none rounded-lg border border-strong bg-background px-2.5 py-1.5 placeholder:text-placeholder"
-        placeholder="Message Claude Code"
-        aria-label="Message"
-        @keydown.enter="onEnter"
-      />
-      <Button v-if="working" class="self-end" variant="outline" @click="request('chat.stop', { chat: chat.id })">Stop</Button>
-      <Button v-else class="self-end" :disabled="!draft.trim()" @click="send">Send</Button>
+      </div>
     </div>
   </div>
 </template>

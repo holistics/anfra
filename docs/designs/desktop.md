@@ -16,7 +16,7 @@ This is the high-level design. Each part gets its own detail before it is built.
 | What a window shows | One Data App or UI page at a time. Another one picked in the sidebar replaces it | It is the simplest to use and to build. [Tabs](#no-tabs-yet) wait until we have more input |
 | Where a Data App runs | In a web view of its own, showing `anfra serve`'s page | The page with access to the machine stays separate, and a bad Data App doesn't stop the chat ([tested](../research/desktop-data-app-view.md)) |
 | Chat | One per Data App, only for building Data Apps. UI pages have none | A chat belongs to what it builds |
-| Chat components | shadcn-vue's, with Comark for Markdown | appserve already builds on shadcn-vue, and the components take any agent's messages ([compared](../research/desktop-chat-ui.md)). |
+| Chat components | shadcn-vue's, with Comark for Markdown | appserve already builds on shadcn-vue, and the components take any agent's messages ([compared](../research/desktop-chat-ui.md)). The ones the chat uses are copied to `desktop/src/page/components/ui` |
 | The user's Claude Code setup | Shared in full: sign-in, settings, skills, plugins and MCP servers | The agent works as well here as when the user runs it directly ([below](#the-users-own-setup)) |
 | Agents at work | One per window. Switching to another Data App stops it, and so does closing or quitting. The app asks the user first | The user always sees what the agent does ([below](#switching-while-the-agent-works)) |
 | First agent | Claude Code. Codex and Antigravity (`agy`) follow once it is stable | The prototype already runs it |
@@ -38,7 +38,7 @@ This is the high-level design. Each part gets its own detail before it is built.
 
 The sidebar lists what the project has. A click there replaces what the window shows.
 
-- **A Data App** has its chat on its right. It runs in an Electron web view of its own.
+- **A Data App** has its chat on its right. It runs in an Electron web view of its own. The user drags the edge between the two to resize the chat.
 - **Menus and dialogs:** the app's page can't draw over that web view. The Data App's own menus, such as Download, are drawn by the page inside it. A dialog over the whole window needs a view on top.
 - **A UI page** (data sources, datasets and metrics, settings) is a page of the app itself, at full width.
 - **New Data App,** at the top of the sidebar, shows only a new chat. The Data App appears beside it once the agent creates its file.
@@ -80,7 +80,7 @@ The agent should do as well in the app as when the user runs Claude Code directl
 To keep the two the same, the app also needs to:
 
 - **Leave the system prompt and the permission mode alone.** Both then follow Claude Code and the user's settings.
-- **Show the agent's questions.** The app tells the adapter that it can show forms. Without that, the adapter turns off Claude Code's tool for asking the user.
+- **Show the agent's questions.** The app tells the adapter that it can show forms, and shows each one in the chat with its choices and a field for the user's own words. Without that, the adapter turns off Claude Code's tool for asking the user.
 - **Start the agent with the environment of the user's login shell.** An app opened from the macOS Dock doesn't get it, so the agent could miss programs and API keys that it finds in a terminal.
 
 The app also adds its own `anfra` as the last entry of the agent's `PATH`. Someone who installed only the app has no other, and without it the agent can't look at the model or check a query.

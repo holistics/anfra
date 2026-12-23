@@ -2,3 +2,64 @@
    look for by itself outside this folder. */
 @import '../../../web/appserve/src/theme.css';
 @source '../../../web/appserve/src/components';
+
+/* The message field shows focus on the box around it, which holds its button too. Unlayered, as the
+   theme's own rule for focus is. */
+[data-slot='chat-input']:focus-visible {
+  outline: none;
+}
+
+/* What the agent writes, in the page's own type roles (MarkdownText.vue). */
+@layer components {
+  .markdown-text {
+    @apply min-w-0 break-words;
+
+    > * + *,
+    :is(li, blockquote) > * + * {
+      @apply mt-2;
+    }
+    :is(h1, h2, h3, h4, h5, h6) {
+      @apply text-heading;
+    }
+    > * + :is(h1, h2, h3, h4, h5, h6) {
+      @apply mt-4;
+    }
+    :is(ul, ol) {
+      @apply pl-5;
+    }
+    ul {
+      @apply list-disc;
+    }
+    ol {
+      @apply list-decimal;
+    }
+    li + li {
+      @apply mt-1;
+    }
+    .contains-task-list {
+      @apply list-none pl-0;
+    }
+    strong {
+      @apply font-semibold;
+    }
+    :not(pre) > code {
+      @apply rounded-sm bg-secondary-default box-decoration-clone px-1 py-0.5 font-mono text-caption;
+    }
+    blockquote {
+      @apply border-l-2 border-strong pl-3 text-weak;
+    }
+    hr {
+      @apply border-default;
+    }
+    /* A wide table scrolls by itself. */
+    table {
+      @apply block max-w-full overflow-x-auto;
+    }
+    :is(th, td) {
+      @apply border-b border-default py-1.5 pr-4 text-left align-top;
+    }
+    th {
+      @apply text-label text-weak;
+    }
+  }
+}

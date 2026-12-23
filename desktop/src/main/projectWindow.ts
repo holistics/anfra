@@ -4,7 +4,8 @@ import path from 'node:path';
 import { BrowserWindow, dialog, shell } from 'electron';
 import { allApps, type CatalogEntry } from '@/lib/catalog';
 import {
-  channelOf, type Area, type ChatEvent, type EventName, type Events, type OpenChat, type Project, type WindowState,
+  channelOf, type Area, type ChatEvent, type EventName, type Events, type FormAnswers, type OpenChat, type Project,
+  type WindowState,
 } from '../bridge';
 import type { AgentCommand } from './agentSession';
 import type { Anfra } from './anfra';
@@ -186,7 +187,9 @@ export class ProjectWindow {
 
   stopTurn (id: string): void { void this.chatOf(id)?.stop(); }
 
-  answerPermission (id: string, requestId: string, optionId: string): void { this.chatOf(id)?.answer(requestId, optionId); }
+  answerPermission (id: string, requestId: string, optionId: string): void { this.chatOf(id)?.answerPermission(requestId, optionId); }
+
+  answerQuestions (id: string, requestId: string, answers: FormAnswers): void { this.chatOf(id)?.answerQuestions(requestId, answers); }
 
   placeDataApp (area: Area | undefined): void {
     this.area = area;
