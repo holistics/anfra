@@ -78,6 +78,11 @@ func TestParseAddress(t *testing.T) {
 		"https://bi.example.com/?next=/o/acme":                    {"https://bi.example.com", ""},
 		"https://bi.example.com/api/o/acme/x":                     {"https://bi.example.com", ""},
 		"https://bi.example.com/o":                                {"https://bi.example.com", ""},
+		// Without a scheme, https's.
+		"bi.example.com/o/acme":     {"https://bi.example.com", "acme"},
+		"BI.example.com:8443/o/a-1": {"https://bi.example.com:8443", "a-1"},
+		"bi.example.com":            {"https://bi.example.com", ""},
+		"127.0.0.1:8080/o/acme":     {"https://127.0.0.1:8080", "acme"},
 	} {
 		origin, slug, err := cloudapi.ParseAddress(raw)
 		if err != nil || origin != want[0] || slug != want[1] {
@@ -86,7 +91,9 @@ func TestParseAddress(t *testing.T) {
 	}
 	for raw, want := range map[string]string{
 		"https://u:secret@bi.example.com/o/acme":      "can't have credentials",
-		"bi.example.com/o/acme":                       "must start with https://",
+		"":                                            "needs the server's host name",
+		"u:secret@bi.example.com/o/acme":              "can't have credentials",
+		"ftp://bi.example.com/o/acme":                 "must start with https://",
 		"http://bi.example.com/o/acme":                "must use https://",
 		"https://bi.example.com/o/%61cme":             "doesn't name an org",
 		"https://bi.example.com/o/a_b/x?token=secret": "doesn't name an org",

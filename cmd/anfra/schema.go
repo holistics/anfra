@@ -21,6 +21,10 @@ import (
 // discovery does.
 const opAnnotation = "anfra.op"
 
+// ownSchema marks a command that writes --schema itself, as its input and
+// output depend on its args: cloudapi's, on the op it calls.
+const ownSchema = "anfra.own-schema"
+
 // resultTypes are the CLI-only commands' result types, for --schema.
 var resultTypes = map[*cobra.Command]reflect.Type{}
 
@@ -277,7 +281,7 @@ func schemaInstead(cmd *cobra.Command) {
 	for _, c := range cmd.Commands() {
 		schemaInstead(c)
 	}
-	if cmd.RunE == nil {
+	if cmd.RunE == nil || cmd.Annotations[ownSchema] != "" {
 		return
 	}
 	run, validate := cmd.RunE, cmd.Args

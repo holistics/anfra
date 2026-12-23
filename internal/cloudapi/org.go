@@ -98,10 +98,18 @@ func ParseOrg(raw string) (Org, error) {
 // browser works. Addresses anfra keeps, or a server returns, are parsed with
 // ParseOrg, which allows only the org's own.
 //
+// An address without a scheme is https's: bi.example.com/o/acme is
+// https://bi.example.com/o/acme. http is never assumed, as it's allowed only
+// for a server on this machine, and must be typed.
+//
 // An org named by its host, such as https://acme.anfra.ai, would need asking
 // its server: here it reads as a server's address.
 func ParseAddress(raw string) (origin, slug string, err error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
+	raw = strings.TrimSpace(raw)
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
 	if err != nil || u == nil {
 		// Not echoed: it may hold credentials.
 		return "", "", errors.New("the address isn't a valid URL. Use the org's address, such as https://bi.example.com/o/acme")
@@ -110,8 +118,8 @@ func ParseAddress(raw string) (origin, slug string, err error) {
 		// Not echoed: it holds a credential.
 		return "", "", errors.New("an org address can't have credentials. Use just the org's address, such as https://bi.example.com/o/acme")
 	}
-	if u.Scheme == "" || u.Host == "" {
-		return "", "", errors.New("the address must start with https:// and the server's host name, such as https://bi.example.com/o/acme")
+	if u.Host == "" {
+		return "", "", errors.New("the address needs the server's host name, such as bi.example.com/o/acme")
 	}
 	if origin, err = ParseOrigin(u.Scheme + "://" + u.Host); err != nil {
 		return "", "", err
