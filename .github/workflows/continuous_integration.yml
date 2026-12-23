@@ -8,7 +8,7 @@
 # Each job reads an area of the repo (scripts/ci-areas.sh says which files):
 #
 # - A job whose result depends on its files alone (lint, go, sdk-scripts, sidecars, api, web,
-#   skills, manifest) records its pass as an artifact, passed-<area>-<hash>, and skips
+#   skills, manifest, notices) records its pass as an artifact, passed-<area>-<hash>, and skips
 #   when its area's hash already passed. So a pull request merged by rebase, the
 #   same files as a new commit, passes on main without running again, and a docs
 #   change runs none of them.
@@ -73,6 +73,8 @@ jobs:
       skills_hash: ${{ steps.files.outputs.skills_hash }}
       manifest: ${{ steps.files.outputs.manifest }}
       manifest_hash: ${{ steps.files.outputs.manifest_hash }}
+      notices: ${{ steps.files.outputs.notices }}
+      notices_hash: ${{ steps.files.outputs.notices_hash }}
       api-breaking: ${{ steps.base.outputs.api-breaking }}
       release: ${{ steps.base.outputs.release }}
       dependencies: ${{ steps.base.outputs.dependencies }}
@@ -373,6 +375,33 @@ jobs:
           area: manifest
           hash: ${{ needs.changes.outputs.manifest_hash }}
 
+  # The third-party notices are current: scripts/notices.sh writes them again and fails if they
+  # differ from what's committed, saying to run `pnpm notices:generate` (docs/implementations/third-party-notices.md).
+  notices:
+    needs: changes
+    if: needs.changes.outputs.notices == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0; the version is package.json's packageManager
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile # pnpm licenses reads the installed packages
+      - name: Check the third-party notices
+        env:
+          # Reads a sidecar's notices from its private repo, when its pin moved.
+          ANFRA_DIST_TOKEN: ${{ secrets.ANFRA_DIST_TOKEN }}
+        run: pnpm notices:check
+      - uses: ./.github/actions/record-pass
+        with:
+          area: notices
+          hash: ${{ needs.changes.outputs.notices_hash }}
+
   # A PR that changes manifest.yml's version passes scripts/check-release-pr.sh: an rc PR's
   # release isn't out yet, and a release PR is exactly what the bot generates, so main's
   # changelogs say what the release does. A base check: PR only.
@@ -494,7 +523,7 @@ jobs:
   # Single required status check: green only when every needed job succeeded.
   # Handles skipped-but-required jobs (re-actors/alls-green).
   ci_passed:
-    needs: [changes, commitlint, lint, go, windows, sdk-scripts, sidecars, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review]
+    needs: [changes, commitlint, lint, go, windows, sdk-scripts, sidecars, observability-stack, api, api-breaking, web, manifest, notices, release, skills, dependency-review]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -504,7 +533,7 @@ jobs:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: commitlint, lint, go, windows, sdk-scripts, sidecars, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review
+          allowed-skips: commitlint, lint, go, windows, sdk-scripts, sidecars, observability-stack, api, api-breaking, web, manifest, notices, release, skills, dependency-review
 
   # On a push to main, once every check passed on the pushed commit: tag the rc or release when
   # the push changed manifest.yml's version (tag_and_release.yml). So an rc is tagged only on a

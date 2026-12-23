@@ -10,7 +10,7 @@
 # Two kinds of area:
 #
 # - A file area is what a job's result depends on alone: lint, go, sdk-scripts, sidecars,
-#   observability-stack, api, web, skills, manifest. CI skips the job when the area's hash already passed (an artifact,
+#   observability-stack, api, web, skills, manifest, notices. CI skips the job when the area's hash already passed (an artifact,
 #   passed-<area>-<hash>).
 # - A base area is what a check judges against the branch the change lands on: api-breaking,
 #   release, dependencies. CI runs it on pull requests, when the area changed from the PR's base.
@@ -26,7 +26,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-file_areas=(lint go sdk-scripts sidecars observability-stack api web skills manifest)
+file_areas=(lint go sdk-scripts sidecars observability-stack api web skills manifest notices)
 base_areas=(api-breaking release dependencies)
 
 # CI's own files: how every job runs.
@@ -46,7 +46,7 @@ no_job_reads() {
   Dockerfile | install.sh | install.ps1 | commitlint.config.mjs) return 0 ;; # the release build; commitlint always runs
   .github/workflows/* | .github/dependency-review-config.yml) return 0 ;; # other workflows; dependencies reads these
   scripts/release-pr.sh | scripts/release-notes.sh | scripts/dev-serve.sh | scripts/cloudapi.sh) return 0 ;;
-  scripts/notices.sh | scripts/notices/* | scripts/join-notices.sh | third_party_notices/*) return 0 ;; # the rc PR's and the release's
+  scripts/join-notices.sh) return 0 ;; # the release's
   esac
   return 1
 }
@@ -111,6 +111,13 @@ in_area() {
   manifest) # the versions agree, the cloud servers parse
     case "$file" in
     manifest.yml | web/*/package.json | scripts/cloud-url/*) return 0 ;;
+    esac
+    ;;
+  notices) # pnpm notices:check: third_party_notices/ is what scripts/notices.sh writes
+    case "$file" in
+    # The dependencies, the sidecars' pins, and go-licenses' version.
+    go.mod | go.sum | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | manifest.yml | tools/go.mod | tools/go.sum) return 0 ;;
+    scripts/notices.sh | scripts/notices/* | third_party_notices/*) return 0 ;;
     esac
     ;;
   api-breaking) # a breaking change to the contract, against the base's, is declared by a commit
