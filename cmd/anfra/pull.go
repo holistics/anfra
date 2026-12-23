@@ -63,9 +63,11 @@ func newPullCmd() *cobra.Command {
 			logger, closeLog := repoLog()
 			defer closeLog()
 			res, err := publish.Pull(cmd.Context(), ".", o, publish.Env{
-				ErrOut:     progress,
-				Logger:     logger,
-				Warn:       func(code, message string) { printWarning(cmd.ErrOrStderr(), code, message) },
+				ErrOut: progress,
+				Logger: logger,
+				Warn: func(code, message string, details ...string) {
+					printWarning(cmd.ErrOrStderr(), code, message, details...)
+				},
 				OrgName:    storedOrgName(cmd.Context()),
 				Credential: (cliauth.Manager{}).Authorize,
 				SelectOrg:  selectOrg,

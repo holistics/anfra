@@ -82,9 +82,11 @@ func newPublishCmd() *cobra.Command {
 			logger, closeLog := repoLog()
 			defer closeLog()
 			res, err := publish.Run(cmd.Context(), ".", o, publish.Env{
-				ErrOut:     progress,
-				Logger:     logger,
-				Warn:       func(code, message string) { printWarning(cmd.ErrOrStderr(), code, message) },
+				ErrOut: progress,
+				Logger: logger,
+				Warn: func(code, message string, details ...string) {
+					printWarning(cmd.ErrOrStderr(), code, message, details...)
+				},
 				OrgName:    storedOrgName(cmd.Context()),
 				Ask:        ask,
 				Input:      input,
@@ -337,9 +339,11 @@ func newPublishStatusCmd() *cobra.Command {
 			logger, closeLog := repoLog()
 			defer closeLog()
 			res, err := publish.Status(cmd.Context(), ".", publish.Env{
-				ErrOut:     io.Discard,
-				Logger:     logger,
-				Warn:       func(code, message string) { printWarning(cmd.ErrOrStderr(), code, message) },
+				ErrOut: io.Discard,
+				Logger: logger,
+				Warn: func(code, message string, details ...string) {
+					printWarning(cmd.ErrOrStderr(), code, message, details...)
+				},
 				OrgName:    storedOrgName(cmd.Context()),
 				Credential: (cliauth.Manager{}).Authorize,
 				RecoverOrg: recoverOrg,

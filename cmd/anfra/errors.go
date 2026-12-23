@@ -241,6 +241,7 @@ func nodeValue(n *yaml.Node) any {
 // repo log, so the sidecar's own error can't point to them.
 var codeHelp = map[string]string{
 	errcode.SidecarUnavailable.String(): "Run `anfra logs` to see what the sidecar wrote before it failed.",
+	"shares_removed":                    "If you renamed or moved any of them, share them again under the new name. Only someone who manages their access can do that, and the org's audit log shows them which shares were removed.",
 }
 
 // failureHint records a failure the caller could fix, off a terminal and
@@ -276,12 +277,15 @@ func coded(err error) bool {
 // printWarning shows a problem that did not stop the command, such as an
 // operator's setting that could not take effect, as a YAML document like
 // printError's, with the help the CLI adds for its code (codeHelp), as an
-// error's.
-func printWarning(w io.Writer, code, message string) {
+// error's. Details are lines its message introduces, such as a list.
+func printWarning(w io.Writer, code, message string, details ...string) {
 	help := codeHelp[code]
-	if forPerson() { // as a person reads it: a yellow !, its code faint, its help under it
+	if forPerson() { // as a person reads it: a yellow !, its code faint, its details and help under it
 		st := cliui.NewTerminalStyles(w)
 		fmt.Fprintln(w, st.Warning.Render("! "+cliui.SafeText(message))+st.Muted.Render(" ("+code+")"))
+		for _, d := range details {
+			fmt.Fprintln(w, "    "+cliui.SafeText(d))
+		}
 		if help != "" {
 			fmt.Fprintln(w, "  "+st.Muted.Render(help))
 		}
@@ -290,6 +294,15 @@ func printWarning(w io.Writer, code, message string) {
 	e := &yaml.Node{Kind: yaml.MappingNode}
 	setKey(e, "code", code)
 	setKey(e, "message", message)
+	if len(details) > 0 {
+		list := &yaml.Node{Kind: yaml.SequenceNode}
+		for _, d := range details {
+			v := &yaml.Node{}
+			v.SetString(d)
+			list.Content = append(list.Content, v)
+		}
+		e.Content = append(e.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "details"}, list)
+	}
 	if help != "" {
 		setKey(e, "help", help)
 	}

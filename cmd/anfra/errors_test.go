@@ -282,6 +282,11 @@ func TestPrettyError(t *testing.T) {
 	if out.String() != "! Telemetry is off. (telemetry_off)\n" {
 		t.Errorf("warning %q", &out)
 	}
+	out.Reset()
+	printWarning(&out, "shares_removed", "Removed 2:", "dataset a: 1 share", "dataset\nb: 2 shares")
+	if want := "! Removed 2: (shares_removed)\n    dataset a: 1 share\n    dataset b: 2 shares\n  " + codeHelp["shares_removed"] + "\n"; out.String() != want {
+		t.Errorf("warning with details %q, want %q", &out, want)
+	}
 }
 
 // A message is split into its chain of causes at ": ", a short part staying

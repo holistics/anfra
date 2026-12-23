@@ -19,15 +19,16 @@ type CheckResult struct {
 // Result is a publish's result: the revision it published, and what came of
 // it.
 type Result struct {
-	Message            string             `json:"message" doc:"the outcome, in a sentence"`
-	Org                OrgRef             `json:"org" doc:"where it was published"`
-	Revision           string             `json:"revision" doc:"the revision published"`
-	Changed            bool               `json:"changed" doc:"false when these files were what the org had published"`
-	Replaced           *cloudapi.Replaced `json:"replaced,omitempty" doc:"the revision it replaced"`
-	Files              int                `json:"files" doc:"how many files it published"`
-	DataSourcesCreated []string           `json:"data_sources_created" doc:"the data sources it added to the org"`
-	Pulled             *Pulled            `json:"pulled,omitempty" doc:"with --pull: the changes pulled into this folder before publishing. Absent when there were none."`
-	Hints              []string           `json:"hints,omitempty" doc:"what to do next, if any"`
+	Message            string                   `json:"message" doc:"the outcome, in a sentence"`
+	Org                OrgRef                   `json:"org" doc:"where it was published"`
+	Revision           string                   `json:"revision" doc:"the revision published"`
+	Changed            bool                     `json:"changed" doc:"false when these files were what the org had published"`
+	Replaced           *cloudapi.Replaced       `json:"replaced,omitempty" doc:"the revision it replaced"`
+	Files              int                      `json:"files" doc:"how many files it published"`
+	SharesRemoved      []cloudapi.RemovedShares `json:"shares_removed" doc:"the shared datasets and Data Apps the publish removed, each with the shares that were removed with it. Sharing a renamed one again under its new name gives those people access again. Empty when no shares were removed." pretty:"-"`
+	DataSourcesCreated []string                 `json:"data_sources_created" doc:"the data sources it added to the org"`
+	Pulled             *Pulled                  `json:"pulled,omitempty" doc:"with --pull: the changes pulled into this folder before publishing. Absent when there were none."`
+	Hints              []string                 `json:"hints,omitempty" doc:"what to do next, if any"`
 }
 
 // Pulled is what publish --pull merged into the folder before publishing.
@@ -49,7 +50,7 @@ type OrgRef struct {
 // code, as it goes (Env.Warn), and its hints and the data sources it created,
 // for its result.
 type told struct {
-	warn    func(code, message string)
+	warn    func(code, message string, details ...string)
 	hints   []string
 	created []string
 }
@@ -57,6 +58,13 @@ type told struct {
 func (t *told) Warn(code, format string, args ...any) {
 	if t.warn != nil {
 		t.warn(code, fmt.Sprintf(format, args...))
+	}
+}
+
+// WarnList warns with message, which introduces lines, a line each.
+func (t *told) WarnList(code, message string, lines []string) {
+	if t.warn != nil {
+		t.warn(code, message, lines...)
 	}
 }
 

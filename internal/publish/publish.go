@@ -55,9 +55,9 @@ type Options struct {
 type Env struct {
 	// ErrOut is where progress and questions go, for a person at a terminal.
 	ErrOut io.Writer
-	// Warn says a problem that doesn't stop the publish, by its code; nil says
-	// nothing.
-	Warn func(code, message string)
+	// Warn says a problem that doesn't stop the publish, by its code, with the
+	// lines it lists, if any; nil says nothing.
+	Warn func(code, message string, details ...string)
 	// OrgName is an org's name, as its login knows it; nil, or "": unknown.
 	OrgName func(cloudapi.Org) string
 	Ask     Prompt
@@ -277,12 +277,13 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	}
 	shown := cmp.Or(ref.Name, ref.URL)
 	out := Result{Org: ref, Revision: res.Revision, Changed: res.Changed, Replaced: res.Replaced, Files: len(files),
-		DataSourcesCreated: append([]string{}, t.created...), Pulled: pulled}
+		SharesRemoved: append([]cloudapi.RemovedShares{}, res.SharesRemoved...), DataSourcesCreated: append([]string{}, t.created...), Pulled: pulled}
 	if res.Changed {
 		out.Message = fmt.Sprintf("Published %d files to %s, as revision %s.", len(files), shown, res.Revision)
 	} else {
 		out.Message = fmt.Sprintf("Nothing changed: %s is already published to %s.", res.Revision, shown)
 	}
+	warnOfSharesRemoved(t, res.SharesRemoved)
 	warnOfGit(ctx, t, dir)
 	t.Hint("Open it at %s.", org)
 	out.Hints = t.hints

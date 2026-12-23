@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -158,6 +159,9 @@ type server struct {
 	// publish arrives, as if they published in between.
 	race map[string]string
 	base string // the base the last publish named
+	// sharesRemoved is what the next publish that changes something says it
+	// removed, as anfra-cloud does.
+	sharesRemoved []cloudapi.RemovedShares
 	// views is a server that takes views, as anfra-cloud from after them;
 	// readable is then what the member may read, nil for the whole repo.
 	views    bool
@@ -311,7 +315,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		replaced := &cloudapi.Replaced{Revision: rev(), PublishedBy: s.by}
 		s.deployed, s.revision, s.by = in.Files, s.revision+1, &cloudapi.Person{ID: "u1", Email: "ada@example.com"}
 		s.history[rev()] = in.Files
-		reply(cloudapi.PublishOut{Revision: rev(), Changed: true, Replaced: replaced})
+		reply(cloudapi.PublishOut{Revision: rev(), Changed: true, Replaced: replaced, SharesRemoved: s.sharesRemoved})
+		s.sharesRemoved = nil
 	case cloudapi.OpListFiles:
 		var in cloudapi.ListFilesIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
@@ -416,7 +421,12 @@ func testEnv(ask Prompt) (Env, *bytes.Buffer, *bytes.Buffer) {
 	return Env{
 		ErrOut: &errOut, Ask: ask,
 		// A warning beside the progress, as the command's stderr has them.
-		Warn:     func(code, message string) { fmt.Fprintf(&errOut, "%s: %s\n", code, message) },
+		Warn: func(code, message string, details ...string) {
+			fmt.Fprintf(&errOut, "%s: %s\n", code, message)
+			for _, d := range details {
+				fmt.Fprintf(&errOut, "  %s\n", d)
+			}
+		},
 		Validate: func(context.Context) error { return nil },
 		Credential: func(context.Context, cloudapi.Org) (func(*http.Request) error, error) {
 			return func(r *http.Request) error { r.Header.Set("Authorization", "Bearer dev-token"); return nil }, nil
@@ -714,6 +724,55 @@ func TestPublishWithoutBase(t *testing.T) {
 	write(t, dir, map[string]string{"a.aml": "a"})
 	if _, _, err := run(t, dir, Options{SetOrg: url}, never(t)); err != nil {
 		t.Fatalf("with the org's file: %v", err)
+	}
+}
+
+// A publish that removes shared items lists them in one warning, whom each was
+// shared with where the server says, and carries them in its result.
+func TestPublishSaysWhichSharesItRemoved(t *testing.T) {
+	s, url := newServer(t)
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"a.aml": "a"})
+	member := cloudapi.Recipient{Kind: "role", Key: "builtin.member", Name: "Member"}
+	analyst := cloudapi.Recipient{Kind: "role", Key: "builtin.analyst", Name: "Analyst"}
+	s.sharesRemoved = []cloudapi.RemovedShares{
+		{Kind: "data_app", ID: "apps/board.html", Count: 1, Shares: []cloudapi.GoneShare{{Recipient: member, Action: "data_app.read"}}},
+		{Kind: "dataset", ID: "old", Count: 3, Shares: []cloudapi.GoneShare{
+			{Recipient: analyst, Action: "dataset.read"}, {Recipient: member, Action: "dataset.read"},
+			{Recipient: cloudapi.Recipient{Kind: "member", ID: "u2", Name: "Bob"}, Action: "dataset.edit"}}},
+		{Kind: "dataset", ID: "orders", Count: 2},
+	}
+	removed := s.sharesRemoved
+	env, _, errOut := testEnv(never(t))
+	res, err := Run(context.Background(), dir, Options{SetOrg: url}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "shares_removed: The publish removed 3 shared items, and their 6 shares with them:\n" +
+		"  Data App apps/board.html: Member (role) could read it\n" +
+		"  dataset old: Analyst (role) and Member (role) could read it, Bob (member): dataset.edit\n" +
+		"  dataset orders: 2 shares (but you don't have permission to manage those shares)\n"
+	if !strings.Contains(errOut.String(), want) {
+		t.Errorf("said:\n%s\nwant:\n%s", errOut, want)
+	}
+	if got := res.(Result).SharesRemoved; !reflect.DeepEqual(got, removed) {
+		t.Errorf("result's shares_removed = %+v", got)
+	}
+
+	s.sharesRemoved = []cloudapi.RemovedShares{{Kind: "dataset", ID: "old", Count: 1}}
+	write(t, dir, map[string]string{"a.aml": "a2"})
+	if _, said, err := run(t, dir, Options{SetOrg: url}, never(t)); err != nil ||
+		!strings.Contains(said, "The publish removed a shared item, and its share with it:\n  dataset old: 1 share (but you don't have permission to manage that share)\n") {
+		t.Errorf("err %v, said:\n%s", err, said)
+	}
+
+	write(t, dir, map[string]string{"a.aml": "a3"})
+	res, err = Run(context.Background(), dir, Options{SetOrg: url}, env)
+	if err != nil || strings.Count(errOut.String(), "shares_removed") != 1 {
+		t.Errorf("err %v, said:\n%s\nwant no more warnings when none were removed", err, errOut)
+	}
+	if got := res.(Result).SharesRemoved; got == nil || len(got) != 0 {
+		t.Errorf("shares_removed = %#v, want empty, not null", got)
 	}
 }
 
