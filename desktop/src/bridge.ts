@@ -17,10 +17,16 @@ export type WindowState =
   | { view: 'starting', project: Project }
   /** The project's server didn't start, for the reason `problem`, or stopped. `log` is the end of what it wrote. */
   | { view: 'failed', project: Project, title: string, problem?: string, log: string }
-  | { view: 'project', project: Project, dataApps: CatalogEntry[] } & OpenTabs;
+  | { view: 'project', project: Project, dataApps: CatalogEntry[], unclaimed: UnclaimedDataApp[] } & OpenTabs;
 
-/** A Data App open in the window. `path` is its file's, under the project's apps/. */
-export interface Tab { id: string, path: string, label: string }
+/**
+ * A chat open in the window, beside its Data App. `path` is the Data App's file's, under the project's
+ * apps/. Without one, the chat hasn't made its Data App yet.
+ */
+export interface Tab { id: string, path?: string, label: string }
+
+/** A new Data App that one of several chats made. The user is asked which, in each of their `tabs`. */
+export interface UnclaimedDataApp { path: string, label: string, tabs: string[] }
 
 /** The window's tabs, in the tab bar's order. `activeTab` is the id of the one showing. */
 export interface OpenTabs { tabs: Tab[], activeTab?: string }
@@ -40,6 +46,8 @@ export type FormAnswers = Record<string, ElicitationContentValue>;
 export type ChatEvent =
   /** The user sent a message, and the agent's turn began. */
   | { type: 'message', text: string }
+  /** The agent no longer has the chat's session. It began a new one, which knows nothing of what came before. */
+  | { type: 'sessionLost' }
   /** The agent told something, as ACP has it: a piece of its answer, a tool call, a plan. */
   | { type: 'update', update: SessionUpdate }
   | { type: 'permissionAsked', id: string, toolCall: ToolCallUpdate, options: PermissionOption[] }
@@ -71,6 +79,8 @@ export interface Requests {
   'dataApp.open': { input: { path: string }, answer: void };
   /** Where the page leaves room for the active tab's Data App, which the main process draws over it. */
   'dataApp.place': { input: { area?: Area }, answer: void };
+  /** Opens a tab with only a chat, for a new Data App. */
+  'tab.new': { input: void, answer: void };
   'tab.show': { input: { id: string }, answer: void };
   'tab.close': { input: { id: string }, answer: void };
   'agent.state': { input: void, answer: AgentInstallState };
@@ -85,6 +95,8 @@ export interface Requests {
   'chat.answerPermission': { input: { tab: string, id: string, optionId: string }, answer: void };
   /** Answers the agent's questions `id`. One that is left out is skipped. */
   'chat.answerQuestions': { input: { tab: string, id: string, answers: FormAnswers }, answer: void };
+  /** Whether the tab's chat made the unclaimed Data App at `path`, which the user was asked. */
+  'chat.answerUnclaimed': { input: { tab: string, path: string, made: boolean }, answer: void };
   /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }

@@ -4,25 +4,28 @@ import path from 'node:path';
 import { BrowserWindow, dialog, shell } from 'electron';
 import { allApps } from '@/lib/catalog';
 import {
-  channelOf, type Area, type ChatEvent, type EventName, type Events, type FormAnswers, type OpenTabs, type Project, type WindowState,
+  channelOf, type Area, type ChatEvent, type EventName, type Events, type FormAnswers, type Project, type WindowState,
 } from '../bridge';
 import type { AgentCommand } from './agentSession';
 import type { Anfra } from './anfra';
 import { APP_URL } from './appPage';
-import { Chat } from './chat';
+import { Chat, type EarlierChat } from './chat';
 import { followDataApps, listDataApps } from './dataApps';
 import { DataAppViews } from './dataAppViews';
+import { withDataApps, withLink, withoutLink, type Links, type Maker } from './linking';
+import { ProjectMemory } from './projectMemory';
 import { findProject, type Projects } from './projects';
 import { openProjectServer, ServerStartError, type ProjectServer } from './projectServer';
 import {
-  withDataApp, withLabels, withoutTab, withTabAt,
+  withDataApp, withLabels, withNewTab, withoutTab, withTabAt,
 } from './tabs';
 
 /** A project's time open in the window, from its opening on. Closing it aborts it. */
 interface Session {
   abort: AbortController;
+  memory: ProjectMemory;
   views?: DataAppViews;
-  /** The chats begun, by their tab's id. */
+  /** The chats begun in the tabs open now, by their tab's id. */
   chats: Map<string, Chat>;
 }
 
@@ -42,6 +45,8 @@ export class ProjectWindow {
     private readonly projects: Projects,
     private readonly anfra: Anfra,
     private readonly agentCommand: (dir: string) => Promise<AgentCommand>,
+    /** The app's data folder. */
+    private readonly dataDir: string,
   ) {
     this.current = { view: 'start', recent: projects.recent() };
     this.window = openAppWindow();
@@ -112,33 +117,104 @@ export class ProjectWindow {
   openDataApp (dataAppPath: string): void {
     if (this.current.view !== 'project') return;
     const dataApp = allApps(this.current.dataApps).find((entry) => entry.path === dataAppPath);
-    if (dataApp) this.showTabs(withDataApp(this.current, dataApp, randomUUID()));
+    if (!dataApp) return;
+    // A tab has the id of its chat, so the one it had before comes back with it.
+    const id = this.session?.memory.chatOf(dataAppPath) ?? randomUUID();
+    const unclaimed = this.current.unclaimed.filter(({ path: asked }) => asked !== dataAppPath);
+    this.showTabs({ ...this.current, unclaimed, ...withDataApp(this.current, dataApp, id) });
+  }
+
+  /** Opens a tab with only a chat, for a new Data App. */
+  newTab (): void {
+    if (this.current.view !== 'project') return;
+    this.showTabs(withNewTab(this.current, randomUUID()));
+    this.window.webContents.focus(); // a Data App may have the keyboard, and the user types in the chat next
+  }
+
+  /** Takes the user's answer to whether a tab's chat made a new Data App. */
+  answerUnclaimed (tab: string, dataAppPath: string, made: boolean): void {
+    if (this.current.view !== 'project') return;
+    const asked = this.current.unclaimed.find((dataApp) => dataApp.path === dataAppPath);
+    if (asked) this.showTabs(made ? withLink(this.current, tab, asked) : withoutLink(this.current, tab, dataAppPath));
   }
 
   showTab (id: string): void {
-    if (this.current.view === 'project' && this.current.tabs.some((tab) => tab.id === id)) this.showTabs({ tabs: this.current.tabs, activeTab: id });
+    if (this.current.view === 'project' && this.current.tabs.some((tab) => tab.id === id)) this.showTabs({ activeTab: id });
   }
 
-  closeTab (id: string): void {
-    if (this.current.view !== 'project') return;
+  async closeTab (id: string): Promise<void> {
+    const { session } = this;
+    if (this.current.view !== 'project' || !session) return;
+    const chat = session.chats.get(id);
+    const isOnlyChat = () => this.current.view === 'project' && this.current.tabs.some((tab) => tab.id === id && !tab.path);
+    if (chat && isOnlyChat() && !await this.mayForgetChat()) return;
+    // The project may have closed, or the chat made its Data App, while the user was asked.
+    if (this.session !== session || this.current.view !== 'project') return;
+    if (isOnlyChat()) session.memory.forgetChat(id);
     this.showTabs(withoutTab(this.current, id));
-    const chat = this.session?.chats.get(id);
-    this.session?.chats.delete(id);
+    session.chats.delete(id);
     if (chat) ProjectWindow.waitFor(chat.close());
   }
 
-  chatEvents (tab: string): ChatEvent[] { return this.session?.chats.get(tab)?.events ?? []; }
+  // Only its Data App leads back to a chat.
+  private async mayForgetChat (): Promise<boolean> {
+    const { response } = await dialog.showMessageBox(this.window, {
+      type: 'question',
+      message: 'Close this chat?',
+      detail: "It has no Data App yet, so you can't open it again.",
+      buttons: ['Close chat', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    return response === 0;
+  }
+
+  chatEvents (tab: string): ChatEvent[] { return this.chatOf(tab)?.events ?? []; }
 
   /** Sends a message in a tab's chat, which begins with the first one. */
   sendMessage (tab: string, text: string): void {
-    const { session, project } = this;
-    if (!session || !project || this.current.view !== 'project' || !this.current.tabs.some(({ id }) => id === tab)) return;
-    const chat = session.chats.get(tab) ?? new Chat(
-      () => this.agentCommand(project.dir),
-      (event, at) => this.tell('chat.event', { tab, at, event }),
-    );
+    const { session } = this;
+    if (!session || this.current.view !== 'project' || !this.current.tabs.some(({ id }) => id === tab)) return;
+    const dataAppPath = this.dataAppPathOf(tab);
+    const chat = this.chatOf(tab) ?? this.newChat(session, this.current.project, tab);
+    session.memory.keepChat({ id: tab, path: dataAppPath, sessionId: session.memory.sessionOf(tab) });
+    void chat.send(text, dataAppPath && dataAppFile(this.current.project, dataAppPath));
+  }
+
+  /** The chat of an open tab, with what happened in it before, or undefined when it hasn't begun. */
+  private chatOf (tab: string): Chat | undefined {
+    const { session } = this;
+    if (!session || this.current.view !== 'project' || !this.current.tabs.some(({ id }) => id === tab)) return undefined;
+    const open = session.chats.get(tab);
+    if (open) return open;
+    const events = session.memory.eventsOf(tab);
+    return events.length ? this.newChat(session, this.current.project, tab, { events, sessionId: session.memory.sessionOf(tab) }) : undefined;
+  }
+
+  private newChat (session: Session, project: Project, tab: string, earlier?: EarlierChat): Chat {
+    const chat = new Chat(async () => {
+      await ProjectWindow.allStopped(); // the tab may have just been closed: its agent still has the session
+      return this.agentCommand(project.dir);
+    }, {
+      onEvent: (event, at) => {
+        session.memory.addEvent(tab, event);
+        this.tell('chat.event', { tab, at, event });
+      },
+      onSession: (sessionId) => session.memory.keepChat({ id: tab, path: this.dataAppPathOf(tab), sessionId }),
+      onTitle: (title) => this.nameChat(tab, title),
+    }, earlier);
     session.chats.set(tab, chat);
-    void chat.send(text);
+    return chat;
+  }
+
+  private dataAppPathOf (tab: string): string | undefined {
+    return this.current.view === 'project' ? this.current.tabs.find(({ id }) => id === tab)?.path : undefined;
+  }
+
+  /** Names a tab after its chat, until it has a Data App to be named after. */
+  private nameChat (tab: string, label: string): void {
+    if (this.current.view !== 'project') return;
+    this.showTabs({ tabs: this.current.tabs.map((open) => (open.id === tab && !open.path ? { ...open, label } : open)) });
   }
 
   stopTurn (tab: string): void { void this.session?.chats.get(tab)?.stop(); }
@@ -149,7 +225,7 @@ export class ProjectWindow {
 
   /** Closes the tab that shows, or the window when it has none. */
   closeActiveTab (): void {
-    if (this.current.view === 'project' && this.current.activeTab) this.closeTab(this.current.activeTab);
+    if (this.current.view === 'project' && this.current.activeTab) void this.closeTab(this.current.activeTab);
     else this.window.close();
   }
 
@@ -162,10 +238,12 @@ export class ProjectWindow {
     this.session?.views?.place(area);
   }
 
-  private showTabs (open: OpenTabs): void {
+  private showTabs (changed: Partial<Links>): void {
     if (this.current.view !== 'project') return;
-    this.session?.views?.show(open);
-    this.show({ ...this.current, ...open });
+    const next = { ...this.current, ...changed };
+    this.session?.views?.show(next);
+    this.session?.memory.keepTabs(next);
+    this.show(next);
   }
 
   private get project (): Project | undefined {
@@ -176,7 +254,7 @@ export class ProjectWindow {
     this.endSession();
     const abort = new AbortController();
     const { signal } = abort;
-    const session: Session = { abort, chats: new Map() };
+    const session: Session = { abort, memory: new ProjectMemory(this.dataDir, project), chats: new Map() };
     this.session = session;
     this.projects.opened(project);
     this.show({ view: 'starting', project });
@@ -192,7 +270,8 @@ export class ProjectWindow {
       signal.throwIfAborted();
       session.views = new DataAppViews(this.window, server.url);
       session.views.place(this.area);
-      this.show({ view: 'project', project, dataApps, tabs: [] });
+      this.current = { view: 'project', project, dataApps, unclaimed: [], tabs: [] };
+      this.showTabs(withLabels(session.memory.openTabs, dataApps));
       void this.follow(project, server, signal);
     } catch (err) {
       if (signal.aborted) return;
@@ -213,7 +292,7 @@ export class ProjectWindow {
       signal,
       onChange: (dataApps) => {
         if (this.current.view !== 'project' || signal.aborted) return;
-        this.show({ ...this.current, dataApps, ...withLabels(this.current, dataApps) });
+        this.showTabs(withDataApps(this.current, dataApps, this.makers(project)));
       },
     });
     // One the app started tells its log as it stops, just after it stops answering.
@@ -221,6 +300,13 @@ export class ProjectWindow {
     if (signal.aborted) return;
     this.endSession();
     this.show({ view: 'failed', project, title: `The server of ${project.name} stopped`, log });
+  }
+
+  /** The open chats, as the makers of a Data App that is new. */
+  private makers (project: Project): Maker[] {
+    return [...this.session?.chats ?? []].map(([tab, chat]) => ({
+      tab, working: chat.justWorked, wrote: (dataAppPath) => chat.wrote(dataAppFile(project, dataAppPath)),
+    }));
   }
 
   private endSession (): void {
@@ -246,6 +332,8 @@ export class ProjectWindow {
     if (!this.window.isDestroyed()) this.window.webContents.send(channelOf(name), event);
   }
 }
+
+const dataAppFile = ({ dir }: Project, dataAppPath: string): string => path.join(dir, 'apps', dataAppPath);
 
 /** Opens a window on the app's page, which has the bridge. */
 function openAppWindow (): BrowserWindow {

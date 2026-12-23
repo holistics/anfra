@@ -1,9 +1,11 @@
 // A session with a coding agent: a process of its own, spoken to over the Agent Client Protocol (ACP).
 import { spawn, type ChildProcess } from 'node:child_process';
+import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
+import { pathToFileURL } from 'node:url';
 import {
   client, methods, ndJsonStream, PROTOCOL_VERSION, RequestError,
-  type ClientConnection, type CreateElicitationResponse, type ElicitationFormMode, type RequestPermissionOutcome, type RequestPermissionRequest, type SessionUpdate, type StopReason,
+  type ClientConnection, type ContentBlock, type CreateElicitationResponse, type ElicitationFormMode, type NewSessionRequest, type RequestPermissionOutcome, type RequestPermissionRequest, type SessionUpdate, type StopReason,
 } from '@agentclientprotocol/sdk';
 
 export interface AgentCommand { program: string, cwd: string, env: NodeJS.ProcessEnv }
@@ -20,6 +22,7 @@ export class AgentError extends Error {
 }
 
 const AUTH_REQUIRED = RequestError.authRequired().code;
+const NOT_FOUND = RequestError.resourceNotFound().code;
 const LOG_LIMIT = 8_000;
 const STOP_TIMEOUT_MS = 5_000;
 
@@ -62,24 +65,35 @@ export class AgentSession {
   /** Whether the agent has stopped, so that only a new session can go on. */
   get stopped (): boolean { return this.ended; }
 
+  /**
+   * Goes on with the session `earlier`, or opens a new one if there is none, or the agent no longer has it.
+   * Answers the id of the one it opened.
+   */
   // No system prompt, mode or settings of ours: the agent then follows the user's own setup.
-  async open (): Promise<void> {
-    await this.asked(async ({ agent }) => {
+  async open (earlier?: string): Promise<string> {
+    return this.asked(async ({ agent }) => {
       await agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         // Without this, the agent can't use its tool for asking the user.
         clientCapabilities: { elicitation: { form: {} } },
         clientInfo: { name: 'anfra-desktop', title: 'anfra Desktop', version: '0.0.0' },
       });
-      const { sessionId } = await agent.request(methods.agent.session.new, { cwd: this.command.cwd, mcpServers: [] });
-      this.id = sessionId;
+      const setup: NewSessionRequest = { cwd: this.command.cwd, mcpServers: [] };
+      const found = earlier !== undefined && await agent.request(methods.agent.session.resume, { ...setup, sessionId: earlier }).then(() => true, (err) => {
+        if (err instanceof RequestError && err.code === NOT_FOUND) return false;
+        throw err;
+      });
+      const id = found ? earlier : (await agent.request(methods.agent.session.new, setup)).sessionId;
+      this.id = id;
+      return id;
     });
   }
 
-  /** Sends a message, and answers why the agent stopped working on it. */
-  async prompt (text: string): Promise<StopReason> {
+  /** Sends a message, with a mention of `file` if there is one, and answers why the agent stopped working on it. */
+  async prompt (text: string, file?: string): Promise<StopReason> {
+    const mention: ContentBlock[] = file ? [{ type: 'resource_link', name: path.basename(file), uri: pathToFileURL(file).href }] : [];
     const { stopReason } = await this.asked(({ agent }) => agent.request(methods.agent.session.prompt, {
-      sessionId: this.sessionId, prompt: [{ type: 'text', text }],
+      sessionId: this.sessionId, prompt: [{ type: 'text', text }, ...mention],
     }));
     return stopReason;
   }
@@ -119,7 +133,7 @@ export class AgentSession {
       // The connection closes just before the process ends.
       if (this.connection.signal.aborted) {
         await Promise.race([this.exit, new Promise((resolve) => { setTimeout(resolve, 1_000); })]);
-        throw new AgentError("Claude Code stopped. Your next message starts it again, but it won't remember this chat.", this.log);
+        throw new AgentError('Claude Code stopped. Your next message starts it again.', this.log);
       }
       throw new AgentError((err as Error).message);
     }

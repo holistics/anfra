@@ -42,7 +42,7 @@ function start (): void {
     agentEnv ??= loginShellEnv();
     return { program: claudeCode.program, cwd: dir, env: withAnfra(await agentEnv, binary) };
   };
-  const openWindow = () => new ProjectWindow(projects, anfra, claudeCodeIn);
+  const openWindow = () => new ProjectWindow(projects, anfra, claudeCodeIn, app.getPath('userData'));
 
   answerRequests(claudeCode);
   setMenu(openWindow);

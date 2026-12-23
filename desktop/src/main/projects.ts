@@ -1,11 +1,10 @@
 // The projects the app knows: those opened before, and those the user trusts. Kept in projects.json in
 // the app's data folder.
-import {
-  mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync,
-} from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { Project } from '../bridge';
+import { writeJson } from './jsonFile';
 
 const RECENT_LIMIT = 8;
 
@@ -39,12 +38,9 @@ export class Projects {
     this.keep({ ...this.kept, recent: [project.dir, ...others].slice(0, RECENT_LIMIT) });
   }
 
-  // Written whole, then renamed, so a crash never leaves half a file.
   private keep (kept: Kept): void {
     this.kept = kept;
-    mkdirSync(path.dirname(this.file), { recursive: true });
-    writeFileSync(`${this.file}.tmp`, `${JSON.stringify(kept, null, 2)}\n`, { mode: 0o600 });
-    renameSync(`${this.file}.tmp`, this.file);
+    writeJson(this.file, kept);
   }
 }
 

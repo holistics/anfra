@@ -18,15 +18,24 @@ const app = agent({ name: 'fake' })
   })
   .onRequest(methods.agent.session.new, () => {
     if (process.env.FAKE_AGENT === 'signed out') throw RequestError.authRequired();
+    if (process.env.FAKE_AGENT === 'forgetful') return { sessionId: 'new-session' };
     sessions += 1;
     return { sessionId: `session-${sessions}` };
+  })
+  .onRequest(methods.agent.session.resume, () => {
+    if (process.env.FAKE_AGENT === 'forgetful') throw RequestError.resourceNotFound();
+    return {};
   })
   .onNotification(methods.agent.session.cancel, ({ params }) => turns.get(params.sessionId)?.())
   .onRequest(methods.agent.session.prompt, async ({ params: { sessionId, prompt }, client }) => {
     const say = (text) => client.notify(methods.client.session.update, {
       sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
     });
-    const [{ text }] = prompt;
+    const [{ text }, file] = prompt;
+    if (text === 'look') {
+      await say(file?.uri ?? 'nothing');
+      return { stopReason: 'end_turn' };
+    }
     if (text === 'crash') { console.error('out of memory'); process.exit(2); }
     if (text === 'refuse') throw RequestError.internalError(undefined, 'usage limit reached');
     if (text === 'ask') {

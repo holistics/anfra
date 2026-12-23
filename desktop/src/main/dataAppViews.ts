@@ -7,17 +7,17 @@ import { urlFor } from '@/lib/catalog';
 import type { Area, OpenTabs } from '../bridge';
 
 export class DataAppViews {
-  private readonly views = new Map<string, WebContentsView>();
+  private readonly views = new Map<string, { path: string, view: WebContentsView }>();
   private area: Area | undefined;
   private active: string | undefined;
 
   constructor (private readonly window: BrowserWindow, private readonly serverUrl: string) {}
 
-  /** Shows the active tab's Data App, and closes those whose tab closed. */
+  /** Shows the active tab's Data App, if it has one, and closes those that no tab has any more. */
   show ({ tabs, activeTab }: OpenTabs): void {
-    for (const id of this.views.keys()) if (!tabs.some((tab) => tab.id === id)) this.close(id);
+    for (const [id, { path }] of this.views) if (!tabs.some((tab) => tab.id === id && tab.path === path)) this.close(id);
     const active = tabs.find((tab) => tab.id === activeTab);
-    if (active && !this.views.has(active.id)) this.views.set(active.id, this.open(active.path));
+    if (active?.path && !this.views.has(active.id)) this.views.set(active.id, { path: active.path, view: this.open(active.path) });
     this.active = active?.id;
     this.layOut();
   }
@@ -55,7 +55,7 @@ export class DataAppViews {
   }
 
   private close (id: string): void {
-    const view = this.views.get(id);
+    const view = this.views.get(id)?.view;
     this.views.delete(id);
     if (!view) return;
     if (!this.window.isDestroyed()) this.window.contentView.removeChildView(view);
@@ -65,7 +65,7 @@ export class DataAppViews {
   private layOut (): void {
     // The page's pixels are the window's, but for the page's zoom.
     const zoom = this.window.webContents.getZoomFactor();
-    for (const [id, view] of this.views) {
+    for (const [id, { view }] of this.views) {
       const visible = id === this.active && this.area !== undefined;
       if (visible) {
         const { x, y, width, height } = this.area!;

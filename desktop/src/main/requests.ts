@@ -18,6 +18,7 @@ const answersWith = (agentInstall: AgentInstall): Answers => ({
   'project.close': (window) => window.closeProject(),
   'dataApp.open': (window, input) => window.openDataApp(input.path),
   'dataApp.place': (window, { area }) => window.placeDataApp(area),
+  'tab.new': (window) => window.newTab(),
   'tab.show': (window, { id }) => window.showTab(id),
   'tab.close': (window, { id }) => window.closeTab(id),
   'agent.state': () => agentInstall.state,
@@ -27,6 +28,7 @@ const answersWith = (agentInstall: AgentInstall): Answers => ({
   'chat.stop': (window, { tab }) => window.stopTurn(tab),
   'chat.answerPermission': (window, { tab, id, optionId }) => window.answerPermission(tab, id, optionId),
   'chat.answerQuestions': (window, { tab, id, answers }) => window.answerQuestions(tab, id, answers),
+  'chat.answerUnclaimed': (window, { tab, path, made }) => window.answerUnclaimed(tab, path, made),
   // Every page of the app that follows the device then follows this.
   'theme.set': (_window, { choice }) => { nativeTheme.themeSource = choice; },
 });

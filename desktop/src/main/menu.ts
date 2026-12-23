@@ -16,6 +16,7 @@ export function setMenu (openWindow: () => ProjectWindow): void {
     { label: 'Open project…', accelerator: 'CmdOrCtrl+O', click: openProject },
     { label: 'Close project', click: () => focused()?.closeProject() },
     { type: 'separator' },
+    { label: 'New Data App', accelerator: 'CmdOrCtrl+T', click: () => focused()?.newTab() },
     { label: 'Close tab', accelerator: 'CmdOrCtrl+W', click: () => focused()?.closeActiveTab() },
     { label: 'Close window', accelerator: 'CmdOrCtrl+Shift+W', click: () => focused()?.window.close() },
     ...(isMac ? [] : [{ role: 'quit' as const }]),

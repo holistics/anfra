@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // An open project: its Data Apps in the sidebar, the tabs, and the active tab's Data App beside its
-// chat. The main process draws the Data App's web view over the room this page leaves for it, so
+// chat, which has the whole width until it has made its Data App. The main process draws the Data App's web view over the room this page leaves for it, so
 // nothing of this page can show on top of it there.
-import { X } from '@lucide/vue';
+import { Plus, X } from '@lucide/vue';
 import { useStorage } from '@vueuse/core';
 import {
   computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch,
@@ -17,12 +17,12 @@ import { folderPaths, type CatalogEntry } from '@/lib/catalog';
 import { startEdgeDrag } from '@/lib/edgeDrag';
 import { useFolders } from '@/lib/folders';
 import { useTheme } from '@/lib/theme';
-import type { AgentInstallState, OpenTabs, Project } from '../bridge';
+import type { AgentInstallState, OpenTabs, Project, UnclaimedDataApp } from '../bridge';
 import AgentSetup from './AgentSetup.vue';
 import ChatPanel from './ChatPanel.vue';
 import TabBar from './TabBar.vue';
 
-const props = defineProps<{ project: Project, dataApps: CatalogEntry[] } & OpenTabs>();
+const props = defineProps<{ project: Project, dataApps: CatalogEntry[], unclaimed: UnclaimedDataApp[] } & OpenTabs>();
 const { request, on } = window.anfraDesktop;
 
 const active = computed(() => props.tabs.find((tab) => tab.id === props.activeTab));
@@ -95,14 +95,20 @@ onBeforeUnmount(() => {
           :active-tab="activeTab"
           @show="request('tab.show', { id: $event })"
           @close="request('tab.close', { id: $event })"
+          @new="request('tab.new')"
         />
         <div ref="beside" class="flex min-h-0 flex-1">
-          <main ref="room" class="flex min-w-0 flex-1" :class="!active && 'rounded-xl border border-default bg-background'">
-            <EmptyState v-if="!active">{{ dataApps.length ? 'Pick a Data App on the left' : 'This project has no Data Apps yet' }}</EmptyState>
+          <main v-show="!active || active.path" ref="room" class="flex min-w-0 flex-1" :class="!active && 'rounded-xl border border-default bg-background'">
+            <EmptyState v-if="!active">
+              <span class="flex flex-col items-center gap-3">
+                {{ dataApps.length ? 'Pick a Data App on the left, or start a new one' : 'This project has no Data Apps yet' }}
+                <Button variant="outline" @click="request('tab.new')"><Plus />New Data App</Button>
+              </span>
+            </EmptyState>
           </main>
           <!-- The gap between the two, as wide as the page's others. The Data App's view would cover anything wider. -->
           <div
-            v-if="active && agentInstall"
+            v-if="active?.path && agentInstall"
             role="separator"
             aria-orientation="vertical"
             aria-label="Width of the chat"
@@ -116,14 +122,15 @@ onBeforeUnmount(() => {
           />
           <aside
             v-if="active && agentInstall"
-            class="flex shrink-0 flex-col overflow-hidden rounded-xl border border-default bg-background"
-            :style="{ width: `min(${chatWidth}px, 100% - ${MIN_ROOM_WIDTH}px)` }"
+            class="flex flex-col overflow-hidden rounded-xl border border-default bg-background"
+            :class="active.path ? 'shrink-0' : 'min-w-0 flex-1'"
+            :style="active.path && { width: `min(${chatWidth}px, 100% - ${MIN_ROOM_WIDTH}px)` }"
             aria-label="Chat"
           >
             <AgentSetup v-if="agentInstall.state !== 'installed'" :install="agentInstall" />
             <!-- One for each tab, kept while the tab is open: a hidden one keeps its draft. -->
             <template v-else>
-              <ChatPanel v-for="tab in tabs" v-show="tab.id === activeTab" :key="tab.id" :tab="tab" />
+              <ChatPanel v-for="tab in tabs" v-show="tab.id === activeTab" :key="tab.id" :tab="tab" :unclaimed="unclaimed.find(({ tabs: asked }) => asked.includes(tab.id))" />
             </template>
           </aside>
         </div>

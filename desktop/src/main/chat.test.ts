@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatEvent } from '../bridge';
-import { Chat } from './chat';
+import { Chat, type EarlierChat } from './chat';
 
 const program = fileURLToPath(new URL('./testdata/fakeAgent.mjs', import.meta.url));
 
@@ -12,13 +12,19 @@ let dir: string;
 let env: NodeJS.ProcessEnv;
 let chat: Chat;
 let heard: (event: ChatEvent) => void;
+let sessions: string[];
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'anfra-desktop-'));
   env = { ...process.env };
   heard = () => {};
-  chat = new Chat(async () => ({ program, cwd: dir, env }), (event) => heard(event));
+  sessions = [];
+  chat = chatWith();
 });
 afterEach(() => chat.close());
+
+const chatWith = (earlier?: EarlierChat) => new Chat(async () => ({ program, cwd: dir, env }), {
+  onEvent: (event) => heard(event), onSession: (id) => { sessions.push(id); }, onTitle: () => {},
+}, earlier);
 
 const until = (type: ChatEvent['type']) => new Promise<ChatEvent>((resolve) => { heard = (event) => { if (event.type === type) resolve(event); }; });
 const lines = async (name: string) => (await readFile(path.join(dir, name), 'utf8').catch(() => '')).split('\n').length - 1;
@@ -110,8 +116,39 @@ describe('Chat', () => {
     expect(chat.events.at(-1)).toEqual({ type: 'turnEnded', stopReason: 'end_turn' });
   });
 
+  it('goes on with an earlier chat in the same session, and says so when the agent no longer has it', async () => {
+    await chat.send('hello');
+    await chat.close();
+    chat = chatWith({ events: chat.events, sessionId: sessions[0] });
+    await chat.send('again');
+    expect(said()).toEqual(['session-1: hello', 'session-1: again']);
+    expect(chat.events).not.toContainEqual({ type: 'sessionLost' });
+
+    await chat.close();
+    env.FAKE_AGENT = 'forgetful';
+    chat = chatWith({ events: chat.events, sessionId: sessions[0] });
+    await chat.send('hi');
+    expect(said().at(-1)).toBe('new-session: hi');
+    expect(chat.events).toContainEqual({ type: 'sessionLost' });
+    expect(sessions).toEqual(['session-1', 'session-1', 'new-session']);
+  });
+
+  it('ends a turn that it was closed in the middle of', () => {
+    const cut: ChatEvent[] = [{ type: 'message', text: 'ask' }, { type: 'permissionAsked', id: '1', toolCall: { toolCallId: 'call-1' }, options: [] }];
+    chat = chatWith({ events: [...cut] });
+    expect(chat.events.slice(2)).toEqual([{ type: 'permissionAnswered', id: '1' }, expect.objectContaining({ type: 'turnFailed' })]);
+    expect(chatWith({ events: [...chat.events] }).events).toEqual(chat.events);
+  });
+
+  it('tells the agent once which file the user looks at', async () => {
+    await chat.send('look', '/project/apps/a b.html');
+    await chat.send('look', '/project/apps/a b.html');
+    await chat.send('look', '/project/apps/c.html');
+    expect(said()).toEqual(['file:///project/apps/a%20b.html', 'nothing', 'file:///project/apps/c.html']);
+  });
+
   it('says so when the agent cannot start', async () => {
-    chat = new Chat(async () => ({ program: '/nowhere/agent', cwd: dir, env }), () => {});
+    chat = new Chat(async () => ({ program: '/nowhere/agent', cwd: dir, env }), { onEvent: () => {}, onSession: () => {}, onTitle: () => {} });
     await chat.send('hello');
     expect(chat.events.at(-1)).toMatchObject({ type: 'turnFailed', log: expect.stringContaining('ENOENT') });
   });

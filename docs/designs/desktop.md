@@ -76,9 +76,13 @@ A chat opened from an existing Data App is linked from the start. A new chat has
 
 1. **From the agent's own report.** When the agent edits a file with its own tools, ACP gives the path and the session. This is exact, even with several chats working.
 2. **From the server's file events.** A file written by a shell command has no such report. If only one unlinked chat is working, the new file is that chat's.
-3. **By asking the user,** when several unlinked chats are working and the first two don't tell.
+3. **By asking the user,** when several unlinked chats are working and the first two don't tell. Each of those chats asks whether it created the file.
 
 Other files the chat creates only appear in the sidebar. If the chat renames its Data App, the link follows. If the file is deleted, the chat stays.
+
+The agent is told which Data App its tab shows, so the user can say "this page". The app adds a mention of the file to the first message, and again when the file changes.
+
+A Data App has one chat. Closing the tab keeps it, and opening the Data App again brings it back. A chat with no Data App has nothing that leads back to it, so the app asks before it closes one, and then deletes its copy.
 
 The app keeps the link and the session's ID in its own data folder, not in the repo, because a session exists only on one machine. Two things follow:
 
