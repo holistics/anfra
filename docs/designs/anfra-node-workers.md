@@ -104,7 +104,7 @@ The pool sets no memory limit. The platform's limit, such as a container's, is t
 
 anfra-node's settings, with their defaults, are in [configs.md](../usage/configs.md#running-anfra-node-the-sidecar-not-anfra-yourself).
 
-anfra leaves the worker count of the anfra-node it spawns to anfra-node's own default, so one place decides it ([Sizing](#sizing)). The pool starts one worker, and adds more only while requests wait, so requests sent one at a time still use one worker. Concurrent requests run in parallel, and each worker that runs keeps its own copy of the repo's program. `ANFRA_NODE_ENV_ANFRA_WORKERS` sets another count ([sidecars.md](sidecars.md#environment)).
+anfra leaves the worker count of the anfra-node it spawns to anfra-node's own default, half the CPU cores and at least 1 ([Sizing](#sizing)). The pool starts one worker, and adds more only while requests wait, so requests sent one at a time still use one worker. Concurrent requests run in parallel, and each worker that runs keeps its own copy of the repo's program. `ANFRA_NODE_ENV_ANFRA_WORKERS` sets another count ([sidecars.md](sidecars.md#environment)).
 
 anfra sends each request's deadline, plus 5 s, in the `anfra-timeout-ms` header, because some commands may run longer than `ANFRA_WORKER_TIMEOUT`'s default of 2 minutes: `validate` may take 5. The 5 s let the caller give up first, so the user sees the command's own timeout error.
 
