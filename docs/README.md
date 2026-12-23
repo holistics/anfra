@@ -77,6 +77,7 @@ Work known or agreed, not built yet.
 | [check before push](todos/check-pre-push.md) | Running `make check` from a pre-push hook, to catch what would fail CI. |
 | [publish status and check](todos/publish-status-and-check.md) | `anfra publish status`, and the rest of `anfra publish check`: asking about a publish without publishing. |
 | [improve prose](todos/improve-proses.md) | Rewriting anfra's user-facing text by the readable prose guide: errors first, then descriptions, notices and help. |
+| [experimental ops](todos/experimental-ops.md) | One life cycle for core commands that may change in a minor release: how one is marked, changes, and becomes stable or is removed. |
 
 ## Usage
 
