@@ -7,7 +7,10 @@ import (
 
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/dataperm"
+	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/errcode"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/internal/sidecar/canalquery"
 )
 
 func TestIngestDeclaresRequiredSidecars(t *testing.T) {
@@ -49,5 +52,26 @@ func TestCommandsRefuseWithoutTheirSidecars(t *testing.T) {
 		if _, err := Invoke(context.Background(), cc, cmd, []byte(input)); !errors.Is(err, errcode.SidecarUnavailable) {
 			t.Errorf("%s: got %v, want sidecar_unavailable", cmd, err)
 		}
+	}
+}
+
+func TestIngestContinuesWhenADataSourceCannotBeRead(t *testing.T) {
+	var node fakeNode
+	srv := node.serve(t, nil)
+	cc := command.CommandContext{
+		Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL), CanalQuery: canalquery.NewClient("http://unused", false)},
+		Repo:    managedRepo(t), DataPerms: dataperm.Governed(nil),
+		DataSources: datasource.Set{"warehouse": {Name: "warehouse", DBType: "postgresql"}},
+	}
+
+	result, err := Invoke(context.Background(), cc, "ingest", []byte(`{"source":"aml"}`))
+	if err != nil || result != "ingest complete" {
+		t.Fatalf("ingest = %v, %v", result, err)
+	}
+	if len(node.calls) != 1 || node.calls[0] != "catalog.ingest" || node.params[0]["source"] != "aml" {
+		t.Fatalf("calls = %v, params = %+v", node.calls, node.params)
+	}
+	if node.params[0]["dataSources"] != nil {
+		t.Fatal("a data source that failed to read reached Node")
 	}
 }

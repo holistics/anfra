@@ -1,11 +1,8 @@
-package sqlrun
+package warehouse
 
 import (
 	"reflect"
-	"strings"
 	"testing"
-
-	"github.com/holistics/anfra/internal/warehouse"
 )
 
 func tableRow(table, kind string) Row {
@@ -17,21 +14,21 @@ func columnRow(table, column string) Row {
 }
 
 func TestRowReaders(t *testing.T) {
-	orders := warehouse.FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ORDERS"}
+	orders := FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ORDERS"}
 	described := tableRow("ORDERS", "table")
 	described["description"] = "Order facts"
 
 	tables := TablesOf([]Row{described, tableRow("ACTIVE_ORDERS", "view"), tableRow("SNAPSHOT", "materialized")})
-	wantTables := []warehouse.Table{
+	wantTables := []Table{
 		{FQName: orders, Kind: "table", Description: "Order facts"},
-		{FQName: warehouse.FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ACTIVE_ORDERS"}, Kind: "view"},
-		{FQName: warehouse.FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "SNAPSHOT"}, Kind: "table"},
+		{FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ACTIVE_ORDERS"}, Kind: "view"},
+		{FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "SNAPSHOT"}, Kind: "table"},
 	}
-	if !reflect.DeepEqual(tables, warehouse.List[warehouse.Table]{Items: wantTables}) {
+	if !reflect.DeepEqual(tables, List[Table]{Items: wantTables}) {
 		t.Errorf("tables = %+v", tables)
 	}
 
-	if columns := ColumnsOf([]Row{columnRow("ORDERS", "ID")}); !reflect.DeepEqual(columns.Items, []warehouse.TableColumn{{Table: orders, Column: warehouse.Column{Name: "ID", DataType: "NUMBER"}}}) {
+	if columns := ColumnsOf([]Row{columnRow("ORDERS", "ID")}); !reflect.DeepEqual(columns.Items, []TableColumn{{Table: orders, Column: Column{Name: "ID", DataType: "NUMBER"}}}) {
 		t.Errorf("columns = %+v", columns)
 	}
 
@@ -40,11 +37,11 @@ func TestRowReaders(t *testing.T) {
 		{"database_name": "ANALYTICS", "schema_name": "PUBLIC", "table_name": "ORDERS", "column_name": "ID", "key_sequence": float64(1), "constraint_name": "PK_ORDERS"},
 		{"database_name": "ANALYTICS", "schema_name": "PUBLIC", "table_name": "ORDERS", "column_name": "LINE", "key_sequence": "2", "constraint_name": "PK_ORDERS"},
 	})
-	wantPrimary := []warehouse.Key{
-		{Table: orders, Constraint: warehouse.Constraint{Column: "ID", Name: "PK_ORDERS", Type: "PRIMARY KEY", OrdinalPosition: 1}},
-		{Table: orders, Constraint: warehouse.Constraint{Column: "LINE", Name: "PK_ORDERS", Type: "PRIMARY KEY", OrdinalPosition: 2}},
+	wantPrimary := []Key{
+		{Table: orders, Constraint: Constraint{Column: "ID", Name: "PK_ORDERS", Type: "PRIMARY KEY", OrdinalPosition: 1}},
+		{Table: orders, Constraint: Constraint{Column: "LINE", Name: "PK_ORDERS", Type: "PRIMARY KEY", OrdinalPosition: 2}},
 	}
-	if !reflect.DeepEqual(primary, warehouse.List[warehouse.Key]{Items: wantPrimary}) {
+	if !reflect.DeepEqual(primary, List[Key]{Items: wantPrimary}) {
 		t.Errorf("primary keys = %+v", primary)
 	}
 
@@ -53,11 +50,11 @@ func TestRowReaders(t *testing.T) {
 		"fk_database_name": "ANALYTICS", "fk_schema_name": "PUBLIC", "fk_table_name": "ORDERS", "fk_column_name": "CUSTOMER_ID", "fk_name": "FK_CUSTOMER", "key_sequence": "1",
 		"pk_database_name": "CRM", "pk_schema_name": "PUBLIC", "pk_table_name": "CUSTOMERS", "pk_column_name": "ID",
 	}})
-	wantForeign := []warehouse.Key{{Table: orders, Constraint: warehouse.Constraint{
+	wantForeign := []Key{{Table: orders, Constraint: Constraint{
 		Column: "CUSTOMER_ID", Name: "FK_CUSTOMER", Type: "FOREIGN KEY", OrdinalPosition: 1,
-		References: &warehouse.ColumnRef{Table: warehouse.FQName{Catalog: "CRM", Schema: "PUBLIC", Name: "CUSTOMERS"}, Column: "ID"},
+		References: &ColumnRef{Table: FQName{Catalog: "CRM", Schema: "PUBLIC", Name: "CUSTOMERS"}, Column: "ID"},
 	}}}
-	if !reflect.DeepEqual(foreign, warehouse.List[warehouse.Key]{Items: wantForeign}) {
+	if !reflect.DeepEqual(foreign, List[Key]{Items: wantForeign}) {
 		t.Errorf("foreign keys = %+v", foreign)
 	}
 }
@@ -75,7 +72,7 @@ func TestRowReadersSkipMalformedRows(t *testing.T) {
 	if len(warnings) != 4 || len(foreign.Items) != 0 {
 		t.Fatalf("warnings = %q", warnings)
 	}
-	if !strings.Contains(warnings[3], `FOREIGN KEY row "ANALYTICS.PUBLIC.ORDERS.CUSTOMER_ID" because "fk_name"`) {
+	if want := `Skipped foreign key "ANALYTICS.PUBLIC.ORDERS.CUSTOMER_ID" because the warehouse returned no name for it.`; warnings[3] != want {
 		t.Errorf("warnings = %q", warnings)
 	}
 }
@@ -94,9 +91,9 @@ func TestRowPosition(t *testing.T) {
 		{"x", 0, false},
 		{nil, 0, false},
 	} {
-		got, ok := Row{"n": tc.value}.Position("n")
+		got, ok := Row{"n": tc.value}.position("n")
 		if ok != tc.ok || (ok && got != tc.want) {
-			t.Errorf("Position(%v) = %d, %v", tc.value, got, ok)
+			t.Errorf("position(%v) = %d, %v", tc.value, got, ok)
 		}
 	}
 }
