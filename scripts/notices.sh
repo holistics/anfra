@@ -17,8 +17,9 @@ set -euo pipefail
 #
 # A sidecar's notices are read again only when its pin moved, which needs gh
 # signed in with access to its private repo, or ANFRA_DIST_TOKEN. --check writes
-# them too, then fails if they differ from what's committed: CI's notices job
-# runs it (pnpm notices:check) when its files change, and ci_passed waits for it.
+# them too, then fails if they differ from the files it found, committed or
+# not: CI's notices job runs it (pnpm notices:check) when its files change, and
+# ci_passed waits for it.
 # The release joins these files (scripts/join-notices.sh) and generates nothing.
 #
 # Which licenses are allowed is the dependency-review job's to check, on the
@@ -35,6 +36,7 @@ mkdir -p "$dir"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+cp -R "$dir" "$tmp/before"
 modules="$tmp/modules"
 # go-licenses built for this machine: `go tool` under the target's GOOS would
 # build it for the target instead.
@@ -131,7 +133,7 @@ sidecar() { # <name> <repo> <tag> <path in the repo>
 sidecar anfra-canal holistics/canal "$(pin anfra_canal)" third_party_notices/anfra-canal.txt
 sidecar anfra-node holistics/holistics-core "$(pin anfra_node)" apps/anfra-node/third_party_notices/anfra-node.txt
 
-if [ -n "$check" ] && ! git -C "$root" diff --exit-code --stat -- third_party_notices; then
+if [ -n "$check" ] && ! diff -rq "$tmp/before" "$dir"; then
   echo "The third-party notices are out of date. Run \`pnpm notices:generate\`, and commit what it changed (third_party_notices/)." >&2
   exit 1
 fi
