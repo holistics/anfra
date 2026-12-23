@@ -2,7 +2,9 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { BrowserWindow, dialog, shell } from 'electron';
-import { allApps, type CatalogEntry } from '@/lib/catalog';
+import {
+  allApps, findApp, pathFromLocation, type CatalogEntry,
+} from '@/lib/catalog';
 import {
   channelOf, type Area, type ChatEvent, type EventName, type Events, type FormAnswers, type OpenChat, type Project,
   type WindowState,
@@ -22,6 +24,7 @@ import { openProjectServer, ServerStartError, type ProjectServer } from './proje
 interface Session {
   abort: AbortController;
   memory: ProjectMemory;
+  serverUrl?: string;
   view?: DataAppView;
   /** The chat that shows, once it has begun. No other has an agent. */
   chat?: Chat;
@@ -49,7 +52,7 @@ export class ProjectWindow {
     private readonly dataDir: string,
   ) {
     this.current = { view: 'start', recent: projects.recent() };
-    this.window = openAppWindow();
+    this.window = openAppWindow((url) => this.openLink(url));
     ProjectWindow.all.add(this);
     this.window.on('close', (event) => {
       if (!this.session?.chat?.working) return;
@@ -204,6 +207,26 @@ export class ProjectWindow {
     }
   }
 
+  showFile (filePath: string): void {
+    if (this.current.view !== 'project') return;
+    const { dir } = this.current.project;
+    const file = path.resolve(dir, filePath);
+    if (!file.startsWith(dir + path.sep)) return;
+    const dataApp = allApps(this.current.dataApps).find((entry) => path.join(dir, 'apps', entry.path) === file);
+    if (dataApp) void this.openDataApp(dataApp.path);
+    else shell.showItemInFolder(file); // never opened: the agent wrote the link, and opening a file can run it
+  }
+
+  /** Opens a web link in the browser, but a Data App of the project in the window. */
+  private openLink (url: string): void {
+    if (!/^https?:/.test(url)) return;
+    const { origin, pathname } = new URL(url.replace('//localhost:', '//127.0.0.1:'));
+    const urlPath = origin === this.session?.serverUrl ? pathFromLocation(pathname) : undefined;
+    const dataApp = urlPath && this.current.view === 'project' ? findApp(this.current.dataApps, urlPath) : undefined;
+    if (dataApp) void this.openDataApp(dataApp.path);
+    else void shell.openExternal(url);
+  }
+
   private get openChat (): OpenChat | undefined { return this.current.view === 'project' ? this.current.chat : undefined; }
 
   chatEvents (id: string): ChatEvent[] { return this.chatOf(id)?.events ?? []; }
@@ -283,6 +306,7 @@ export class ProjectWindow {
       signal.throwIfAborted();
       const dataApps = await listDataApps(server.url, signal);
       signal.throwIfAborted();
+      session.serverUrl = server.url;
       session.view = new DataAppView(this.window, server.url);
       session.view.place(this.area);
       this.current = { view: 'project', project, dataApps };
@@ -349,8 +373,8 @@ export class ProjectWindow {
   }
 }
 
-/** Opens a window on the app's page, which has the bridge. */
-function openAppWindow (): BrowserWindow {
+/** Opens a window on the app's page, which has the bridge. `onLink` is told of a link followed there. */
+function openAppWindow (onLink: (url: string) => void): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -365,9 +389,9 @@ function openAppWindow (): BrowserWindow {
   window.once('ready-to-show', () => window.show());
   // The project's name, not the page's title.
   window.on('page-title-updated', (event) => event.preventDefault());
-  // The app's page never goes elsewhere: a web link opens in the browser instead.
+  // The app's page never goes elsewhere.
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) void shell.openExternal(url);
+    onLink(url);
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event) => event.preventDefault());

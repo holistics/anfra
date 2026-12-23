@@ -72,6 +72,8 @@ export interface Requests {
   'project.close': { input: void, answer: void };
   /** Shows the Data App and its chat instead of those that show. Asks the user first if that stops the agent. */
   'dataApp.open': { input: { path: string }, answer: void };
+  /** Opens the file if it is a Data App, else shows it in its folder. `path` is under the project's folder. */
+  'file.show': { input: { path: string }, answer: void };
   /** Where the page leaves room for the Data App, which the main process draws over it. */
   'dataApp.place': { input: { area?: Area }, answer: void };
   /** Shows only a new chat, for a new Data App. Asks the user first, as `dataApp.open` does. */
