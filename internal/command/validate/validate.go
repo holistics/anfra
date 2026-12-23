@@ -2,22 +2,26 @@
 package validate
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/holistics/anfra/internal/aml"
 	"github.com/holistics/anfra/internal/command"
+	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
@@ -51,7 +55,7 @@ var Validate = command.Define(command.Def[ValidateInput, aml.RepoValidation]{
 		var apps []string
 		if isLocal {
 			apps = dataApps(local.Dir)
-			res.Reports = append(res.Reports, appReports(local.Dir, apps, in.Globs, func() map[string]bool { return repoDatasets(ctx, cc) })...)
+			res.Reports = append(res.Reports, appReports(local.Dir, apps, in.Globs, compiledRepo(ctx, cc))...)
 		}
 		if err := unmatched(in.Globs, res.Unmatched, apps, isLocal); err != nil {
 			return aml.RepoValidation{}, err
@@ -152,12 +156,9 @@ func dataApps(dir string) []string {
 // hold only part of the repo, so a dataset it lacks is a warning too. Only the apps the globs
 // select, when there are any: a glob matching the app's path, or a folder holding it.
 //
-// datasets is the repo's datasets, by fqn, read only when an app lists one, or nil when they
-// can't be read, as when the repo doesn't compile, which validate already says.
-func appReports(dir string, apps, globs []string, datasets func() map[string]bool) []anfranode.ValidationReport {
+// An app that writes its declaration out has it checked too (declarationIssues).
+func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.ValidationReport {
 	var reports []anfranode.ValidationReport
-	var known map[string]bool
-	read := false
 	warn := func(rel, msg string) {
 		reports = append(reports, anfranode.ValidationReport{
 			Validator: "data_app", FilePath: rel, Type: "data_app", Severity: "warning", Message: msg,
@@ -177,18 +178,160 @@ func appReports(dir string, apps, globs []string, datasets func() map[string]boo
 		listed, ok := repoformat.AppDatasetList(content)
 		if !ok {
 			warn(rel, `It doesn't list the datasets it uses, so it can't query any. List them in its <head>, by their full names: <meta name="anfra-datasets" content="sales finance">. If it queries none, leave the content empty`)
-			continue
 		}
-		if len(listed) > 0 && !read {
-			known, read = datasets(), true
-		}
-		for _, fqn := range listed {
-			if known != nil && !known[fqn] {
-				warn(rel, fmt.Sprintf(`It lists %q, which isn't a dataset in this folder, so querying it fails. Fix the name, or remove it from <meta name="anfra-datasets">`, fqn))
+		if len(listed) > 0 {
+			known := repo.datasets()
+			for _, fqn := range listed {
+				if known != nil && !known[fqn] {
+					warn(rel, fmt.Sprintf(`It lists %q, which isn't a dataset in this folder, so querying it fails. Fix the name, or remove it from <meta name="anfra-datasets">`, fqn))
+				}
 			}
+		}
+		declaration, issues := repoformat.ReadAppDeclaration(content)
+		if declaration != nil {
+			issues = declarationIssues(declaration, listed, ok, repo)
+		}
+		for _, issue := range issues {
+			warn(rel, issue.String())
 		}
 	}
 	return reports
+}
+
+// repoReader reads the repo's datasets, and checks queries against them, as an app needs it.
+type repoReader struct {
+	// datasets is the repo's datasets, by fqn, or nil when they can't be read, as when the repo
+	// doesn't compile, which validate already says.
+	datasets func() map[string]bool
+	// fields is what a filter can name in a dataset: its fields, as model.field, and its metrics.
+	fields func(dataset string) (map[string]bool, error)
+	// checkAQL is the diagnostics of a query on a dataset, as query validate answers them.
+	checkAQL func(dataset, aql string) ([]anfranode.AQLDiagnostic, error)
+}
+
+// compiledRepo reads the invocation's repo, each part of it once.
+func compiledRepo(ctx context.Context, cc command.CommandContext) repoReader {
+	type read struct {
+		fields map[string]bool
+		err    error
+	}
+	fields := map[string]read{}
+	return repoReader{
+		datasets: sync.OnceValue(func() map[string]bool { return repoDatasets(ctx, cc) }),
+		fields: func(dataset string) (map[string]bool, error) {
+			got, ok := fields[dataset]
+			if !ok {
+				got.fields, got.err = datasetFields(ctx, cc, dataset)
+				fields[dataset] = got
+			}
+			return got.fields, got.err
+		},
+		checkAQL: func(dataset, aql string) ([]anfranode.AQLDiagnostic, error) {
+			res, err := querycmd.CheckAQL(ctx, cc, dataset, aql)
+			return res.Diagnostics, err
+		},
+	}
+}
+
+// declarationIssues is what in an app declaration won't work, though it's written right: a dataset
+// the app doesn't list, or the repo doesn't have; a field its dataset lacks; and AQL that fails its
+// check. hasList is false for an app with no list, which is one problem, said once. What needs the
+// repo is left out when it doesn't compile.
+func declarationIssues(d *repoformat.AppDeclaration, listed []string, hasList bool, repo repoReader) []repoformat.AppIssue {
+	var issues []repoformat.AppIssue
+	add := func(line int, format string, args ...any) {
+		// One mistake in AQL can come as the same diagnostic many times.
+		if issue := (repoformat.AppIssue{Line: line, Message: fmt.Sprintf(format, args...)}); !slices.Contains(issues, issue) {
+			issues = append(issues, issue)
+		}
+	}
+	known := repo.datasets()
+	// usable is whether what's on a dataset can be checked further.
+	usable := func(dataset string, path ...string) bool {
+		line := d.Line(append(path, "dataset")...)
+		if hasList && !slices.Contains(listed, dataset) {
+			add(line, `%s uses dataset %q, which the app doesn't list, so it can't. Add it to <meta name="anfra-datasets">`, strings.Join(path, "."), dataset)
+		}
+		if known != nil && !known[dataset] {
+			add(line, "%s uses dataset %q, which isn't a dataset in this folder. Fix the name", strings.Join(path, "."), dataset)
+		}
+		return known[dataset]
+	}
+	checkField := func(dataset, field string, path ...string) {
+		fields, err := repo.fields(dataset)
+		if err != nil {
+			add(d.Line(path...), "%s couldn't be checked: %v", strings.Join(path, "."), err)
+		} else if !fields[field] {
+			add(d.Line(path...), "%s names %q, which isn't a field or metric of dataset %q. Run anfra show %s to see what it has", strings.Join(path, "."), field, dataset, dataset)
+		}
+	}
+
+	compiled := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(d.Queries)) {
+		q := d.Queries[name]
+		if !usable(q.Dataset, "queries", name) {
+			continue
+		}
+		compiled[name] = true
+		diagnostics, err := repo.checkAQL(q.Dataset, q.AQL)
+		if err != nil {
+			add(d.AQLLine(name, 1), "queries.%s couldn't be checked: %v", name, err)
+		}
+		for _, g := range diagnostics {
+			if g.Severity != "error" {
+				continue
+			}
+			line := 1
+			if g.Line != nil {
+				line = *g.Line
+			}
+			add(d.AQLLine(name, line), "queries.%s doesn't work on dataset %q: %s", name, q.Dataset, strings.TrimSpace(g.Message))
+		}
+	}
+	checkMappings := func(targets map[string]repoformat.AppliesTo, path ...string) {
+		for _, query := range slices.Sorted(maps.Keys(targets)) {
+			if compiled[query] {
+				checkField(d.Queries[query].Dataset, targets[query].Field, append(slices.Clone(path), "appliesTo", query)...)
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.Filters)) {
+		f := d.Filters[name]
+		if f.Dataset != "" && usable(f.Dataset, "filters", name) && f.Field != "" {
+			checkField(f.Dataset, f.Field, "filters", name, "field")
+		}
+		checkMappings(f.AppliesTo, "filters", name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.DateDrills)) {
+		checkMappings(d.DateDrills[name].AppliesTo, "dateDrills", name)
+	}
+	slices.SortStableFunc(issues, func(a, b repoformat.AppIssue) int { return cmp.Compare(a.Line, b.Line) })
+	return issues
+}
+
+// datasetFields is what a filter can name in the repo's dataset fqn.
+func datasetFields(ctx context.Context, cc command.CommandContext, fqn string) (map[string]bool, error) {
+	sources, err := cc.ResolveDataSources()
+	if err != nil {
+		return nil, err
+	}
+	res, err := aml.Show(ctx, cc.Clients.Node, cc.Repo, sources, anfranode.ShowRequest{Type: "aml.dataset", Fqn: fqn})
+	if err != nil {
+		return nil, err
+	}
+	if res.Object.Dataset == nil || res.Object.Dataset.Models == nil {
+		return nil, fmt.Errorf("dataset %q can't be shown in full", fqn)
+	}
+	out := map[string]bool{}
+	for _, m := range res.Object.Dataset.Models {
+		for _, f := range m.Fields {
+			out[m.Fqn+"."+f.Name] = true
+		}
+	}
+	for _, metric := range res.Object.Dataset.Metrics {
+		out[metric.Name] = true
+	}
+	return out, nil
 }
 
 // repoDatasets is the repo's datasets, by fqn, or nil when they can't be read.
