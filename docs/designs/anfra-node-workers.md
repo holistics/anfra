@@ -51,7 +51,7 @@ The parent answers `GET /health`, `ping` and `info` itself, and puts every other
 A request goes to the first free worker, oldest request first. The pool doesn't send a repo's requests to the worker that last served it.
 
 - **No worker idles while requests wait.** Unlike a fixed worker per repo, two busy repos never queue behind each other while another worker is free.
-- **Kept programs pay off with one worker.** Each worker keeps up to `ANFRA_PROGRAM_MEMORY_SIZE` programs. With several workers, a repo's next request may go to a worker that doesn't have its program, and loads it from the disk cache or compiles it ([Sharing programs](#sharing-programs-between-workers)). anfra runs one worker.
+- **Kept programs pay off with one worker.** Each worker keeps up to `ANFRA_PROGRAM_MEMORY_SIZE` programs. With several workers, a repo's next request may go to a worker that doesn't have its program, and loads it from the disk cache or compiles it ([Sharing programs](#sharing-programs-between-workers)).
 
 ### Sharing programs between workers
 
@@ -104,7 +104,7 @@ The pool sets no memory limit. The platform's limit, such as a container's, is t
 
 anfra-node's settings, with their defaults, are in [configs.md](../usage/configs.md#running-anfra-node-the-sidecar-not-anfra-yourself).
 
-anfra sets `ANFRA_WORKERS=1` for the anfra-node it spawns (`ProcSpec.DefaultEnv`, beside `ANFRA_PROGRAM_MEMORY_SIZE=1`). That anfra-node serves one repo for one user, so more workers would add memory and no parallelism. One worker still keeps `GET /health` answering, and lets anfra stop a compile. `ANFRA_NODE_ENV_ANFRA_WORKERS` overrides it ([sidecars.md](sidecars.md#environment)).
+anfra leaves the worker count of the anfra-node it spawns to anfra-node's own default, so one place decides it ([Sizing](#sizing)). The pool starts one worker, and adds more only while requests wait, so requests sent one at a time still use one worker. Concurrent requests run in parallel, and each worker that runs keeps its own copy of the repo's program. `ANFRA_NODE_ENV_ANFRA_WORKERS` sets another count ([sidecars.md](sidecars.md#environment)).
 
 anfra sends each request's deadline, plus 5 s, in the `anfra-timeout-ms` header, because some commands may run longer than `ANFRA_WORKER_TIMEOUT`'s default of 2 minutes: `validate` may take 5. The 5 s let the caller give up first, so the user sees the command's own timeout error.
 
