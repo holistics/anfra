@@ -10,12 +10,12 @@ anfra's binary holds other projects' code: Go modules, the npm packages and font
 
 ## How it works
 
-Each repo commits the notices for what it builds, and a workflow keeps them current on every pull request that changes what's built in, so the change shows in that pull request's diff. anfra reads the sidecars' files at the tags it pins:
+Each repo commits the notices for what it builds, so a change in them shows in the pull request that causes it. The developer regenerates them with `pnpm notices:generate`, the same command in all three repos, and each repo's CI checks they're current (`pnpm notices:check`). anfra reads the sidecars' files at the tags it pins:
 
 ```text
-holistics/canal         notices.yml ──► third_party_notices/anfra-canal.txt          (every target)
-holistics/holistics-core anfra_node_licenses.yml ──► apps/anfra-node/third_party_notices/anfra-node.txt
-holistics/anfra         notices.yml ──► third_party_notices/anfra.txt                 (anfra's own)
+holistics/canal          pnpm notices:generate ──► third_party_notices/anfra-canal.txt          (every target)
+holistics/holistics-core pnpm notices:generate ──► apps/anfra-node/third_party_notices/anfra-node.txt
+holistics/anfra          pnpm notices:generate ──► third_party_notices/anfra.txt                 (anfra's own)
                                     and anfra-canal.txt, anfra-node.txt, read from those repos
                                     at the tags manifest.yml pins
                             ▼
@@ -35,9 +35,9 @@ anfra-node release ──► anfra-node.js ──► published on anfra's releas
 
 | Topic | Decision | Why |
 |---|---|---|
-| Who writes the notices | Each repo, for what it builds, committed and kept current by a workflow on its pull requests. anfra reads the sidecars' at its pins, and its release joins them | Only a repo's own build settings say what's inside its binary. Committed, a change shows in the pull request that causes it |
+| Who writes the notices | Each repo, for what it builds, committed. anfra reads the sidecars' at its pins, and its release joins them | Only a repo's own build settings say what's inside its binary. Committed, a change shows in the pull request that causes it |
 | How users see them | Embedded in the binary and printed by `anfra licenses`, on every OS | Linux and macOS ship a bare `.gz`, which can't hold a second file, and a file next to the binary gets lost. GitHub CLI does the same (`gh licenses`) |
-| Where they're reviewed | In the pull request that changes them: each repo's workflow regenerates the notices and commits them to the pull request's branch. In anfra, a pull request that moves a sidecar pin gets that sidecar's notices the same way | Contributors run nothing. The workflows push with `NOTICES_PUSH_TOKEN` (a GitHub App's or bot's token), because a push with the workflow's own token doesn't start the pull request's checks again |
+| How they're kept current | The developer runs `pnpm notices:generate` and commits what changed, on a pull request that changes dependencies (or, in anfra, a sidecar's pin). CI runs `pnpm notices:check` on those pull requests and fails, saying what to run, if they're stale. It's part of the check each repo requires to merge (anfra's `ci_passed`, canal's `test_passed`, holistics-core's CircleCI `ci_passed`), so stale notices can't merge; other pull requests skip it. The output is the same on every machine: Go's version is read from `go.mod`, Bun's from `.bun-version` | The way anfra already handles generated files (the OpenAPI contract, sqlc's code), and Kubernetes its dependencies' licenses. The other way, CI committing the notices to the pull request, needs a token that can write in pull request workflows, and a GitHub App so the checks run again on its commit (with the workflow's own token, GitHub holds them for a maintainer's approval). It adds a bot commit to every dependency pull request, rejects the developer's next push until they pull it, and can't push to a fork's branch. GitHub CLI dropped the developer-runs way because of Dependabot's many pull requests; none of our repos has a dependency bot |
 | What goes in | Each project's own license and NOTICE files, as they are | A summary would mean judging what each license allows, and one wrong call is a breach |
 | Texts no tool can see | Fetched when the notices are written, from each project's repo at the version built in | Nothing to update by hand when a version changes. A release then needs GitHub to answer. If it doesn't, the build fails, so a release never ships without notices |
 | DuckDB (canal) | Its own `LICENSE`, and every license file in its `third_party` folders, its extensions' included, but `catch` and `imdb`, which only its tests use. One GitHub API call lists them | These are the libraries DuckDB builds in. The rule works for DuckDB 1.5 and 2.0 alike. Licenses written inside DuckDB's own source files, outside these folders, are left out for now |
@@ -81,7 +81,7 @@ Decided by Holistics on 2026-12-22. This is the engineering team's reading of th
 | anfra-node's notices and the license check on its PRs | holistics/holistics-core#3411 | Draft. Its release workflow and license check passed on the branch |
 | anfra-node's terms, the LGPL texts, the rebuild steps, `anfra-node.js` | holistics/holistics-core#3411 | Draft. The release workflow passed with `anfra-node.js` and its rebuild check. Fetching the LGPL texts is tested locally, not yet in CI |
 | anfra's own notices, `anfra licenses`, `ANFRA_NODE_BIN` | holistics/anfra#239 | Done, with tests |
-| The committed notices and their workflows, the release joining them (`scripts/join-notices.sh`), publishing `anfra-node.js` | holistics/anfra#239, holistics/canal#146, holistics/holistics-core#3411 | Written. The workflows haven't run yet. anfra's `third_party_notices/` holds anfra's own file; the sidecars' come once `manifest.yml` pins releases tagged after their notices are committed |
+| The committed notices, `pnpm notices:generate` and `pnpm notices:check` with their CI checks, the release joining them (`scripts/join-notices.sh`), publishing `anfra-node.js` | holistics/anfra#239, holistics/canal#146, holistics/holistics-core#3411 | Written and tested locally: each repo's `notices:check` reproduces the committed files. anfra's `third_party_notices/` holds anfra's own file; the sidecars' come once `manifest.yml` pins releases tagged after their notices are committed |
 | `anfra licenses` in the docs site's CLI reference | holistics/anfra-docs#86 | Draft, to merge with the release |
 
 ## Keeping it working
@@ -90,11 +90,11 @@ The notices are generated, so most changes need nothing. What needs a person is 
 
 | When you | Then |
 |---|---|
-| Add, remove or bump a Go module or npm package | Nothing. The pull request's notices workflow commits the change. A license outside the allowed lists fails the pull request (anfra, canal, anfra-node) |
-| Pin a new sidecar release in `manifest.yml` | Nothing. The pull request's notices workflow reads that release's notices and commits them. The release fails if they're not for the pin |
-| Bump DuckDB in canal | Nothing. Its licenses are fetched at the version `go.mod`'s `duckdb-go-bindings` names |
-| Change canal's MinGW toolchain (`MINGW_URL`) | Nothing. The runtime's notice is fetched at its version |
-| Bump Bun in anfra-node's workflow (`bun-version`) | Nothing, unless Bun's license names an LGPL version other than 2.0 or 2.1. Then `notices.mjs` fails and says so |
+| Add, remove or bump a Go module or npm package | Run `pnpm notices:generate`, and commit what it changed. CI's `pnpm notices:check` fails until you do. A license outside the allowed lists fails the pull request (anfra, canal, anfra-node) |
+| Pin a new sidecar release in `manifest.yml` | Run `pnpm notices:generate` in anfra, which reads that release's notices from its repo (`gh` signed in with access to it), and commit them. The release fails if they're not for the pin |
+| Bump DuckDB in canal | Run `pnpm notices:generate` in canal, and commit: its licenses are fetched at the version `go.mod`'s `duckdb-go-bindings` names |
+| Change canal's MinGW toolchain (`MINGW_URL`) | Run `pnpm notices:generate` in canal, and commit: the runtime's notice is fetched at its version |
+| Bump Bun (`apps/anfra-node/.bun-version` in holistics-core) | Run `pnpm notices:generate` there, and commit. It fails if Bun's license names an LGPL version other than 2.0 or 2.1 |
 | Add a C library to canal through cgo | Check its license is in the notices. `go-licenses` sees Go modules, not C code a module doesn't carry the license of |
 | Add a fork of someone's code under `@holistics/` | Add it to `forks` in anfra-node's `notices.mjs`, with the original's license URL |
 | See a package in pnpm's list that isn't in the binary, with a license that can't ship | Add it to `notShipped` in `notices.mjs`, saying why |
