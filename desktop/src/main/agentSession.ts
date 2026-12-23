@@ -3,10 +3,13 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
+import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import {
-  client, methods, ndJsonStream, PROTOCOL_VERSION, RequestError,
-  type ClientConnection, type ContentBlock, type CreateElicitationResponse, type ElicitationFormMode, type NewSessionRequest, type RequestPermissionOutcome, type RequestPermissionRequest, type SessionUpdate, type StopReason,
-} from '@agentclientprotocol/sdk';
+  client, McpOverAcpProvider, methods, ndJsonStream, PROTOCOL_VERSION, RequestError,
+  type ClientConnection, type ContentBlock, type CreateElicitationResponse, type ElicitationFormMode, type McpServer, type NewSessionRequest, type RequestPermissionOutcome, type RequestPermissionRequest, type StopReason,
+} from '@agentclientprotocol/sdk/unstable'; // for MCP over ACP
+import { CDP_SERVER_NAME, cdpServer } from './cdpServer';
+import type { CdpCommand } from './dataAppDebugger';
 
 export interface AgentCommand { program: string, cwd: string, env: NodeJS.ProcessEnv }
 
@@ -14,6 +17,8 @@ export interface AgentListener {
   onUpdate (update: SessionUpdate): void;
   onPermission (request: RequestPermissionRequest): Promise<RequestPermissionOutcome>;
   onQuestions (form: ElicitationFormMode & { message: string }): Promise<CreateElicitationResponse>;
+  /** Runs a CDP command in the Data App of the chat, and answers its result. */
+  onCdpCommand (command: CdpCommand): Promise<object>;
 }
 
 /** The agent couldn't answer. `log` is the end of what it wrote, when it stopped. */
@@ -29,6 +34,8 @@ const STOP_TIMEOUT_MS = 5_000;
 export class AgentSession {
   private readonly child: ChildProcess;
   private readonly connection: ClientConnection;
+  /** The app's own MCP server, as the agent is told of it. */
+  private readonly cdp: McpServer;
   private readonly exit: Promise<void>;
   private ended = false;
   private log = '';
@@ -49,17 +56,22 @@ export class AgentSession {
       child.once('error', (error) => { append(error.message); end(); });
       child.once('close', end);
     });
+    const servers = new McpOverAcpProvider();
     this.connection = client({ name: 'anfra-desktop' })
-      .onNotification(methods.client.session.update, ({ params }) => listener.onUpdate(params.update))
+      .onNotification(methods.client.session.update, ({ params }) => listener.onUpdate(params.update as SessionUpdate)) // those only the unstable part has aren't shown
       .onRequest(methods.client.session.requestPermission, async ({ params }) => ({ outcome: await listener.onPermission(params) }))
       // The app takes no other kind of question, and says so when the session opens.
       .onRequest(methods.client.elicitation.create, ({ params }) => (params.mode === 'form'
         ? listener.onQuestions(params as ElicitationFormMode & { message: string })
         : { action: 'cancel' }))
+      .onRequest(methods.client.mcp.message, servers.handleRequest)
       .connect(ndJsonStream(
         Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
         Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
       ));
+    this.cdp = servers.registerServer(this.connection.agent, {
+      name: CDP_SERVER_NAME, handler: cdpServer((command) => listener.onCdpCommand(command)).handler,
+    }).declaration;
   }
 
   /** Whether the agent has stopped, so that only a new session can go on. */
@@ -72,13 +84,13 @@ export class AgentSession {
   // No system prompt, mode or settings of ours: the agent then follows the user's own setup.
   async open (earlier?: string): Promise<string> {
     return this.asked(async ({ agent }) => {
-      await agent.request(methods.agent.initialize, {
+      const { agentCapabilities } = await agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         // Without this, the agent can't use its tool for asking the user.
         clientCapabilities: { elicitation: { form: {} } },
         clientInfo: { name: 'anfra-desktop', title: 'anfra Desktop', version: '0.0.0' },
       });
-      const setup: NewSessionRequest = { cwd: this.command.cwd, mcpServers: [] };
+      const setup: NewSessionRequest = { cwd: this.command.cwd, mcpServers: agentCapabilities?.mcpCapabilities?.acp ? [this.cdp] : [] };
       const found = earlier !== undefined && await agent.request(methods.agent.session.resume, { ...setup, sessionId: earlier }).then(() => true, (err) => {
         if (err instanceof RequestError && err.code === NOT_FOUND) return false;
         throw err;

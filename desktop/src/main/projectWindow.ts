@@ -10,6 +10,7 @@ import type { AgentCommand } from './agentSession';
 import type { Anfra } from './anfra';
 import { APP_URL } from './appPage';
 import { Chat, type EarlierChat } from './chat';
+import { CdpError } from './dataAppDebugger';
 import { followDataApps, listDataApps } from './dataApps';
 import { DataAppViews } from './dataAppViews';
 import { withDataApps, withLink, withoutLink, type Links, type Maker } from './linking';
@@ -220,9 +221,14 @@ export class ProjectWindow {
       onEvent: (event, at) => {
         session.memory.addEvent(tab, event);
         this.tell('chat.event', { tab, at, event });
+        if (event.type === 'turnEnded' || event.type === 'turnFailed') session.views?.endDebugging(tab);
       },
       onSession: (sessionId) => session.memory.keepChat({ id: tab, path: this.dataAppPathOf(tab), sessionId }),
       onTitle: (title) => this.nameChat(tab, title),
+      onCdpCommand: async (command) => {
+        if (!session.views) throw new CdpError('The project is closed.');
+        return session.views.debug(tab, command);
+      },
     }, earlier);
     session.chats.set(tab, chat);
     return chat;

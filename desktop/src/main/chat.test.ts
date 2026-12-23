@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatEvent } from '../bridge';
 import { Chat, type EarlierChat } from './chat';
+import type { CdpCommand } from './dataAppDebugger';
 
 const program = fileURLToPath(new URL('./testdata/fakeAgent.mjs', import.meta.url));
 
@@ -13,17 +14,19 @@ let env: NodeJS.ProcessEnv;
 let chat: Chat;
 let heard: (event: ChatEvent) => void;
 let sessions: string[];
+let runCdp: (command: CdpCommand) => Promise<object>;
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'anfra-desktop-'));
   env = { ...process.env };
   heard = () => {};
   sessions = [];
+  runCdp = async () => ({});
   chat = chatWith();
 });
 afterEach(() => chat.close());
 
 const chatWith = (earlier?: EarlierChat) => new Chat(async () => ({ program, cwd: dir, env }), {
-  onEvent: (event) => heard(event), onSession: (id) => { sessions.push(id); }, onTitle: () => {},
+  onEvent: (event) => heard(event), onSession: (id) => { sessions.push(id); }, onTitle: () => {}, onCdpCommand: (command) => runCdp(command),
 }, earlier);
 
 const until = (type: ChatEvent['type']) => new Promise<ChatEvent>((resolve) => { heard = (event) => { if (event.type === type) resolve(event); }; });
@@ -58,6 +61,29 @@ describe('Chat', () => {
     chat.answerQuestions((event as { id: string }).id, { colour: 'green' });
     await turn;
     expect(said()).toEqual(['you like green']);
+  });
+
+  it("runs the agent's CDP commands in the Data App, and gives it the result", async () => {
+    runCdp = async ({ method }) => {
+      if (method === 'Page.navigate') throw new Error('not allowed');
+      return method === 'Page.captureScreenshot' ? { data: 'cGljdHVyZQ==' } : { ran: method };
+    };
+    await chat.send('cdp data-app Runtime.evaluate');
+    await chat.send('cdp data-app Page.captureScreenshot');
+    await chat.send('cdp data-app Page.navigate');
+    expect(said().map((text) => JSON.parse(text))).toEqual([
+      [false, { type: 'text', text: '{"ran":"Runtime.evaluate"}' }],
+      [false, { type: 'image', data: 'cGljdHVyZQ==', mimeType: 'image/png' }],
+      [true, { type: 'text', text: 'not allowed' }],
+    ]);
+  });
+
+  it('keeps what a tool said, but no picture, nor copies of the result', async () => {
+    await chat.send('picture');
+    expect(JSON.stringify(chat.events)).not.toContain('cGljdHVyZQ==');
+    expect(chat.events).toMatchObject([{}, {
+      update: { toolCallId: 'call-3', content: [{ content: { text: 'taken' } }], _meta: { claudeCode: { toolName: 'see' } } },
+    }, {}]);
   });
 
   it('stops a turn, and takes back what it asked', async () => {
@@ -148,7 +174,7 @@ describe('Chat', () => {
   });
 
   it('says so when the agent cannot start', async () => {
-    chat = new Chat(async () => ({ program: '/nowhere/agent', cwd: dir, env }), { onEvent: () => {}, onSession: () => {}, onTitle: () => {} });
+    chat = new Chat(async () => ({ program: '/nowhere/agent', cwd: dir, env }), { onEvent: () => {}, onSession: () => {}, onTitle: () => {}, onCdpCommand: async () => ({}) });
     await chat.send('hello');
     expect(chat.events.at(-1)).toMatchObject({ type: 'turnFailed', log: expect.stringContaining('ENOENT') });
   });

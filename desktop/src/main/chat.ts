@@ -2,6 +2,7 @@
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import type { ChatEvent, FormAnswers } from '../bridge';
 import { AgentError, AgentSession, type AgentCommand } from './agentSession';
+import type { CdpCommand } from './dataAppDebugger';
 
 export interface ChatListener {
   onEvent (event: ChatEvent, at: number): void;
@@ -9,6 +10,8 @@ export interface ChatListener {
   onSession (sessionId: string): void;
   /** The agent named the chat, after what it is about. */
   onTitle (title: string): void;
+  /** The agent runs a CDP command in the chat's Data App, which this answers with its result. */
+  onCdpCommand (command: CdpCommand): Promise<object>;
 }
 
 /** A chat from before: what happened in it, and its session with the agent, if it got one. */
@@ -111,7 +114,7 @@ export class Chat {
     if (this.closed) throw new AgentError('The chat is closed');
     const session = new AgentSession(command, {
       onUpdate: (update) => {
-        if (SHOWN.has(update.sessionUpdate)) this.add({ type: 'update', update });
+        if (SHOWN.has(update.sessionUpdate)) this.add({ type: 'update', update: withoutUnshown(update) });
         else if (update.sessionUpdate === 'session_info_update' && update.title && !this.closed) this.listener.onTitle(update.title);
       },
       onPermission: ({ toolCall, options }) => new Promise((resolve) => {
@@ -133,6 +136,7 @@ export class Chat {
         const toolCallId = 'toolCallId' in scope ? scope.toolCallId ?? undefined : undefined;
         this.add({ type: 'questionsAsked', id, message, form: requestedSchema, toolCallId });
       }),
+      onCdpCommand: (command) => this.listener.onCdpCommand(command),
     });
     this.session = session;
     try {
@@ -157,6 +161,16 @@ export class Chat {
     this.events.push(event);
     this.listener.onEvent(event, this.events.length - 1);
   }
+}
+
+/** The update without what a tool call tells that the chat never shows: pictures, and copies of the result. They can take megabytes. */
+function withoutUnshown (update: SessionUpdate): SessionUpdate {
+  if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return update;
+  const { rawOutput: _copy, ...shown } = update;
+  if (shown.content) shown.content = shown.content.filter((part) => part.type !== 'content' || part.content.type !== 'image');
+  const claudeCode = shown._meta?.claudeCode as { toolResponse?: unknown } | undefined;
+  if (claudeCode?.toolResponse !== undefined) shown._meta = { ...shown._meta, claudeCode: { ...claudeCode, toolResponse: undefined } };
+  return shown;
 }
 
 /** What ends a turn that the chat, or the whole app, closed in the middle of. */

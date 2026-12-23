@@ -3,6 +3,7 @@ import type {
   PermissionOption, PlanEntry, SessionUpdate, StopReason, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolKind,
 } from '@agentclientprotocol/sdk';
 import type { ChatEvent, FormAnswers } from '../bridge';
+import { cdpCallOf } from './cdpCall';
 import { questionsOf, type Question } from './questions';
 
 /** The agent's request to use a tool. One that is no longer `open` can't be answered. `answer` is the option the user chose. */
@@ -12,6 +13,8 @@ export interface ToolCall {
   kind: 'tool';
   id: string;
   title: string;
+  /** What it runs in the Data App, when it does. */
+  code?: string;
   /** What it does, in ACP's words: read, edit, execute. */
   action: ToolKind;
   status: 'running' | 'done' | 'failed' | 'stopped';
@@ -152,8 +155,11 @@ function changeCall (entries: TranscriptEntry[], update: ToolCallUpdate): ToolCa
   return findCall(entries, isIt)!; // as the list has it, so that Vue sees what changes in it
 }
 
-function change (call: ToolCall, { title, kind, status, content }: ToolCallUpdate): void {
+function change (call: ToolCall, update: ToolCallUpdate): void {
+  const { kind, status, content } = update;
+  const { title = update.title, code } = cdpCallOf(update) ?? {};
   if (title) call.title = title;
+  if (code) call.code = code;
   if (kind) call.action = kind;
   if (status) call.status = STATUSES[status] ?? call.status;
   if (content) call.content = content;

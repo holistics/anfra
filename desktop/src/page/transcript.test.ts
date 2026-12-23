@@ -40,6 +40,21 @@ describe('addEvent', () => {
     ]).entries).toMatchObject([{ title: 'Edit a.html', action: 'edit', status: 'done', content: [diff] }]);
   });
 
+  it("says in the user's words what a CDP command does, and keeps its code", () => {
+    const _meta = { claudeCode: { toolName: 'mcp__data-app__cdp' } };
+    const call = (rawInput: object) => [
+      update({ sessionUpdate: 'tool_call', toolCallId: '1', title: 'data-app: cdp', kind: 'other', rawInput: {}, _meta }),
+      update({ sessionUpdate: 'tool_call_update', toolCallId: '1', rawInput, _meta }),
+      update({ sessionUpdate: 'tool_call_update', toolCallId: '1', status: 'completed', _meta }),
+    ];
+    expect(transcriptOf(call({ method: 'Runtime.evaluate', params: { expression: 'document.title' } })).entries)
+      .toMatchObject([{ title: 'Run a script in the Data App', code: 'document.title', status: 'done' }]);
+    expect(transcriptOf(call({ method: 'Page.captureScreenshot' })).entries)
+      .toMatchObject([{ title: 'Take a picture of the Data App', code: 'Page.captureScreenshot' }]);
+    expect(transcriptOf(call({ method: 'DOM.getDocument', params: { depth: 1 } })).entries)
+      .toMatchObject([{ title: 'Look at the Data App', code: 'DOM.getDocument {\n  "depth": 1\n}' }]);
+  });
+
   it("puts a subagent's calls under the call that started it", () => {
     const { entries } = transcriptOf([
       calls('agent'), calls('inner', 'agent'),

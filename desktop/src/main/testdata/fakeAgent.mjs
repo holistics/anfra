@@ -2,11 +2,13 @@
 // Stands in for an ACP agent in tests. What the user says is what it does.
 import { appendFileSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
-import { agent, methods, ndJsonStream, RequestError } from '@agentclientprotocol/sdk';
+import { agent, McpOverAcpCaller, methods, ndJsonStream, RequestError } from '@agentclientprotocol/sdk/unstable';
 
 const turns = new Map(); // the prompt being worked on, by session: ends it as cancelled
 let sessions = 0;
 let canAsk = false;
+let mcpServers = [];
+const mcp = new McpOverAcpCaller();
 
 appendFileSync('starts', 'started\n');
 process.on('SIGTERM', () => { appendFileSync('stops', 'stopped\n'); process.exit(0); });
@@ -14,9 +16,10 @@ process.on('SIGTERM', () => { appendFileSync('stops', 'stopped\n'); process.exit
 const app = agent({ name: 'fake' })
   .onRequest(methods.agent.initialize, ({ params }) => {
     canAsk = Boolean(params.clientCapabilities.elicitation?.form);
-    return { protocolVersion: params.protocolVersion, agentCapabilities: {} };
+    return { protocolVersion: params.protocolVersion, agentCapabilities: { mcpCapabilities: { acp: true } } };
   })
-  .onRequest(methods.agent.session.new, () => {
+  .onRequest(methods.agent.session.new, ({ params }) => {
+    mcpServers = params.mcpServers;
     if (process.env.FAKE_AGENT === 'signed out') throw RequestError.authRequired();
     if (process.env.FAKE_AGENT === 'forgetful') return { sessionId: 'new-session' };
     sessions += 1;
@@ -34,6 +37,20 @@ const app = agent({ name: 'fake' })
     const [{ text }, file] = prompt;
     if (text === 'look') {
       await say(file?.uri ?? 'nothing');
+      return { stopReason: 'end_turn' };
+    }
+    if (text.startsWith('cdp ')) {
+      const [, name, method] = text.split(' ');
+      const { serverId } = mcpServers.find((server) => server.name === name);
+      const { result } = await mcp.request(client, serverId, 'tools/call', { name: 'cdp', arguments: { method } });
+      await say(JSON.stringify([result.isError ?? false, ...result.content]));
+      return { stopReason: 'end_turn' };
+    }
+    if (text === 'picture') {
+      const content = [{ type: 'content', content: { type: 'image', data: 'cGljdHVyZQ==', mimeType: 'image/png' } }, { type: 'content', content: { type: 'text', text: 'taken' } }];
+      await client.notify(methods.client.session.update, {
+        sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'call-3', title: 'See', content, rawOutput: content, _meta: { claudeCode: { toolName: 'see', toolResponse: content } } },
+      });
       return { stopReason: 'end_turn' };
     }
     if (text === 'crash') { console.error('out of memory'); process.exit(2); }
