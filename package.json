@@ -18,7 +18,9 @@
     "test:design": "pnpm --filter @holistics/anfra-design test",
     "test:web": "pnpm test:design && pnpm test:sdk && pnpm test:appserve",
     "skills:check": "node skills/scripts/validate-frontmatter.mjs && bash skills/scripts/validate-links.sh --ignore-removals && bash skills/scripts/test.sh",
-    "skills:build": "node skills/scripts/build.mjs"
+    "skills:build": "node skills/scripts/build.mjs",
+    "notices:generate": "scripts/notices.sh",
+    "notices:check": "scripts/notices.sh --check"
   },
   "config": {
     "commitizen": {

@@ -10,15 +10,22 @@ set -euo pipefail
 # - anfra-canal.txt and anfra-node.txt, the sidecars' notices as their repos
 #   commit them, at the tags manifest.yml pins.
 #
-# The notices workflow (notices.yml) runs it on pull requests and commits what
-# changed, so the change shows in their diff. The release joins these files
-# (scripts/join-notices.sh) and generates nothing. Reading the sidecars' repos
-# needs gh signed in, or ANFRA_DIST_TOKEN.
+# Run it, and commit what it changed, when go.mod, pnpm-lock.yaml or a
+# sidecar's pin in manifest.yml changes:
 #
-#   scripts/notices.sh
+#   pnpm notices:generate
+#
+# A sidecar's notices are read again only when its pin moved, which needs gh
+# signed in with access to its private repo, or ANFRA_DIST_TOKEN. --check writes
+# them too, then fails if they differ from what's committed: CI's notices job
+# runs it (pnpm notices:check) when its files change, and ci_passed waits for it.
+# The release joins these files (scripts/join-notices.sh) and generates nothing.
 #
 # Which licenses are allowed is the dependency-review job's to check, on the
 # PR; this fails only where a notice can't be written.
+
+check=""
+[ "${1:-}" != --check ] || check=1
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/.." && pwd)"
@@ -48,7 +55,9 @@ banner() {
   printf '\n================================================================================\n%s\n================================================================================\n\n' "$1"
 }
 
-go_version="$(go env GOVERSION)"
+# The Go the release builds with: setup-go reads go.mod's toolchain line, or
+# else its go line, so the notices name the same Go wherever they're written.
+go_version="$(awk '$1 == "toolchain" {print $2; t=1} $1 == "go" {g="go" $2} END {if (!t) print g}' "$root/go.mod")"
 npm="$tmp/npm"
 mkdir "$npm"
 # The pages' and the SDK's packages, as pnpm installed them: the summary lines
@@ -104,9 +113,14 @@ echo "wrote $dir/anfra.txt"
 
 # The sidecars' notices, as each repo commits them, at the tag manifest.yml
 # pins, with a title naming that version (scripts/join-notices.sh checks it).
+# A file already for its pin is left as it is: a tag never changes.
 pin() { sed -n "s/^  $1: *\([^ #]*\).*/\1/p" "$root/manifest.yml"; }
 sidecar() { # <name> <repo> <tag> <path in the repo>
   local title="$1 ${3#"$1"-v} third-party notices" body
+  if [ -f "$dir/$1.txt" ] && [ "$(head -n1 "$dir/$1.txt")" = "$title" ]; then
+    echo "$dir/$1.txt is for $3 already"
+    return
+  fi
   body="$(
     [ -z "${ANFRA_DIST_TOKEN:-}" ] || export GH_TOKEN="$ANFRA_DIST_TOKEN"
     gh api "repos/$2/contents/$4?ref=$3" -H "Accept: application/vnd.github.raw"
@@ -116,3 +130,8 @@ sidecar() { # <name> <repo> <tag> <path in the repo>
 }
 sidecar anfra-canal holistics/canal "$(pin anfra_canal)" third_party_notices/anfra-canal.txt
 sidecar anfra-node holistics/holistics-core "$(pin anfra_node)" apps/anfra-node/third_party_notices/anfra-node.txt
+
+if [ -n "$check" ] && ! git -C "$root" diff --exit-code --stat -- third_party_notices; then
+  echo "The third-party notices are out of date. Run \`pnpm notices:generate\`, and commit what it changed (third_party_notices/)." >&2
+  exit 1
+fi
