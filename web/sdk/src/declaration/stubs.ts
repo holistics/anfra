@@ -115,6 +115,8 @@ const intl = {
 export interface Page {
   /** Fires `DOMContentLoaded`, then `load`, as a browser does once the page's scripts have run. */
   fire (type: 'DOMContentLoaded' | 'load'): void;
+  /** Puts an app declaration's script in the document, with its text. */
+  addAppDeclaration (text: string): void;
 }
 
 /**
@@ -125,7 +127,10 @@ export interface Page {
 export function installPage (global: Record<string, unknown>, report: (error: unknown) => void): Page & { unknownGlobals (): void } {
   const windowListeners = new Listeners();
   const documentListeners = new Listeners();
+  const appDeclarations: unknown[] = [];
   const documentOwn: Record<PropertyKey, unknown> = {
+    // The scripts Anfra.loadApp() looks through. No other element is here to find.
+    querySelectorAll: (selector: string) => (selector === 'script' ? [...appDeclarations] : anything()),
     readyState: 'loading',
     defaultView: global,
     // Real promises, since a stand-in has no `then`: pages draw again once their fonts are ready.
@@ -179,6 +184,9 @@ export function installPage (global: Record<string, unknown>, report: (error: un
   };
 
   return {
+    addAppDeclaration (text) {
+      appDeclarations.push({ textContent: text, getAttribute: (name: string) => (name === 'type' ? 'application/anfra-app' : null) });
+    },
     fire (type) {
       documentOwn.readyState = type === 'DOMContentLoaded' ? 'interactive' : 'complete';
       if (type === 'DOMContentLoaded') {

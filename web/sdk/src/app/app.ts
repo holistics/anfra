@@ -252,7 +252,27 @@ export class App extends Observable implements AppContext {
     return this._crossFilters;
   }
 
+  /** Whether it was loaded from its app declaration (`Anfra.loadApp()`), which code can't change. */
+  private declared = false;
+
+  /** @internal `Anfra.loadApp()`'s, once it has built everything the app declaration declares. */
+  markDeclared (): void {
+    this.declared = true;
+  }
+
+  /** @internal The one refusal that keeps a page from mixing what it declares with what it creates. */
+  assertChangeable (call: string, entity?: string): void {
+    if (!this.declared) return;
+    throw new ValidationError(
+      `${call} can't be used on an app from Anfra.loadApp(), whose queries, controls and mappings are only those its `
+      + '<script type="application/anfra-app"> declares. Change them there. For queries that the page has to build '
+      + 'itself, create a second app beside it with Anfra.createApp().',
+      entity,
+    );
+  }
+
   createQuery (name: string, declaration: QueryDeclaration): Query {
+    this.assertChangeable('app.createQuery', name);
     this.assertNameFree(name, 'query');
     const query = applyExtensions(new Query(name, this, declaration, this.nextQueryId++), this.extensions?.query);
     this._queries.set(name, query);
@@ -263,6 +283,7 @@ export class App extends Observable implements AppContext {
   }
 
   createFilter (name: string, declaration: FilterDeclaration & { dataset?: string }): Filter {
+    this.assertChangeable('app.createFilter', name);
     this.assertNameFree(name, 'filter');
     const dataset = this.filterDataset(name, declaration);
     const filter = applyExtensions(new Filter(name, this, declaration, dataset, this.backend), this.extensions?.control);
@@ -272,6 +293,7 @@ export class App extends Observable implements AppContext {
   }
 
   createDateDrill (name: string, declaration: DateDrillDeclaration = {}): DateDrillControl {
+    this.assertChangeable('app.createDateDrill', name);
     if (this.features?.dateDrill === false) {
       // Worth failing loudly: with the toggle off the condition still goes on the wire and the
       // server ignores it, so every query succeeds at the declared grain and the control appears
@@ -301,6 +323,7 @@ export class App extends Observable implements AppContext {
     to: Query,
     options: { field: string, aggregation?: FilterAggregation },
   ): Mapping {
+    this.assertChangeable('app.mapControl');
     if (!(from instanceof Control)) {
       throw new ValidationError(
         'mapControl expects a control as its source. To let one query cross-filter another, use '
@@ -351,6 +374,7 @@ export class App extends Observable implements AppContext {
    * never cascades, so `a -> b` and `b -> a` simply means either chart may drive the other.
    */
   mapCrossFilter (from: Query, to: Query): CrossFilter {
+    this.assertChangeable('app.mapCrossFilter');
     if (!(from instanceof Query) || !(to instanceof Query)) {
       throw new ValidationError(
         'mapCrossFilter expects two queries. To let a control condition a query, use '
@@ -395,13 +419,19 @@ export class App extends Observable implements AppContext {
     return edge;
   }
 
-  /** @internal Backs `query.setPageSize`. */
-  setPageSize (query: Query, pageSize: number): void {
-    this.updateQuery(query, { pageSize });
+  /** @internal Backs `query.update`. */
+  updateQuery (query: Query, changes: QueryUpdate): void {
+    this.assertChangeable('query.update', query.name);
+    this.changeQuery(query, changes);
   }
 
-  /** @internal Backs `query.update`: checks the change against the app, then swaps it in. */
-  updateQuery (query: Query, changes: QueryUpdate): void {
+  /** @internal Backs `query.setPageSize`: a reader's choice, so an app that was loaded takes it too. */
+  setPageSize (query: Query, pageSize: number): void {
+    this.changeQuery(query, { pageSize });
+  }
+
+  /** Checks a change to a query against the app, then swaps it in. */
+  private changeQuery (query: Query, changes: QueryUpdate): void {
     const previous = query.declaration;
     const declaration = withChanges<QueryDeclaration>(previous, changes, ['dataset', 'aql', 'pageSize', 'cache']);
     assertDeclaration(query.name, declaration, 'sets');
@@ -431,6 +461,7 @@ export class App extends Observable implements AppContext {
 
   /** @internal Backs `remove()` on a query or a control: takes it out, with its edges. */
   removeEntity (entity: Query | Control): void {
+    this.assertChangeable(`${entity.kind}.remove`, entity.name);
     if (entity instanceof Query) {
       if (this._queries.get(entity.name) !== entity) {
         throw new ValidationError(`Query '${entity.name}' belongs to a different app.`, entity.name);
@@ -454,6 +485,7 @@ export class App extends Observable implements AppContext {
 
   /** @internal Backs `remove()` on an edge. */
   removeEdge (edge: Edge): void {
+    this.assertChangeable(edge.kind === 'control' ? 'mapping.remove' : 'crossFilter.remove');
     if (!this.dropEdges((candidate) => candidate === edge)) {
       throw new ValidationError(`Edge '${edge.id}' belongs to a different app.`, edge.from.name);
     }

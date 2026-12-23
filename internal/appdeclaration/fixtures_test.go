@@ -39,10 +39,9 @@ app.createQuery('lost', { dataset: 'broken', aql: 'x' });
 	}
 }
 
-// Each fixture is a definition from a sample repo with its datasets (testdata/show.json, the
-// repo's show), and what App.toJSON() gave for it in appserve, read from the app's frame in
-// Chrome: the declaration is what the page declares.
-func TestDeclaresWhatAppserveDeclares(t *testing.T) {
+// shownDatasets is the datasets of the sample repos the fixtures are from.
+func shownDatasets(t *testing.T) []anfranode.ShowDataset {
+	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", "show.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +50,14 @@ func TestDeclaresWhatAppserveDeclares(t *testing.T) {
 	if err := jsonkit.Unmarshal(raw, &shown); err != nil {
 		t.Fatal(err)
 	}
-	datasets := shown.Object.Repo.Datasets
+	return shown.Object.Repo.Datasets
+}
+
+// Each fixture is a definition from a sample repo with its datasets (testdata/show.json, the
+// repo's show), and what App.toJSON() gave for it in appserve, read from the app's frame in
+// Chrome: the declaration is what the page declares.
+func TestDeclaresWhatAppserveDeclares(t *testing.T) {
+	datasets := shownDatasets(t)
 	definitions, _ := filepath.Glob(filepath.Join("testdata", "apps", "*.html"))
 	if len(definitions) == 0 {
 		t.Fatal("no fixtures")

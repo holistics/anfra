@@ -2,7 +2,9 @@
 // (its title and settings, its queries, controls and mappings), exactly as App.toJSON() returns it
 // in a running page, without a browser or a host.
 //
-// It runs the definition's inline scripts against the SDK's declaration bundle
+// Two things read it. ReadText reads an app that is written out as data, in the definition's
+// application/anfra-app script, from the text alone. Reader runs the definition, for an app that
+// its code creates: its inline scripts, against the SDK's declaration bundle
 // (@holistics/anfra-sdk/declaration.js), which the host provides, with a backend that runs
 // nothing, in an SDK script's sandbox (internal/sdkscript). The scripts reach nothing but what the
 // run gives them: no network, no filesystem. See docs/designs/app-declaration.md.
@@ -56,9 +58,9 @@ const timeBudget = 2 * time.Second
 const sdkFile = "anfra-declaration.js"
 
 // protocol is the version of the contract between this package and the bundle: what the bundle's
-// setup takes, what thrown and fire are given, and the JSON its read returns. It is
+// setup and declare take, what thrown and fire are given, and the JSON its read returns. It is
 // web/sdk/src/declaration's `protocol`, and changes with it.
-const protocol = 1
+const protocol = 2
 
 // Reader reads definitions with one SDK's declaration bundle, compiled once.
 type Reader struct {
@@ -126,7 +128,7 @@ func (r *Reader) Read(ctx context.Context, definition []byte, datasets []anfrano
 	// After another problem, an app may have been lost with it: a limit keeps none of what its own
 	// script declared, and a throw skips the rest of its script.
 	if len(res.Apps) == 0 && res.Complete() {
-		res.Problems = append(res.Problems, Problem{Kind: NoApp, Message: "The definition creates no app: none of its scripts calls Anfra.createApp."})
+		res.Problems = append(res.Problems, Problem{Kind: NoApp, Message: "The definition creates no app: none of its scripts calls Anfra.createApp or Anfra.loadApp."})
 	}
 	return res, nil
 }
@@ -185,6 +187,13 @@ func (p *page) run(ctx context.Context, scripts []script) Result {
 }
 
 func (p *page) runScript(ctx context.Context, s script) error {
+	if s.declares {
+		text, err := jsonkit.Marshal(s.source)
+		if err != nil {
+			return err
+		}
+		return p.sdk.Exec(ctx, "__anfraDeclaration.declare("+string(text)+")")
+	}
 	// Padded to its line, so an error's line is the definition's.
 	source := strings.Repeat("\n", s.line-1) + s.source
 	thrown, err := p.sdk.RunScript(ctx, source, definitionFile, s.module)

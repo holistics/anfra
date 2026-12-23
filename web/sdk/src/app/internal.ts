@@ -29,6 +29,11 @@ export interface AppContext {
   updateQuery (query: Query, changes: QueryUpdate): void;
   /** Backs `query.setPageSize`, with the size checked. */
   setPageSize (query: Query, pageSize: number): void;
+  /**
+   * Throws when the app was loaded from its app declaration, which code can't change. `call` is what
+   * the code called, and `entity` what it was called on.
+   */
+  assertChangeable (call: string, entity?: string): void;
   /** Backs `remove()` on a query or a control: takes it out, with its edges. */
   removeEntity (entity: Query | Control): void;
   /** Control edges only — cross-filter edges reach a query through the selection instead. */
