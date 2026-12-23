@@ -23,6 +23,7 @@ func TestAppReports(t *testing.T) {
 	for name, content := range map[string]string{
 		"apps/sales.html":         none + `<script src="chart.js"></script>`,
 		"apps/team/overview.html": none + `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/a@1/a.css">`,
+		"apps/late.html":          none + `<script>Anfra.loadApp()</script><script type="application/anfra-app">{}</script>`,
 		"apps/clean.html":         none + `<title>Clean</title>`,
 		"apps/logo.png":           "png",
 		"apps/.hidden/x.html":     `<img src="x.png">`,
@@ -46,13 +47,13 @@ func TestAppReports(t *testing.T) {
 		}
 		return got
 	}
-	if got := files(); len(got) != 2 || got["apps/sales.html"] != 1 || got["apps/team/overview.html"] != 1 {
+	if got := files(); len(got) != 3 || got["apps/late.html"] != 1 || got["apps/sales.html"] != 1 || got["apps/team/overview.html"] != 1 {
 		t.Errorf("every app: %v", got)
 	}
 	if got := files("apps/team"); len(got) != 1 || got["apps/team/overview.html"] != 1 {
 		t.Errorf("a folder: %v", got)
 	}
-	if got := files("apps/*.html"); len(got) != 1 || got["apps/sales.html"] != 1 {
+	if got := files("apps/*.html"); len(got) != 2 || got["apps/sales.html"] != 1 {
 		t.Errorf("a glob: %v", got)
 	}
 	if got := files("models/*.aml"); len(got) != 0 {
