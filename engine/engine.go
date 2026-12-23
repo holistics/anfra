@@ -61,6 +61,7 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apikit"
 	"github.com/holistics/anfra/shared/apperr"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // The types below are aliases, not wrappers: an engine.Request IS an
@@ -545,6 +546,26 @@ const (
 // DeclaredApp is one app of an AppDeclaration, one of its Apps read back into types, for checking
 // the calls a page sends from it (DeclaredApp.Check). Keys it doesn't name are ignored.
 type DeclaredApp = appdeclaration.App
+
+// AppDeclarationIssue is something wrong in the app declaration a definition writes out: the line of
+// the definition it's on, and what to do about it.
+type AppDeclarationIssue = repoformat.AppIssue
+
+// ReadDeclaredApp reads the app that a Data App definition writes out in its
+// <script type="application/anfra-app">, from the definition's text. It runs nothing, and needs no
+// datasets, repo or anfra-node. It answers one of three things:
+//
+//   - nil and no issues: the definition has no app declaration, and its code creates its app.
+//   - nil and issues: it has one that isn't right. None of it is answered, so a caller treats it
+//     as one that has none, and fails closed.
+//   - the app, whose DeclaredApp.Check and CheckSuggestion check the calls its page sends.
+//
+// It doesn't check that the datasets, fields or AQL exist, or that the definition lists its datasets
+// (<meta name="anfra-datasets">), which alone says what the app may use. An app the definition's code
+// creates beside this one isn't in the answer.
+func ReadDeclaredApp(definition []byte) (*DeclaredApp, []AppDeclarationIssue) {
+	return appdeclaration.ReadText(definition)
+}
 
 // The parts of a DeclaredApp.
 type (

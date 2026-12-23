@@ -53,3 +53,22 @@ func UnmarshalRead(r io.Reader, v any) error { return json.UnmarshalRead(r, v, d
 func UnmarshalReadStrict(r io.Reader, v any) error {
 	return json.UnmarshalRead(r, v, decoding, json.RejectUnknownMembers(true))
 }
+
+// UnmarshalStrict is Unmarshal that also refuses a member v has no field for,
+// invalid UTF-8 and a broken Unicode escape ("\ud800"): for JSON a person writes,
+// where each is a mistake to report, not to ignore or repair.
+func UnmarshalStrict(b []byte, v any) error {
+	return json.Unmarshal(b, v, json.RejectUnknownMembers(true))
+}
+
+// UnmarshalDecode reads the next JSON value from dec into v, with dec's options:
+// for an UnmarshalJSONFrom method, so the options of whatever is decoding it
+// reach inside.
+func UnmarshalDecode(dec *jsontext.Decoder, v any) error { return json.UnmarshalDecode(dec, v) }
+
+// SemanticError is why a JSON value doesn't fit the Go value it's read into, and
+// where the JSON says so.
+type SemanticError = json.SemanticError
+
+// ErrUnknownName is a SemanticError's Err for a member there's no field for.
+var ErrUnknownName = json.ErrUnknownName
