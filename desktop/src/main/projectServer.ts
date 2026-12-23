@@ -1,11 +1,11 @@
 // A project's `anfra serve`: the one already running for it, else one the app starts, and stops.
 import type { ChildProcess } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { ServerInfo } from '../bridge';
 import type { Anfra } from './anfra';
 
 export interface ProjectServer {
-  info: ServerInfo;
+  url: string;
+  startedByApp: boolean;
   /** Resolves with the end of the server's log if it stops by itself. Never for one the app didn't start. */
   crashed: Promise<string>;
   /** Stops the server, if the app started it. */
@@ -55,14 +55,16 @@ export async function openProjectServer (
 }
 
 const attachedServer = (url: string): ProjectServer => ({
-  info: { url, startedByApp: false },
+  url,
+  startedByApp: false,
   crashed: new Promise(() => {}),
   stop: async () => {},
 });
 
 function startedServer (anfra: Anfra, dir: string, url: string, child: ServerProcess): ProjectServer {
   return {
-    info: { url, startedByApp: true },
+    url,
+    startedByApp: true,
     crashed: new Promise((resolve) => {
       void child.exit.then(async () => {
         if (child.stopping) return;

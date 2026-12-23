@@ -1,5 +1,7 @@
 // What the app's page may ask the main process, and what the main process tells it: the page has no
 // Node. Both sides and the preload between them import these types.
+import type { CatalogEntry } from '@/lib/catalog';
+import type { ThemeChoice } from '@/lib/theme';
 
 /** A folder with an anfra project in it. */
 export interface Project { name: string, dir: string }
@@ -10,12 +12,18 @@ export type WindowState =
   /** The user hasn't said yet whether they trust the project. */
   | { view: 'trust', project: Project }
   | { view: 'starting', project: Project }
-  /** The project's server didn't start, or stopped. `log` is the end of what it wrote. */
-  | { view: 'failed', project: Project, problem: string, log: string }
-  | { view: 'project', project: Project, server: ServerInfo };
+  /** The project's server didn't start, for the reason `problem`, or stopped. `log` is the end of what it wrote. */
+  | { view: 'failed', project: Project, title: string, problem?: string, log: string }
+  | { view: 'project', project: Project, dataApps: CatalogEntry[] } & OpenTabs;
 
-/** The project's `anfra serve`. The app only stops one it started. */
-export interface ServerInfo { url: string, startedByApp: boolean }
+/** A Data App open in the window. `path` is its file's, under the project's apps/. */
+export interface Tab { id: string, path: string, label: string }
+
+/** The window's tabs, in the tab bar's order. `activeTab` is the id of the one showing. */
+export interface OpenTabs { tabs: Tab[], activeTab?: string }
+
+/** An area of the page, in CSS pixels. */
+export interface Area { x: number, y: number, width: number, height: number }
 
 /** Each request the page can make: what it sends, and what it gets back. */
 export interface Requests {
@@ -28,6 +36,14 @@ export interface Requests {
   'project.retry': { input: void, answer: void };
   /** Back to the start screen. */
   'project.close': { input: void, answer: void };
+  /** Goes to the Data App's tab, opening one if it has none. */
+  'dataApp.open': { input: { path: string }, answer: void };
+  /** Where the page leaves room for the active tab's Data App, which the main process draws over it. */
+  'dataApp.place': { input: { area?: Area }, answer: void };
+  'tab.show': { input: { id: string }, answer: void };
+  'tab.close': { input: { id: string }, answer: void };
+  /** The theme of the whole app, its Data Apps' pages included. */
+  'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }
 
 /** What the main process tells the page as it happens. */

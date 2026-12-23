@@ -21,7 +21,7 @@ describe('openProjectServer', () => {
   it('uses the server already running, and leaves it running', async () => {
     await writeFile(path.join(dir, 'server.json'), JSON.stringify({ state: 'degraded', url }));
     const server = await open();
-    expect(server.info).toEqual({ url, startedByApp: false });
+    expect(server).toMatchObject({ url, startedByApp: false });
     await server.stop();
     expect(has('starts')).toBe(false);
     expect(has('server.json')).toBe(true);
@@ -29,7 +29,7 @@ describe('openProjectServer', () => {
 
   it('starts a server when none runs, and stops it', async () => {
     const server = await open();
-    expect(server.info).toEqual({ url, startedByApp: true });
+    expect(server).toMatchObject({ url, startedByApp: true });
     await server.stop();
     expect(has('stops')).toBe(true);
   });
@@ -48,7 +48,7 @@ describe('openProjectServer', () => {
     let crashed = false;
     void server.crashed.then(() => { crashed = true; });
     await new Promise((resolve) => { setTimeout(resolve, 300); });
-    expect(server.info.url).toBe(url);
+    expect(server.url).toBe(url);
     expect(crashed).toBe(false);
   });
 
