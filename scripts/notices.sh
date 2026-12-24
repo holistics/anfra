@@ -5,10 +5,14 @@ set -euo pipefail
 # which is committed so a change in them shows in a diff
 # (docs/implementations/third-party-notices.md):
 #
-# - anfra.txt, anfra's own: Go, its modules on every target, and the JS and
-#   fonts of its pages and the SDK;
-# - anfra-canal.txt and anfra-node.txt, the sidecars' notices as their repos
-#   commit them, at the tags manifest.yml pins.
+# - anfra/, anfra's own: Go, its modules on every target, and the JS and fonts
+#   of its pages and the SDK;
+# - anfra-canal/ and anfra-node/, the sidecars' notices as their repos commit
+#   them, at the tags manifest.yml pins, which VERSION names.
+#
+# Each folder's index.txt lists its projects; each project's license files are
+# in a folder named after it, without its version, so a bump that keeps the
+# license changes only index.txt.
 #
 # Run it, and commit what it changed, when go.mod, pnpm-lock.yaml or a
 # sidecar's pin in manifest.yml changes:
@@ -53,27 +57,40 @@ if missing="$(awk -F'\t' '$3 == "" || $3 == "Unknown" || $5 == "" {print $1}' "$
   exit 1
 fi
 
-banner() {
-  printf '\n================================================================================\n%s\n================================================================================\n\n' "$1"
-}
-
 # The Go the release builds with: setup-go reads go.mod's toolchain line, or
 # else its go line, so the notices name the same Go wherever they're written.
 go_version="$(awk '$1 == "toolchain" {print $2; t=1} $1 == "go" {g="go" $2} END {if (!t) print g}' "$root/go.mod")"
-npm="$tmp/npm"
-mkdir "$npm"
-# The pages' and the SDK's packages, as pnpm installed them: the summary lines
-# to $npm/summary, the texts to $npm/texts.
+
+# anfra's own, rewritten whole, so a dependency that's gone loses its folder.
+own="$dir/anfra"
+rm -rf "$own" "$dir"/*.txt
+mkdir -p "$own"
+put() { # <path in anfra/> <file>
+  [ ! -e "$own/$1" ] || { echo "Two notices would be written to $own/$1: say how to name them in $0" >&2; exit 1; }
+  mkdir -p "$(dirname "$own/$1")"
+  cp "$2" "$own/$1"
+}
+put go/LICENSE "$(go env GOROOT)/LICENSE"
+# Each module's license file, and the NOTICE files beside it: a module with two
+# licenses has two lines but can have one file.
+awk -F'\t' '!seen[$1 FS $5]++ {print $1 "\t" $5}' "$modules" | sort | while IFS=$'\t' read -r name license; do
+  put "$name/$(basename "$license")" "$license"
+  for notice in "$(dirname "$license")"/NOTICE*; do
+    if [ -f "$notice" ] && [ ! -e "$own/$name/$(basename "$notice")" ]; then put "$name/$(basename "$notice")" "$notice"; fi
+  done
+done
+
+# The pages' and the SDK's packages, as pnpm installed them: their license
+# files into anfra/, their summary lines to $tmp/npm.
 (cd "$root" && pnpm licenses list --prod --json --filter-prod 'anfra-appserve...' --filter-prod '@holistics/anfra-sdk...') |
-  OUT="$npm" node --input-type=module -e '
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+  OUT="$own" SUMMARY="$tmp/npm" node --input-type=module -e '
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 const listed = JSON.parse(readFileSync(0, "utf8"));
 // Whether a package holds what the pages or the SDK can carry: code, styles or
 // fonts. One with only type declarations (@types/*, csstype) adds nothing.
 const isShipped = (f) => /\.(c|m)?jsx?$|\.(c|m)?tsx?$|\.css$|\.woff2?$|\.ttf$|\.wasm$/.test(f) && !/\.d\.(c|m)?ts$/.test(f);
 const holds = (d) => readdirSync(d, { recursive: true, withFileTypes: true }).some((e) => e.isFile() && isShipped(e.name) && !join(e.parentPath, e.name).slice(d.length).includes("node_modules"));
-const banner = (t) => `\n${"=".repeat(80)}\n${t}\n${"=".repeat(80)}\n\n`;
 const packages = [], bad = [];
 for (const [license, entries] of Object.entries(listed)) for (const p of entries) {
   if (p.name.startsWith("@holistics/")) continue; // anfra'"'"'s own
@@ -85,57 +102,77 @@ packages.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(
 // A package with no license file gets what its package.json says: the
 // license, by its SPDX id, and the author.
 function texts(p) {
-  const files = readdirSync(p.dir).filter((f) => /^(licen[cs]e|copying|notice)/i.test(f)).sort();
-  if (files.length) return files.map((f) => readFileSync(join(p.dir, f), "utf8")).join("\n");
+  const names = readdirSync(p.dir).filter((f) => /^(licen[cs]e|copying|notice)/i.test(f)).sort();
+  if (names.length) return names.map((f) => [f, readFileSync(join(p.dir, f), "utf8")]);
   const pkg = JSON.parse(readFileSync(join(p.dir, "package.json"), "utf8"));
   const author = typeof pkg.author === "string" ? pkg.author : pkg.author?.name;
-  return `${p.name} ships no license file. Its package.json says: ${p.license}${author ? `, by ${author}` : ""} (https://spdx.org/licenses/${p.license}.html).\n`;
+  return [["license-from-package-json.txt", `${p.name} ships no license file. Its package.json says: ${p.license}${author ? `, by ${author}` : ""} (https://spdx.org/licenses/${p.license}.html).\n`]];
 }
-writeFileSync(join(process.env.OUT, "summary"), packages.map((p) => `${p.name} (${p.version}) - ${p.license} - ${p.url}\n`).join(""));
-writeFileSync(join(process.env.OUT, "texts"), packages.map((p) => banner(`${p.name} ${p.version}`) + texts(p)).join(""));
+// Versions of a package with the same license files share its folder; when
+// they differ, each distinct set gets a folder under it, named for its first
+// version.
+const byName = new Map();
+for (const p of packages) byName.set(p.name, [...(byName.get(p.name) ?? []), p]);
+for (const [name, versions] of byName) {
+  const sets = new Map();
+  for (const p of versions) {
+    const t = texts(p);
+    const key = JSON.stringify(t);
+    if (!sets.has(key)) sets.set(key, { version: p.version, texts: t });
+  }
+  for (const { version, texts: t } of sets.values()) for (const [file, text] of t) {
+    const path = join(process.env.OUT, sets.size > 1 ? `${name}/${version}/${file}` : `${name}/${file}`);
+    if (existsSync(path)) { console.error(`Two notices would be written to ${path}`); process.exit(1); }
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  }
+}
+writeFileSync(process.env.SUMMARY, packages.map((p) => `${p.name} (${p.version}) - ${p.license} - ${p.url}\n`).join(""));
 '
 
 {
+  echo "Third-party code in anfra, each with its license files in the folder of its name:"
+  echo
   echo "Go ($go_version) - BSD-3-Clause - https://go.dev/LICENSE"
   awk -F'\t' '{print $1 " (" $2 ") - " $3 " - " $4}' "$modules" | sort -u
-  cat "$npm/summary"
-
-  banner "Go"
-  cat "$(go env GOROOT)/LICENSE"
-  # Each module's license file, and its NOTICE files beside it, once: a module
-  # with two licenses has two lines but one file.
-  awk -F'\t' '!seen[$1 FS $5]++ {print $1 "\t" $5}' "$modules" | sort | while IFS=$'\t' read -r name license; do
-    banner "$name"
-    cat "$license"
-    for notice in "$(dirname "$license")"/NOTICE*; do
-      [ -f "$notice" ] || continue
-      echo
-      cat "$notice"
-    done
-  done
-  cat "$npm/texts"
-} >"$dir/anfra.txt"
-echo "wrote $dir/anfra.txt"
+  cat "$tmp/npm"
+} >"$own/index.txt"
+echo "wrote $own/"
 
 # The sidecars' notices, as each repo commits them, at the tag manifest.yml
-# pins, with a title naming that version (scripts/join-notices.sh checks it).
-# A file already for its pin is left as it is: a tag never changes.
+# pins, which VERSION names (scripts/join-notices.sh checks it). A folder
+# already for its pin is left as it is: a tag never changes. Of the others,
+# only files whose content changed are downloaded.
 pin() { sed -n "s/^  $1: *\([^ #]*\).*/\1/p" "$root/manifest.yml"; }
-sidecar() { # <name> <repo> <tag> <path in the repo>
-  local title="$1 ${3#"$1"-v} third-party notices" body
-  if [ -f "$dir/$1.txt" ] && [ "$(head -n1 "$dir/$1.txt")" = "$title" ]; then
-    echo "$dir/$1.txt is for $3 already"
+sidecar() { # <name> <repo> <tag> <folder in the repo>
+  local to="$dir/$1" new="$tmp/$1" parent sha
+  if [ "$(cat "$to/VERSION" 2>/dev/null)" = "$3" ]; then
+    echo "$to/ is for $3 already"
     return
   fi
-  body="$(
-    [ -z "${ANFRA_DIST_TOKEN:-}" ] || export GH_TOKEN="$ANFRA_DIST_TOKEN"
-    gh api "repos/$2/contents/$4?ref=$3" -H "Accept: application/vnd.github.raw"
-  )" || { echo "Couldn't read $4 from $2 at $3: the release manifest.yml pins must have it committed" >&2; exit 1; }
-  printf '%s\n%s\n\n%s\n' "$title" "${title//?/=}" "$body" >"$dir/$1.txt"
-  echo "wrote $dir/$1.txt, from $2 at $3"
+  [ -z "${ANFRA_DIST_TOKEN:-}" ] || export GH_TOKEN="$ANFRA_DIST_TOKEN"
+  parent="$(dirname "$4")"
+  [ "$parent" != . ] || parent=""
+  sha="$(gh api "repos/$2/contents/$parent?ref=$3" -q ".[] | select(.name == \"$(basename "$4")\" and .type == \"dir\") | .sha")" && [ -n "$sha" ] ||
+    { echo "Couldn't read $4/ from $2 at $3: the release manifest.yml pins must have it committed" >&2; exit 1; }
+  # Each file's git hash and path: a file whose hash is the local one's is kept.
+  gh api "repos/$2/git/trees/$sha?recursive=1" \
+    -q 'if .truncated then error("the list of files came back cut short") else .tree[] | select(.type == "blob") | "\(.sha)\t\(.path)" end' |
+    while IFS=$'\t' read -r hash path; do
+      mkdir -p "$(dirname "$new/$path")"
+      if [ -f "$to/$path" ] && [ "$(git hash-object "$to/$path")" = "$hash" ]; then
+        cp "$to/$path" "$new/$path"
+      else
+        gh api "repos/$2/git/blobs/$hash" -H "Accept: application/vnd.github.raw" >"$new/$path"
+      fi
+    done
+  echo "$3" >"$new/VERSION"
+  rm -rf "$to"
+  mv "$new" "$to"
+  echo "wrote $to/, from $2 at $3"
 }
-sidecar anfra-canal holistics/canal "$(pin anfra_canal)" third_party_notices/anfra-canal.txt
-sidecar anfra-node holistics/holistics-core "$(pin anfra_node)" apps/anfra-node/third_party_notices/anfra-node.txt
+sidecar anfra-canal holistics/canal "$(pin anfra_canal)" third_party_notices
+sidecar anfra-node holistics/holistics-core "$(pin anfra_node)" apps/anfra-node/third_party_notices
 
 if [ -n "$check" ] && ! diff -rq "$tmp/before" "$dir"; then
   echo "The third-party notices are out of date. Run \`pnpm notices:generate\`, and commit what it changed (third_party_notices/)." >&2

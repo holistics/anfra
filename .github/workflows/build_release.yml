@@ -159,7 +159,7 @@ jobs:
             cp "sidecars/anfra-canal-$t$ext" internal/sidecar/anfracanal/assets/anfra-canal
             # Windows' anfra-canal loads DuckDB's own DLL (embed_release_windows.go).
             [ "${OS[$t]}" = windows ] && cp "sidecars/anfra-canal-$t-duckdb.dll" internal/sidecar/anfracanal/assets/duckdb.dll
-            # The notices anfra licenses prints: third_party_notices/'s committed files,
+            # The notices anfra licenses prints: third_party_notices/'s committed folders,
             # joined for this target. It fails if they aren't for the pinned sidecars.
             scripts/join-notices.sh "$t" "$VERSION" internal/licenses/files/THIRD_PARTY_NOTICES.txt
             # -s -w strips the host's symbol table + DWARF (Phase 0).
