@@ -25,7 +25,6 @@ import (
 	"github.com/holistics/anfra/internal/publish/workdir"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/shared/apperr"
-	shared "github.com/holistics/anfra/shared/repoconfig"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
@@ -211,10 +210,6 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	for _, w := range settings.overriddenChanges(dir, tg.tree, org) {
 		t.Warn("settings_overridden", "%s", w)
 	}
-	for _, k := range experimentalSections(dir, tg.tree) {
-		t.Warn("settings_experimental", "%s has no effect on %s, because anfra Cloud doesn't support it yet. To keep it on your machine only, move it from %s to %s.",
-			k, org, repoformat.ConfigFile, shared.LocalFilePath)
-	}
 
 	p.Step("Validating…")
 	if err := env.Validate(ctx); err != nil {
@@ -289,6 +284,9 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 		out.Message = fmt.Sprintf("Nothing changed: %s is already published to %s.", res.Revision, shown)
 	}
 	warnOfSharesRemoved(t, res.SharesRemoved)
+	for _, w := range res.Warnings {
+		t.Warn(w.Code, "%s", w.Message)
+	}
 	warnOfGit(ctx, t, dir)
 	t.Hint("Open it at %s.", org)
 	out.Hints = t.hints
