@@ -16,6 +16,9 @@ node_modules/
 # The sidecar releases make dev runs (scripts/sidecars.sh).
 /.sidecars/
 
+# The release build drops the docs' asset here (internal/docs/embed_release.go).
+/internal/docs/assets/
+
 # Maintainers' own settings for make (see .env.local.example).
 /.env.local
 /image/
