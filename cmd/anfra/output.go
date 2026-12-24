@@ -92,8 +92,9 @@ const (
 	// such as "a shell script".
 	artifactDesc = "anfra.artifact-desc"
 	// defaultFormat is a structured command's format without --yaml or
-	// --json: formatYAML, or formatPretty for a CLI-only command, as people
-	// run them more than programs do.
+	// --json: formatYAML, formatPretty for a CLI-only command, as people
+	// run them more than programs do, or formatMarkdown for a command whose
+	// answer agents read as markdown.
 	defaultFormat = "anfra.default-format"
 	// interactable marks a command that may ask questions, when the run is
 	// interactive (a terminal, without --non-interactive), and refuses instead
@@ -118,6 +119,9 @@ const (
 	// (docs/designs/cli-pretty.md), by the prettifier; --pretty on a command
 	// with a pretty view.
 	formatPretty = "pretty"
+	// formatMarkdown: markdown, for a core command whose answer renders it
+	// (apikit.MarkdownOutput), such as the docs that agents read.
+	formatMarkdown = "markdown"
 )
 
 const (
@@ -282,6 +286,8 @@ func describeOutput(cmd *cobra.Command) {
 		switch {
 		case cmd.Annotations[defaultFormat] == formatPretty:
 			rows = [][2]string{{"default", "the pretty format"}, {"--yaml", "a YAML document"}}
+		case cmd.Annotations[defaultFormat] == formatMarkdown:
+			rows = [][2]string{{"default", "markdown"}, {"--yaml", "a YAML document"}}
 		case cmd.Annotations[prettyView] != "":
 			rows = [][2]string{{"default", "a YAML document"}, {"--pretty", "the pretty format, the console's default"}}
 		default:
