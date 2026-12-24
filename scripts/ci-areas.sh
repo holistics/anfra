@@ -9,7 +9,7 @@
 #
 # Two kinds of area:
 #
-# - A file area is what a job's result depends on alone: lint, go, sdk-scripts, sidecars,
+# - A file area is what a job's result depends on alone: lint, go, sdk-scripts, sidecars, docs,
 #   observability-stack, api, web, skills, manifest. CI skips the job when the area's hash already passed (an artifact,
 #   passed-<area>-<hash>).
 # - A base area is what a check judges against the branch the change lands on: api-breaking,
@@ -26,7 +26,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-file_areas=(lint go sdk-scripts sidecars observability-stack api web skills manifest)
+file_areas=(lint go sdk-scripts sidecars docs observability-stack api web skills manifest)
 base_areas=(api-breaking release dependencies)
 
 # CI's own files: how every job runs.
@@ -81,6 +81,12 @@ in_area() {
     # The Go folders whole, as for go.
     cmd/* | internal/* | engine/* | shared/*) return 0 ;;
     go.mod | go.sum | manifest.yml | scripts/sidecars.sh | docker-compose.dev.yml | dev/seed.sql) return 0 ;;
+    esac
+    ;;
+  docs) # the docs `anfra docs` serves, at the pinned releases: they build, and the search finds what it should
+    case "$file" in
+    internal/docs/* | internal/command/docs/* | scripts/docs-corpus/* | shared/jsonkit/*) return 0 ;;
+    go.mod | go.sum | manifest.yml | scripts/docs.sh) return 0 ;;
     esac
     ;;
   observability-stack) # a span anfra exports lands in the stack's ClickHouse, on Docker

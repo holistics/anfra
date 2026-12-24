@@ -112,7 +112,7 @@ func TestNames(t *testing.T) {
 }
 
 // loadOrSkip loads the docs that this anfra reads, and skips the test if
-// there are none: build them with scripts/docs-corpus.
+// there are none: build them with `make docs`.
 func loadOrSkip(t *testing.T) *Library {
 	t.Helper()
 	l, err := Load()

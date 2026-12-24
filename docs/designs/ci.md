@@ -24,6 +24,7 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 | `windows` | the Go tests of the packages whose code differs on Windows, on a Windows runner | `go`'s area: the two jobs share it, and its pass is recorded only once both passed |
 | `sdk-scripts` | the Go tests that run the SDK's scripts (its declaration bundle), with them built | the Go folders whole, the Go modules, `web/sdk/`, the pnpm workspace |
 | `sidecars` | the Go tests against the real anfra-node and anfra-canal, at the pinned releases | the Go folders whole, the Go modules, `manifest.yml`, `scripts/sidecars.sh`, the dev warehouse's files |
+| `docs` | the docs that `anfra docs` serves build from the pinned releases, and searches find what they should in them | `internal/docs/`, `internal/command/docs/`, `scripts/docs-corpus/`, `scripts/docs.sh`, `manifest.yml`, the Go modules |
 | `observability-stack` | the local observability stack starts on Docker, and a span anfra exports lands in its ClickHouse | the Go folders whole, the Go modules |
 | `api` | the API contract is fresh | Go files, `api/` |
 | `web` | the SDK, the design package and the frontend | `web/`, the pnpm workspace, `api/openapi.yaml` |
@@ -39,6 +40,8 @@ The Go tests that run the SDK's scripts have a job of their own, so `go` needs n
 The Go tests against the real sidecars are found the same way, by which tests import `internal/sidecar/sidecartest`. They catch what the other Go tests can't: anfra relying on something the pinned sidecars don't do yet. `make ci-sidecars` starts the dev warehouse and runs them with `ANFRA_TEST_REQUIRE_SIDECARS` set, so a missing sidecar fails them. Without it, they skip.
 
 The job downloads the sidecars with `ANFRA_DIST_TOKEN`, as a release does. That token can also read the sidecars' private source, so only the download step gets it. GitHub gives a fork's pull request no secrets, so **the job is skipped there**, and the run says so. The change is checked on `main` once it's merged. To check it before that, a maintainer reviews the branch and pushes it to this repo.
+
+The `docs` job works the same way, because the docs repos are private too. One step downloads the pinned bundles with the token, and `make ci-docs` then builds and searches the docs without it. A fork's pull request skips the job. The `go` job runs the same tests, but it has no docs, so the ones that search the real docs skip there.
 
 Three rules complete the lists:
 

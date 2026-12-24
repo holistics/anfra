@@ -1,6 +1,6 @@
 # Releases
 
-A release is one `anfra` binary per platform, with its sidecars embedded as two binaries, anfra-node and anfra-canal ([sidecars.md](sidecars.md)) and the Data App frontend built in, plus a Docker image of the Linux ones and the SDK on npm. Everything about a release follows from one file.
+A release is one `anfra` binary per platform, with its sidecars embedded as two binaries, anfra-node and anfra-canal ([sidecars.md](sidecars.md)), and the Data App frontend and the docs that `anfra docs` serves built in, plus a Docker image of the Linux ones and the SDK on npm. Everything about a release follows from one file.
 
 Each release starts as a release candidate (rc), such as `0.23.0-rc.1`. anfra Cloud releases with the rc first, and only then does the same code go out as the release that users get, `0.23.0`.
 
@@ -41,12 +41,25 @@ That takes three rules, which the rest of this doc follows:
 
 ## `manifest.yml`, the single source
 
-`manifest.yml` holds the `version`, the sidecar releases it embeds (`sidecars:`, a holistics-core release tag for anfra-node and a canal release tag for anfra-canal, with the canal-query and canal-lake releases it contains in `anfra_canal_services`, for deployments that run them as services of their own), and the cloud servers its `anfra auth login` offers (`cloud_servers:` and `cloud_support_email:`, which `scripts/cloud-url` checks and the build embeds; see [DEVELOPMENT.md](../../DEVELOPMENT.md#cloud-login-url)).
+`manifest.yml` holds the `version`, the sidecar releases it embeds (`sidecars:`, a holistics-core release tag for anfra-node and a canal release tag for anfra-canal, with the canal-query and canal-lake releases it contains in `anfra_canal_services`, for deployments that run them as services of their own), the docs it embeds (`docs:`, a release tag of each docs repo; see [The docs' pins](#the-docs-pins)), and the cloud servers its `anfra auth login` offers (`cloud_servers:` and `cloud_support_email:`, which `scripts/cloud-url` checks and the build embeds; see [DEVELOPMENT.md](../../DEVELOPMENT.md#cloud-login-url)).
 
 - **`version`** names the git tag (`v<version>`, which is also the Go module version of `github.com/holistics/anfra`; releases up to 0.8.0 were tagged `anfra-v<version>`, which Go does not read as a version). It's an rc's version, `0.23.0-rc.1`, from its rc PR, and the release's, `0.23.0`, from its release PR.
 - **`promoted_from`** names the rc a release is made from, such as `0.23.0-rc.1`. The release PR adds it, and the next rc PR removes it. Until then it records where the release came from.
 
 The build takes the version from the tag, not from `manifest.yml`: a release's tag is on its rc's commit, whose `manifest.yml` names the rc. It compiles the version into the binary, and names the image's tags and the npm packages' version with it, so they always agree with the tag.
+
+### The docs' pins
+
+A release embeds the docs that `anfra docs` serves, so they stay as they are until the next release. `docs:` pins them, one release tag per bundle:
+
+- **`amql`:** a release of holistics/amql-landing, whose `amql-guides.tar.gz` holds the AML and AQL docs.
+- **`anfra`:** a release of holistics/anfra-docs, whose `anfra-docs.tar.gz` holds anfra's docs.
+
+Each repo releases its bundle on every merge that changes its docs, as `docs-<date>-<commit>`. Nothing moves the pins on its own. To move one:
+
+1. Set the new tag in `manifest.yml`. `gh release list -R holistics/amql-landing` lists a repo's tags, and marks the latest.
+2. Run `make ci-docs`. It builds the docs from the pinned releases, and checks that searches still find what they should. CI's `docs` job runs the same.
+3. Merge the change with a `build:` commit, so that it calls for a release.
 
 ## Making a release
 
@@ -105,7 +118,7 @@ Features keep merging to `main` while an rc waits. Which release a feature goes 
 - **Its notes** are its section of `CHANGELOG.md`, `## [0.23.0-rc.1]`, with the commits since the newest tag, rc or release, and of `skills/CHANGELOG.md` when one of them changed the skills. Edit them in the rc PR. A later rc adds its own section, and leaves the earlier ones as they are ([Release notes](#release-notes)).
 - **One pull request, always current.** It lives on one branch, `release/rc`, which each run rebuilds from `main` and force-pushes, closing the open pull request and opening a new one: GitHub notifies no one of an edit to a pull request, but a new one notifies its watchers. A run that finds `release/rc` holding this rc of the current `main` already changes nothing. So there is never more than one open, and it is never more than a day behind `main`. Edits to its notes are lost at the next run, so merge it the day you edit it. When there is nothing to release, the run closes it.
 - **By hand,** from the Actions tab or `gh workflow run release_candidate_pr.yml`, with an optional `version` to cut instead of the computed rc, and an optional `branch`. A run by hand cuts the next rc even while one waits.
-- **An rc that needs commits of its own,** sidecar pins say: run it with a new `branch` (`-f branch=release/0.19.0-rc.1`), which must not exist yet, and push them there. `release/rc` is the workflow's own: commits pushed onto it are lost at the next run.
+- **An rc that needs commits of its own,** such as new pins: run it with a new `branch` (`-f branch=release/0.19.0-rc.1`), which must not exist yet, and push them there. `release/rc` is the workflow's own: commits pushed onto it are lost at the next run.
 - **CI does not start on its own** on the pull request, for now: the workflow opens it with its own `GITHUB_TOKEN`, and GitHub starts no workflow for what that token does. Approve its workflows, with the button GitHub shows on the pull request, to run CI; again after each run replaces it. A GitHub App's token would fix it; the workflow's header has the TODO. The same goes for the release PR.
 
 ### While an rc waits
@@ -184,12 +197,13 @@ A release's GitHub release shows its section of `CHANGELOG.md`, under "Changelog
 1. **The frontend,** once: `pnpm build:web`, into `internal/appserve/dist`, which every target embeds. It fails without `dist/index.html`: a binary without its pages is a broken release.
 2. **Checks,** before anything is built. An rc's tag matches its commit's `manifest.yml`, and so does its SDK's version. A release's tag is on the commit of the newest rc of that release, and the build merges that rc's changelog sections into the release's. Either way, `CHANGELOG.md` has a section for the version.
 3. **The sidecars:** the pinned releases' binaries, downloaded from their repositories (a cross-repository read token, `ANFRA_DIST_TOKEN`). Each sidecar repo builds every platform natively, one runner per platform, and publishes `<name>-<os>-<arch>`, with `.exe` on Windows. canal's Windows build also publishes `anfra-canal-windows-x64-duckdb.dll`: it links DuckDB's own `duckdb.dll`, the only DuckDB that loads MotherDuck's extension on Windows, and needs it beside it ([MotherDuck and the DLL build](../implementations/windows.md#motherduck-and-the-dll-build)). The release fails, naming the missing files, when a pinned release lacks any platform's: a pin must move to releases that have them all.
-4. **Every target,** cross-built on one runner (anfra is pure Go): each target's sidecars copied into the embed assets, `go build -tags embed_sidecar` with the tag's version injected, then gzipped. Only the `.gz` is published, as a transport compression: the sidecars embedded in the binary stay uncompressed, so the binary itself stays delta-friendly. Windows' asset is a `.zip` instead, which Windows opens with a double-click: `anfra-windows-x64.zip`, holding `anfra.exe` at its top, where `anfra update` and `install.ps1` look. No release carries third-party license notices yet, on any platform, Windows' `duckdb.dll` included: in a follow-up, anfra-canal's and anfra-node's releases write theirs, and anfra joins them, embeds them and prints them with `anfra licenses`.
-5. **The image,** below.
-6. **The GitHub Release,** created (or, on a re-run, edited) with the binaries and `CHANGELOG.md`, which `anfra update` reads its notes from ([Updates](#updates)). An rc's is marked as a prerelease.
-7. **The SDK,** once the release is out: below.
-8. **The skills,** for a release: below.
-9. **The release PR,** after an rc ([The release PR](#the-release-pr)).
+4. **The docs:** the pinned releases' bundles, downloaded with the same token, and built into one asset that every target embeds (`scripts/docs.sh`). The release fails if a bundle can't be read, or has a problem such as a link to a page that doesn't exist.
+5. **Every target,** cross-built on one runner (anfra is pure Go): each target's sidecars copied into the embed assets, `go build -tags embed_sidecar,embed_docs` with the tag's version injected, then gzipped. Only the `.gz` is published, as a transport compression: the sidecars embedded in the binary stay uncompressed, so the binary itself stays delta-friendly. Windows' asset is a `.zip` instead, which Windows opens with a double-click: `anfra-windows-x64.zip`, holding `anfra.exe` at its top, where `anfra update` and `install.ps1` look. No release carries third-party license notices yet, on any platform, Windows' `duckdb.dll` included: in a follow-up, anfra-canal's and anfra-node's releases write theirs, and anfra joins them, embeds them and prints them with `anfra licenses`.
+6. **The image,** below.
+7. **The GitHub Release,** created (or, on a re-run, edited) with the binaries and `CHANGELOG.md`, which `anfra update` reads its notes from ([Updates](#updates)). An rc's is marked as a prerelease.
+8. **The SDK,** once the release is out: below.
+9. **The skills,** for a release: below.
+10. **The release PR,** after an rc ([The release PR](#the-release-pr)).
 
 ## Installing
 

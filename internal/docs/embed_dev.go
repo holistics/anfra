@@ -26,7 +26,7 @@ func assetBytes() ([]byte, error) {
 	}
 	data, err := os.ReadFile(file) //nolint:gosec // G703: the developer names the file, in ANFRA_DOCS_ASSET
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %s doesn't exist. Build it with scripts/docs-corpus", ErrUnavailable, file)
+		return nil, fmt.Errorf("%w: %s doesn't exist. Build it with `make docs`", ErrUnavailable, file)
 	}
 	return data, err
 }

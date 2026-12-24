@@ -21,8 +21,8 @@
 # build_release.yml lays out in the build context as <os>/<arch>/anfra. So it is
 # the same anfra as the release's download, for amd64 and arm64 alike, and the
 # final stage runs nothing: building it for another architecture needs no
-# emulation. To build it locally, put a Linux binary built with -tags embed_sidecar
-# at <dir>/linux/amd64/anfra, then:
+# emulation. To build it locally, put a Linux binary built with
+# -tags embed_sidecar,embed_docs at <dir>/linux/amd64/anfra, then:
 #
 #   docker buildx build --platform linux/amd64 -f Dockerfile -t anfra <dir>
 #

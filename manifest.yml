@@ -1,8 +1,8 @@
 # Release manifest for the anfra single binary — the single source of truth for a
 # release. Each release starts as a release candidate (rc), which an rc PR cuts by
-# setting `version` to it, such as 0.23.0-rc.1 (and pinning the sidecar release tags
-# it embeds). Merged to main, tag_and_release.yml pushes `v<version>`, which triggers
-# build_release.yml to download the pinned sidecars, cross-build, and publish. The
+# setting `version` to it, such as 0.23.0-rc.1 (and pinning the sidecar and docs
+# release tags it embeds). Merged to main, tag_and_release.yml pushes `v<version>`, which
+# triggers build_release.yml to download what is pinned, cross-build, and publish. The
 # release PR then sets `version` to the release, 0.23.0, and `promoted_from` to the rc
 # it releases: tag_and_release.yml tags that rc's commit as the release. The next rc
 # PR removes `promoted_from`. See docs/designs/release.md.
@@ -19,6 +19,11 @@ sidecars:
   anfra_canal_services:
     canal_query: query-v2.28.1
     canal_lake: lake-v2.10.1
+# The docs that `anfra docs` serves: the docs bundles a release embeds (scripts/docs.sh). Each
+# docs repo releases one on every merge that changes its docs.
+docs:
+  amql: docs-2026.12.23-ed64545 # holistics/amql-landing release tag (deploy.yml)
+  anfra: docs-2026.12.23-1217d1c # holistics/anfra-docs release tag (deploy.yml)
 # The cloud servers a release's bare `anfra auth login` offers, in this order, and whom it
 # tells their users to email for another region. A server's id is a stable key, lowercase;
 # leave out its url while it isn't available, and login shows it as upcoming. See
