@@ -30,6 +30,11 @@ Over HTTP, a request that accepts application/x-ndjson gets the result as the qu
 	},
 	Normalize: QueryRequestParams.normalize,
 	Check:     QueryRequestParams.check,
+	CheckCallOrigin: command.CallOriginChecks[QueryRequestParams]{
+		DataApp: func(_ context.Context, _ command.CommandContext, app *command.CallingApp, in QueryRequestParams) error {
+			return in.checkDataApp(app)
+		},
+	},
 	Errors: []apperr.AnyCode{query.QueryInvalid, errcode.QueryFailed, errcode.DataPermsUnenforceable, query.ResultTooLarge, query.PageTooLarge,
 		errcode.RepoSettingsInvalid,
 		errcode.CacheMiss, errcode.CacheDisabled, errcode.CacheUnavailable}, // the last three for cache.cached_only alone

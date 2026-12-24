@@ -48,6 +48,7 @@ res, err := engine.Dispatch(ctx, inv, engine.Request{
 - `AllowLocalRepo` must be set for a repo from `OpenRepo`: a command on a local repo is otherwise refused (`local_repo_not_allowed`), so a platform serving managed repos cannot serve a directory by mistake.
 - `TenantID` is the tenant the call runs for, as your platform identifies it (an org's id): canal-query keys its warehouse connection pools by it, so tenants never share a connection, and records it on its spans. A query without one is refused rather than run under a default, which a platform serving several tenants could fall into by omission; a platform serving one names it too.
 - `DataPerms` must be stated: `Dispatch` refuses an invocation without them. `Governed` queries reach the data only through the semantic layer, and their attributes change which rows a query returns; `Ungoverned` ones may also run SQL as written. `Attribution` never changes anything.
+- `DataApp` reads a Data App by its id, with `engine.ReadDataApp` on its HTML at the revision the call runs on. A call that names the Data App it's from (`call_origin.data_app`) can then use only the datasets the app lists (`dataset_not_listed_in_app`). Without `DataApp`, a call from a Data App in a managed repo is refused. For a repo from `OpenRepo`, the engine reads the file itself.
 
 ### A managed repo
 
