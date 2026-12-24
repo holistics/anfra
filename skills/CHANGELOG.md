@@ -1,3 +1,8 @@
+## [0.30.0-rc.1](https://github.com/holistics/anfra/compare/v0.29.0-rc.1...v0.30.0-rc.1) (2026-12-24)
+
+### Bug Fixes
+
+* inform about folders losing their shares after removal ([9cb6bd5](https://github.com/holistics/anfra/commit/9cb6bd5ed4f2d656e554e44e7394d138cd468305))
 ## [0.29.0](https://github.com/holistics/anfra/compare/v0.28.0...v0.29.0) (2026-12-23)
 
 ### Features
