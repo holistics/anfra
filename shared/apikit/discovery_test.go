@@ -109,11 +109,11 @@ func TestGroupsAreDeclared(t *testing.T) {
 	mustPanic(t, "declared twice", func() { newRegistry().Group("greetings", "Again.") })
 }
 
-// Over MCP: one tool per MCP op, with discovery; a call answers the op's
-// output, a failure its error body.
+// Over MCP: the server's instructions, and one tool per MCP op, with
+// discovery; a call answers the op's output, a failure its error body.
 func TestMCP(t *testing.T) {
 	m := apikit.MCP[request]{
-		Name: "test", Version: "1", Codes: codes, Visible: notForBob,
+		Name: "test", Version: "1", Instructions: "Greet with greetings.create.", Codes: codes, Visible: notForBob,
 		Request: func(r *http.Request) (request, error) { return request{user: r.Header.Get("User")}, nil },
 	}
 	srv := httptest.NewServer(m.Handler(runtime(), discoverable()))
@@ -125,6 +125,9 @@ func TestMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
+	if got := session.InitializeResult().Instructions; got != m.Instructions {
+		t.Errorf("instructions = %q, want %q", got, m.Instructions)
+	}
 
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil {
