@@ -1,4 +1,4 @@
-## [0.30.0-rc.1](https://github.com/holistics/anfra/compare/v0.29.0-rc.1...v0.30.0-rc.1) (2026-12-24)
+## [0.30.0](https://github.com/holistics/anfra/compare/v0.29.0...v0.30.0) (2026-12-24)
 
 ### Bug Fixes
 
