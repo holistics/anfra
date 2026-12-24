@@ -20,9 +20,6 @@ The public packages are `engine` and `shared/*` (`apperr`, `appstep`, `apptracin
 | `QueryOp`, `ShowOp`, … | refs to the ops a platform authorizes on, with their input types (`QueryRequestParams`, …), to mount them by |
 | `Describe()`, `Commands()`, `ErrorCodes()` | what there is, for a platform to publish and to test against |
 | `ReadDeclaredApp(definition)` | the app a Data App's definition writes out as data, read from its text ([app-declaration.md](app-declaration.md#written-as-data)) |
-| `NewAppDeclarationReader(bundle)`, `Read(ctx, definition, datasets)` | what a Data App's definition declares, run in a sandbox with the SDK's declaration bundle ([app-declaration.md](app-declaration.md)) |
-
-`AppDeclarationReader` is outside `Dispatch` on purpose, because it is not an op and nothing serves it: it takes a definition's bytes, which a managed repo has no file for, and only a host calls it: a platform, or `anfra serve` restricted to the Data Apps' datasets. It takes no `Invocation`: the platform passes the datasets of the definition's repo, from `show`, which it runs through `Dispatch`. The engine embeds no SDK: a platform brings the declaration bundle (`@holistics/anfra-sdk/declaration.js`) of the SDK version its Data Apps run, for example embedded at build time from its `node_modules`, and builds the reader once from it.
 
 The types (`Request`, `Response`, `Invocation`, `Repo`, `DataPerms`, …) are aliases of the internal ones, not wrappers: nothing converts between them, so nothing can drift.
 

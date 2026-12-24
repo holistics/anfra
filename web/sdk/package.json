@@ -40,8 +40,7 @@
     },
     "./ambient": {
       "types": "./dist/ambient.d.ts"
-    },
-    "./declaration.js": "./dist/declaration.js"
+    }
   },
   "files": [
     "dist",
@@ -53,8 +52,7 @@
     "@holistics:registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "tsup && node scripts/ambient.mjs && pnpm run build:declaration",
-    "build:declaration": "node scripts/declaration.mjs",
+    "build": "tsup && node scripts/ambient.mjs",
     "test": "TZ=\"Asia/Kuala_Lumpur\" vitest run",
     "test:watch": "TZ=\"Asia/Kuala_Lumpur\" vitest watch",
     "typecheck": "tsc --noEmit",

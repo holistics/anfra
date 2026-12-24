@@ -26,7 +26,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [query settings](designs/query-settings.md) | Proposal: a repo's `query` settings in `.anfra/config.yml`: defaults shaped like a query, the defaults a query can't change, the cache's rules, the week start day, strict reading, and what `anfra init` writes. |
 | [a query's input](designs/query-input.md) | What a caller chooses about a query, kept together in `input` so a query can be run again (paged, exported, replayed, requeried) by sending it back; seeds (proposal). |
 | [Data Apps](designs/data-apps.md) | Data Apps end to end: the SDK, the sandboxed frame, provisioning, Query Input, editing and removing entities while an app runs, appserve. |
-| [a Data App's declaration](designs/app-declaration.md) | What a Data App declares, read without a browser by running its definition in a wasm sandbox, for a platform: `engine.AppDeclarationReader`. |
+| [a Data App's declaration](designs/app-declaration.md) | What a Data App declares as data, read from its text, and how a platform checks its calls against that: `engine.ReadDeclaredApp`. |
 | [SDK plugins](designs/sdk-plugins.md) | Everything a Data App reaches is a plugin the host installs: how host, frame and plugins talk, middleware, the plugin layer. |
 | [security](designs/security.md) | The trust model: what `anfra serve` protects, what it leaves to the operator. |
 | [data source safety](designs/data-source-safety.md) | Proposal: what anfra does so SQL can't easily be turned against the machines it reaches: safe defaults (DuckDB's community extensions off), refusing logins that can run shell commands unless a data source accepts the danger, and the best practices that stay the user's. |
