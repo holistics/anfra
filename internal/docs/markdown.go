@@ -4,6 +4,7 @@ package docs
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -11,6 +12,7 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
@@ -106,6 +108,48 @@ func (m markdown) inlineText(block ast.Node) string {
 		return true
 	})
 	return b.String()
+}
+
+// plainText returns a section's prose and its code, without markdown's markup
+// or the given headings. Each paragraph, list item, table row, heading and
+// line of code is a line.
+func plainText(source string, headings []string) (prose, code string) {
+	m := parseMarkdown(source)
+	var p, c []string
+	m.each(func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Heading:
+			if h, _ := m.headingText(n); !slices.Contains(headings, h) {
+				p = appendLine(p, h)
+			}
+		case *ast.Paragraph, *ast.TextBlock:
+			p = appendLine(p, m.inlineText(n))
+		case *extast.TableHeader, *extast.TableRow:
+			var cells []string
+			for cell := n.FirstChild(); cell != nil; cell = cell.NextSibling() {
+				cells = append(cells, m.inlineText(cell))
+			}
+			p = appendLine(p, strings.Join(cells, " "))
+		case *ast.HTMLBlock:
+			p = appendLine(p, string(n.Lines().Value(m.source)))
+		case *ast.FencedCodeBlock, *ast.CodeBlock:
+			for _, l := range n.Lines().Sliced(0, n.Lines().Len()) {
+				c = appendLine(c, string(l.Value(m.source)))
+			}
+		default:
+			return true
+		}
+		return false
+	})
+	return strings.Join(p, "\n"), strings.Join(c, "\n")
+}
+
+// appendLine appends s to lines, with each run of spaces as one, unless it's blank.
+func appendLine(lines []string, s string) []string {
+	if s = strings.Join(strings.Fields(s), " "); s == "" {
+		return lines
+	}
+	return append(lines, s)
 }
 
 // Link is a link in a page's markdown to a docs id, such as

@@ -11,9 +11,10 @@ import (
 	"sync"
 )
 
-// asset is what docs.gob.gz holds: the corpus.
+// asset is what docs.gob.gz holds: the corpus, and its search index.
 type asset struct {
 	Corpus Corpus
+	Index  []byte // the index's SQLite database
 }
 
 // ReadAsset reads an asset that WriteAsset wrote.
@@ -26,7 +27,7 @@ func ReadAsset(r io.Reader) (*Library, error) {
 	if err := gob.NewDecoder(zr).Decode(&a); err != nil {
 		return nil, fmt.Errorf("decode the docs: %w", err)
 	}
-	return newLibrary(a), nil
+	return newLibrary(a)
 }
 
 // ErrUnavailable is Load's error when this anfra was built without its docs.
@@ -34,7 +35,7 @@ var ErrUnavailable = errors.New("this anfra was built without its docs")
 
 // Load returns the docs that this anfra serves. It reads them once, and every
 // later call returns the same Library, which any number of goroutines may
-// read at once.
+// search at once.
 func Load() (*Library, error) { return loadOnce() }
 
 var loadOnce = sync.OnceValues(func() (*Library, error) {
@@ -45,12 +46,15 @@ var loadOnce = sync.OnceValues(func() (*Library, error) {
 	return ReadAsset(bytes.NewReader(data))
 })
 
-// Library is the docs that anfra serves, loaded to read. It's
+// Library is the docs that anfra serves, loaded to search and read. It's
 // never changed once loaded.
 type Library struct {
 	corpus Corpus
-	// chunks are every chunk of the corpus, in order.
+	index  index
+	// chunks are every chunk of the corpus, in the order the index numbers them.
 	chunks []libraryChunk
+	// titles are each page's title, as foldedWords gives it, for the title boost.
+	titles []string
 
 	// pages are each page's index in corpus.Pages, by id.
 	pages map[string]int
@@ -69,20 +73,28 @@ type Library struct {
 	names map[string][]int
 }
 
-// libraryChunk is a chunk, and where it is in the corpus.
+// libraryChunk is a chunk, with what search needs to know about it.
 type libraryChunk struct {
 	page  int // in corpus.Pages
 	chunk int // in its page's Chunks
 	id    string
+	// h3s are the chunk's own heading, if it's an h3, and the h3s inside it,
+	// as foldedWords gives them, for the h3 boost.
+	h3s []string
 }
 
-func newLibrary(a asset) *Library {
+func newLibrary(a asset) (*Library, error) {
+	index, err := openIndex(a.Index)
+	if err != nil {
+		return nil, fmt.Errorf("open the docs' index: %w", err)
+	}
 	l := &Library{
-		corpus: a.Corpus,
-		pages:  map[string]int{}, aliases: map[string]int{}, folders: map[string]bool{},
+		corpus: a.Corpus, index: index,
+		pages: map[string]int{}, aliases: map[string]int{}, folders: map[string]bool{},
 		anchors: map[string]int32{}, names: map[string][]int{},
 	}
 	for i, p := range l.corpus.Pages {
+		l.titles = append(l.titles, foldedWords(p.Title))
 		l.pages[p.ID] = i
 		for _, alias := range p.Aliases {
 			l.aliases[alias] = i
@@ -90,7 +102,16 @@ func newLibrary(a asset) *Library {
 		l.folders[folderOf(p.ID)] = true
 		l.firstChunks = append(l.firstChunks, int32(len(l.chunks)))
 		for j, c := range p.Chunks {
-			l.chunks = append(l.chunks, libraryChunk{page: i, chunk: j, id: p.ID + "#" + c.Anchor})
+			lc := libraryChunk{page: i, chunk: j, id: p.ID + "#" + c.Anchor}
+			if c.Level == 3 {
+				lc.h3s = append(lc.h3s, foldedWords(c.Headings[len(c.Headings)-1]))
+			}
+			for _, h := range c.Subheadings {
+				if h.Level == 3 {
+					lc.h3s = append(lc.h3s, foldedWords(h.Text))
+				}
+			}
+			l.chunks = append(l.chunks, lc)
 		}
 	}
 	delete(l.folders, "") // the folder of a site's root page
@@ -114,7 +135,7 @@ func newLibrary(a asset) *Library {
 		key := strings.ToLower(n.Name)
 		l.names[key] = append(l.names[key], i)
 	}
-	return l
+	return l, nil
 }
 
 // folderOf is the id of the folder that holds a page: amql:/aql/cookbook/

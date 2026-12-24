@@ -1,6 +1,7 @@
 package docs
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -34,7 +35,7 @@ func namedLibrary(t *testing.T) *Library {
 			{Name: "running_total", Kind: NameFunction, ID: "amql:/reference/functions/running_total"},
 		},
 	}
-	return newLibrary(asset{Corpus: c})
+	return newTestLibrary(t, c)
 }
 
 func TestResolve(t *testing.T) {
@@ -94,5 +95,49 @@ func TestResolveText(t *testing.T) {
 	// The website has no heading for the Parameters section.
 	if r := l.Resolve("Dataset.models"); r.URL != "https://example.com/reference/aml/dataset" {
 		t.Errorf("url = %q, want the page's, without an anchor", r.URL)
+	}
+}
+
+func TestSearchFunctionShowsItsSyntax(t *testing.T) {
+	text := "Adds up a metric. Use total for a running value.\n\n```aql\n// The simplest call:\ntotal(metric)\ntotal(metric, dimension)\n```\n"
+	c := Corpus{
+		Pages: []Page{{ID: "amql:/functions/total", Title: "total", Text: text, Chunks: Chunks(text)}},
+		Names: []Name{{Name: "total", Kind: NameFunction, ID: "amql:/functions/total"}},
+	}
+	l := newTestLibrary(t, c)
+	tests := []struct {
+		name    string
+		queries []string
+		want    string
+	}{
+		{"the name alone", []string{"Total"}, "total(metric) total(metric, dimension)"},
+		{"the name after another query", []string{"running value", "total"}, "total(metric) total(metric, dimension)"},
+		{"words that aren't only the name", []string{"total value"}, "Adds up a metric. Use total for a running value."},
+	}
+	for _, tt := range tests {
+		results, err := l.Search(SearchParams{Queries: tt.queries})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := results[0].Hits[0].Snippet; got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestSearchName(t *testing.T) {
+	l := namedLibrary(t)
+	// Dataset.models is the phrase "dataset models", which the Example
+	// section has and the Parameters section doesn't.
+	got := search(t, l, SearchParams{Queries: []string{"Dataset.models"}, Limit: 1})
+	if want := []string{"amql: amql:/reference/aml/dataset#parameters"}; strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	// The sections that names define come before what the other queries find,
+	// in the order of the names, and once each.
+	got = search(t, l, SearchParams{Queries: []string{"revenue", "running_total", "Running_Total", "ERR-104"}, Limit: 2})
+	if want := []string{"amql: amql:/reference/functions/running_total#syntax, amql:/reference/errors#ERR-104"}; !slices.Equal(got, want) {
+		t.Errorf("with other queries: got %q, want %q", got, want)
 	}
 }
