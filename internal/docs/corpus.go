@@ -3,9 +3,7 @@
 //
 // scripts/docs-corpus builds a Corpus from the bundles, and writes it with its
 // search index as the asset, docs.gob.gz. anfra loads the asset as a Library,
-// to search and read. The bundle format and the chunking
-// rules are designed in holistics/anfra-cloud's docs/research/agent-docs
-// (docs-format.md and search-command.md).
+// to search and read. The design is in docs/designs/docs-command.md.
 package docs
 
 // Corpus is every page that `anfra docs` serves, from every bundle.

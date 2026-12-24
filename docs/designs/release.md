@@ -50,7 +50,7 @@ The build takes the version from the tag, not from `manifest.yml`: a release's t
 
 ### The docs' pins
 
-A release embeds the docs that `anfra docs` serves, so they stay as they are until the next release. `docs:` pins them, one release tag per bundle:
+A release embeds the docs that [`anfra docs`](docs-command.md) serves, so they stay as they are until the next release. `docs:` pins them, one release tag per bundle:
 
 - **`amql`:** a release of holistics/amql-landing, whose `amql-guides.tar.gz` holds the AML and AQL docs.
 - **`anfra`:** a release of holistics/anfra-docs, whose `anfra-docs.tar.gz` holds anfra's docs.

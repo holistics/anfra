@@ -42,6 +42,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [init sample](designs/init-sample.md) | `anfra init --example`: the e-commerce sample from its own public repo, asked in a terminal and offered to agents. |
 | [anfra console](designs/console.md) | A session at a terminal: AQL typed directly, commands behind a `\`, the output coloured for the person typing, a warm server. |
 | [agent setup](designs/agent-setup.md) | Installing the anfra skills into coding agents, keeping them current, and telling agents when they aren't. |
+| [`anfra docs`](designs/docs-command.md) | The docs built into anfra for coding agents: the commands, ids and names, where the docs come from, and how they're indexed and searched. |
 | [observability](designs/observability.md) | The spec for the traces anfra records: what a trace holds, what user data may leave the machine, settings, agent sessions and tasks, security, and the open work. |
 | [readable prose](designs/readable-prose.md) | How to write error messages, notices, help and docs that a person or an agent can read and act on. |
 
