@@ -64,17 +64,21 @@ npm="$tmp/npm"
 mkdir "$npm"
 # The pages' and the SDK's packages, as pnpm installed them: the summary lines
 # to $npm/summary, the texts to $npm/texts.
-(cd "$root" && pnpm licenses list --prod --json --filter 'anfra-appserve...' --filter '@holistics/anfra-sdk...') |
+(cd "$root" && pnpm licenses list --prod --json --filter-prod 'anfra-appserve...' --filter-prod '@holistics/anfra-sdk...') |
   OUT="$npm" node --input-type=module -e '
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const listed = JSON.parse(readFileSync(0, "utf8"));
+// Whether a package holds what the pages or the SDK can carry: code, styles or
+// fonts. One with only type declarations (@types/*, csstype) adds nothing.
+const isShipped = (f) => /\.(c|m)?jsx?$|\.(c|m)?tsx?$|\.css$|\.woff2?$|\.ttf$|\.wasm$/.test(f) && !/\.d\.(c|m)?ts$/.test(f);
+const holds = (d) => readdirSync(d, { recursive: true, withFileTypes: true }).some((e) => e.isFile() && isShipped(e.name) && !join(e.parentPath, e.name).slice(d.length).includes("node_modules"));
 const banner = (t) => `\n${"=".repeat(80)}\n${t}\n${"=".repeat(80)}\n\n`;
 const packages = [], bad = [];
 for (const [license, entries] of Object.entries(listed)) for (const p of entries) {
   if (p.name.startsWith("@holistics/")) continue; // anfra'"'"'s own
   if (!license || /^(unknown|commercial|unlicensed)$/i.test(license)) { bad.push(`${p.name} (${license || "none"})`); continue; }
-  p.versions.forEach((version, i) => packages.push({ name: p.name, version, license, url: p.homepage || `https://www.npmjs.com/package/${p.name}`, dir: p.paths[i] }));
+  p.versions.forEach((version, i) => holds(p.paths[i]) && packages.push({ name: p.name, version, license, url: p.homepage || `https://www.npmjs.com/package/${p.name}`, dir: p.paths[i] }));
 }
 if (bad.length) { console.error(`No license anfra can pass on, for: ${bad.join(", ")}`); process.exit(1); }
 packages.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
