@@ -21,39 +21,74 @@ import (
 const AppsDir = "apps"
 
 // ConfigFile is the repo's settings file, relative to its root: the one file
-// under a dot folder that a publish carries (shared/repoconfig).
+// a publish carries that isn't a resource file (shared/repoconfig).
 const ConfigFile = ".anfra/config.yml"
 
-// Publishable reports whether a file is part of an anfra repo, so a publish
-// carries it: its AML (*.aml), its Data Apps (everything under AppsDir), and
-// its settings (ConfigFile). path is slash-separated and relative to the repo
-// root.
+// What of a repo a publish carries rests on four concepts, each built only on
+// the ones before it:
 //
-// A publish carries the repo, not the folder it is in: what the server uses,
-// chosen by the repo's format, the same on every machine, with or without git.
-// So a .env, build output, notes or scripts beside the repo are never sent, and
-// nothing depends on .gitignore, which says what belongs in version control, a
-// different question (PUBLISH.md §What gets published). Within the repo, never:
+//  1. A resource-ignored part, of a path: one that marks what's kept beside
+//     the repo's resources rather than being one, so nothing at or under it is
+//     taken for a resource (resourceIgnored). That keeps tools' state, secrets
+//     and installed code from being read, listed or published by mistake, and
+//     spares reading what can hold none. It has nothing to do with .gitignore,
+//     which says what belongs in version control.
+//  2. A resource folder: the root, or a folder none of whose parts is
+//     resource-ignored (IsResourceFolder).
+//  3. A resource file: a file in a resource folder whose own name isn't
+//     resource-ignored, and that's AML or under AppsDir (IsResourceFile).
+//  4. Publishable: a resource file, or ConfigFile (Publishable).
 //
-//   - a path with a part starting with ".", but ConfigFile: git's own files,
-//     the rest of the repo's config (.anfra/, whose data_sources.yml holds
-//     credentials, and config.local.yml a member's own settings), editors'
-//     and tools' state;
-//   - a path through node_modules: a Data App's installed dependencies.
-//
-// The CLI selects with it, and a server refuses what it does not allow, so
-// neither a modified client nor a mistake in one can publish anything else.
-func Publishable(path string) bool {
-	if path == ConfigFile {
+// Paths are slash-separated and relative to the repo's root. One that isn't
+// well formed, with an empty part or from the filesystem's root, is neither a
+// resource folder nor a resource file.
+
+func resourceIgnored(part string) bool {
+	return strings.HasPrefix(part, ".") || part == "node_modules"
+}
+
+// IsResourceFolder reports whether dir is a resource folder: the root, or a
+// folder none of whose parts is resource-ignored. It's where resource files can
+// be, whether or not any is there now.
+func IsResourceFolder(dir string) bool {
+	if dir == "" {
 		return true
 	}
-	parts := strings.Split(path, "/")
-	for _, p := range parts {
-		if p == "" || strings.HasPrefix(p, ".") || p == "node_modules" {
+	for _, part := range strings.Split(dir, "/") {
+		if part == "" || resourceIgnored(part) {
 			return false
 		}
 	}
-	return parts[0] == AppsDir && len(parts) > 1 || strings.HasSuffix(strings.ToLower(path), ".aml")
+	return true
+}
+
+// IsResourceFile reports whether path is a resource file: a file in a resource
+// folder whose own name isn't resource-ignored, and that's AML (*.aml) or under
+// AppsDir. It defines a resource, such as a dataset, a model or a Data App, or
+// is one a Data App refers to.
+func IsResourceFile(path string) bool {
+	dir, name := "", path
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		dir, name = path[:i], path[i+1:]
+		if dir == "" {
+			return false // a path from the filesystem's root, not the repo's
+		}
+	}
+	if name == "" || resourceIgnored(name) || !IsResourceFolder(dir) {
+		return false
+	}
+	return strings.HasSuffix(strings.ToLower(name), ".aml") || dir == AppsDir || strings.HasPrefix(dir, AppsDir+"/")
+}
+
+// Publishable reports whether a publish carries the file at path: a resource
+// file, or ConfigFile, the repo's settings.
+//
+// A publish carries the repo as its format says, the same on every machine,
+// with or without git, so nothing else beside it, such as a .env, build output
+// or notes, is ever sent (PUBLISH.md §What gets published). The CLI selects with
+// it, and a server refuses what it doesn't allow.
+func Publishable(path string) bool {
+	return path == ConfigFile || IsResourceFile(path)
 }
 
 // DataApp reports whether a file is a Data App definition: an .html file under
