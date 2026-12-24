@@ -90,6 +90,7 @@ func appCommands(root *cobra.Command) []*cobra.Command {
 // subcommands': their one-line help.
 var groups = map[string]string{
 	"cache":                           "Manage the repo's caches",
+	"docs":                            "Look up the anfra, AML and AQL docs built into this anfra",
 	"experimental.observability.task": "Mark your work on each message from your user as a task, so it is evaluated per message",
 }
 

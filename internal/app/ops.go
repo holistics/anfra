@@ -28,7 +28,7 @@ func NewRegistry() *apikit.Registry[command.CommandContext, command.CommandConte
 		},
 	})
 	reg.Group("core", "anfra core's commands: query a dataset of the semantic layer, compile or validate a query, "+
-		"validate the repo, and build its catalog, search it and trace lineage through it.")
+		"validate the repo, build its catalog, search it and trace lineage through it, and look up the docs.")
 	for _, c := range Commands {
 		c.Register(reg)
 	}

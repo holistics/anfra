@@ -235,6 +235,7 @@ func nodeValue(n *yaml.Node) any {
 var codeHelp = map[string]string{
 	errcode.SidecarUnavailable.String(): "Run `anfra logs` to see what the sidecar wrote before it failed.",
 	"shares_removed":                    "If you renamed or moved any of them, share them again under the new name. Only someone who manages their access can do that, and the org's audit log shows them which shares were removed.",
+	errcode.DocsUnavailable.String():    "In the anfra checkout this anfra was built from, build the docs with `go run ./scripts/docs-corpus`, or set ANFRA_DOCS_ASSET to the docs.gob.gz it wrote.",
 }
 
 // failureHint records a failure the caller could fix, off a terminal and
