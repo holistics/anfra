@@ -71,6 +71,52 @@ components:
       required:
         - verify_email
       type: object
+    AccessHolder:
+      additionalProperties: false
+      properties:
+        account:
+          description: A person's account id.
+          type: string
+        bounded_by:
+          description: "A person's roles, by name, when a share with them gives less than it says: none of them holds the rest on shared organizations, or on all."
+          items:
+            type: string
+          type: array
+        builtin:
+          description: The built-in admin role, which allows every action on every organization.
+          type: boolean
+        holds:
+          description: "What they get on the organization, its strongest actions. For a role, what everyone in it gets through the role and its share: their other roles can give them more. For a person, through anything. Empty when nothing."
+          items:
+            type: string
+          type: array
+        key:
+          description: A role's key.
+          type: string
+        kind:
+          description: A client must accept a kind it doesn't know.
+          enum:
+            - role
+            - member
+          type: string
+        members:
+          description: How many people hold the role.
+          format: int64
+          type: integer
+        name:
+          description: A role's name, or a person's email.
+          type: string
+        shared:
+          description: What a share of the organization gives them, its strongest actions. Empty when it isn't shared with them.
+          items:
+            type: string
+          type: array
+      required:
+        - kind
+        - name
+        - shared
+        - holds
+      type: object
     ActionKind:
       additionalProperties: false
       properties:
@@ -252,6 +298,9 @@ components:
     AuditEvent:
       additionalProperties: false
       properties:
+        action:
+          description: "What happened, named as the op that does it, such as shares.remove. A change that a call caused is named as the op that makes the same change: a share a publish removed is shares.remove too."
+          type: string
         actor:
           $ref: "#/components/schemas/AuditActor"
         at:
@@ -267,20 +316,26 @@ components:
           format: uuid
           type: string
         input:
-          description: What the call was given, with its secrets left out. Absent for a refused call, which never read it.
+          description: "What the call was given, with its secrets left out. Absent for a refused call, which never read it. A change that a call caused records what its action's op takes, with what only the server knows: a share a publish removed records what it gave (\"action\") and whom it was with by name (\"recipient_name\")."
         ip:
           type: string
         op:
-          description: The op called, such as shares.put.
+          description: "The op called, such as repos.publish: the same as action, except for a change that another call caused."
           type: string
         outcome:
           description: ok, or the code of the error the call was answered with, such as forbidden.
           type: string
+        parent_event_id:
+          description: The event of the call that caused this change, such as the publish that removed a share. Absent for a call's own event.
+          format: uuid
+          type: string
         request_id:
           description: The request's id, which support can trace the call by.
           type: string
+        result:
+          description: What the call made that's worth recording, apart from what it was given. For repos.publish, the revision it made ("revision"). Absent for most calls.
         summary:
-          description: What the op does, as its definition says. Empty for an op this server no longer has.
+          description: What the action does, as its op's definition says. Empty for an op this server no longer has.
           type: string
         target:
           $ref: "#/components/schemas/AuditTarget"
@@ -291,6 +346,7 @@ components:
         - id
         - at
         - actor
+        - action
         - op
         - summary
         - outcome
@@ -310,6 +366,7 @@ components:
             - member
             - invitation
             - group
+            - repo
             - data_source
             - dataset
             - data_app
@@ -848,212 +905,6 @@ components:
       required:
         - type
         - id
-      type: object
-    Diagram:
-      additionalProperties: false
-      properties:
-        cards:
-          description: every card, in layer order
-          items:
-            $ref: "#/components/schemas/DiagramCard"
-          type: array
-        layers:
-          description: the cards in layers, upstream first
-          items:
-            $ref: "#/components/schemas/DiagramLayer"
-          type: array
-        matched:
-          description: the ids of this page's matched entities, in search order
-          items:
-            type: string
-          type: array
-        query:
-          description: the search query that finds the lineage
-          type: string
-        schema:
-          $ref: "#/components/schemas/DiagramSchema"
-        total:
-          description: how many entities the search matched, over every page
-          format: int64
-          type: integer
-        version:
-          enum:
-            - 2
-          format: int64
-          type: integer
-      required:
-        - version
-        - query
-        - total
-        - matched
-        - schema
-        - layers
-        - cards
-      type: object
-    DiagramCard:
-      additionalProperties: false
-      properties:
-        detached:
-          description: whether the card's entity is usually nested in another card, but its container isn't in the lineage
-          type: boolean
-        id:
-          description: the catalog's id of the entity
-          type: string
-        label:
-          type: string
-        layer:
-          format: int64
-          type: integer
-        links:
-          description: the links that start at this node
-          items:
-            $ref: "#/components/schemas/DiagramLink"
-          type: array
-        props:
-          additionalProperties: {}
-          description: the entity's properties
-          type: object
-        ref:
-          description: the id of the entity this node is a copy of, such as the model's field behind a dataset's field
-          type: string
-        sections:
-          description: the node's children, grouped by type
-          items:
-            $ref: "#/components/schemas/DiagramSection"
-          type: array
-        tags:
-          items:
-            type: string
-          type: array
-        type:
-          description: the catalog's entity type, such as aml.model or aml.metric
-          type: string
-      required:
-        - layer
-        - id
-        - type
-        - label
-      type: object
-    DiagramLayer:
-      additionalProperties: false
-      properties:
-        card_ids:
-          items:
-            type: string
-          type: array
-        index:
-          format: int64
-          type: integer
-        types:
-          description: the entity types of its cards
-          items:
-            type: string
-          type: array
-      required:
-        - index
-        - types
-        - card_ids
-      type: object
-    DiagramLink:
-      additionalProperties: false
-      properties:
-        props:
-          additionalProperties: {}
-          description: the edge's properties, when it has some
-          type: object
-        to:
-          description: the linked entity's id
-          type: string
-        type:
-          description: the edge type, such as refers or includes
-          type: string
-      required:
-        - type
-        - to
-      type: object
-    DiagramNode:
-      additionalProperties: false
-      properties:
-        id:
-          description: the catalog's id of the entity
-          type: string
-        label:
-          type: string
-        links:
-          description: the links that start at this node
-          items:
-            $ref: "#/components/schemas/DiagramLink"
-          type: array
-        props:
-          additionalProperties: {}
-          description: the entity's properties
-          type: object
-        ref:
-          description: the id of the entity this node is a copy of, such as the model's field behind a dataset's field
-          type: string
-        sections:
-          description: the node's children, grouped by type
-          items:
-            $ref: "#/components/schemas/DiagramSection"
-          type: array
-        tags:
-          items:
-            type: string
-          type: array
-        type:
-          description: the catalog's entity type, such as aml.model or aml.metric
-          type: string
-      required:
-        - id
-        - type
-        - label
-      type: object
-    DiagramSchema:
-      additionalProperties: false
-      properties:
-        edges:
-          additionalProperties:
-            type: string
-          description: edge type → what it means
-          type: object
-        types:
-          additionalProperties:
-            $ref: "#/components/schemas/DiagramSchemaType"
-          description: entity type → how it connects
-          type: object
-      required:
-        - edges
-        - types
-      type: object
-    DiagramSchemaType:
-      additionalProperties: false
-      properties:
-        edges:
-          additionalProperties:
-            items:
-              type: string
-            type: array
-          description: edge type → the entity types it links to
-          type: object
-        top_level:
-          description: no entity of the type is a child in a section
-          type: boolean
-      required:
-        - top_level
-        - edges
-      type: object
-    DiagramSection:
-      additionalProperties: false
-      properties:
-        nodes:
-          items:
-            $ref: "#/components/schemas/DiagramNode"
-          type: array
-        type:
-          type: string
-      required:
-        - type
-        - nodes
       type: object
     Entry:
       additionalProperties: false
@@ -2335,25 +2186,6 @@ components:
         - label
         - kind
       type: object
-    FieldLineage:
-      additionalProperties: false
-      properties:
-        diagram:
-          $ref: "#/components/schemas/Diagram"
-          description: the target's lineage. Absent when error is set.
-        error:
-          description: why the target's lineage could not be traced, such as a parent that does not exist, or a parent without that child
-          type: string
-        query:
-          description: the search query that finds the target's lineage, which the search command also takes. Empty when the target could not be searched for.
-          type: string
-        target:
-          $ref: "#/components/schemas/LineageTarget"
-          description: the field or parent, as asked
-      required:
-        - target
-        - query
-      type: object
     ForbiddenDetails:
       additionalProperties: false
       properties:
@@ -2388,6 +2220,9 @@ components:
         definition:
           description: "The Data App definition: its HTML, as written. Author code: run it only in a sandboxed frame, through a host."
           type: string
+        lists_datasets:
+          description: Whether its definition lists its datasets at all, in <meta name="anfra-datasets">. If it doesn't, all its queries fail. An app that queries no dataset lists none with an empty one.
+          type: boolean
         name:
           description: Its <title>, else its file name.
           type: string
@@ -2404,6 +2239,7 @@ components:
         - definition
         - path
         - datasets
+        - lists_datasets
         - can
       type: object
     GetBlobsIn:
@@ -2545,17 +2381,46 @@ components:
         - ability_scope
         - by
       type: object
-    GoneShare:
+    GivenIn:
+      additionalProperties: false
+      properties:
+        resource:
+          $ref: "#/components/schemas/ResourceIn"
+      required:
+        - resource
+      type: object
+    GivenShare:
       additionalProperties: false
       properties:
         action:
-          description: What it gave, as kind.action.
+          description: What the share gives, as kind.action. The recipient's roles may allow less.
+          type: string
+        email:
+          description: A member's email.
+          type: string
+        name:
           type: string
         recipient:
-          $ref: "#/components/schemas/RecipientView"
+          $ref: "#/components/schemas/RecipientIn"
+          description: As shares.put and shares.remove take it.
+        suspended:
+          description: The recipient is a member who is suspended, or whose account is disabled. The share gives them nothing until they're restored.
+          type: boolean
       required:
         - recipient
+        - name
         - action
+      type: object
+    GivenShares:
+      additionalProperties: false
+      properties:
+        shares:
+          description: Roles and teams first, in the organization's order of groups, then members by name.
+          items:
+            $ref: "#/components/schemas/GivenShare"
+          type: array
+      required:
+        - shares
       type: object
     Group:
       additionalProperties: false
@@ -3170,52 +3035,6 @@ components:
         - download_blobs
         - download_bytes
       type: object
-    LineageInput:
-      additionalProperties: false
-      properties:
-        call_origin:
-          $ref: "#/components/schemas/CallOrigin"
-          description: where the call started, such as the Data App it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request.
-        limit:
-          description: the most upstream entities to return per target, all of them by default
-          format: int64
-          minimum: 1
-          type: integer
-        offset:
-          description: skip this many upstream entities first, to page with limit
-          format: int64
-          minimum: 0
-          type: integer
-        targets:
-          description: "the fields or parents to trace. Name a field by its parent and its name in it: {\"parent\": \"orders\", \"child\": \"amount\"}. Name a parent alone to trace it with every field in it: {\"parent\": \"orders\"}"
-          items:
-            $ref: "#/components/schemas/LineageTarget"
-          type: array
-      type: object
-    LineageResult:
-      additionalProperties: false
-      properties:
-        results:
-          items:
-            $ref: "#/components/schemas/FieldLineage"
-          type: array
-      required:
-        - results
-      type: object
-    LineageTarget:
-      additionalProperties: false
-      properties:
-        child:
-          description: "the field's name in its parent: a dimension, a measure or a metric. Leave it out to trace the parent and every field in it."
-          minLength: 1
-          type: string
-        parent:
-          description: "the fqn of what holds the field: a model, or a dataset"
-          minLength: 1
-          type: string
-      required:
-        - parent
-      type: object
     ListAppsOut:
       additionalProperties: false
       properties:
@@ -3262,6 +3081,7 @@ components:
             - member
             - invitation
             - group
+            - repo
             - data_source
             - dataset
             - data_app
@@ -3402,6 +3222,73 @@ components:
           type: array
       required:
         - oids
+      type: object
+    ListPlatformAuditLogIn:
+      additionalProperties: false
+      properties:
+        actor_id:
+          description: Only what this account did, by its id.
+          format: uuid
+          type: string
+        cursor:
+          description: The previous page's next_cursor, to go on from it, with the same filters.
+          type: string
+        limit:
+          default: 50
+          description: At most this many events.
+          format: int64
+          maximum: 200
+          minimum: 1
+          type: integer
+        operators:
+          description: Only operator commands and ad hoc commands.
+          type: boolean
+        org_id:
+          description: Only what was done on this organization, by its id.
+          format: uuid
+          type: string
+        since:
+          description: Only events at or after this time.
+          format: date-time
+          type: string
+        target_id:
+          description: Only what was done to this thing, by its id. Needs target_type.
+          type: string
+        target_type:
+          description: Only what was done to things of this type.
+          enum:
+            - data_source_network_grant
+            - org
+            - org_limit
+            - platform_role
+            - account
+            - job
+            - adhoc_command
+          type: string
+        until:
+          description: Only events before this time.
+          format: date-time
+          type: string
+        what:
+          description: "changes: only the calls to ops that change something. reads: only those to ops that only read. Absent: both."
+          enum:
+            - changes
+            - reads
+          type: string
+      type: object
+    ListPlatformAuditLogOut:
+      additionalProperties: false
+      properties:
+        events:
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/PlatformAuditEvent"
+          type: array
+        next_cursor:
+          description: Absent on the last page; otherwise, the cursor for the next.
+          type: string
+      required:
+        - events
       type: object
     ListSDKPluginsOut:
       additionalProperties: false
@@ -3922,6 +3809,56 @@ components:
         - published
         - marks
       type: object
+    OrgLimit:
+      additionalProperties: false
+      properties:
+        limit:
+          description: "A client must accept a limit it doesn't know: more are added."
+          enum:
+            - members
+            - pending_invitations
+            - data_sources
+            - repo_files
+            - repo_bytes
+            - repo_disk_bytes
+            - data_source_tests_per_minute
+            - invitation_emails_per_day
+            - publishes_per_hour
+          type: string
+        max:
+          description: The value in effect.
+          format: int64
+          type: integer
+        per_seconds:
+          description: A rate's window, in seconds. Absent for a quota, which bounds what the organization holds.
+          format: int64
+          type: integer
+        unit:
+          description: "What its values count: things, or bytes."
+          enum:
+            - count
+            - bytes
+          type: string
+        used:
+          description: What the organization uses, for a limit whose usage is counted. Members only, for now.
+          format: int64
+          type: integer
+      required:
+        - limit
+        - unit
+        - max
+      type: object
+    OrgLimitsOut:
+      additionalProperties: false
+      properties:
+        limits:
+          description: The quotas first, then the rates.
+          items:
+            $ref: "#/components/schemas/OrgLimit"
+          type: array
+      required:
+        - limits
+      type: object
     OrgView:
       additionalProperties: false
       properties:
@@ -4048,11 +3985,222 @@ components:
         - rows
         - columns
       type: object
+    PlatformAbility:
+      additionalProperties: false
+      properties:
+        ability_scope:
+          description: "On which organizations: all of them, those created later included, or only those shared with the holder, or with a role they hold."
+          enum:
+            - all
+            - shared
+          type: string
+        action:
+          description: A platform action, such as org_limits.read.
+          type: string
+      required:
+        - action
+        - ability_scope
+      type: object
+    PlatformAction:
+      additionalProperties: false
+      properties:
+        doc:
+          description: What holding it lets someone do.
+          type: string
+        includes:
+          description: The other actions holding it gives, directly or through another, in the catalog's order.
+          items:
+            type: string
+          type: array
+        key:
+          type: string
+        name:
+          description: What the role editor calls it, such as read limits.
+          type: string
+        scopes:
+          description: "Where a custom role may hold it: all and shared, only all for an action held only on every organization, or none for one only the built-in admin role holds. A share may give it only if shared is among them."
+          items:
+            enum:
+              - all
+              - shared
+            type: string
+          type: array
+      required:
+        - key
+        - name
+        - doc
+        - includes
+        - scopes
+      type: object
+    PlatformActionView:
+      additionalProperties: false
+      properties:
+        action:
+          description: The action, such as orgs.read.
+          type: string
+        all_orgs:
+          description: Whether it's held on every organization. False when it's held on some, through shares.
+          type: boolean
+      required:
+        - action
+        - all_orgs
+      type: object
+    PlatformActionsOut:
+      additionalProperties: false
+      properties:
+        actions:
+          description: Every platform action, in the order the role editor shows them.
+          items:
+            $ref: "#/components/schemas/PlatformAction"
+          type: array
+      required:
+        - actions
+      type: object
+    PlatformAuditActor:
+      additionalProperties: false
+      properties:
+        email:
+          description: "For staff: their email when they made the call."
+          type: string
+        id:
+          description: "For staff: their account's id."
+          format: uuid
+          type: string
+        kind:
+          description: "staff: platform staff, signed in. operator: someone who ran an operator command or an ad hoc command on the server."
+          enum:
+            - staff
+            - operator
+          type: string
+        operator:
+          $ref: "#/components/schemas/PlatformAuditOperator"
+          description: "For an operator: who they said they are, and what the machine recorded. None of it is checked."
+      required:
+        - kind
+      type: object
+    PlatformAuditEvent:
+      additionalProperties: false
+      properties:
+        action:
+          description: What happened, named as the op that does it, such as platform.orgs.get, or command.adhoc for an ad hoc command's run.
+          type: string
+        actor:
+          $ref: "#/components/schemas/PlatformAuditActor"
+        at:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        input:
+          description: What the call was given, with its secrets left out. Absent for a refused call, which never read it.
+        ip:
+          type: string
+        op:
+          description: "The op called: the same as action, except for a change that another call caused. Absent for an ad hoc command's run, which isn't an op."
+          type: string
+        org:
+          $ref: "#/components/schemas/PlatformAuditOrg"
+          description: The organization the call acted on. Absent for a call on none.
+        outcome:
+          description: ok, or the code of the error the call was answered with, such as forbidden.
+          type: string
+        read_only:
+          description: Whether the op called only reads.
+          type: boolean
+        request_id:
+          description: The request's id, which support can trace the call by.
+          type: string
+        summary:
+          description: What the action does, as its op's definition says. Empty for an ad hoc command, or an op this server no longer has.
+          type: string
+        target:
+          $ref: "#/components/schemas/PlatformAuditTarget"
+          description: What the call acted on. Absent for a call refused before it named one, or one on nothing in particular.
+        user_agent:
+          type: string
+      required:
+        - id
+        - at
+        - actor
+        - action
+        - summary
+        - read_only
+        - outcome
+      type: object
+    PlatformAuditOperator:
+      additionalProperties: false
+      properties:
+        by:
+          description: Who they said they are (--by).
+          type: string
+        command:
+          description: The command line, in full.
+          items:
+            type: string
+          type: array
+        host:
+          description: "The machine's name: a pod's, in a cluster."
+          type: string
+        os_user:
+          description: The operating system's user that ran it. In a container, the image's, the same for everyone.
+          type: string
+        reason:
+          description: Why they said they ran it (--reason).
+          type: string
+        sudo_user:
+          description: Who ran it through sudo, when they did.
+          type: string
+        uid:
+          type: string
+      required:
+        - by
+        - reason
+        - command
+      type: object
+    PlatformAuditOrg:
+      additionalProperties: false
+      properties:
+        id:
+          format: uuid
+          type: string
+        name:
+          description: Absent once the organization is deleted.
+          type: string
+        slug:
+          description: Absent once the organization is deleted.
+          type: string
+      required:
+        - id
+      type: object
+    PlatformAuditTarget:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          description: The name a person knows it by, as it was when the call was made.
+          type: string
+        type:
+          enum:
+            - data_source_network_grant
+            - org
+            - org_limit
+            - platform_role
+            - account
+            - job
+            - adhoc_command
+          type: string
+      required:
+        - type
+        - id
+        - name
+      type: object
     PlatformAuthor:
       additionalProperties: false
       properties:
         email:
-          description: Absent once the account is deleted.
+          description: Its email now.
           type: string
         id:
           type: string
@@ -4070,6 +4218,27 @@ components:
         - slug
         - name
       type: object
+    PlatformHoldersIn:
+      additionalProperties: false
+      properties:
+        org:
+          description: The organization's address (its slug).
+          minLength: 1
+          type: string
+      required:
+        - org
+      type: object
+    PlatformHoldersOut:
+      additionalProperties: false
+      properties:
+        holders:
+          description: The roles first, the built-in admin role leading, then the people it's shared with, by email.
+          items:
+            $ref: "#/components/schemas/AccessHolder"
+          type: array
+      required:
+        - holders
+      type: object
     PlatformNetworkGrant:
       additionalProperties: false
       properties:
@@ -4078,7 +4247,7 @@ components:
           type: string
         created_by:
           $ref: "#/components/schemas/PlatformAuthor"
-          description: Who created it, from the audit log. Absent if the audit log doesn't say.
+          description: Who created it. Absent if that isn't known, or the account is deleted.
         host:
           description: The host the organization's data sources may reach, though it resolves to a private or loopback address.
           type: string
@@ -4095,7 +4264,7 @@ components:
           type: string
         updated_by:
           $ref: "#/components/schemas/PlatformAuthor"
-          description: Who last created or changed it, from the audit log. Absent if the audit log doesn't say.
+          description: Who last created or changed it. Absent if that isn't known, or the account is deleted.
       required:
         - id
         - org
@@ -4136,7 +4305,11 @@ components:
           description: The grant's id.
           format: uuid
           type: string
+        org:
+          description: The address (slug) of the grant's organization.
+          type: string
       required:
+        - org
         - id
       type: object
     PlatformNetworkGrantOut:
@@ -4157,17 +4330,21 @@ components:
           description: The grant's id.
           format: uuid
           type: string
+        org:
+          description: The address (slug) of the grant's organization.
+          type: string
         reason:
           description: Its new reason. Absent to keep it.
           type: string
       required:
+        - org
         - id
       type: object
     PlatformNetworkGrantsIn:
       additionalProperties: false
       properties:
         org:
-          description: The organization's address (its slug). Absent for every organization's grants.
+          description: The organization's address (its slug). Absent for the grants of every organization the caller may see.
           type: string
       type: object
     PlatformNetworkGrantsOut:
@@ -4204,6 +4381,20 @@ components:
         - created_at
         - members
       type: object
+    PlatformOrgGetOut:
+      additionalProperties: false
+      properties:
+        actions:
+          description: Every platform action the caller holds on the organization, through a role or a share, in the catalog's order. A page shows what these allow.
+          items:
+            type: string
+          type: array
+        org:
+          $ref: "#/components/schemas/PlatformOrg"
+      required:
+        - org
+        - actions
+      type: object
     PlatformOrgIn:
       additionalProperties: false
       properties:
@@ -4213,13 +4404,161 @@ components:
       required:
         - org
       type: object
-    PlatformOrgOut:
+    PlatformOrgLimit:
       additionalProperties: false
       properties:
+        ceiling:
+          description: The most an exception may set.
+          format: int64
+          type: integer
+        exception:
+          $ref: "#/components/schemas/PlatformOrgLimitException"
+        limit:
+          enum:
+            - members
+            - pending_invitations
+            - data_sources
+            - repo_files
+            - repo_bytes
+            - repo_disk_bytes
+            - data_source_tests_per_minute
+            - invitation_emails_per_day
+            - publishes_per_hour
+          type: string
+        max:
+          description: "The value in effect: the exception's, else the plan's."
+          format: int64
+          type: integer
+        per_seconds:
+          description: A rate's window, in seconds. Absent for a quota, which bounds what the organization holds.
+          format: int64
+          type: integer
+        plan:
+          description: The plan's value.
+          format: int64
+          type: integer
+        unit:
+          description: "What its values count: things, or bytes."
+          enum:
+            - count
+            - bytes
+          type: string
+        used:
+          description: What the organization uses, for a limit whose usage is counted. Members only, for now.
+          format: int64
+          type: integer
+      required:
+        - limit
+        - unit
+        - plan
+        - ceiling
+        - max
+      type: object
+    PlatformOrgLimitException:
+      additionalProperties: false
+      properties:
+        max:
+          format: int64
+          type: integer
+        reason:
+          description: Why the organization has it.
+          type: string
+        set_at:
+          format: date-time
+          type: string
+        set_by:
+          $ref: "#/components/schemas/PlatformAuthor"
+      required:
+        - max
+        - reason
+        - set_at
+      type: object
+    PlatformOrgLimitIn:
+      additionalProperties: false
+      properties:
+        limit:
+          enum:
+            - members
+            - pending_invitations
+            - data_sources
+            - repo_files
+            - repo_bytes
+            - repo_disk_bytes
+            - data_source_tests_per_minute
+            - invitation_emails_per_day
+            - publishes_per_hour
+          type: string
         org:
-          $ref: "#/components/schemas/PlatformOrg"
+          description: The organization's address (its slug).
+          type: string
       required:
         - org
+        - limit
+      type: object
+    PlatformOrgLimitOut:
+      additionalProperties: false
+      properties:
+        limit:
+          $ref: "#/components/schemas/PlatformOrgLimit"
+      required:
+        - limit
+      type: object
+    PlatformOrgLimitSetIn:
+      additionalProperties: false
+      properties:
+        limit:
+          enum:
+            - members
+            - pending_invitations
+            - data_sources
+            - repo_files
+            - repo_bytes
+            - repo_disk_bytes
+            - data_source_tests_per_minute
+            - invitation_emails_per_day
+            - publishes_per_hour
+          type: string
+        max:
+          description: Its new value, from 0 to the limit's ceiling. A bytes limit counts bytes.
+          format: int64
+          minimum: 0
+          type: integer
+        org:
+          description: The organization's address (its slug).
+          type: string
+        reason:
+          description: Why the organization has it, such as a contract or a ticket.
+          type: string
+      required:
+        - org
+        - limit
+        - max
+        - reason
+      type: object
+    PlatformOrgLimitsOut:
+      additionalProperties: false
+      properties:
+        limits:
+          description: "Every limit an exception can set: the quotas first, then the rates."
+          items:
+            $ref: "#/components/schemas/PlatformOrgLimit"
+          type: array
+      required:
+        - limits
+      type: object
+    PlatformOrgName:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+      required:
+        - id
+        - slug
+        - name
       type: object
     PlatformOrgsIn:
       additionalProperties: false
@@ -4241,6 +4580,271 @@ components:
           type: array
       required:
         - orgs
+      type: object
+    PlatformRole:
+      additionalProperties: false
+      properties:
+        abilities:
+          description: "What it allows: each action on every organization, or on those shared with its members."
+          items:
+            $ref: "#/components/schemas/PlatformAbility"
+          type: array
+        builtin:
+          description: Whether it's the built-in admin role, which allows every action, those a later release adds included, and can't be changed.
+          type: boolean
+        description:
+          type: string
+        key:
+          description: Its key, made from its first name, which never changes. The built-in admin role's is builtin.admin.
+          type: string
+        members:
+          description: Who holds it, by email.
+          items:
+            $ref: "#/components/schemas/RoleMember"
+          type: array
+        name:
+          type: string
+      required:
+        - key
+        - name
+        - description
+        - builtin
+        - abilities
+        - members
+      type: object
+    PlatformRoleIn:
+      additionalProperties: false
+      properties:
+        role:
+          description: The role's key.
+          type: string
+      required:
+        - role
+      type: object
+    PlatformRoleMemberIn:
+      additionalProperties: false
+      properties:
+        email:
+          description: The account's email address.
+          type: string
+        role:
+          description: The role's key.
+          type: string
+      required:
+        - role
+        - email
+      type: object
+    PlatformRoleNewIn:
+      additionalProperties: false
+      properties:
+        abilities:
+          description: "What it allows: each action on a scope among those platform.actions.list gives it."
+          items:
+            $ref: "#/components/schemas/PlatformAbility"
+          type: array
+        description:
+          description: What it's for.
+          type: string
+        name:
+          description: Its name, which its key is made from.
+          type: string
+      required:
+        - name
+        - abilities
+      type: object
+    PlatformRoleOut:
+      additionalProperties: false
+      properties:
+        role:
+          $ref: "#/components/schemas/PlatformRole"
+      required:
+        - role
+      type: object
+    PlatformRoleUpdateIn:
+      additionalProperties: false
+      properties:
+        abilities:
+          description: What it allows, in place of what it allowed.
+          items:
+            $ref: "#/components/schemas/PlatformAbility"
+          type: array
+        description:
+          type: string
+        name:
+          type: string
+        role:
+          description: The role's key.
+          type: string
+      required:
+        - role
+        - name
+        - abilities
+      type: object
+    PlatformRolesOut:
+      additionalProperties: false
+      properties:
+        roles:
+          description: The built-in admin role first, then by name.
+          items:
+            $ref: "#/components/schemas/PlatformRole"
+          type: array
+      required:
+        - roles
+      type: object
+    PlatformShare:
+      additionalProperties: false
+      properties:
+        actions:
+          description: What it's given on the organization.
+          items:
+            type: string
+          type: array
+        holders:
+          description: "Each person it reaches, by email: the account it's given to, or each member of the role it's given to. With what it gives them."
+          items:
+            $ref: "#/components/schemas/ShareHolder"
+          type: array
+        org:
+          $ref: "#/components/schemas/PlatformOrgName"
+        recipient:
+          $ref: "#/components/schemas/Recipient"
+      required:
+        - org
+        - recipient
+        - actions
+        - holders
+      type: object
+    PlatformShareOut:
+      additionalProperties: false
+      properties:
+        share:
+          $ref: "#/components/schemas/PlatformShare"
+      required:
+        - share
+      type: object
+    PlatformSharePreviewIn:
+      additionalProperties: false
+      properties:
+        actions:
+          description: What the share would give.
+          items:
+            type: string
+          type: array
+        email:
+          description: The account to share with, by its email. Give this or role.
+          type: string
+        role:
+          description: The custom role to share with, by its key. Give this or email.
+          type: string
+      required:
+        - actions
+      type: object
+    PlatformSharePreviewOut:
+      additionalProperties: false
+      properties:
+        holders:
+          description: Each person it would reach, with what it would give them and what their roles don't allow.
+          items:
+            $ref: "#/components/schemas/ShareHolder"
+          type: array
+      required:
+        - holders
+      type: object
+    PlatformShareSetIn:
+      additionalProperties: false
+      properties:
+        actions:
+          description: What the recipient gets on the organization, in place of what it had there. Empty removes its shares on it. No action that can be held only on every organization.
+          items:
+            type: string
+          type: array
+        email:
+          description: The account to share with, by its email. Give this or role.
+          type: string
+        org:
+          description: The organization's address (its slug).
+          type: string
+        role:
+          description: The custom role to share with, by its key. Give this or email.
+          type: string
+      required:
+        - org
+        - actions
+      type: object
+    PlatformSharesIn:
+      additionalProperties: false
+      properties:
+        org:
+          description: An organization's address (its slug), for its shares only. Empty for every share.
+          type: string
+      type: object
+    PlatformSharesOut:
+      additionalProperties: false
+      properties:
+        shares:
+          description: One per recipient and organization, by organization, then roles before people.
+          items:
+            $ref: "#/components/schemas/PlatformShare"
+          type: array
+      required:
+        - shares
+      type: object
+    PlatformStaffMember:
+      additionalProperties: false
+      properties:
+        account:
+          type: string
+        admin:
+          description: "They hold the built-in admin role: every action on every organization."
+          type: boolean
+        all:
+          description: What they may do on every organization, its strongest actions.
+          items:
+            type: string
+          type: array
+        email:
+          type: string
+        orgs:
+          description: Each organization shared with them or with a role they hold, where it gives more than they may do on every organization, by name.
+          items:
+            $ref: "#/components/schemas/PlatformStaffOrg"
+          type: array
+        roles:
+          description: Their platform roles, the built-in admin role first, then by name.
+          items:
+            $ref: "#/components/schemas/RoleName"
+          type: array
+      required:
+        - account
+        - email
+        - roles
+        - all
+        - orgs
+      type: object
+    PlatformStaffOrg:
+      additionalProperties: false
+      properties:
+        actions:
+          description: What they may do there, through anything, its strongest actions.
+          items:
+            type: string
+          type: array
+        org:
+          $ref: "#/components/schemas/PlatformOrgName"
+      required:
+        - org
+        - actions
+      type: object
+    PlatformStaffOut:
+      additionalProperties: false
+      properties:
+        staff:
+          description: By email.
+          items:
+            $ref: "#/components/schemas/PlatformStaffMember"
+          type: array
+      required:
+        - staff
       type: object
     Preview:
       additionalProperties: false
@@ -4341,12 +4945,18 @@ components:
         shares_removed:
           description: The datasets and Data Apps this publish removed that were shared, each with how many shares went with it. A renamed one is removed and added, so it's shared with nobody under its new name until shared again. Folders' shares stay. Empty when none went.
           items:
-            $ref: "#/components/schemas/RemovedShares"
+            $ref: "#/components/schemas/SharesRemoval"
+          type: array
+        warnings:
+          description: What the publisher should know of the files, though they were published, such as a setting that this server ignores. A client shows each. Empty when there's nothing to say.
+          items:
+            $ref: "#/components/schemas/Warning"
           type: array
       required:
         - revision
         - changed
         - shares_removed
+        - warnings
       type: object
     PublishSettings:
       additionalProperties: false
@@ -5096,6 +5706,22 @@ components:
         - max
         - used
       type: object
+    Recipient:
+      additionalProperties: false
+      properties:
+        account:
+          description: The account's id, for a share to a person.
+          type: string
+        email:
+          description: The account's email, for a share to a person.
+          type: string
+        role:
+          description: The role's key, for a share to a role.
+          type: string
+        role_name:
+          description: The role's name, for a share to a role.
+          type: string
+      type: object
     RecipientGroup:
       additionalProperties: false
       properties:
@@ -5189,6 +5815,11 @@ components:
     RefusedChange:
       additionalProperties: false
       properties:
+        allowed_in:
+          description: "For an added or moved resource or file that is refused on its folder: the folders where the publisher may put it instead, by their paths from the repo's root. Each holds its subfolders, which aren't listed. Absent when there are none."
+          items:
+            type: string
+          type: array
         change:
           description: "What the publish does. \"added\", \"removed\", \"moved\" and \"edited\" are to resource. \"starts_using\": resource uses on, and didn't before. \"reads\": resource reads something else from on than before."
           enum:
@@ -5268,31 +5899,17 @@ components:
       required:
         - key
       type: object
-    RemovedShares:
+    RemovedShare:
       additionalProperties: false
       properties:
-        count:
-          description: How many shares went with it.
-          format: int64
-          type: integer
-        id:
-          description: A dataset's name, or a Data App's path from the repo's root, as shares name them.
+        action:
+          description: What it gave, as kind.action.
           type: string
-        kind:
-          description: A client must accept a kind it doesn't know.
-          enum:
-            - dataset
-            - data_app
-          type: string
-        shares:
-          description: "The shares that went, when the publisher may manage access to it (manage_access): what sharing it again under a new name takes. Absent otherwise."
-          items:
-            $ref: "#/components/schemas/GoneShare"
-          type: array
+        recipient:
+          $ref: "#/components/schemas/RecipientView"
       required:
-        - kind
-        - id
-        - count
+        - recipient
+        - action
       type: object
     Replaced:
       additionalProperties: false
@@ -5463,6 +6080,28 @@ components:
       required:
         - retry_after_seconds
       type: object
+    RoleMember:
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+        id:
+          type: string
+      required:
+        - id
+        - email
+      type: object
+    RoleName:
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+      required:
+        - key
+        - name
+      type: object
     SDKPluginView:
       additionalProperties: false
       properties:
@@ -5474,7 +6113,7 @@ components:
         label:
           type: string
         name:
-          description: "As the Data App SDK installs it: core, inspect, lineage, view-underlying-data, render, export."
+          description: "As the Data App SDK installs it: core, inspect, view-underlying-data, render, export."
           type: string
         note:
           description: "What to know beyond what it does: that its calls fail for now, say."
@@ -5491,26 +6130,6 @@ components:
         - description
         - required
         - enabled
-      type: object
-    SearchInput:
-      additionalProperties: false
-      properties:
-        limit:
-          description: the most entities to return, 50 by default
-          format: int64
-          maximum: 100
-          minimum: 1
-          type: integer
-        offset:
-          description: skip this many entities first, to page with limit
-          format: int64
-          minimum: 0
-          type: integer
-        query:
-          description: search query
-          items:
-            type: string
-          type: array
       type: object
     SearchRecipientsIn:
       additionalProperties: false
@@ -5564,8 +6183,13 @@ components:
     SessionOut:
       additionalProperties: false
       properties:
+        platform_access:
+          description: "What the account may do on this server as platform staff: each platform action it holds. Absent for anyone who isn't platform staff."
+          items:
+            $ref: "#/components/schemas/PlatformActionView"
+          type: array
         platform_role:
-          description: "The account's role on this server as a whole: \"admin\" for a platform admin, who works across every organization. Absent for anyone else."
+          description: "\"admin\" for a member of the built-in admin platform role. Absent for anyone else. Deprecated: read platform_access."
           type: string
         user:
           $ref: "#/components/schemas/UserView"
@@ -5709,7 +6333,7 @@ components:
         action:
           type: string
         given_by:
-          description: "Who gave it, by their membership: whoever last gave or widened it."
+          description: "Who gave it, by their membership: whoever last gave or changed it."
           type: string
         recipient:
           $ref: "#/components/schemas/RecipientIn"
@@ -5737,6 +6361,35 @@ components:
         - action
         - name
         - doc
+      type: object
+    ShareHolder:
+      additionalProperties: false
+      properties:
+        account:
+          type: string
+        email:
+          type: string
+        gets:
+          description: What the share gives them on the organization, includes counted.
+          items:
+            type: string
+          type: array
+        lacks:
+          description: What the share covers that none of their roles holds on shared organizations or on all, so it doesn't give them.
+          items:
+            type: string
+          type: array
+        roles:
+          description: Their platform roles, by name.
+          items:
+            type: string
+          type: array
+      required:
+        - account
+        - email
+        - gets
+        - lacks
+        - roles
       type: object
     ShareIn:
       additionalProperties: false
@@ -5797,6 +6450,32 @@ components:
           $ref: "#/components/schemas/ResourceIn"
       required:
         - resource
+      type: object
+    SharesRemoval:
+      additionalProperties: false
+      properties:
+        count:
+          description: How many shares went with it.
+          format: int64
+          type: integer
+        id:
+          description: A dataset's name, or a Data App's path from the repo's root, as shares name them.
+          type: string
+        kind:
+          description: A client must accept a kind it doesn't know.
+          enum:
+            - dataset
+            - data_app
+          type: string
+        shares:
+          description: "The shares that went, when the publisher may manage access to it (manage_access): what sharing it again under a new name takes. Absent otherwise."
+          items:
+            $ref: "#/components/schemas/RemovedShare"
+          type: array
+      required:
+        - kind
+        - id
+        - count
       type: object
     ShowDataset:
       additionalProperties: false
@@ -6550,6 +7229,11 @@ components:
           items:
             type: string
           type: array
+        instructions:
+          description: what an agent does throughout its session, because of how this repo is set up. Given only with the skills version, and absent when there is nothing to do.
+          items:
+            type: string
+          type: array
         skills:
           $ref: "#/components/schemas/SkillsResult"
         update:
@@ -6594,6 +7278,19 @@ components:
       required:
         - actions
       type: object
+    Warning:
+      additionalProperties: false
+      properties:
+        code:
+          description: What it's about, for programs, such as settings_ignored. Other codes may come.
+          type: string
+        message:
+          description: The warning, for a person to read.
+          type: string
+      required:
+        - code
+        - message
+      type: object
     Way:
       additionalProperties: false
       properties:
@@ -6602,7 +7299,7 @@ components:
           type: string
         given_by:
           $ref: "#/components/schemas/MemberName"
-          description: "Who gave the share: whoever last gave or widened it."
+          description: "Who gave the share: whoever last gave or changed it."
         holds_nothing:
           description: A share on a folder that holds nothing published. It gives nothing until something is in the folder again, and can be removed.
           type: boolean
@@ -8926,177 +9623,6 @@ paths:
         - oauthBearer: []
       x-anfra-required-scopes:
         - all
-  /core.lineage:
-    post:
-      description: |-
-        Trace each field through the local catalog to the fields, models, and sources it is built from. Name a field by its parent (a model or a dataset) and its name in it. Leave out the name to trace the whole model or dataset, with every field in it. Return each target's lineage as a diagram to draw, with cards in layers from upstream to downstream, and the links between them.
-
-        From a Data App (`call_origin.data_app`), it traces only what's in the datasets the app lists.
-      operationId: core.lineage
-      parameters:
-        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
-          in: header
-          name: Anfra-Client-Compat
-          schema:
-            type: string
-        - description: "The revision of the organization's repo the client read what it shows at, as apps.get or repos.status answered it. Optional. A call never runs at it and is never allowed because of it: it runs at the live revision. An op may use it only to say that a refusal comes from a publish since then, as core.query does with app_updated."
-          in: header
-          name: Anfra-Repo-Revision
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/LineageInput"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LineageResult"
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
-                required:
-                  - error
-                type: object
-          description: invalid_request
-        "401":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
-                required:
-                  - error
-                type: object
-          description: unauthenticated
-          headers:
-            WWW-Authenticate:
-              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
-              schema:
-                type: string
-        "403":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    oneOf:
-                      - $ref: "#/components/schemas/ErrorBodyForbidden"
-                      - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
-                      - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
-                required:
-                  - error
-                type: object
-          description: forbidden, quota_exceeded, dataset_not_listed_in_app
-          headers:
-            WWW-Authenticate:
-              description: Only insufficient-scope denials include error=insufficient_scope and the complete required scope set; role denials do not include a challenge.
-              schema:
-                type: string
-        "404":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyNotFound"
-                required:
-                  - error
-                type: object
-          description: not_found
-        "409":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyAppUpdated"
-                required:
-                  - error
-                type: object
-          description: app_updated
-        "412":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
-                required:
-                  - error
-                type: object
-          description: api_version_mismatch
-        "422":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
-                required:
-                  - error
-                type: object
-          description: validation_failed
-        "429":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyRateLimited"
-                required:
-                  - error
-                type: object
-          description: rate_limited
-        "500":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
-                required:
-                  - error
-                type: object
-          description: internal_server_error
-        "503":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    oneOf:
-                      - $ref: "#/components/schemas/ErrorBodyUnavailable"
-                      - $ref: "#/components/schemas/ErrorBodySidecarUnavailable"
-                required:
-                  - error
-                type: object
-          description: unavailable, sidecar_unavailable
-      servers:
-        - url: /api/o/{org}
-          variables:
-            org:
-              default: my-org
-              description: The organization the request acts in, by its slug.
-      summary: Trace fields through the local catalog to what each one is built from
-      x-destructive: false
-      x-idempotent: true
-      x-read-only: true
-      security:
-        - sessionCookie: []
-        - oauthBearer: []
-      x-anfra-required-scopes:
-        - all
   /core.query:
     post:
       description: |-
@@ -9811,162 +10337,6 @@ paths:
               default: my-org
               description: The organization the request acts in, by its slug.
       summary: Validate a query without running it, and return its diagnostics
-      x-destructive: false
-      x-idempotent: true
-      x-read-only: true
-      security:
-        - sessionCookie: []
-        - oauthBearer: []
-      x-anfra-required-scopes:
-        - all
-  /core.search:
-    post:
-      operationId: core.search
-      parameters:
-        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
-          in: header
-          name: Anfra-Client-Compat
-          schema:
-            type: string
-        - description: "The revision of the organization's repo the client read what it shows at, as apps.get or repos.status answered it. Optional. A call never runs at it and is never allowed because of it: it runs at the live revision. An op may use it only to say that a refusal comes from a publish since then, as core.query does with app_updated."
-          in: header
-          name: Anfra-Repo-Revision
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SearchInput"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                additionalProperties: {}
-                type: object
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
-                required:
-                  - error
-                type: object
-          description: invalid_request
-        "401":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
-                required:
-                  - error
-                type: object
-          description: unauthenticated
-          headers:
-            WWW-Authenticate:
-              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
-              schema:
-                type: string
-        "403":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    oneOf:
-                      - $ref: "#/components/schemas/ErrorBodyForbidden"
-                      - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
-                required:
-                  - error
-                type: object
-          description: forbidden, quota_exceeded
-          headers:
-            WWW-Authenticate:
-              description: Only insufficient-scope denials include error=insufficient_scope and the complete required scope set; role denials do not include a challenge.
-              schema:
-                type: string
-        "404":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyNotFound"
-                required:
-                  - error
-                type: object
-          description: not_found
-        "412":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
-                required:
-                  - error
-                type: object
-          description: api_version_mismatch
-        "422":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
-                required:
-                  - error
-                type: object
-          description: validation_failed
-        "429":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyRateLimited"
-                required:
-                  - error
-                type: object
-          description: rate_limited
-        "500":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
-                required:
-                  - error
-                type: object
-          description: internal_server_error
-        "503":
-          content:
-            application/json:
-              schema:
-                properties:
-                  error:
-                    oneOf:
-                      - $ref: "#/components/schemas/ErrorBodyUnavailable"
-                      - $ref: "#/components/schemas/ErrorBodySidecarUnavailable"
-                required:
-                  - error
-                type: object
-          description: unavailable, sidecar_unavailable
-      servers:
-        - url: /api/o/{org}
-          variables:
-            org:
-              default: my-org
-              description: The organization the request acts in, by its slug.
-      summary: Search the local catalog
       x-destructive: false
       x-idempotent: true
       x-read-only: true
@@ -16220,6 +16590,142 @@ paths:
       x-read-only: false
       security:
         - sessionCookie: []
+  /orgs.limits:
+    post:
+      description: Each limit its plan sets that the organization's own value can change, with the value in effect. What the organization uses is given for members only, for now. A client must accept a limit it doesn't know.
+      operationId: orgs.limits
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+        - description: "The revision of the organization's repo the client read what it shows at, as apps.get or repos.status answered it. Optional. A call never runs at it and is never allowed because of it: it runs at the live revision. An op may use it only to say that a refusal comes from a publish since then, as core.query does with app_updated."
+          in: header
+          name: Anfra-Repo-Revision
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              type: object
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgLimitsOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyForbidden"
+                      - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
+                required:
+                  - error
+                type: object
+          description: forbidden, quota_exceeded
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      servers:
+        - url: /api/o/{org}
+          variables:
+            org:
+              default: my-org
+              description: The organization the request acts in, by its slug.
+      summary: "The organization's limits: how many members it may have, and its other limits."
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
   /orgs.list:
     post:
       description: Most recently opened first (orgs.visit), then the earliest joined. Call an organization's ops below its address, /api/o/{slug}/, to act in it.
@@ -16625,6 +17131,362 @@ paths:
       x-read-only: false
       security:
         - {}
+        - sessionCookie: []
+  /platform.access.list_holders:
+    post:
+      description: For platform staff who change platform access. A row per role that allows something there, through its abilities on every organization or a share of it, with what everyone in it gets through it. Then a row per person it's shared with, with what they get there through anything, and their roles where a share with them gives less than it says.
+      operationId: platform.access.list_holders
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformHoldersIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformHoldersOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Who holds platform access on one organization, and how.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.actions.list:
+    post:
+      description: For platform staff who change platform roles. Each action with what it lets someone do, what it includes, and the scopes a custom role may hold it on.
+      operationId: platform.actions.list
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              type: object
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformActionsOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Every platform action, for the role editor.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.audit_log.list:
+    post:
+      description: "For platform staff who may read it. Each event is a platform op's call, an operator command, or an ad hoc command's run, never an organization's own: who made it, from where, what it acted on, and how it ended. To go on, call it again with the same filters and the next_cursor it answered."
+      operationId: platform.audit_log.list
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListPlatformAuditLogIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListPlatformAuditLogOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: The platform's audit log, newest first, a page at a time.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
         - sessionCookie: []
   /platform.data_source_network_grants.create:
     post:
@@ -17136,9 +17998,397 @@ paths:
       x-read-only: false
       security:
         - sessionCookie: []
+  /platform.org_limits.list:
+    post:
+      description: For platform staff. Each limit an exception can set, with its plan's value, its ceiling, the organization's exception if it has one, and the value in effect. What the organization uses is given for members only, for now.
+      operationId: platform.org_limits.list
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformOrgIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformOrgLimitsOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: An organization's limits, and its exceptions to them.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.org_limits.remove:
+    post:
+      description: For platform staff. The organization is back on its plan's value at its next check of the limit.
+      operationId: platform.org_limits.remove
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformOrgLimitIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformOrgLimitOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Remove an organization's exception to one of its plan's limits.
+      x-destructive: true
+      x-idempotent: false
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.org_limits.set:
+    post:
+      description: "For platform staff. It replaces any exception the organization had to this limit, and takes effect at the organization's next check of it. A value below what the organization uses removes nothing: adding more is refused until it is under the limit again."
+      operationId: platform.org_limits.set
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformOrgLimitSetIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformOrgLimitOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Set an organization's exception to one of its plan's limits.
+      x-destructive: true
+      x-idempotent: false
+      x-read-only: false
+      security:
+        - sessionCookie: []
   /platform.orgs.get:
     post:
-      description: "For platform admins: its name, address, creation time and active members."
+      description: "For platform staff: its name, address, creation time and active members, and what the caller may do on it."
       operationId: platform.orgs.get
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -17157,7 +18407,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PlatformOrgOut"
+                $ref: "#/components/schemas/PlatformOrgGetOut"
           description: OK
         "400":
           content:
@@ -17374,7 +18624,1385 @@ paths:
                   - error
                 type: object
           description: unavailable
-      summary: Every organization on this server, newest first, a page at a time.
+      summary: Every organization on this server the caller may see, newest first, a page at a time.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.roles.add_member:
+    post:
+      description: For platform staff who change platform roles. The account must exist. It gets what the role allows at its next request. Adding a member twice changes nothing.
+      operationId: platform.roles.add_member
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformRoleMemberIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformRoleOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Add an account to a platform role.
+      x-destructive: true
+      x-idempotent: true
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.roles.create:
+    post:
+      description: For platform staff who change platform roles. Its key is made from its name, as support for Support, and never changes. Each ability is an action on every organization, or on those shared with its members. No role but the built-in admin role holds an admin-only action.
+      operationId: platform.roles.create
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformRoleNewIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformRoleOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Make a platform role.
+      x-destructive: true
+      x-idempotent: false
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.roles.delete:
+    post:
+      description: For platform staff who change platform roles. Its members lose what it gave them at their next request, and the shares given to it go. Those it was the last role of lose the shares given to them too. The built-in admin role can't be removed.
+      operationId: platform.roles.delete
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformRoleIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                type: object
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Remove a platform role.
+      x-destructive: true
+      x-idempotent: false
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.roles.get:
+    post:
+      description: For platform staff who change platform roles.
+      operationId: platform.roles.get
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformRoleIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformRoleOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: One platform role, what it allows, and who holds it.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.roles.list:
+    post:
+      description: For platform staff who change platform roles.
+      operationId: platform.roles.list
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              type: object
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformRolesOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Every platform role, what it allows, and who holds it.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.roles.remove_member:
+    post:
+      description: "For platform staff who change platform roles. The account loses what the role gave it at its next request. If it was their last role, the shares given to them go too. No one can remove themselves from the built-in admin role, so its last member stays: only an operator can remove them then."
+      operationId: platform.roles.remove_member
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformRoleMemberIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformRoleOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Remove an account from a platform role.
+      x-destructive: true
+      x-idempotent: false
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.roles.update:
+    post:
+      description: For platform staff who change platform roles. Its members get the new abilities at their next request. The built-in admin role can't be changed.
+      operationId: platform.roles.update
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformRoleUpdateIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformRoleOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Rename a platform role, or change what it allows.
+      x-destructive: true
+      x-idempotent: false
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.shares.list:
+    post:
+      description: For platform staff who change platform access. Each recipient's actions on each organization shared with it.
+      operationId: platform.shares.list
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformSharesIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformSharesOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Every share of platform access, or one organization's.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.shares.preview:
+    post:
+      description: For platform staff who change platform access, before they share. A share gives someone an action only where one of their roles holds it on shared organizations or on all, so this says, for the account shared with or each member of the role shared with, what they would get and what their roles don't allow. It refuses what platform.shares.set would.
+      operationId: platform.shares.preview
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformSharePreviewIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformSharePreviewOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: What a share would give each person it reaches.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
+  /platform.shares.set:
+    post:
+      description: For platform staff who change platform access. It replaces what the recipient held there through shares, and takes effect at their next request. Empty actions remove its shares on the organization. An action that can be held only on every organization is given through a role instead.
+      operationId: platform.shares.set
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformShareSetIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformShareOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Set what an account or a custom role holds on one organization.
+      x-destructive: true
+      x-idempotent: true
+      x-read-only: false
+      security:
+        - sessionCookie: []
+  /platform.staff.list:
+    post:
+      description: "For platform staff who change platform access. What each person may do is their access as it's checked on each of their requests: on every organization, then on each organization shared with them or with a role they hold."
+      operationId: platform.staff.list
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              type: object
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformStaffOut"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyForbidden"
+                required:
+                  - error
+                type: object
+          description: forbidden
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      summary: Everyone who holds a platform role, and what they may do on which organizations.
       x-destructive: false
       x-idempotent: true
       x-read-only: true
@@ -19729,6 +22357,152 @@ paths:
       security:
         - {}
         - sessionCookie: []
+  /shares.list_given_by_me:
+    post:
+      description: Returns only the shares that are the caller's to change or remove without manage_access. A share is its last giver's, so one that someone with manage_access has since changed isn't listed. Shares on a folder holding the resource aren't listed either, so ask about the folder for those. To see everyone who has access, use access.list_holders. Needs share on the resource or a folder holding it.
+      operationId: shares.list_given_by_me
+      parameters:
+        - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
+          in: header
+          name: Anfra-Client-Compat
+          schema:
+            type: string
+        - description: "The revision of the organization's repo the client read what it shows at, as apps.get or repos.status answered it. Optional. A call never runs at it and is never allowed because of it: it runs at the live revision. An op may use it only to say that a refusal comes from a publish since then, as core.query does with app_updated."
+          in: header
+          name: Anfra-Repo-Revision
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GivenIn"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GivenShares"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "401":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnauthenticated"
+                required:
+                  - error
+                type: object
+          description: unauthenticated
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenges identify the configured API protected-resource metadata URL; invalid credentials include error=invalid_token.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyForbidden"
+                      - $ref: "#/components/schemas/ErrorBodyQuotaExceeded"
+                required:
+                  - error
+                type: object
+          description: forbidden, quota_exceeded
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "412":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyApiVersionMismatch"
+                required:
+                  - error
+                type: object
+          description: api_version_mismatch
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "429":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyRateLimited"
+                required:
+                  - error
+                type: object
+          description: rate_limited
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+        "503":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyUnavailable"
+                required:
+                  - error
+                type: object
+          description: unavailable
+      servers:
+        - url: /api/o/{org}
+          variables:
+            org:
+              default: my-org
+              description: The organization the request acts in, by its slug.
+      summary: List the shares the caller gave on a resource.
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+      security:
+        - sessionCookie: []
   /shares.options:
     post:
       description: "Answers the actions the caller may give on it, by kind: its own, and on a folder those of each kind it holds, each a share can give and they can do there themselves, as shares.put takes them. And whether they may manage access to it, which access.list_holders needs. Needs share on the resource or a folder holding it."
@@ -20023,7 +22797,7 @@ paths:
         - sessionCookie: []
   /shares.put:
     post:
-      description: "Gives the recipient one action on it, replacing what they were given on it before: one share per recipient per resource, and per folder. Needs share on the resource or a folder holding it, and passes on only what the caller can do there themselves. Changing a share someone else gave to one that gives less needs manage_access too. The share becomes the caller's. Nobody suspended, or whose account is suspended, is shared with until restored."
+      description: "Gives the recipient one action on it, replacing what they were given on it before: one share per recipient per resource, and per folder. Needs share on the resource or a folder holding it, and passes on only what the caller can do there themselves. Changing a share someone else gave, even to the same action, needs manage_access too. The share becomes the caller's. Nobody suspended, or whose account is suspended, is shared with until restored."
       operationId: shares.put
       parameters:
         - description: The x-anfra-compat this client was built against; another is refused with api_version_mismatch. Omit it to skip the check.
@@ -20429,4 +23203,4 @@ paths:
         - sessionCookie: []
 servers:
   - url: /api
-x-anfra-compat: 14
+x-anfra-compat: 16
