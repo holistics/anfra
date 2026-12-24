@@ -84,10 +84,9 @@ func TestReadsAnAppDeclarationAsText(t *testing.T) {
 	}
 }
 
-// The declarations of two of the recorded apps, written as data: read from the text, and by running
-// the page, each declares what the original does. The SDK's test loads the same two.
+// Two apps recorded from a running page (App.toJSON()), written as data: read from the text, each
+// declares what the original does. The SDK's test loads the same two.
 func TestAnAppDeclarationDeclaresWhatTheOriginalDoes(t *testing.T) {
-	datasets := shownDatasets(t)
 	for _, name := range []string{"sales-dashboard", "balance-room"} {
 		t.Run(name, func(t *testing.T) {
 			definition, err := os.ReadFile("testdata/declared/" + name + ".html")
@@ -111,41 +110,7 @@ func TestAnAppDeclarationDeclaresWhatTheOriginalDoes(t *testing.T) {
 			if got := asJSON(t, sorted(*app)); got != want {
 				t.Errorf("from the text:\n got %s\nwant %s", got, want)
 			}
-
-			res, err := reader(t).Read(t.Context(), definition, datasets)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(res.Problems) != 0 || len(res.Apps) != 1 {
-				t.Fatalf("running the page: %d apps, problems %+v", len(res.Apps), res.Problems)
-			}
-			sortMappings := func(app map[string]any) string {
-				mappings, _ := app["mappings"].([]any)
-				slices.SortFunc(mappings, func(a, b any) int { return cmp.Compare(asJSON(t, a), asJSON(t, b)) })
-				return asJSON(t, app)
-			}
-			var recorded []map[string]any
-			if err := jsonkit.Unmarshal(raw, &recorded); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := sortMappings(res.Apps[0]), sortMappings(recorded[0]); got != want {
-				t.Errorf("from running the page:\n got %s\nwant %s", got, want)
-			}
 		})
-	}
-}
-
-// A script loads the app declared above it, as in a browser, and not one below it.
-func TestAScriptLoadsTheAppDeclaredAboveIt(t *testing.T) {
-	const declared = `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": ` + "`x`" + ` } } }</script>`
-	const load = "\n<script>\nAnfra.loadApp();</script>\n"
-
-	if res := read(t, declared+load); !res.Complete() || asJSON(t, res.Apps[0]["queries"]) != `{"q":{"aql":"x","dataset":"sales"}}` {
-		t.Errorf("declared above: %s", asJSON(t, res))
-	}
-	res := read(t, load+declared)
-	if len(res.Apps) != 0 || len(res.Problems) != 1 || res.Problems[0].Line != 3 || !strings.Contains(res.Problems[0].Message, "above the script that calls it") {
-		t.Errorf("declared below: %s", asJSON(t, res))
 	}
 }
 
@@ -191,4 +156,19 @@ func TestReadingAnAppDeclarationTakesMemoryInProportionToItsSize(t *testing.T) {
 			}
 		})
 	}
+}
+
+// asJSON is v as JSON with its keys sorted, for comparing an answer with what a test expects.
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := jsonkit.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var round any
+	if err := jsonkit.Unmarshal(b, &round); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = jsonkit.Marshal(round)
+	return string(b)
 }

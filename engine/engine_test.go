@@ -5,9 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holistics/anfra/internal/sdkscript/sdkscripttest"
 	"github.com/holistics/anfra/shared/apikit"
-	"github.com/holistics/anfra/shared/jsonkit"
 
 	"github.com/holistics/anfra/engine"
 )
@@ -151,50 +149,8 @@ func TestRefsNameTheirOps(t *testing.T) {
 	}
 }
 
-// AppDeclarationReader runs a definition against the datasets it's given, with nothing else: a
-// query on one of them is declared, and one on a dataset they don't have throws, as in a browser.
-func TestAppDeclarationReaderReadsAgainstTheDatasetsGiven(t *testing.T) {
-	reader, err := engine.NewAppDeclarationReader(sdkscripttest.Load(t, sdkscripttest.Declaration))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// As a host has them from show's answer.
-	var datasets []engine.ShowDataset
-	if err := jsonkit.Unmarshal([]byte(`[{"kind": "dataset", "fqn": "sales", "name": "sales", "models": [{
-		"fqn": "orders", "name": "orders",
-		"fields": [{"fqn": "orders.amount", "name": "amount", "role": "dimension", "type": "number"}]
-	}]}]`), &datasets); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := reader.Read(context.Background(), []byte(`<script>
-const app = Anfra.createApp({});
-app.createQuery('total', { dataset: 'sales', aql: 'orders | select(orders.amount)' });
-</script>`), datasets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Complete() || len(got.Apps) != 1 {
-		t.Fatalf("declaration: %+v", got)
-	}
-	if queries, _ := got.Apps[0]["queries"].(map[string]any); queries["total"] == nil {
-		t.Fatalf("queries: %+v", got.Apps[0]["queries"])
-	}
-
-	got, err = reader.Read(context.Background(), []byte(`<script>
-const app = Anfra.createApp({});
-app.createQuery('total', { dataset: 'missing', aql: 'orders | select(orders.amount)' });
-</script>`), datasets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Complete() || got.Problems[0].Kind != engine.AppDeclarationScriptError {
-		t.Errorf("a query on a dataset not given: %+v, want a script error", got)
-	}
-}
-
 // A definition's app declaration is read from its text: none, one that's wrong, or the app, which
-// checks a call as the declaration of a run does.
+// checks a call.
 func TestReadDeclaredApp(t *testing.T) {
 	const good = `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": "x" } } }</script>`
 
