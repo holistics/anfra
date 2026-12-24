@@ -22,6 +22,7 @@ import (
 	"github.com/holistics/anfra/internal/pretty"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/repoconfig"
+	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apperr"
@@ -482,7 +483,7 @@ func invoke(ctx context.Context, c command.Command, args map[string]any) ([]byte
 	}
 
 	var body []byte
-	err = withRepo(ctx, false, func(ctx context.Context, h hostContext) error {
+	err = withRepo(ctx, false, sidecar.RestartPolicy{}, func(ctx context.Context, h hostContext) error {
 		err := func() error {
 			clients, closeSidecars, err := startNeededSidecars(ctx, h, c, input)
 			if err != nil {

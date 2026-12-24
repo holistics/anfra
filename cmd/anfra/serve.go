@@ -30,6 +30,7 @@ import (
 	"github.com/holistics/anfra/internal/port"
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apikit"
@@ -63,6 +64,8 @@ type serveOptions struct {
 	// defaultPoolSettings are for the data sources that don't set their own, and
 	// overridePoolSettings win over those that do (poolSettingsFromEnv).
 	defaultPoolSettings, overridePoolSettings canalquery.PoolSettings
+	// restart is how sidecars that exit are restarted (restartPolicy).
+	restart sidecar.RestartPolicy
 }
 
 func newServeCmd() *cobra.Command {
@@ -135,7 +138,10 @@ func runServe(ctx context.Context, opts serveOptions) error {
 	if opts.overridePoolSettings, err = poolSettingsFromEnv(overridePoolEnvPrefix); err != nil {
 		return err
 	}
-	return withRepo(ctx, true, func(ctx context.Context, h hostContext) error {
+	if opts.restart, err = restartPolicy(); err != nil {
+		return err
+	}
+	return withRepo(ctx, true, opts.restart, func(ctx context.Context, h hostContext) error {
 		if f, ok := findServer(ctx, h.repo); ok {
 			return clierr.Precondition("anfra serve is already running for this repo, at %s.", f.URL)
 		}
@@ -370,6 +376,44 @@ func warnRemovedPoolEnvs(logger *slog.Logger) {
 				"hint", fmt.Sprintf("%s has no effect anymore. Set %s instead, to a number of seconds, such as 600 for 10 minutes.", env[0], env[1]))
 		}
 	}
+}
+
+// The settings of restartPolicy.
+const (
+	restartMaxAttemptsEnv = "ANFRA_SIDECAR_RESTART_MAX_ATTEMPTS"
+	restartMaxDelayEnv    = "ANFRA_SIDECAR_RESTART_MAX_DELAY"
+	restartMaxWaitEnv     = "ANFRA_SIDECAR_RESTART_MAX_WAIT"
+)
+
+// restartPolicy is how the server's sidecars are restarted, as the environment
+// says. What is unset is sidecar.DefaultRestartPolicy's.
+func restartPolicy() (sidecar.RestartPolicy, error) {
+	p := sidecar.DefaultRestartPolicy
+	if err := readSetting(restartMaxAttemptsEnv, sidecar.ParseRestartAttempts, &p.MaxAttempts); err != nil {
+		return sidecar.RestartPolicy{}, err
+	}
+	if err := readSetting(restartMaxDelayEnv, sidecar.ParseRestartDelay, &p.MaxDelay); err != nil {
+		return sidecar.RestartPolicy{}, err
+	}
+	if err := readSetting(restartMaxWaitEnv, sidecar.ParseRestartWait, &p.MaxWait); err != nil {
+		return sidecar.RestartPolicy{}, err
+	}
+	return p, nil
+}
+
+// readSetting reads the variable env into setting, which keeps its value when
+// env is unset. It refuses a value parse doesn't take, naming env.
+func readSetting[T any](env string, parse func(raw string) (T, error), setting *T) error {
+	raw := strings.TrimSpace(os.Getenv(env))
+	if raw == "" {
+		return nil
+	}
+	v, err := parse(raw)
+	if err != nil {
+		return refused(env, "invalid", fmt.Sprintf("%s %v.", env, err))
+	}
+	*setting = v
+	return nil
 }
 
 // exportLinkLife is how long an export's link works: long enough to download
