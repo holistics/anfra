@@ -1,0 +1,43 @@
+{
+  "name": "anfra-desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "anfra Desktop: an Electron app around anfra serve, with a coding agent beside each Data App",
+  "type": "module",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "vue-tsc --noEmit && pnpm build:page && pnpm build:main",
+    "build:page": "vite build",
+    "build:main": "esbuild src/main/main.ts src/preload/preload.ts --bundle --platform=node --target=node22 --format=cjs --external:electron --outdir=dist --entry-names=[name] --out-extension:.js=.cjs",
+    "start": "pnpm build && electron .",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@comark/vue": "0.11.0",
+    "@holistics/anfra-design": "workspace:*",
+    "@lucide/vue": "^1.56.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@vueuse/core": "^15.0.0",
+    "class-variance-authority": "^0.7.1",
+    "diff": "^9.0.0",
+    "reka-ui": "^2.11.0",
+    "shiki": "^4.8.2",
+    "vue": "^3.5.43",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^22.20.5",
+    "@vitejs/plugin-vue": "^6.0.9",
+    "electron": "45.8.2",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.3",
+    "vitest": "^4.1.12",
+    "vue-tsc": "^3.3.12"
+  },
+  "license": "Apache-2.0"
+}

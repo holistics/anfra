@@ -31,6 +31,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [security](designs/security.md) | The trust model: what `anfra serve` protects, what it leaves to the operator. |
 | [data source safety](designs/data-source-safety.md) | Proposal: what anfra does so SQL can't easily be turned against the machines it reaches: safe defaults (DuckDB's community extensions off), refusing logins that can run shell commands unless a data source accepts the danger, and the best practices that stay the user's. |
 | [background routines](designs/background-routines.md) | Work a server runs beside its requests: its kinds, the rules, panics, and the `shared/routine` helper. |
+| [desktop](designs/desktop.md) | Proposal: a desktop app around `anfra serve`: its window and tabs, chats with the user's own agent, installers and updates, and what core must change for it. |
 | [sidecars](designs/sidecars.md) | The sidecars' lifecycle: embedding, spawning, shutdown, caches, what passes between processes. |
 | [anfra-node workers](designs/anfra-node-workers.md) | Proposal: anfra-node runs compiles in a pool of worker processes, so one org's compile doesn't block or crash the others, or its health check. |
 | [publish and pull](designs/publish.md) | The CLI's side of publishing: `anfra pull`, publishes that name their base, the sync state, the flows, and what the CLI needs from the org's server (proposal). |
@@ -51,6 +52,9 @@ Findings and options for work not yet designed.
 
 | Doc | Covers |
 |---|---|
+| [desktop chat UI](research/desktop-chat-ui.md) | UI components for the desktop app's chat: shadcn-vue and the other Vue libraries, and a Markdown renderer, with a test of the choice. |
+| [desktop Data App view](research/desktop-data-app-view.md) | Where a Data App runs in the desktop app: a web view of its own, or a frame in the app's page, with a test of both. |
+| [desktop shell](research/desktop-shell.md) | Tauri or Electron for a desktop app around `anfra serve`: tabs, agents, installers and updates, with a test of Electron. |
 | [skills install](research/skills-install.md) | Installing the anfra skills into every coding agent, keeping them current, and what each agent supports. |
 | [observability](research/observability.md) | How coding agents and tracing tools name sessions, pass traces on and mark tasks, and the designs set aside for anfra. |
 

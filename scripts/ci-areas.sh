@@ -95,10 +95,10 @@ in_area() {
     *.go | go.mod | go.sum | api/* | scripts/openapi.sh) return 0 ;;
     esac
     ;;
-  web) # the SDK, the design package and the frontend: typecheck, build, tests
+  web) # the SDK, the design package, the frontend and the desktop app: typecheck, build, tests
     case "$file" in
     # The SDK's types come from the contract.
-    web/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc | api/openapi.yaml) return 0 ;;
+    web/* | desktop/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc | api/openapi.yaml) return 0 ;;
     esac
     ;;
   skills) # pnpm skills:check
