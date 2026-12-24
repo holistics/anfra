@@ -1,4 +1,4 @@
-package warehouse
+package connector
 
 // FQName identifies a table in its source by the levels of information_schema,
 // using the identifiers as stored. Schema is the namespace that directly holds
@@ -20,7 +20,7 @@ type Table struct {
 	// Kind is "table", or "view" for a view or a materialized view.
 	Kind        string `json:"kind"`
 	Description string `json:"description,omitempty"`
-	// Columns are in the order the warehouse declares them.
+	// Columns are in the order the data source declares them.
 	Columns     []Column     `json:"columns"`
 	Constraints []Constraint `json:"constraints"`
 }

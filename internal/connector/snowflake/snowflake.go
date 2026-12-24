@@ -1,37 +1,37 @@
-// Package snowflake is the warehouse.Database of a Snowflake data source.
+// Package snowflake is the connector.Connector of a Snowflake data source.
 package snowflake
 
 import (
 	"context"
 
-	"github.com/holistics/anfra/internal/warehouse"
+	"github.com/holistics/anfra/internal/connector"
 )
 
-// Database fetches the tables and views of a Snowflake data source's database,
+// Connector fetches the tables and views of a Snowflake data source's database,
 // their columns, and their declared keys. Snowflake does not enforce the keys,
 // but a declared primary key still says which column identifies a row. Its key
-// queries are the SHOW commands whose columns warehouse.PrimaryKeysOf
+// queries are the SHOW commands whose columns connector.PrimaryKeysOf
 // and ForeignKeysOf read.
-type Database struct{}
+type Connector struct{}
 
-func (Database) FetchTables(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.Table], error) {
+func (Connector) FetchTables(ctx context.Context, run connector.RunSQL) (connector.List[connector.Table], error) {
 	rows, err := run(ctx, tablesSQL)
-	return warehouse.TablesOf(rows), err
+	return connector.TablesOf(rows), err
 }
 
-func (Database) FetchColumns(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.TableColumn], error) {
+func (Connector) FetchColumns(ctx context.Context, run connector.RunSQL) (connector.List[connector.TableColumn], error) {
 	rows, err := run(ctx, columnsSQL)
-	return warehouse.ColumnsOf(rows), err
+	return connector.ColumnsOf(rows), err
 }
 
-func (Database) FetchPrimaryKeys(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.Key], error) {
+func (Connector) FetchPrimaryKeys(ctx context.Context, run connector.RunSQL) (connector.List[connector.Key], error) {
 	rows, err := run(ctx, primaryKeysSQL)
-	return warehouse.PrimaryKeysOf(rows), err
+	return connector.PrimaryKeysOf(rows), err
 }
 
-func (Database) FetchForeignKeys(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.Key], error) {
+func (Connector) FetchForeignKeys(ctx context.Context, run connector.RunSQL) (connector.List[connector.Key], error) {
 	rows, err := run(ctx, foreignKeysSQL)
-	return warehouse.ForeignKeysOf(rows), err
+	return connector.ForeignKeysOf(rows), err
 }
 
 // The information schema covers the connection's database, and only the

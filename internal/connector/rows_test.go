@@ -1,4 +1,4 @@
-package warehouse
+package connector
 
 import (
 	"reflect"
