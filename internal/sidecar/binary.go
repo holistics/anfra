@@ -5,15 +5,17 @@ import (
 	"os"
 )
 
-// Binary returns a path to the sidecar name's executable. Release builds embed
-// it (embedded, extracted to a content-addressed cache dir); dev builds embed
-// nothing, and take it from the environment variable env.
+// Binary returns a path to the sidecar name's executable: the environment
+// variable env's, when set, or else the embedded one, extracted to a
+// content-addressed cache dir. Dev builds embed nothing, so need env.
 func Binary(name, env string, embedded []byte) (string, error) {
-	if len(embedded) > 0 {
-		return extractRuntime(name, embedded, nil)
-	}
+	// env wins even over an embedded binary: anfra-node's LGPL lets users run
+	// a release with an anfra-node they rebuilt (its notices say how).
 	if path := os.Getenv(env); path != "" {
 		return path, nil
+	}
+	if len(embedded) > 0 {
+		return extractRuntime(name, embedded, nil)
 	}
 	return "", fmt.Errorf("this build of anfra doesn't include %[1]s. Set %[2]s to the path of %[1]s's binary", name, env)
 }

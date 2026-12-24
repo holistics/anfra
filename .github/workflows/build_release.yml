@@ -125,15 +125,20 @@ jobs:
           mkdir -p sidecars
           # The minified anfra-node per target, not the -unminified ones beside them,
           # which are for development (scripts/sidecars.sh).
-          node_assets=()
+          # Then its JavaScript (anfra-node.js), which the release publishes for
+          # anfra-node's LGPL (docs/implementations/third-party-notices.md). The
+          # notices themselves are committed, in third_party_notices/.
+          node_assets=(-p anfra-node.js)
           for t in linux-x64 linux-arm64 darwin-x64 darwin-arm64 windows-x64.exe; do node_assets+=(-p "anfra-node-$t"); done
           gh release download -R holistics/holistics-core "$NODE_TAG"  -D sidecars "${node_assets[@]}"
           gh release download -R holistics/canal          "$CANAL_TAG" -D sidecars -p 'anfra-canal-*'
           ls -la sidecars
-          # A pin to a release without one of these would ship anfra without that platform.
+          # A pin to a release without one of these would ship anfra without that
+          # platform, or without anfra-node.js.
           missing=()
           for f in anfra-{node,canal}-{linux-x64,linux-arm64,darwin-x64,darwin-arm64} \
-                   anfra-{node,canal}-windows-x64.exe anfra-canal-windows-x64-duckdb.dll; do
+                   anfra-{node,canal}-windows-x64.exe anfra-canal-windows-x64-duckdb.dll \
+                   anfra-node.js; do
             [ -f "sidecars/$f" ] || missing+=("$f")
           done
           if [ ${#missing[@]} -gt 0 ]; then
@@ -154,6 +159,9 @@ jobs:
             cp "sidecars/anfra-canal-$t$ext" internal/sidecar/anfracanal/assets/anfra-canal
             # Windows' anfra-canal loads DuckDB's own DLL (embed_release_windows.go).
             [ "${OS[$t]}" = windows ] && cp "sidecars/anfra-canal-$t-duckdb.dll" internal/sidecar/anfracanal/assets/duckdb.dll
+            # The notices anfra licenses prints: third_party_notices/'s committed folders,
+            # joined for this target. It fails if they aren't for the pinned sidecars.
+            scripts/join-notices.sh "$t" "$VERSION" internal/licenses/files/THIRD_PARTY_NOTICES.txt
             # -s -w strips the host's symbol table + DWARF (Phase 0).
             GOOS="${OS[$t]}" GOARCH="${ARCH[$t]}" go build -tags embed_sidecar \
               -ldflags "-s -w -X github.com/holistics/anfra/internal/meta.Version=$VERSION -X 'main.defaultCloudURL=$ANFRA_CLOUD_URL' -X 'main.defaultCloudSupportEmail=$ANFRA_CLOUD_SUPPORT_EMAIL'" \
@@ -179,6 +187,9 @@ jobs:
             gzip -9 "release/anfra-$t"   # replaces anfra-$t with anfra-$t.gz
             file "release/anfra-$t.gz" || true
           done
+          # Published beside the binaries, for anfra-node's LGPL: its notices say to
+          # download it from here.
+          cp sidecars/anfra-node.js release/anfra-node.js
           ls -la release
 
       # The image: anfra serve on the release's own Linux binaries, for amd64 and arm64
