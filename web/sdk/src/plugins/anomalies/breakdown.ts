@@ -72,7 +72,8 @@ export function joinedModels (dataset: DatasetDescriptor | undefined, model: str
 export function fieldCatalog (dataset: DatasetDescriptor | undefined, options: { time: string, input: QueryRequest['input'] }): FieldGroup[] {
   const single = new Map<string, string>();
   for (const filter of options.input.filters) {
-    if (filter.operator === 'is' && filter.values.length === 1) single.set(filter.field, String(filter.values[0]));
+    // An "or" (a cross-filter's) holds no field to one value.
+    if (!('or' in filter) && filter.operator === 'is' && filter.values.length === 1) single.set(filter.field, String(filter.values[0]));
   }
   const joined = joinedModels(dataset, options.time.slice(0, options.time.indexOf('.')));
   return (dataset?.data_models ?? []).filter((model) => joined.has(String(model.name))).flatMap((model) => {

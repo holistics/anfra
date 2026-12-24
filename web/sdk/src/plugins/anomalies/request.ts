@@ -141,7 +141,10 @@ export function detectionPlan (chart: QueryRequest, period: ColumnMeta, measure:
     measure: expression,
     filters,
     input: {
-      filters: chart.input.filters.filter((filter) => filter.field !== time),
+      // An "or" naming the date field anywhere goes whole, as a mixed condition does, so no date range gets back in.
+      filters: chart.input.filters.filter((filter) => ('or' in filter
+        ? !filter.or.some((branch) => branch.filters.some((inner) => inner.field === time))
+        : filter.field !== time)),
       conditions: chart.input.conditions.filter((condition) => !fieldNames(condition.expr).has(time)),
       sorts: [],
       dateDrills: [],

@@ -49,6 +49,11 @@ describe('fieldCatalog', () => {
     expect(findField(catalog, 'orders.amount')).toBeUndefined();
   });
 
+  it('holds no field to one value through a cross-filter\'s "or"', () => {
+    const catalog = fieldCatalog(dataset, { time: 'orders.ordered_at', input: input([{ or: [{ filters: [{ field: 'orders.status', operator: 'is', values: ['paid'] }] }] }]) });
+    expect(findField(catalog, 'orders.status')?.fixed).toBeUndefined();
+  });
+
   it('is empty without the dataset', () => {
     expect(fieldCatalog(undefined, { time: 'orders.ordered_at', input: input() })).toEqual([]);
   });

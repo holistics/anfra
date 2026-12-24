@@ -96,6 +96,14 @@ describe('detectionPlan', () => {
     });
   });
 
+  it('drops a cross-filter\'s "or" that names the date field anywhere, whole, and keeps one that doesn\'t', () => {
+    const onDates = { or: [{ filters: [{ field: 'orders.ordered_at', operator: 'is', values: ['2026-01-05'] }, { field: 'orders.country', operator: 'is', values: ['VN'] }] }] };
+    const elsewhere = { or: [{ filters: [{ field: 'orders.country', operator: 'is', values: ['VN'] }] }, { filters: [{ field: 'orders.country', operator: 'is', values: ['SG'] }] }] };
+    const plan = detectionPlan(chart({}, { filters: [onDates, elsewhere] as never }), period, revenue, 'week');
+    if ('refused' in plan) throw new Error(plan.refused);
+    expect(plan.request.input.filters).toEqual([elsewhere]);
+  });
+
   it('drops only conditions on the date field itself, not on a field whose name starts with it', () => {
     const plan = detectionPlan(chart({}, {
       conditions: [{ expr: 'orders.ordered_at_utc >= @2026-01-01' }, { expr: "orders.note == 'orders.ordered_at'" }, { expr: 'orders.ordered_at >= @2026-01-01' }],
