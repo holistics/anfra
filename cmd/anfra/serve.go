@@ -445,7 +445,7 @@ func serveHandler(c serveConfig) http.Handler {
 		httpkit.WriteJSON(w, http.StatusOK, health{Status: "ok", RepoID: c.repo.ID, InstanceID: id, Version: meta.Version})
 	})
 	rt := app.NewRuntime()
-	reg := servedRegistry(app.NewRegistry(), c.restrictTo, c.served, appDatasetLimit{repoDir: c.repo.Dir})
+	reg := servedRegistry(app.NewRegistry(), c.restrictTo, c.served)
 	// The CommandContext a request runs with: the server's, its exports linked
 	// where the request's caller reaches the server.
 	contextFor := func(r *http.Request) command.CommandContext {
@@ -499,9 +499,9 @@ func coreAPI(contextFor func(*http.Request) command.CommandContext) apikit.HTTP[
 // apperr's generic ones, and the HTTP status of each.
 var codes = httpkit.Codes{
 	Namespaces: []apperr.Namespace{errcode.NS},
-	// The CLI's codes an op answers with: a dataset no Data App uses, on a
-	// server restricted to theirs, and one that the calling Data App doesn't list.
-	Imported: []apperr.Code{clierr.DatasetNotServed, clierr.DatasetNotListedInApp},
+	// The CLI's code an op answers with: a dataset no Data App uses, on a server
+	// restricted to theirs.
+	Imported: []apperr.Code{clierr.DatasetNotServed},
 	Status: map[apperr.Code]int{
 		query.QueryInvalid.Code(): http.StatusUnprocessableEntity,
 		// A result over the maximum: the caller narrows the query.
@@ -517,9 +517,9 @@ var codes = httpkit.Codes{
 		errcode.DataPermsMissing:       http.StatusInternalServerError,
 		errcode.DataPermsUnenforceable: http.StatusInternalServerError,
 		// Unreachable here too: this server stores exports.
-		errcode.ExportsUnavailable:   http.StatusNotImplemented,
-		clierr.DatasetNotServed:      http.StatusForbidden,
-		clierr.DatasetNotListedInApp: http.StatusForbidden,
+		errcode.ExportsUnavailable:    http.StatusNotImplemented,
+		clierr.DatasetNotServed:       http.StatusForbidden,
+		errcode.DatasetNotListedInApp: http.StatusForbidden,
 	},
 }
 

@@ -14,10 +14,12 @@
 // Keeping the surface small is the point, not an accident. Everything the
 // engine knows how to do is reachable through Dispatch, and everything else
 // here exists only to build one call: connect to sidecars, open a repo, state
-// what the caller may see. The one exception is ReadDeclaredApp, with the types
-// that check a page's calls against what it answers: it is not a command and
-// nothing serves it. If a symbol below is not needed for that, it should not be here — and if something in internal/ is needed and is
-// not here, adding it is a deliberate act rather than an import away.
+// what the caller may see. The exceptions are what reads a Data App's
+// definition: ReadDataApp, for Invocation.DataApp, and ReadDeclaredApp, with
+// the types that check a page's calls against what it answers. Neither is a
+// command, and nothing serves them. If a symbol below is not needed for that,
+// it should not be here — and if something in internal/ is needed and is not
+// here, adding it is a deliberate act rather than an import away.
 //
 // # What this package is NOT for
 //
@@ -51,6 +53,7 @@ import (
 	"github.com/holistics/anfra/internal/command/catalog"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/command/show"
+	"github.com/holistics/anfra/internal/dataapp"
 	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/errcode"
@@ -266,6 +269,9 @@ var (
 	// RepoSettingsInvalid: a query, when the Invocation's QueryDefaults carry
 	// an Err, or don't pass their Check.
 	RepoSettingsInvalid = errcode.RepoSettingsInvalid
+	// DatasetNotListedInApp: a call from a Data App named a dataset the Data App
+	// doesn't list, or SQL, whoever opened the app (Invocation.DataApp).
+	DatasetNotListedInApp = errcode.DatasetNotListedInApp
 )
 
 // Namespace is the engine's namespace, for its codes and its steps: anfra.
@@ -538,6 +544,18 @@ func (f closerFunc) Close() error { return f() }
 func Dispatch(ctx context.Context, inv Invocation, req Request) (Response, error) {
 	return app.Dispatch(ctx, inv, req)
 }
+
+// DataApp is what a Data App may ask of its repo, read from its definition: the datasets it lists.
+// The ops hold every call whose origin names the app to it, whoever opened it, so a host only
+// decides who may use the app.
+//
+// It can't be changed, so a host may keep it for a definition that hasn't changed.
+type DataApp = dataapp.App
+
+// ReadDataApp reads a Data App's definition, its HTML, for Invocation.DataApp. It runs none of it,
+// and needs no repo or anfra-node. It takes time and memory in proportion to the definition, so cap
+// its size. It doesn't check that the datasets exist.
+func ReadDataApp(definition []byte) DataApp { return dataapp.Read(definition) }
 
 // DeclaredApp is the app a Data App definition declares as data (ReadDeclaredApp), for checking the
 // calls a page sends from it (DeclaredApp.Check).
