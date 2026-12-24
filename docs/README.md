@@ -33,6 +33,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [background routines](designs/background-routines.md) | Work a server runs beside its requests: its kinds, the rules, panics, and the `shared/routine` helper. |
 | [sidecars](designs/sidecars.md) | The sidecars' lifecycle: embedding, spawning, shutdown, caches, what passes between processes. |
 | [anfra-node workers](designs/anfra-node-workers.md) | Proposal: anfra-node runs compiles in a pool of worker processes, so one org's compile doesn't block or crash the others, or its health check. |
+| [project files](designs/project-files.md) | Proposal: one rule for which files belong to a project, shared by local commands, publish and the file watcher, and an `ignore` setting in `.anfra/config.yml`. |
 | [publish and pull](designs/publish.md) | The CLI's side of publishing: `anfra pull`, publishes that name their base, the sync state, the flows, and what the CLI needs from the org's server (proposal). |
 | [treemerge](designs/treemerge.md) | Merging three versions of a repo's files, and of one file's text: what it owns, its flows, conflicts and markers, its architecture (proposal). |
 | [environment variables in data sources](designs/data-sources-env.md) | `${VAR}` references in `data_sources.yml`, read from the environment and `.env`; `\|fromjson`; resolving per data source; what `anfra init` and `anfra publish` do. |
