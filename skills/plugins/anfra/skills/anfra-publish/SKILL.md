@@ -39,12 +39,14 @@ pulled or published, unless their changes are already here.
    that differ from the org's version, which they haven't pulled. Run `anfra pull`. If that doesn't bring
    them, the user can't read their folders. Tell them to ask for access, or to have someone who has it
    publish those files. Don't delete the files: in a git repo, that would delete them for the team.
-8. **Removing a shared dataset or Data App removes its shares.** That includes renaming or moving
-   it. The `shares_removed` warning lists each one, and whom it was shared with when the user can
-   see that. The publish has already happened, so tell the user which shares went. If they renamed
-   or moved one, they need to share it again under its new name, which only someone who manages
-   its access can do. Restoring the old name doesn't bring the shares back. Admins can find the
-   removed shares in the org's audit log.
+8. **Removing a shared dataset or Data App removes its shares,** and so does leaving no file in a
+   shared folder. That includes renaming or moving it. The `shares_removed` warning lists each one,
+   and whom it was shared with when the user can see that. The publish has already happened, so
+   tell the user which shares went. If they renamed or moved one, they need to share it again under
+   its new name, which only someone who manages its access can do. Restoring the old name doesn't bring the shares back. Admins can find the
+   removed shares in the org's audit log. To keep a shared folder that has nothing in it yet, leave
+   a file in it that defines nothing: an `.aml` file holding only comments, such as
+   `shared/README.aml`. A `.gitkeep` doesn't count.
 
 ## Which workflow
 

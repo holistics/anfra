@@ -231,15 +231,16 @@ type PublishOut struct {
 	Changed  bool      `json:"changed"`
 	Replaced *Replaced `json:"replaced,omitempty"`
 	// SharesRemoved is the datasets and Data Apps the publish removed that
-	// were shared: their shares went with them. Folders' shares stay.
+	// were shared, and the shared folders it left with no file in them: their
+	// shares went with them.
 	SharesRemoved []RemovedShares `json:"shares_removed"`
 }
 
-// RemovedShares is a shared dataset or Data App that a publish removed, and
-// the shares that went with it.
+// RemovedShares is a shared dataset, Data App or folder that a publish
+// removed, and the shares that went with it.
 type RemovedShares struct {
-	Kind   string      `json:"kind" doc:"what was removed: \"dataset\" or \"data_app\". Other kinds may come."`
-	ID     string      `json:"id" doc:"a dataset's name, or a Data App's path from the repo's root"`
+	Kind   string      `json:"kind" doc:"what was removed: \"dataset\", \"data_app\" or \"folder\". Other kinds may come."`
+	ID     string      `json:"id" doc:"a dataset's name, or a Data App's or folder's path from the repo's root"`
 	Count  int         `json:"count" doc:"how many shares were removed with it"`
 	Shares []GoneShare `json:"shares,omitempty" doc:"the shares removed with it. Absent when you can't manage access to it."`
 }

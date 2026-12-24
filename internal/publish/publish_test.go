@@ -741,6 +741,7 @@ func TestPublishSaysWhichSharesItRemoved(t *testing.T) {
 			{Recipient: analyst, Action: "dataset.read"}, {Recipient: member, Action: "dataset.read"},
 			{Recipient: cloudapi.Recipient{Kind: "member", ID: "u2", Name: "Bob"}, Action: "dataset.edit"}}},
 		{Kind: "dataset", ID: "orders", Count: 2},
+		{Kind: "folder", ID: "teams/a", Count: 1, Shares: []cloudapi.GoneShare{{Recipient: member, Action: "folder.read"}}},
 	}
 	removed := s.sharesRemoved
 	env, _, errOut := testEnv(never(t))
@@ -748,10 +749,11 @@ func TestPublishSaysWhichSharesItRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "shares_removed: The publish removed 3 shared items, and their 6 shares with them:\n" +
+	want := "shares_removed: The publish removed 4 shared items, and their 7 shares with them:\n" +
 		"  Data App apps/board.html: Member (role) could read it\n" +
 		"  dataset old: Analyst (role) and Member (role) could read it, Bob (member): dataset.edit\n" +
-		"  dataset orders: 2 shares (but you don't have permission to manage those shares)\n"
+		"  dataset orders: 2 shares (but you don't have permission to manage those shares)\n" +
+		"  folder teams/a (now empty): Member (role) could read it\n"
 	if !strings.Contains(errOut.String(), want) {
 		t.Errorf("said:\n%s\nwant:\n%s", errOut, want)
 	}
