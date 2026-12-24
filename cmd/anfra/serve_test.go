@@ -26,6 +26,7 @@ import (
 	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apikit"
@@ -725,6 +726,30 @@ func TestWarnsOfRemovedPoolEnvs(t *testing.T) {
 	warnRemovedPoolEnvs(slog.New(slog.NewTextHandler(&log, nil)))
 	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "ANFRA_CONNECTION_POOL_DEFAULT_IDLE_TIMEOUT_S") {
 		t.Errorf("log %q, want one warning, naming the replacement", got)
+	}
+}
+
+func TestRestartPolicyFromEnv(t *testing.T) {
+	envs := []string{restartMaxAttemptsEnv, restartMaxDelayEnv, restartMaxWaitEnv}
+	for _, env := range envs {
+		t.Setenv(env, "")
+	}
+	if got, err := restartPolicy(); err != nil || got != sidecar.DefaultRestartPolicy {
+		t.Errorf("unset: %+v %v, want the defaults", got, err)
+	}
+	t.Setenv(restartMaxAttemptsEnv, "0")
+	t.Setenv(restartMaxWaitEnv, " 0s ")
+	want := sidecar.RestartPolicy{MaxDelay: sidecar.DefaultRestartPolicy.MaxDelay}
+	if got, err := restartPolicy(); err != nil || got != want {
+		t.Errorf("got %+v %v, want %+v", got, err, want)
+	}
+	for _, env := range envs {
+		t.Run(env, func(t *testing.T) {
+			t.Setenv(env, "unlimited")
+			if _, err := restartPolicy(); err == nil || !strings.Contains(err.Error(), env) {
+				t.Errorf("error %v, want one naming %s", err, env)
+			}
+		})
 	}
 }
 

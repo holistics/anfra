@@ -108,7 +108,8 @@ type hostContext struct {
 // lifecycle is the command's choice (some need only anfra-node, query execution
 // also needs canal-query). logStderr is whether the log also goes to stderr
 // when ANFRA_LOG_STDERR is unset: a server's does, a command's does not.
-func withRepo(ctx context.Context, logStderr bool, fn func(ctx context.Context, h hostContext) error) error {
+// restart is how its sidecars are restarted: a command's, the zero policy, are not.
+func withRepo(ctx context.Context, logStderr bool, restart sidecar.RestartPolicy, fn func(ctx context.Context, h hostContext) error) error {
 	repoDir, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("resolve repo dir: %w", err)
@@ -129,6 +130,7 @@ func withRepo(ctx context.Context, logStderr bool, fn func(ctx context.Context, 
 		StdoutWriter:  lg.StdoutWriter, // sidecar stdout -> discarded / host stdout
 		Logger:        lg.Logger,
 		TraceEnv:      telemetry.SidecarTraceEnv(telemetry.Installed(), observabilitySettings),
+		Restart:       restart,
 		WrapTransport: traceSidecar,
 	}
 	// Point the CLI at sidecars it does not own. Unset (the normal case)
