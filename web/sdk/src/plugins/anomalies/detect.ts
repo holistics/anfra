@@ -7,8 +7,10 @@
  * its own dates, so only the buckets in its window are reported. Pure.
  */
 
+import type { AnomalyGrain } from '../../common/types';
+
 /** The size of a series' buckets. */
-export type Grain = 'day' | 'week' | 'month' | 'quarter' | 'year';
+export type Grain = AnomalyGrain;
 
 export const GRAINS: readonly Grain[] = ['day', 'week', 'month', 'quarter', 'year'];
 

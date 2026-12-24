@@ -13,6 +13,7 @@ describe('netChange', () => {
     expect(netChange(200, 250)).toEqual({ previous: 200, current: 250, delta: 50, percent: 25 });
     expect(netChange(200, 150)).toMatchObject({ delta: -50, percent: 25 });
     expect(netChange(null, 40)).toEqual({ previous: 0, current: 40, delta: 40, percent: 0 });
+    expect(netChange(-200, -150)).toMatchObject({ delta: 50, percent: 25 });
   });
 });
 

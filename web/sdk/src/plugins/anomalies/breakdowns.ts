@@ -46,7 +46,7 @@ export function createBreakdowns (kernel: FrameKernel, records: QueryRecords, ho
     const { query } = target;
     const { grain, time, scope } = check.plan;
     const found = findField(catalogOf(check), field);
-    if (!found) throw invalidRequest(`Query '${query.name}' can't be broken down by ${JSON.stringify(field)}: name one of its dataset's text fields, as model.field.`, query.name);
+    if (!found) throw invalidRequest(`Query '${query.name}' can't be broken down by ${JSON.stringify(field)}. Name one of its dataset's text fields, as model.field.`, query.name);
     const previousAt = previousOf(target, check, at);
     // A field the chart holds to one value (its filters changed since it was picked) has nothing to split.
     if (found.fixed) {

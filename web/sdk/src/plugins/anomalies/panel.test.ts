@@ -61,7 +61,7 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
   const listeners = new Set<() => void>();
   const state = panelState();
   const asked = {
-    highlight: [] as (string | null)[], explanation: [] as string[], queryData: [] as string[], breakDown: [] as [string, string[]][], run: [] as [string, string[]][], showMeasure: [] as string[],
+    highlight: [] as (string | null)[], explanation: [] as string[], queryData: [] as string[], breakDown: [] as [string, string[]][], breakDownAgain: [] as [string, string[]][], showMeasure: [] as string[],
   };
   const host = document.createElement('div');
   document.body.append(host);
@@ -95,7 +95,7 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
       picked: ['orders.region'],
     }),
     breakDown: (at, fields) => { asked.breakDown.push([at, fields]); },
-    run: (at, fields) => { asked.run.push([at, fields]); },
+    breakDownAgain: (at, fields) => { asked.breakDownAgain.push([at, fields]); },
     measures: () => measures,
     showMeasure: (measure) => { asked.showMeasure.push(measure); },
   });
@@ -478,6 +478,15 @@ describe('the Anomalies panel', () => {
       expect(panel.root.querySelector('[role="status"]')).toBeNull();
     });
 
+    it('says it is detecting, not that detection is off, while other measures are checked for the first time', () => {
+      const panel = mountPanel(findings('revenue'));
+      panel.report(undefined);
+      panel.reportStatus({ status: 'checking' });
+      expect(panel.root.querySelector('[role="status"]')?.textContent).toBe('Detecting…');
+      panel.reportStatus({ status: 'failed', message: 'This chart can\'t be checked for anomalies.' });
+      expect(panel.root.querySelector('[role="alert"]')?.textContent).toBe("Couldn't detect anomalies. This chart can't be checked for anomalies.");
+    });
+
     it('says why the check failed instead of showing the last check\'s findings', () => {
       const panel = mountPanel(findings('revenue'));
       panel.reportStatus({ status: 'failed', message: 'The query timed out.' });
@@ -758,7 +767,7 @@ describe('the Anomalies panel', () => {
       // A new check: the findings are new, though they say the same.
       panel.report(withPrevious());
       await settle();
-      expect(panel.asked.run).toEqual([['2026-01-12', ['orders.region']]]);
+      expect(panel.asked.breakDownAgain).toEqual([['2026-01-12', ['orders.region']]]);
     });
   });
 });

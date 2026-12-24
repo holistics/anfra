@@ -165,7 +165,7 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
     for (const measure of measures as ColumnMeta[]) {
       const plan = detectionPlan(chart, series.period, measure, rowsGrain);
       if ('refused' in plan) {
-        fail(query, watch, invalidRequest(`Query '${query.name}' can't be checked for anomalies. ${plan.refused}`, query.name));
+        fail(query, watch, invalidRequest(`This chart can't be checked for anomalies. ${plan.refused}`, query.name));
         return;
       }
       planned.push({ measure, plan });
@@ -182,7 +182,7 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
       },
       (err: unknown) => {
         if (!current()) return;
-        fail(query, watch, isDataAppError(err) ? err : new AppError({ code: 'call_failed', scope: 'server', message: 'The anomaly check failed.', entity: query.name }));
+        fail(query, watch, isDataAppError(err) ? err : new AppError({ code: 'call_failed', scope: 'server', message: 'The anomaly check failed, and the server gave no reason. Try again.', entity: query.name }));
       },
     );
   }
@@ -281,7 +281,8 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
   function showMeasure (query: Query, watch: Watch, measure: string): void {
     const changed = shownMeasureOf(watch) !== measure;
     watch.shownMeasure = measure;
-    if (changed) annotate(query, watch);
+    // The last check's marks don't match a result still being checked, or one whose check failed.
+    if (changed && watch.status === 'ready') annotate(query, watch);
   }
 
   /** The panel's open bucket, for the app to draw highlighted: an unusual bucket of a measure, or null for none. */

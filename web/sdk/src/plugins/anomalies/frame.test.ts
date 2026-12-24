@@ -436,6 +436,26 @@ describe('query.anomalies', () => {
       await expect(anomalies().showDetails({ measure: 'refunds' })).resolves.toBe(false);
     });
 
+    it('draws no marks from the last check while a new result is checked, even when the app shows another measure', async () => {
+      let answer: (value: unknown) => void = () => {};
+      const respond = (request: Parameters<typeof skillAnswerOf>[0]) => skillAnswerOf(request, { revenue: [SPIKY, SPIKES], orders: [ORDERS, { 6: 6.1 }] });
+      const { app, query, anomalies } = frame([period, measure('revenue', 'Revenue'), measure('orders', 'Orders')], [
+        weeks(SPIKY).map(([at, value], index) => [at, value, String(ORDERS[index])]),
+      ], [respond, (request) => new Promise((resolve) => { answer = () => resolve(respond(request)); })]);
+      await app.execute();
+      await anomalies().detect();
+      expect(query.annotations.length).toBeGreaterThan(0);
+      const refreshed = app.refresh();
+      await flush();
+      expect(anomalies().status).toBe('checking');
+      await anomalies().showDetails({ measure: 'orders' });
+      expect(query.annotations).toEqual([]);
+      answer(undefined);
+      await refreshed;
+      await flush();
+      expect(query.annotations.filter((annotation) => annotation.kind === 'series').map((band) => band.anchor.measure)).toEqual(['orders']);
+    });
+
     it('closes a panel on a measure detection no longer checks', async () => {
       const { app, anomalies } = several();
       await app.execute();

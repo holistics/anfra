@@ -59,7 +59,7 @@ export function netChange (previous: number | null | undefined, current: number 
   const now = orZero(current);
   const delta = now - before;
   return {
-    previous: before, current: now, delta, percent: before === 0 ? 0 : (Math.abs(delta) / before) * 100,
+    previous: before, current: now, delta, percent: before === 0 ? 0 : (Math.abs(delta) / Math.abs(before)) * 100,
   };
 }
 

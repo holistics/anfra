@@ -127,7 +127,7 @@ inspects, and never thrown over: a wrong name or a block inside a block is repor
 import { coreApiBackend, coreClient, loadDatasets } from '@holistics/anfra-sdk/api';
 import { createHost } from '@holistics/anfra-sdk/host';
 import {
-  corePlugin, exportPlugin, inspectPlugin, lineagePlugin, renderPlugin, viewUnderlyingDataPlugin,
+  anomaliesPlugin, corePlugin, exportPlugin, inspectPlugin, lineagePlugin, renderPlugin, viewUnderlyingDataPlugin,
 } from '@holistics/anfra-sdk/plugins';
 
 const client = coreClient('/api');                       // the core API, on whichever server serves it
@@ -143,6 +143,7 @@ const host = createHost({                                // one per page
     renderPlugin(),                                      // Anfra.render(): the host saves PNGs and PDFs the frame makes
     inspectPlugin(),                                     // what an inspect panel needs
     viewUnderlyingDataPlugin(),                          // "View underlying data" on a chart point's menu
+    anomaliesPlugin(),                                   // query.anomalies: unusual values over time, and their panel
   ],
   allowOrigins: ['https://cdn.acme.com'],                // optional: more origins apps may load from
 });

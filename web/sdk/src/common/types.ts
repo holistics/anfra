@@ -1081,11 +1081,11 @@ export interface QueryAnomalies {
   /**
    * Open the Anomalies panel on this query: a popover listing what the last check found, which the
    * SDK draws over the page beside the query's block (or its marked element), following it as the
-   * page scrolls. It shows one measure: `measure`, or the first with an unusual bucket. On a chart
+   * page scrolls until the reader drags it by its grip. It shows one measure: `measure`, or the first with an unusual bucket. On a chart
    * of several, offer each from the app's controls. With `at`, an unusual bucket's period as the
    * rows carry it (a click on its mark), it opens at that bucket's details, in `measure`, or the
-   * first measure unusual in it. Call it from the reader's click. Whether it opened: not before a
-   * check has finished, nor for a measure not checked.
+   * first measure unusual in it. Call it from the reader's click. Resolves false before a check
+   * has finished, or for a measure that wasn't checked.
    */
   showDetails: (options?: { at?: string, measure?: string }) => Promise<boolean>;
   /**

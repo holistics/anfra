@@ -5,6 +5,7 @@
  * marks under HTML axes, dots and hover columns.
  */
 import { h, icon, tip, type Children } from '../inspect/view';
+import { shownLower } from './detect';
 import type { Explanation } from './explain';
 import {
   formatChange, formatValue, grainWord, periodLabel, swingMultiple,
@@ -259,7 +260,7 @@ export function explainView (doc: Document, explanation: Explanation, step: numb
   const one = grainWord(explanation.grain);
   const many = grainWord(explanation.grain, 2);
   const measure = explanation.measureLabel.toLowerCase();
-  const lower = explanation.nonNegative ? Math.max(0, explanation.lower) : explanation.lower;
+  const lower = shownLower(explanation.lower, explanation.nonNegative);
   const allowed = explanation.k * explanation.swing;
   const nav = h(doc, 'div', { class: 'cd-nav', role: 'tablist', 'aria-orientation': 'horizontal', 'aria-label': `How this ${one} was flagged` });
   const pane = h(doc, 'div', { class: 'cd-pane' });

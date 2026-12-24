@@ -27,7 +27,7 @@ import { withTokenFallbacks } from '../inspect/components';
 import {
   contributionOf, keyFinding, netChange, shareLabel, type FieldContribution, type NetChange, type ValueChange,
 } from './contribution';
-import { LEAD_IN, type FlaggedBucket, type Grain } from './detect';
+import { LEAD_IN, shownLower, type FlaggedBucket, type Grain } from './detect';
 import type { Explanation } from './explain';
 import { EXPLAIN_STYLES, explainView } from './explainView';
 import {
@@ -213,7 +213,7 @@ const at = (swings: number, reach: number) => `${(((swings + reach) / (2 * reach
 
 /** A row's gauge: the expected range (k swings either side), the expected value, and the bucket's value, in usual swings. */
 function gauge (doc: Document, findings: Findings, bucket: FlaggedBucket, reach: number): HTMLElement {
-  const lower = findings.nonNegative ? Math.max(0, bucket.lower) : bucket.lower;
+  const lower = shownLower(bucket.lower, findings.nonNegative);
   const range = `${formatValue(lower)} to ${formatValue(bucket.upper)}`;
   const side = bucket.z > 0 ? 'above' : 'below';
   return tip(h(doc, 'div', {
@@ -484,7 +484,7 @@ const along = (value: number, from: number, to: number) => (((value - from) / (t
  * with its edges named, the expected value as a tick, the value as a dot.
  */
 function valueGauge (doc: Document, findings: Findings, bucket: FlaggedBucket): HTMLElement {
-  const lower = findings.nonNegative ? Math.max(0, bucket.lower) : bucket.lower;
+  const lower = shownLower(bucket.lower, findings.nonNegative);
   const low = Math.min(lower, bucket.actual);
   const high = Math.max(bucket.upper, bucket.actual);
   const pad = (high - low) * 0.16 || Math.abs(high) * 0.1 || 1;
@@ -727,7 +727,7 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
   const one = grainWord(findings.grain);
   const many = grainWord(findings.grain, 2);
   const position = list.findIndex((b) => b.at === bucket.at);
-  const lower = findings.nonNegative ? Math.max(0, bucket.lower) : bucket.lower;
+  const lower = shownLower(bucket.lower, findings.nonNegative);
   const below = bucket.actual < lower;
   const gap = below ? lower - bucket.actual : bucket.actual - bucket.upper;
   // The tooltip sits on a wrapper, so a disabled arrow still shows it.
@@ -807,8 +807,8 @@ export interface PanelInput {
   fields: () => Promise<FieldChoice>;
   /** Break the bucket down by the fields the reader picked, and keep them as the reader's picks; none takes its breakdown off. */
   breakDown: (at: string, fields: string[]) => void;
-  /** Break the bucket down by these fields, afresh. */
-  run: (at: string, fields: string[]) => void;
+  /** Break the bucket down again by the same fields, after a new check. */
+  breakDownAgain: (at: string, fields: string[]) => void;
   /** The chart's measures checked, with their labels: more than one, and the title offers the others. */
   measures: () => { measure: string, label: string }[];
   /** Show another measure of the chart in the panel. */
@@ -918,7 +918,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     // The check ran again (the filters changed) and the bucket is still unusual: break it down afresh.
     if (breakdown && breakdown.findings !== findings) {
       const { fields } = breakdown;
-      queueMicrotask(() => input.run(bucket.at, fields));
+      queueMicrotask(() => input.breakDownAgain(bucket.at, fields));
       breakdown = undefined;
     }
     return breakdownView(doc, findings, bucket, breakdown, state.opened, state.expanded, {
@@ -1037,15 +1037,9 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
 
   const draw = (): Children => {
     const findings = input.findings();
-    if (!findings) {
-      state.selected = undefined;
-      current = undefined;
-      queueMicrotask(() => highlight(null));
-      return h(doc, 'div', { class: 'page' }, scroll('list', [label(), h(doc, 'p', { class: 'line' }, 'Detection is off for this chart')]));
-    }
-    // The findings are the last check's: while the chart is checked again, or when that check
-    // failed, they no longer match the chart, so the panel says so instead of showing them. The
-    // open bucket stays chosen, and shows again if the new check still flags it.
+    // While the chart is checked, or when that check failed, the last check's findings (if any) no
+    // longer match the chart, so the panel says so instead of showing them. The open bucket stays
+    // chosen, and shows again if the new check still flags it.
     const { status, message } = input.status();
     if (status === 'checking' || status === 'failed') {
       current = undefined;
@@ -1053,9 +1047,15 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
       return h(doc, 'div', { class: 'page' }, scroll('list', [
         label(),
         status === 'checking'
-          ? h(doc, 'p', { class: 'line', role: 'status' }, 'Detecting… The chart changed, so it is being checked again')
+          ? h(doc, 'p', { class: 'line', role: 'status' }, findings ? 'Detecting… The chart changed, so it is being checked again' : 'Detecting…')
           : h(doc, 'p', { class: 'line', role: 'alert' }, `Couldn't detect anomalies. ${message ?? 'The check failed.'}`),
       ]));
+    }
+    if (!findings) {
+      state.selected = undefined;
+      current = undefined;
+      queueMicrotask(() => highlight(null));
+      return h(doc, 'div', { class: 'page' }, scroll('list', [label(), h(doc, 'p', { class: 'line' }, 'Detection is off for this chart')]));
     }
     // A bucket no longer unusual (a filter changed the check) goes back to the list.
     const bucket = findings.unusual.find((b) => b.at === state.selected);
