@@ -212,8 +212,8 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 		t.Warn("settings_overridden", "%s", w)
 	}
 	for _, k := range experimentalSections(dir, tg.tree) {
-		t.Warn("settings_experimental", "%s sets %s, which has no effect on %s, because anfra Cloud doesn't support %s yet. The section still applies to anyone who runs anfra in this repo after pulling it. To keep the section on your machine only, move it to %s.",
-			repoformat.ConfigFile, k, org, k, shared.LocalFilePath)
+		t.Warn("settings_experimental", "%s has no effect on %s, because anfra Cloud doesn't support it yet. To keep it on your machine only, move it from %s to %s.",
+			k, org, repoformat.ConfigFile, shared.LocalFilePath)
 	}
 
 	p.Step("Validating…")

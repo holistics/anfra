@@ -150,7 +150,7 @@ func TestPublishWarnsOfExperimentalSettings(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, said)
 			}
-			want := "settings_experimental: .anfra/config.yml sets experimental.observability, which has no effect on " + url
+			want := "settings_experimental: experimental.observability has no effect on " + url + ", because anfra Cloud doesn't support it yet."
 			if strings.Contains(said, want) != tc.warns || strings.Contains(said, "settings_experimental") != tc.warns {
 				t.Errorf("said:\n%s\nwant the warning: %v", said, tc.warns)
 			}
