@@ -128,3 +128,32 @@ func TestPullConflictsOnChangedSettings(t *testing.T) {
 		t.Errorf("conflicts %+v", res.Conflicts)
 	}
 }
+
+// A publish warns of an experimental section in the settings file it sends,
+// which the org ignores, and still sends the file. It doesn't warn of an empty
+// section, or of one in this machine's own file.
+func TestPublishWarnsOfExperimentalSettings(t *testing.T) {
+	const section = "experimental:\n  observability:\n    enabled: true\n"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		warns bool
+	}{
+		"in the repo's file":    {map[string]string{repoformat.ConfigFile: section}, true},
+		"empty":                 {map[string]string{repoformat.ConfigFile: "experimental:\n  observability: {}\n"}, false},
+		"in this machine's own": {map[string]string{repoformat.ConfigFile: "aql: {}\n", ".anfra/config.local.yml": section}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, url := newServer(t)
+			srv.repoConfig = &cloudapi.RepoConfigOut{}
+			tc.files["a.aml"] = "a"
+			_, said, err := run(t, newRepo(t, tc.files), Options{SetOrg: url}, never(t))
+			if err != nil {
+				t.Fatalf("%v\n%s", err, said)
+			}
+			want := "settings_experimental: .anfra/config.yml sets experimental.observability, which has no effect on " + url
+			if strings.Contains(said, want) != tc.warns || strings.Contains(said, "settings_experimental") != tc.warns {
+				t.Errorf("said:\n%s\nwant the warning: %v", said, tc.warns)
+			}
+		})
+	}
+}

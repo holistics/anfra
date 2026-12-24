@@ -142,6 +142,31 @@ func (s orgSettings) overriddenChanges(dir string, tree workdir.Tree, org clouda
 	return out
 }
 
+// experimentalSections are the experimental sections that the folder's settings
+// file sets, when tree says the publish sends the file. An org's server ignores
+// them, or refuses the file if it predates them.
+func experimentalSections(dir string, tree workdir.Tree) []shared.Key {
+	if _, sent := tree.Files()[repoformat.ConfigFile]; !sent {
+		return nil
+	}
+	content, err := os.ReadFile(repoconfig.Path(dir))
+	if err != nil {
+		return nil // reading the folder says why
+	}
+	names := shared.Key(shared.ObservabilityKey).Segments()[1:]
+	sections, err := shared.ParseSection(repoformat.ConfigFile, content, shared.ExperimentalKey, names)
+	if err != nil {
+		return nil // validation says why
+	}
+	var out []shared.Key
+	for _, s := range sections {
+		if len(s.Value.Content) > 0 {
+			out = append(out, s.Key)
+		}
+	}
+	return out
+}
+
 // localDifferences are the settings .anfra/config.local.yml sets on this
 // machine that the org runs with another value, as warnings.
 func (s orgSettings) localDifferences(dir string) []string {

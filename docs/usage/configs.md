@@ -155,6 +155,7 @@ experimental:
 - **The first one set wins,** setting by setting: the environment, then `config.local.yml`, then `config.yml`.
 - **Headers go only to the endpoint in the same file,** and are never merged with the other file's. To add your own key for the team's endpoint, set `endpoint` and every header it needs in `config.local.yml`. Never commit a key in `config.yml`.
 - **An endpoint on another machine needs your approval once** ([allow the endpoint](observability-and-eval/command-tracing.md#allow-the-endpoint)).
+- **anfra Cloud doesn't support this section yet.** `anfra publish` sends the section with the rest of `config.yml` and warns that the section has no effect on the org. An older server refuses the publish until you remove the section.
 - **A wrong value stops the command,** naming the line.
 - **An edit applies to the next command.** `anfra serve` reads the section when it starts, so restart it.
 

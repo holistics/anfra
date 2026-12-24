@@ -25,6 +25,7 @@ import (
 	"github.com/holistics/anfra/internal/publish/workdir"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/shared/apperr"
+	shared "github.com/holistics/anfra/shared/repoconfig"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
@@ -209,6 +210,10 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	}
 	for _, w := range settings.overriddenChanges(dir, tg.tree, org) {
 		t.Warn("settings_overridden", "%s", w)
+	}
+	for _, k := range experimentalSections(dir, tg.tree) {
+		t.Warn("settings_experimental", "%s sets %s, which has no effect on %s, because anfra Cloud doesn't support %s yet. The section still applies to anyone who runs anfra in this repo after pulling it. To keep the section on your machine only, move it to %s.",
+			repoformat.ConfigFile, k, org, k, shared.LocalFilePath)
 	}
 
 	p.Step("Validating…")
