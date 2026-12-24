@@ -10,10 +10,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/holistics/anfra/internal/connector"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
-	"github.com/holistics/anfra/internal/warehouse"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -63,8 +63,8 @@ func (w *warehouses) request(t *testing.T) Request {
 		Context:     anfranode.CatalogContextOf(r, "unix:/canal.sock"),
 		Source:      "warehouse",
 		DataSources: func() (datasource.DataSources, error) { return w.of, nil },
-		RunSQL: func(given datasource.DataSources, dataSource string) warehouse.RunSQL {
-			return func(ctx context.Context, _ string) ([]warehouse.Row, error) {
+		RunSQL: func(given datasource.DataSources, dataSource string) connector.RunSQL {
+			return func(ctx context.Context, _ string) ([]connector.Row, error) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
@@ -82,13 +82,13 @@ func (w *warehouses) request(t *testing.T) Request {
 				if statement > 2 {
 					return nil, nil
 				}
-				return []warehouse.Row{{"database_name": dataSource, "schema_name": "public", "table_name": "orders", "kind": "table", "column_name": "id", "data_type": "bigint"}}, nil
+				return []connector.Row{{"database_name": dataSource, "schema_name": "public", "table_name": "orders", "kind": "table", "column_name": "id", "data_type": "bigint"}}, nil
 			}
 		},
 	}
 }
 
-func TestRunSendsTheSchemaOfEverySourceWithADatabase(t *testing.T) {
+func TestRunSendsTheSchemaOfEverySourceWithAConnector(t *testing.T) {
 	var captured []anfranode.CatalogIngestRequest
 	w := warehouses{of: sources{{Name: "duck", DBType: "duckdb"}, {Name: "pg", DBType: "postgresql"}, {Name: "pg_dev", DBType: "postgresql"}, {Name: "sf", DBType: "snowflake"}}}
 	req := w.request(t)
@@ -113,7 +113,7 @@ func TestRunSendsTheSchemaOfEverySourceWithADatabase(t *testing.T) {
 		t.Fatalf("data sources = %v", names)
 	}
 	if w.ran["duck"] != 0 {
-		t.Fatal("a data source with no Database was queried")
+		t.Fatal("a data source with no Connector was queried")
 	}
 }
 

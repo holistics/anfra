@@ -10,12 +10,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/connector"
+	"github.com/holistics/anfra/internal/connector/sqlrun"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/ingest"
 	"github.com/holistics/anfra/internal/search"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
-	"github.com/holistics/anfra/internal/warehouse"
-	"github.com/holistics/anfra/internal/warehouse/sqlrun"
 )
 
 // Ingest builds the local search catalog from context sources.
@@ -33,7 +33,7 @@ var Ingest = command.Define(command.Def[IngestInput, string]{
 			Context:     anfranode.CatalogContextOf(cc.Repo, cc.Clients.CanalQuery.BaseURL()),
 			Source:      in.Source,
 			DataSources: cc.ResolveDataSources,
-			RunSQL: func(sources datasource.DataSources, dataSource string) warehouse.RunSQL {
+			RunSQL: func(sources datasource.DataSources, dataSource string) connector.RunSQL {
 				return sqlrun.Canal(cc, sources, dataSource)
 			},
 		})

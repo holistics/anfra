@@ -10,11 +10,11 @@ import (
 	"testing"
 
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/connector"
 	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
-	"github.com/holistics/anfra/internal/warehouse"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -76,7 +76,7 @@ func TestCanalRunsAsWrittenThroughCanalQuery(t *testing.T) {
 	}
 
 	rows, err := Canal(cc, sources, "pg")(context.Background(), "select names")
-	if err != nil || !reflect.DeepEqual(rows, []warehouse.Row{{"table_name": "orders", "key_sequence": float64(1)}}) {
+	if err != nil || !reflect.DeepEqual(rows, []connector.Row{{"table_name": "orders", "key_sequence": float64(1)}}) {
 		t.Fatalf("rows = %v, %v", rows, err)
 	}
 	if !reflect.DeepEqual(sources.modes, []datasource.DataPermMode{datasource.DataPermModeUngoverned}) {

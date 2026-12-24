@@ -1,4 +1,4 @@
-package warehouse
+package connector
 
 import (
 	"context"
@@ -6,23 +6,24 @@ import (
 	"strings"
 )
 
-// FetchSchema fetches db's SchemaSnapshot with run: its tables, each with the
-// columns and key columns that name it. Any part failing fails the snapshot.
-// An item whose table db's tables don't include is skipped with a warning.
-func FetchSchema(ctx context.Context, db Database, run RunSQL) (SchemaSnapshot, error) {
-	tables, err := db.FetchTables(ctx, run)
+// FetchSchema fetches a SchemaSnapshot through connector with run: its tables,
+// each with the columns and key columns that name it. Any part failing fails
+// the snapshot. An item whose table the connector's tables don't include is
+// skipped with a warning.
+func FetchSchema(ctx context.Context, c Connector, run RunSQL) (SchemaSnapshot, error) {
+	tables, err := c.FetchTables(ctx, run)
 	if err != nil {
 		return SchemaSnapshot{}, err
 	}
-	columns, err := db.FetchColumns(ctx, run)
+	columns, err := c.FetchColumns(ctx, run)
 	if err != nil {
 		return SchemaSnapshot{}, err
 	}
-	primaryKeys, err := db.FetchPrimaryKeys(ctx, run)
+	primaryKeys, err := c.FetchPrimaryKeys(ctx, run)
 	if err != nil {
 		return SchemaSnapshot{}, err
 	}
-	foreignKeys, err := db.FetchForeignKeys(ctx, run)
+	foreignKeys, err := c.FetchForeignKeys(ctx, run)
 	if err != nil {
 		return SchemaSnapshot{}, err
 	}
