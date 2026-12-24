@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Byte order for sort, whatever the machine's locale: en_US's skips punctuation,
+# so index.txt would differ from CI's.
+export LC_ALL=C
 
 # Writes the third-party notices every anfra ships into third_party_notices/,
 # which is committed so a change in them shows in a diff
@@ -98,7 +101,9 @@ for (const [license, entries] of Object.entries(listed)) for (const p of entries
   p.versions.forEach((version, i) => holds(p.paths[i]) && packages.push({ name: p.name, version, license, url: p.homepage || `https://www.npmjs.com/package/${p.name}`, dir: p.paths[i] }));
 }
 if (bad.length) { console.error(`No license anfra can pass on, for: ${bad.join(", ")}`); process.exit(1); }
-packages.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+// Plain comparison, not localeCompare: the same order on every machine.
+const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+packages.sort((a, b) => cmp(a.name, b.name) || cmp(a.version, b.version));
 // A package with no license file gets what its package.json says: the
 // license, by its SPDX id, and the author.
 function texts(p) {
