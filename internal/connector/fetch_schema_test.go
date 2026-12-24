@@ -1,4 +1,4 @@
-package warehouse
+package connector
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
-// fake is a Database whose parts are given, and fail with err when the part is
+// fake is a Connector whose parts are given, and fail with err when the part is
 // in failing. Each part checks that it is given the RunSQL to fetch with.
 type fake struct {
 	tables           List[Table]
@@ -58,14 +58,14 @@ var (
 )
 
 func TestFetchSchemaGivesEachTableItsColumnsAndKeys(t *testing.T) {
-	db := fake{
+	c := fake{
 		tables:  List[Table]{Items: []Table{{FQName: orders, Kind: "table"}, {FQName: activeOrders, Kind: "view"}}, Warnings: []string{"a skipped table"}},
 		columns: List[TableColumn]{Items: []TableColumn{{orders, id}, {activeOrders, id}}},
 		primary: List[Key]{Items: []Key{{orders, pk}}},
 		foreign: List[Key]{Items: []Key{{orders, fk}}},
 	}
 
-	snapshot, err := FetchSchema(context.Background(), db, noRows)
+	snapshot, err := FetchSchema(context.Background(), c, noRows)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,27 +89,27 @@ func TestFetchSchemaGivesEachTableItsColumnsAndKeys(t *testing.T) {
 }
 
 // A database without keys, as ClickHouse has no foreign keys, fetches none.
-func TestFetchSchemaOfADatabaseWithoutKeys(t *testing.T) {
-	db := fake{
+func TestFetchSchemaOfAConnectorWithoutKeys(t *testing.T) {
+	c := fake{
 		tables:  List[Table]{Items: []Table{{FQName: orders, Kind: "table"}}},
 		columns: List[TableColumn]{Items: []TableColumn{{orders, id}}},
 	}
 
-	snapshot, err := FetchSchema(context.Background(), db, noRows)
+	snapshot, err := FetchSchema(context.Background(), c, noRows)
 	if err != nil || !reflect.DeepEqual(snapshot.Tables, []Table{{FQName: orders, Kind: "table", Columns: []Column{id}}}) {
 		t.Fatalf("snapshot = %+v, %v", snapshot, err)
 	}
 }
 
 func TestFetchSchemaSkipsItemsOfAnUnreadTable(t *testing.T) {
-	db := fake{
+	c := fake{
 		tables:  List[Table]{Items: []Table{{FQName: orders, Kind: "table"}}},
 		columns: List[TableColumn]{Items: []TableColumn{{orders, id}, {newOrders, id}}},
 		primary: List[Key]{Items: []Key{{newOrders, pk}}},
 		foreign: List[Key]{Items: []Key{{newOrders, fk}}},
 	}
 
-	snapshot, err := FetchSchema(context.Background(), db, noRows)
+	snapshot, err := FetchSchema(context.Background(), c, noRows)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,8 +130,8 @@ func TestFetchSchemaSkipsItemsOfAnUnreadTable(t *testing.T) {
 func TestFetchSchemaFailsWhenAPartFails(t *testing.T) {
 	want := errors.New("query failed")
 	for _, part := range []string{"tables", "columns", "primary keys", "foreign keys"} {
-		db := fake{tables: List[Table]{Items: []Table{{FQName: orders, Kind: "table"}}}, failing: part, err: want}
-		if snapshot, err := FetchSchema(context.Background(), db, noRows); !errors.Is(err, want) || len(snapshot.Tables) != 0 {
+		c := fake{tables: List[Table]{Items: []Table{{FQName: orders, Kind: "table"}}}, failing: part, err: want}
+		if snapshot, err := FetchSchema(context.Background(), c, noRows); !errors.Is(err, want) || len(snapshot.Tables) != 0 {
 			t.Errorf("%s: snapshot = %+v, err = %v", part, snapshot, err)
 		}
 	}

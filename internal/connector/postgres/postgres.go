@@ -1,37 +1,37 @@
-// Package postgres is the warehouse.Database of a PostgreSQL data source.
+// Package postgres is the connector.Connector of a PostgreSQL data source.
 package postgres
 
 import (
 	"context"
 
-	"github.com/holistics/anfra/internal/warehouse"
+	"github.com/holistics/anfra/internal/connector"
 )
 
-// Database fetches a PostgreSQL data source's tables, not its views, with their
+// Connector fetches a PostgreSQL data source's tables, not its views, with their
 // columns and keys, by SQL on its system catalog. The queries keep the
 // warehouse's own data types, pair the columns of a composite foreign key by
-// position, and alias their columns to the names warehouse.TablesOf and
+// position, and alias their columns to the names connector.TablesOf and
 // its siblings read.
-type Database struct{}
+type Connector struct{}
 
-func (Database) FetchTables(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.Table], error) {
+func (Connector) FetchTables(ctx context.Context, run connector.RunSQL) (connector.List[connector.Table], error) {
 	rows, err := run(ctx, tablesSQL)
-	return warehouse.TablesOf(rows), err
+	return connector.TablesOf(rows), err
 }
 
-func (Database) FetchColumns(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.TableColumn], error) {
+func (Connector) FetchColumns(ctx context.Context, run connector.RunSQL) (connector.List[connector.TableColumn], error) {
 	rows, err := run(ctx, columnsSQL)
-	return warehouse.ColumnsOf(rows), err
+	return connector.ColumnsOf(rows), err
 }
 
-func (Database) FetchPrimaryKeys(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.Key], error) {
+func (Connector) FetchPrimaryKeys(ctx context.Context, run connector.RunSQL) (connector.List[connector.Key], error) {
 	rows, err := run(ctx, primaryKeysSQL)
-	return warehouse.PrimaryKeysOf(rows), err
+	return connector.PrimaryKeysOf(rows), err
 }
 
-func (Database) FetchForeignKeys(ctx context.Context, run warehouse.RunSQL) (warehouse.List[warehouse.Key], error) {
+func (Connector) FetchForeignKeys(ctx context.Context, run connector.RunSQL) (connector.List[connector.Key], error) {
 	rows, err := run(ctx, foreignKeysSQL)
-	return warehouse.ForeignKeysOf(rows), err
+	return connector.ForeignKeysOf(rows), err
 }
 
 const tablesSQL = `

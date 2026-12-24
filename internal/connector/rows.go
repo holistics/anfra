@@ -1,4 +1,4 @@
-package warehouse
+package connector
 
 import (
 	"fmt"
@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Row is one row a RunSQL answered, keyed by column name. Each Database
+// Row is one row a RunSQL answered, keyed by column name. Each Connector
 // aliases its statements' columns to the names the readers below read, which
 // are Snowflake's SHOW commands' (no statement can alias those). A row missing
 // one is skipped, with a warning.

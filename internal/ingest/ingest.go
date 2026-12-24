@@ -6,10 +6,10 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/holistics/anfra/internal/connector"
+	"github.com/holistics/anfra/internal/connector/connectors"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
-	"github.com/holistics/anfra/internal/warehouse"
-	"github.com/holistics/anfra/internal/warehouse/databases"
 	"github.com/holistics/anfra/shared/logkit"
 )
 
@@ -24,11 +24,11 @@ type Request struct {
 	// is built without their schemas.
 	DataSources func() (datasource.DataSources, error)
 	// RunSQL runs SQL on dataSource, one of sources, to fetch its schema.
-	RunSQL func(sources datasource.DataSources, dataSource string) warehouse.RunSQL
+	RunSQL func(sources datasource.DataSources, dataSource string) connector.RunSQL
 }
 
 // Run builds the catalog through node, with the schema of each data source
-// anfra has a Database for. A data source whose schema cannot be read is left
+// anfra has a Connector for. A data source whose schema cannot be read is left
 // out, with a warning.
 func Run(ctx context.Context, node *anfranode.Client, req Request) error {
 	dataSources, err := catalogDataSources(ctx, req)
@@ -38,7 +38,7 @@ func Run(ctx context.Context, node *anfranode.Client, req Request) error {
 	return node.IngestCatalog(ctx, anfranode.CatalogIngestRequest{Context: req.Context, Source: req.Source, DataSources: dataSources})
 }
 
-// catalogDataSources is each data source anfra has a Database for, with its
+// catalogDataSources is each data source anfra has a Connector for, with its
 // schema snapshot. One it cannot read is left out, with a warning.
 func catalogDataSources(ctx context.Context, req Request) ([]anfranode.CatalogDataSource, error) {
 	sources, err := req.DataSources()
@@ -52,12 +52,12 @@ func catalogDataSources(ctx context.Context, req Request) ([]anfranode.CatalogDa
 
 	var dataSources []anfranode.CatalogDataSource
 	for _, dataSource := range dialects {
-		db, ok := databases.For(dataSource.DBType)
+		c, ok := connectors.For(dataSource.DBType)
 		if !ok {
 			continue
 		}
 
-		snapshot, err := warehouse.FetchSchema(ctx, db, req.RunSQL(sources, dataSource.Name))
+		snapshot, err := connector.FetchSchema(ctx, c, req.RunSQL(sources, dataSource.Name))
 		if err != nil {
 			if err := leaveOut(ctx, err, "Data source left out of the catalog", "data_source", dataSource.Name); err != nil {
 				return nil, err
