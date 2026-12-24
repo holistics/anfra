@@ -113,74 +113,60 @@ func (r restriction) allows(m apikit.Meta) bool {
 }
 
 // servedRegistry is the ops of all that a server restricted to r serves, in
-// all's order. Each is mounted as it is, but a call from a Data App is held to
-// the datasets it lists (appDatasetLimit), and, when served is set, every call to the
-// Data Apps' datasets.
-func servedRegistry(all *apikit.Registry[command.CommandContext, command.CommandContext], r restriction, served *dataAppDatasets, limit appDatasetLimit) *apikit.Registry[command.CommandContext, command.CommandContext] {
+// all's order. Each is mounted as it is, but when served is set, every call is
+// held to the Data Apps' datasets.
+func servedRegistry(all *apikit.Registry[command.CommandContext, command.CommandContext], r restriction, served *dataAppDatasets) *apikit.Registry[command.CommandContext, command.CommandContext] {
 	into := apikit.NewRegistry(apikit.RegistryConfig[command.CommandContext, command.CommandContext]{Namespace: errcode.NS})
 	for _, o := range all.Ops() {
 		if r.allows(o.Meta()) {
-			mountServed(into, all, o.Meta().Name, served, limit)
+			mountServed(into, all, o.Meta().Name, served)
 		}
 	}
 	return into
 }
 
 // mountServed mounts all's op name into into. An op that names a dataset, or a
-// model or field in one, refuses any that served or limit doesn't allow, and show
-// answers only those.
-func mountServed(into, all *apikit.Registry[command.CommandContext, command.CommandContext], name string, served *dataAppDatasets, limit appDatasetLimit) {
+// model or field in one, refuses any that served doesn't allow, and show answers
+// only those.
+func mountServed(into, all *apikit.Registry[command.CommandContext, command.CommandContext], name string, served *dataAppDatasets) {
 	var servedErrors []apperr.AnyCode
 	if served != nil {
 		servedErrors = append(servedErrors, clierr.DatasetNotServed)
 	}
-	withServedErrors := apikit.WithErrors(servedErrors...)
-	withErrors := apikit.WithErrors(append(servedErrors, clierr.DatasetNotListedInApp)...)
-	checkQuery := func(q querycmd.QueryDefinition, origin *command.CallOrigin) error {
-		if err := served.checkQuery(q); err != nil {
-			return err
-		}
-		return limit.checkQuery(q, origin)
-	}
+	withErrors := apikit.WithErrors(servedErrors...)
 	switch name {
 	case command.OpName("query"):
 		mountChecked(into, all, apikit.OpRef[querycmd.QueryRequestParams]{Name: name},
 			func(_ context.Context, _ command.CommandContext, in querycmd.QueryRequestParams) error {
-				return checkQuery(in.QueryDefinition, in.CallOrigin)
+				return served.checkQuery(in.QueryDefinition)
 			}, nil, withErrors)
 	case command.OpName("query.export"):
 		mountChecked(into, all, apikit.OpRef[querycmd.QueryExportRequestParams]{Name: name},
 			func(_ context.Context, _ command.CommandContext, in querycmd.QueryExportRequestParams) error {
-				return checkQuery(in.QueryDefinition, in.CallOrigin)
+				return served.checkQuery(in.QueryDefinition)
 			}, nil, withErrors)
 	case command.OpName("query.compile"):
 		mountChecked(into, all, apikit.OpRef[querycmd.QueryCompileRequestParams]{Name: name},
 			func(_ context.Context, _ command.CommandContext, in querycmd.QueryCompileRequestParams) error {
 				return served.checkQuery(in.QueryDefinition)
-			}, nil, withServedErrors)
+			}, nil, withErrors)
 	case command.OpName("query.validate"):
 		mountChecked(into, all, apikit.OpRef[querycmd.QueryDefinition]{Name: name},
 			func(_ context.Context, _ command.CommandContext, in querycmd.QueryDefinition) error {
 				return served.checkQuery(in)
-			}, nil, withServedErrors)
+			}, nil, withErrors)
 	case command.OpName("show"):
 		mountChecked(into, all, apikit.OpRef[show.ShowInput]{Name: name},
 			func(_ context.Context, _ command.CommandContext, in show.ShowInput) error {
-				if err := served.checkShow(in.Fqn); err != nil || in.Fqn == "" {
-					return err
-				}
-				return limit.checkDataset(in.Fqn, in.CallOrigin)
+				return served.checkShow(in.Fqn)
 			},
-			apikit.AnswerWith(func(_ context.Context, _ command.CommandContext, in show.ShowInput, out anfranode.ShowResult) (anfranode.ShowResult, error) {
-				return limit.trim(served.trim(out), in.CallOrigin)
+			apikit.AnswerWith(func(_ context.Context, _ command.CommandContext, _ show.ShowInput, out anfranode.ShowResult) (anfranode.ShowResult, error) {
+				return served.trim(out), nil
 			}), withErrors)
 	case command.OpName("lineage"):
 		mountChecked(into, all, apikit.OpRef[catalog.LineageInput]{Name: name},
-			func(ctx context.Context, cc command.CommandContext, in catalog.LineageInput) error {
-				if err := served.checkLineage(in.Targets); err != nil {
-					return err
-				}
-				return limit.checkLineage(ctx, cc, in)
+			func(_ context.Context, _ command.CommandContext, in catalog.LineageInput) error {
+				return served.checkLineage(in.Targets)
 			}, nil, withErrors)
 	default:
 		mountChecked(into, all, apikit.Untyped(name), nil, nil)

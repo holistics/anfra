@@ -1,15 +1,25 @@
 package command
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
+
+	"github.com/holistics/anfra/internal/dataapp"
+	"github.com/holistics/anfra/internal/errcode"
+	"github.com/holistics/anfra/shared/apperr"
 )
 
 // CallOrigin is where a call started: its provenance, as the caller says it.
-// No op runs differently for it, and it's never part of a cache key. anfra
-// logs it with the request, and a host may read it, as these docs define it,
-// to decide what the caller may do: anfra serve holds a call from a Data App to
-// the datasets the Data App lists.
+// The ops hold a call from a Data App to the datasets the Data App lists
+// (Def.CheckCallOrigin), and answer the same otherwise. It's never part of
+// a cache key. anfra logs it with the request, and a host may read it to decide
+// what the caller may do.
+//
+// The Data App's id is what limits the call, so the page that hosts the app sets
+// it, never the app's own code.
+//
+// Each field is a kind of origin, and has its check in CallOriginChecks.
 type CallOrigin struct {
 	DataApp *DataAppCall `json:"data_app,omitempty" doc:"the Data App the call started in, and which of its queries or filter controls it is for, as its page says it: none of them for a call for its page as a whole"`
 }
@@ -74,4 +84,45 @@ func (c *DataAppCall) call() string {
 		return fmt.Sprintf("%d/filter/%s", c.App, c.Filter)
 	}
 	return ""
+}
+
+// CallingApp is the Data App a call comes from, and what it may ask.
+type CallingApp struct {
+	dataapp.App
+	// Call is the call's origin in the Data App.
+	Call DataAppCall
+}
+
+// CallingApp is the Data App the call is from, for a command whose answer depends on it. Nil when
+// it's from none, which holds it to nothing.
+func (cc CommandContext) CallingApp() *CallingApp { return cc.callingApp }
+
+// readCallingApp reads the Data App that call names as the host gives it (CommandContext.DataApp),
+// or from a local repo's file.
+func (cc CommandContext) readCallingApp(ctx context.Context, call DataAppCall) (*CallingApp, error) {
+	if cc.DataApp != nil {
+		app, err := cc.DataApp(ctx, call.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &CallingApp{App: app, Call: call}, nil
+	}
+	local, ok := cc.Repo.Local()
+	if !ok {
+		return nil, fmt.Errorf("a call from the Data App %s in repo %s, whose host doesn't say how to read its Data Apps (Invocation.DataApp)", call.ID, cc.Repo)
+	}
+	app, ok := dataapp.ReadLocal(local.Dir, call.ID)
+	if !ok {
+		return nil, apperr.New(apperr.NotFound, fmt.Sprintf("There's no Data App at %s.", call.ID))
+	}
+	return &CallingApp{App: app, Call: call}, nil
+}
+
+// CheckDataset refuses a dataset that the app doesn't list as one it uses.
+func (a *CallingApp) CheckDataset(fqn string) error {
+	if a.Lists(fqn) {
+		return nil
+	}
+	return apperr.New(errcode.DatasetNotListedInApp, fmt.Sprintf("%s doesn't list dataset %q, so it can't use it. "+
+		"Add it to the Data App's <meta name=\"anfra-datasets\">.", a.Call.ID, fqn))
 }

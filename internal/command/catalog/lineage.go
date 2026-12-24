@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/holistics/anfra/internal/aml"
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/shared/apperr"
 )
 
 // Lineage traces fields, or whole models and datasets, through the local
@@ -19,10 +23,11 @@ var Lineage = command.Define(command.Def[LineageInput, LineageResult]{
 	Long: "Trace each field through the local catalog to the fields, models, and sources it is built from. " +
 		"Name a field by its parent (a model or a dataset) and its name in it. Leave out the name to trace the whole model or dataset, with every field in it. " +
 		"Return each target's lineage as a diagram to draw, with cards in layers from upstream to downstream, and the links between them.",
-	ReadOnly:   true,
-	Idempotent: true,
-	Needs:      func(LineageInput) command.Sidecars { return command.Sidecars{Node: true, CanalQuery: true} },
-	Check:      LineageInput.check,
+	ReadOnly:        true,
+	Idempotent:      true,
+	Needs:           func(LineageInput) command.Sidecars { return command.Sidecars{Node: true, CanalQuery: true} },
+	Check:           LineageInput.check,
+	CheckCallOrigin: command.CallOriginChecks[LineageInput]{DataApp: checkDataApp},
 	Run: func(ctx context.Context, cc command.CommandContext, in LineageInput) (LineageResult, error) {
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true, CanalQuery: true}); err != nil {
 			return LineageResult{}, err
@@ -49,6 +54,44 @@ var Lineage = command.Define(command.Def[LineageInput, LineageResult]{
 	},
 })
 
+// checkDataApp refuses to trace, for a Data App, a target whose parent is neither
+// a dataset the Data App lists nor a model in one.
+func checkDataApp(ctx context.Context, cc command.CommandContext, app *command.CallingApp, in LineageInput) error {
+	targets := in.targets()
+	outside := func(t anfranode.LineageTarget) bool { return !app.Lists(t.Parent) }
+	if !slices.ContainsFunc(targets, outside) {
+		return nil
+	}
+	if err := command.RequireSidecars(cc, command.Sidecars{Node: true}); err != nil {
+		return err
+	}
+	sources, err := cc.ResolveDataSources()
+	if err != nil {
+		return err
+	}
+	shown, err := aml.Show(ctx, cc.Clients.Node, cc.Repo, sources, anfranode.ShowRequest{})
+	if err != nil {
+		return err
+	}
+	models := map[string]bool{}
+	if shown.Object.Repo != nil {
+		for _, ds := range shown.Object.Repo.Datasets {
+			if app.Lists(ds.Fqn) {
+				for _, m := range ds.Models {
+					models[m.Fqn] = true
+				}
+			}
+		}
+	}
+	for _, t := range targets {
+		if outside(t) && !models[t.Parent] {
+			return apperr.New(errcode.DatasetNotListedInApp, fmt.Sprintf("%q is in none of the datasets %s lists, so it can't trace it. "+
+				"Add its dataset to the Data App's <meta name=\"anfra-datasets\">.", t.Parent, app.Call.ID))
+		}
+	}
+	return nil
+}
+
 // LineageInput is lineage's input: the fields or parents to trace, and the
 // page of what each one is built from.
 type LineageInput struct {
@@ -56,7 +99,7 @@ type LineageInput struct {
 	Limit   int                       `json:"limit,omitempty" minimum:"1" doc:"the most upstream entities to return per target, all of them by default"`
 	Offset  int                       `json:"offset,omitempty" minimum:"0" doc:"skip this many upstream entities first, to page with limit"`
 	// CallOrigin is where the call started: see command.CallOrigin.
-	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request."`
+	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App it's for, as the caller says it. A call from a Data App traces only what's in the datasets the Data App lists. anfra logs it with the request."`
 }
 
 // RequestLogAttrs are the request log's attributes for the call: its origin's.
@@ -75,9 +118,6 @@ func (in LineageInput) targets() []anfranode.LineageTarget {
 }
 
 func (in LineageInput) check() error {
-	if err := in.CallOrigin.Check(); err != nil {
-		return err
-	}
 	targets := in.targets()
 	if len(targets) == 0 {
 		return command.InvalidArg("targets", "required", "name at least one field or parent to trace")

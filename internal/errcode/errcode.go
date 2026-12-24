@@ -58,4 +58,8 @@ var (
 	// or a value anfra doesn't take. A query is refused rather than run with
 	// defaults the repo may not mean, such as another week start day.
 	RepoSettingsInvalid = apperr.DefinePublicCode(NS, "repo_settings_invalid", apperr.User, "The repo's settings can't be used.")
+	// DatasetNotListedInApp: a call from a Data App named a dataset that the Data
+	// App doesn't list as one it uses (<meta name="anfra-datasets">), or SQL,
+	// which names none.
+	DatasetNotListedInApp = apperr.DefinePublicCode(NS, "dataset_not_listed_in_app", apperr.User, "The Data App doesn't list that dataset.")
 )
