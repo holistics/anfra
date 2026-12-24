@@ -223,13 +223,14 @@ A snippet is about 200 characters around the words that matched, from FTS5's `sn
 `make ci-docs` runs two tests on the docs that `manifest.yml` pins, and so does CI's `docs` job:
 
 - **`TestNames`** checks every name. A search for it must put its section first, and `read` must find it.
-- **`TestQuerySet`** runs queries that an agent might write, each with the pages that should answer it (`internal/docs/testdata/queries.yml`). It counts a query as found when one of those pages is in the first 3. Each kind of query has a floor, which only goes up.
+- **`TestQuerySet`** runs queries that an agent might write, each with the pages that should answer it (`internal/docs/testdata/queries.yml`). It counts a query as found when one of those pages is in the first 3. Each kind of query has a floor a little below its score, so a docs release that moves a query or two passes, and one that breaks search doesn't. The file is edited by hand, and leaves names to `TestNames`.
 
 | Kind | Example | Found | Floor |
 |---|---|---|---|
-| Exact: a name or an error's message | `running_total` | 0.98 (278 of 283) | 0.90 |
-| Paraphrase | `cumulative sum of revenue by month` | 0.53 (17 of 32) | 0.50 |
-| Vague | `numbers keep adding up over time` | 0.57 (27 of 47) | 0.57 |
+| An error's message, pasted | `Field not found in model` | 0.88 (35 of 40) | 0.80 |
+| An AML or AQL page, in other words | `Running total / cumulative metric over time.` | 0.53 (17 of 32) | 0.50 |
+| A question about someone's data | `Top 3 most expensive products` | 0.57 (27 of 47) | 0.50 |
+| A question about anfra itself | `download the results as CSV` | 0.75 (15 of 20) | 0.65 |
 
 Keyword search is good at names and weak at vague questions. That's why agents are asked for several phrasings, and why `outline` exists. The two low scores are what to look at before adding embeddings.
 
