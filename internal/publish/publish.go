@@ -284,6 +284,9 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 		out.Message = fmt.Sprintf("Nothing changed: %s is already published to %s.", res.Revision, shown)
 	}
 	warnOfSharesRemoved(t, res.SharesRemoved)
+	for _, w := range res.Warnings {
+		t.Warn(w.Code, "%s", w.Message)
+	}
 	warnOfGit(ctx, t, dir)
 	t.Hint("Open it at %s.", org)
 	out.Hints = t.hints
