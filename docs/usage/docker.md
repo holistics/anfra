@@ -14,7 +14,7 @@ Then `http://localhost:7878/` lists the repo's Data Apps; the core API is under 
 
 The image's command is `serve --addr 0.0.0.0:7878`: every interface, so a published port reaches it. `serve` has no authentication ([designs/security.md](../designs/security.md)): publish the port only where everyone who reaches it may query the repo's data.
 
-**Behind a proxy** (TLS, another host name, a path prefix): add `-e ANFRA_SITE_URL=https://data.example.com/anfra`, so the links the server makes (an export's download) point where callers reach it. Without it, a link uses the host the caller's request named, which is right when they reach the published port directly.
+**Behind a proxy** (TLS, another host name, a path prefix): add `-e ANFRA_SITE_URL=https://data.example.com/anfra`, so the links the server makes (an export's download, or a Data App opened in a chat) point where callers reach it. Without it, a link uses the host the caller's request named, which is right when they reach the published port directly.
 
 **Other `serve` flags** replace the whole command, so repeat the address:
 
@@ -27,7 +27,7 @@ docker run -p 7878:7878 -v "$PWD:/repo" ghcr.io/holistics/anfra serve --addr 0.0
 **Serving other people:** add both of these.
 
 - `-e ANFRA_HIDE_ERROR_CAUSES=1`. By default anfra shows an error's cause to whoever made the request, which helps the person running it, but can show others SQL, database errors and file paths ([designs/security.md](../designs/security.md)).
-- `-e ANFRA_RESTRICT_TO=<level>`, to limit what they can do. At either level, they can only look at and query datasets: SQL queries and SQL passthrough functions written in a query are refused, and nothing they do deletes or overwrites anything on the server ([configs](configs.md#restricting-callers)).
+- `-e ANFRA_RESTRICT_TO=<level>`, to limit what they can do. At either level, they can only list and read Data Apps, and look at and query datasets: SQL queries and SQL passthrough functions written in a query are refused, and nothing they do deletes or overwrites anything on the server ([configs](configs.md#restricting-callers)).
   - `using-datasets`, if they may query any of the repo's datasets.
   - `using-data-app-datasets`, if they should reach only the datasets the repo's Data Apps use.
 
