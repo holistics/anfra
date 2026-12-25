@@ -50,8 +50,8 @@ describe('query.export', () => {
     await query.export();
 
     expect(frame.calls.map((call) => [call.name, call.stamp])).toEqual([
-      ['core.submitQuery', { app: 0, query: 'revenue', id: 1 }],
-      ['export.query', { app: 0, query: 'revenue', id: 1 }],
+      ['core.submitQuery', { app: '', query: 'revenue', id: 1 }],
+      ['export.query', { app: '', query: 'revenue', id: 1 }],
     ]);
   });
 

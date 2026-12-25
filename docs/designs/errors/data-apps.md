@@ -149,6 +149,7 @@ What goes wrong while the app runs is reported to its host whether or not anyone
 | `call.query` | A query's run ended in `error` (`execute()`), whether or not the app shows it. | the frame |
 | `call.<api>` | A call the app made and left unhandled, named as the app called it: `call.fetch_more`, `call.export`, `call.load_suggested_options`, `call.lineage`; a plugin's `Anfra.foo.bar()` is `call.foo_bar`. | the frame |
 | `app.uncaught` | An uncaught error or unhandled rejection in the frame, a `ValidationError` no one caught included. | the frame |
+| `app.markup` | A mark on the page names its app by its position (`data-anfra-query="1/trend"`), not by its name. Looked for once, when the page has loaded. | the frame |
 | `app.listener` | A `subscribe()` listener threw. | the frame |
 | `plugin.uncaught` | A failure the SDK caught to keep the app running: a plugin's setup, answer or drawing, a menu item, the menu. | the frame |
 | `host.internal` | A call the host failed and showed the frame only as `call_failed`, with the original's message and stack. | the host |

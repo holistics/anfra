@@ -7,6 +7,7 @@
 import type {
   Annotation, Row, SelectionCondition, SelectionOrCondition, StructureNode,
 } from './types';
+import { isAppName } from './names';
 
 /** A box in the frame's viewport. */
 export interface TargetRect {
@@ -31,7 +32,7 @@ export interface NodeTarget {
 }
 
 /**
- * Rows of a query's result: the query, by its app's index and name; the rows as the definition
+ * Rows of a query's result: the query, by its app's name and name; the rows as the definition
  * passed them; the dimensions that took part; the measure the point belongs to, when the
  * definition said; and the conditions they make, derived as a cross-filter's are (one `or` of
  * the rows when conditions per field would admit more rows). With the node the rows are drawn in,
@@ -39,7 +40,7 @@ export interface NodeTarget {
  */
 export interface RowsTarget {
   kind: 'rows';
-  app: number;
+  app: string;
   query: string;
   rows: Row[];
   fields: string[];
@@ -90,7 +91,7 @@ export function checkTarget (value: unknown): MenuTarget | undefined {
   if (!isObject(value)) return undefined;
   if (value.kind === 'node') return checkNode(value);
   if (value.kind !== 'rows') return undefined;
-  if (typeof value.app !== 'number' || typeof value.query !== 'string' || !Array.isArray(value.rows) || !value.rows.every(isObject)) return undefined;
+  if (!isAppName(value.app) || typeof value.query !== 'string' || !Array.isArray(value.rows) || !value.rows.every(isObject)) return undefined;
   if (!Array.isArray(value.fields) || !value.fields.every((field) => typeof field === 'string')) return undefined;
   if (!Array.isArray(value.conditions) || !value.conditions.every(isObject)) return undefined;
   if (value.measure !== undefined && typeof value.measure !== 'string') return undefined;

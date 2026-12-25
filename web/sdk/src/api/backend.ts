@@ -51,9 +51,12 @@ function callOrigin (dataApp: { id: string } | undefined, part: Omit<DataAppCall
   return dataApp ? { data_app: { id: dataApp.id, ...part } } : undefined;
 }
 
+/** The app in the Data App that a call is for, by its name: left out for the app without one. */
+const fromApp = (app: string): Pick<DataAppCall, 'app'> => (app ? { app } : {});
+
 /** A query's or an export's, with the query the frame stamped it with, if any. */
 function queryOrigin (dataApp: { id: string } | undefined, stamp: QueryStamp | undefined): CallOrigin | undefined {
-  return callOrigin(dataApp, stamp && { app: stamp.app, query: stamp.query });
+  return callOrigin(dataApp, stamp && { ...fromApp(stamp.app), query: stamp.query });
 }
 
 function isAbort (err: unknown): boolean {
@@ -246,7 +249,7 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
       }
       const ref = `${request.model}.${request.field}`;
       const q = request.q.trim();
-      const origin = callOrigin(options.dataApp, request.filter && { app: request.filter.app, filter: request.filter.name });
+      const origin = callOrigin(options.dataApp, request.filter && { ...fromApp(request.filter.app), filter: request.filter.name });
       const data = await runQuery(client, {
         query: `explore { dimensions { value: ${ref} } }`,
         dataset: request.dataset,

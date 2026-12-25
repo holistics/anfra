@@ -244,12 +244,13 @@ export default function overviewTab (root: ShadowRoot, context: TabContext): () 
     return collapsible(doc, 'changes', ['Changes from the original', h(doc, 'span', { class: 'muted' }, list.length ? plural(list.length, 'change') : 'none')], () => (list.length === 0
       ? h(doc, 'p', { class: 'muted' }, 'Every control is still as the app declared it.')
       : h(doc, 'ul', { class: 'changes', 'data-testid': 'changes' }, list.map((change) => {
-        const app = apps[change.app] as InspectedApp;
+        const index = apps.findIndex((candidate) => candidate.name === change.app);
+        const app = apps[index] as InspectedApp;
         const targets = controlTargets(app, change.name).map((target) => target.query);
         const show = () => reveal({ entity: 'control', app: change.app, name: change.name });
         return h(doc, 'li', { class: 'change', 'data-testid': 'change' },
           link(doc, [
-            h(doc, 'strong', {}, `${apps.length > 1 ? `App ${change.app + 1} · ` : ''}${change.name}`),
+            h(doc, 'strong', {}, `${apps.length > 1 ? `App ${index + 1} · ` : ''}${change.name}`),
             h(doc, 'span', {}, h(doc, 'span', { class: 'from' }, change.from), ' → ', change.to),
           ], show, { 'data-tip': targets.length ? `Applies to ${targets.join(', ')}` : 'Applies to no query', 'data-key': `change:${change.app}/${change.name}` }),
           usageOf(structure, 'control', change.app, change.name) && h(doc, 'button', {

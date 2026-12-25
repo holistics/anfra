@@ -89,7 +89,7 @@ describe('Overview', () => {
     expect(byTestId(root, 'stat-last-duration')?.querySelector('.stat-detail')?.textContent).toBe('from database');
     card.click();
     expect(harness!.mounted.panel.tab).toBe('inspect.queries');
-    expect(harness!.mounted.panel.revealed).toMatchObject({ entity: 'query', app: 0, name: 'revenue' });
+    expect(harness!.mounted.panel.revealed).toMatchObject({ entity: 'query', app: '', name: 'revenue' });
   });
 
   it('lists the problems, errors first, five until "Show all"', async () => {
@@ -160,10 +160,10 @@ describe('Overview', () => {
     const change = byTestId(details, 'change')!;
     expect(change.querySelector('.link')?.textContent).toBe('regionno value → is EU');
     byTestId(change, 'change-locate')!.click();
-    expect(harness!.posted).toContainEqual({ type: 'anfra:event', name: 'anfra.locate', payload: { app: 0, kind: 'control', name: 'region' } });
+    expect(harness!.posted).toContainEqual({ type: 'anfra:event', name: 'anfra.locate', payload: { app: '', kind: 'control', name: 'region' } });
     byTestId(change, 'change-show')!.click();
     expect(harness!.mounted.panel.tab).toBe('inspect.queries');
-    expect(harness!.mounted.panel.revealed).toMatchObject({ entity: 'control', app: 0, name: 'region' });
+    expect(harness!.mounted.panel.revealed).toMatchObject({ entity: 'control', app: '', name: 'region' });
   });
 
   it('says when no control changed', async () => {

@@ -178,7 +178,7 @@ describe('mapping', () => {
   it('rejects a control that belongs to another app', () => {
     const shared = sdk();
     const a = shared.createApp();
-    const b = shared.createApp();
+    const b = shared.createApp({ name: 'other' });
     const query = monthlyRevenue(a);
     const stray = b.createFilter('region', { field: 'users.region' });
 
@@ -201,6 +201,31 @@ describe('mapping', () => {
     const to = app.createQuery('other', { dataset: 'sales', aql: 'explore { measures { n: 1 } }' });
 
     expect(() => app.mapCrossFilter(from, to)).not.toThrow();
+  });
+});
+
+describe('names', () => {
+  it('refuses a second app without a name, saying how to give it one', () => {
+    const page = sdk();
+    page.createApp();
+    expect(() => page.createApp()).toThrowError(/Anfra\.createApp\(\{ name: 'builder' \}\)/);
+    expect(page.apps).toHaveLength(1);
+    expect(page.createApp({ name: 'builder' }).name).toBe('builder');
+  });
+
+  const refused = ['revenue by month', 'sales/trend', 'sales.trend', '2026_revenue', '_tmp', 'doanh_thu_tháng', 'a'.repeat(101), 'trend\n'];
+
+  it.each(refused)('refuses %j as a name', (name) => {
+    const app = sdk().createApp();
+    const query = { dataset: 'sales', aql: 'explore { measures { n: orders | count() } }' };
+    expect(() => sdk().createApp({ name: name })).toThrowError(/can't be an app's name\. Start with a letter/);
+    expect(() => app.createQuery(name, query)).toThrowError(/can't be the name of a .*Start with a letter/s);
+    expect(() => app.createFilter(name, { type: 'string' })).toThrowError(/Start with a letter/);
+    expect(() => app.createDateDrill(name)).toThrowError(/Start with a letter/);
+  });
+
+  it.each(['revenue', 'byDept', 'revenue_by_month', 'revenue-2026', 'a'.repeat(100)])('takes %j', (name) => {
+    expect(sdk().createApp({ name: name }).createFilter(name, { type: 'string' }).name).toBe(name);
   });
 });
 
@@ -248,6 +273,7 @@ describe('toJSON', () => {
   it('round-trips: rebuilding from JSON produces identical JSON', () => {
     const instance = sdk();
     const app = instance.createApp({
+      name: 'sales',
       title: 'Sales',
       timezone: 'UTC',
       query: { default: { input: { timezone: 'Asia/Singapore', weekStartDay: 'sunday' }, cache: { duration: '5m' } } },
@@ -268,7 +294,7 @@ describe('toJSON', () => {
 
     const json = app.toJSON();
 
-    const rebuilt = instance.createApp({ title: json.title, timezone: json.timezone, query: json.query });
+    const rebuilt = sdk().createApp({ name: json.name, title: json.title, timezone: json.timezone, query: json.query });
     Object.entries(json.queries).forEach(([name, declaration]) => rebuilt.createQuery(name, declaration));
     Object.entries(json.filters).forEach(([name, declaration]) => rebuilt.createFilter(name, declaration));
     json.mappings.forEach((edge) => {
@@ -403,7 +429,7 @@ describe('loadSuggestedOptions', () => {
       method: 'fieldSuggestions',
       // Names, not descriptor ids: the backend resolves the field the same way AQL does.
       request: {
-        dataset: 'sales', model: 'users', field: 'region', q: 'AP', filter: { app: 0, name: 'region' },
+        dataset: 'sales', model: 'users', field: 'region', q: 'AP', filter: { app: '', name: 'region' },
       },
     });
     expect(stub.calls[0].signal).toBeInstanceOf(AbortSignal);

@@ -232,10 +232,10 @@ const FILTER_TYPES: readonly FilterValueType[] = ['string', 'number', 'date', 'b
 /** What `root` declares, once each part of it is what it has to be. What `App` checks is left to it. */
 function partsOf (root: unknown): AppDeclarationParts {
   assertReadable(root, []);
-  const declared = objectOf(root, [], ['title', 'timezone', 'weekStartDay', 'query', 'queries', 'filters', 'dateDrills', 'crossFilters']);
+  const declared = objectOf(root, [], ['name', 'title', 'timezone', 'weekStartDay', 'query', 'queries', 'filters', 'dateDrills', 'crossFilters']);
   const { queries, filters, dateDrills, crossFilters, ...app } = declared;
 
-  assertStrings(app, [], ['title', 'timezone', 'weekStartDay']);
+  assertStrings(app, [], ['name', 'title', 'timezone', 'weekStartDay']);
   const defaults = objectOf(objectOf(app.query, ['query'], ['default']).default, ['query', 'default'], ['input', 'cache']);
   const input = objectOf(defaults.input, ['query', 'default', 'input'], ['timezone', 'weekStartDay']);
   assertStrings(input, ['query', 'default', 'input'], ['timezone', 'weekStartDay']);

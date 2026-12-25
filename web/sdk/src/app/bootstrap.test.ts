@@ -12,14 +12,18 @@ function frameFrom (hostOrigin: string, setup: (kernel: FrameKernel) => void = (
   };
   const posted: unknown[] = [];
   const parent = { postMessage: (message: unknown) => { posted.push(message); } };
+  let onLoad: (() => void) | undefined;
   let onMessage: ((event: Partial<MessageEvent>) => void) | undefined;
   const win = {
     parent,
     setTimeout,
-    addEventListener: (type: string, listener: typeof onMessage) => { if (type === 'message') onMessage = listener; },
+    addEventListener: (type: string, listener: typeof onMessage) => {
+      if (type === 'message') onMessage = listener;
+      if (type === 'load') onLoad = listener as unknown as () => void;
+    },
     document: {
       getElementById: (id: string) => (id === PROVISION_ELEMENT_ID ? { textContent: JSON.stringify(provision) } : null),
-      querySelectorAll: () => [],
+      querySelectorAll: (selector: string) => document.querySelectorAll(selector),
       documentElement: {},
     },
   } as unknown as Window;
@@ -39,10 +43,22 @@ function frameFrom (hostOrigin: string, setup: (kernel: FrameKernel) => void = (
     const sent = posted.find((m) => (m as { type?: string, name?: string }).type === 'anfra:call' && (m as { name: string }).name === name) as { id: number };
     onMessage!({ source: parent as unknown as Window, origin: hostOrigin, data: { type: 'anfra:result', id: sent.id, ok: false, error } });
   };
-  return { win, parent, send, received, call, errors, fail };
+  return {
+    win, parent, send, received, call, errors, fail, load: () => onLoad!(),
+  };
 }
 
 describe('bootstrap', () => {
+  it('reports markup that names an app by its position once the page has loaded, with nobody inspecting', () => {
+    document.body.innerHTML = '<div data-anfra-query="1/trend"></div>';
+    const { load, errors } = frameFrom('null');
+    load();
+    document.body.innerHTML = '';
+    expect(errors()).toEqual([expect.objectContaining({
+      kind: 'app.markup', code: 'declaration_invalid', message: expect.stringContaining('such as builder/trend'),
+    })]);
+  });
+
   it("takes the host's messages from its parent", () => {
     const frame = frameFrom('https://host.test');
 

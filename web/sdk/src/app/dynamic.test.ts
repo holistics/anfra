@@ -515,7 +515,7 @@ describe('removing', () => {
 
     expect(again.id).not.toBe(first.id);
     expect(submit.mock.calls.map((call) => call[2])).toEqual([
-      { app: 0, query: 'chart', id: first.id }, { app: 0, query: 'chart', id: again.id },
+      { app: '', query: 'chart', id: first.id }, { app: '', query: 'chart', id: again.id },
     ]);
     expect(app.toInspectJSON().queries.chart?.id).toBe(again.id);
   });

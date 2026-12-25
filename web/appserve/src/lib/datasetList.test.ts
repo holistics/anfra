@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { listProblem, type ListProblem } from './datasetList';
+import type { AppProblem } from './appProblem';
+import { listProblem } from './datasetList';
 
 const known = ['ecommerce.orders', 'hr.staff', 'finance.invoices'];
-const say = (problem: ListProblem | undefined) => problem && [
+const say = (problem: AppProblem | undefined) => problem && [
   ...[problem.cause, problem.fix].map((line) => line.map((s) => (typeof s === 'string' ? s : `\`${s.code}\``)).join('')),
   ...(problem.agentHint ? [problem.agentHint] : []),
 ];

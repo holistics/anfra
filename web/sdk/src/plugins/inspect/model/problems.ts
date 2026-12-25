@@ -24,6 +24,7 @@ export interface Problem {
 const RUNTIME_LABELS: Record<string, string> = {
   'call.query': 'Query failed',
   'app.uncaught': 'Uncaught error',
+  'app.markup': "A mark on the page can't be read",
   'app.listener': 'A subscribe() listener threw',
   'plugin.uncaught': 'A plugin failed',
   'host.internal': 'The host failed a call',
@@ -51,8 +52,8 @@ export function runtimeProblem (entry: RuntimeEntry, snapshot: Snapshot): Proble
   const { entity } = event;
   if (entity) {
     // Own names only: an entity the frame calls 'constructor' is no query.
-    const app = snapshot.apps.findIndex((a) => Object.hasOwn(a.queries, entity) || Object.hasOwn(a.controls, entity));
-    if (app >= 0) problem.target = { entity: Object.hasOwn(snapshot.apps[app].queries, entity) ? 'query' : 'control', app, name: entity };
+    const app = snapshot.apps.find((a) => Object.hasOwn(a.queries, entity) || Object.hasOwn(a.controls, entity));
+    if (app) problem.target = { entity: Object.hasOwn(app.queries, entity) ? 'query' : 'control', app: app.name, name: entity };
   }
   return problem;
 }
@@ -63,15 +64,15 @@ export function problemNodes (nodes: StructureNode[]): StructureNode[] {
 }
 
 /** `checks` is the app's `wiringChecks`, when already worked out. */
-export function appProblems (app: InspectedApp, index: number, checks = wiringChecks(app)): Problem[] {
+export function appProblems (app: InspectedApp, checks = wiringChecks(app)): Problem[] {
   const problems: Problem[] = [];
   for (const [name, query] of Object.entries(app.queries)) {
     if (query.state !== 'error') continue;
-    problems.push({ level: 'error', message: `${name} failed: ${query.error?.message ?? 'no message'}`, target: { entity: 'query', app: index, name } });
+    problems.push({ level: 'error', message: `${name} failed: ${query.error?.message ?? 'no message'}`, target: { entity: 'query', app: app.name, name } });
   }
   checks.forEach((check, i) => {
     if (check.level === 'info') return;
-    problems.push({ level: check.level, message: check.message, target: { check: i, app: index } });
+    problems.push({ level: check.level, message: check.message, target: { check: i, app: app.name } });
   });
   return problems;
 }
@@ -81,7 +82,7 @@ export function appProblems (app: InspectedApp, index: number, checks = wiringCh
  * runtime errors, newest first, listed after the apps' own.
  */
 export function problemsOf (snapshot: Snapshot, checks?: Check[][], runtime: readonly RuntimeEntry[] = []): Problem[] {
-  const problems = snapshot.apps.flatMap((app, index) => appProblems(app, index, checks?.[index]));
+  const problems = snapshot.apps.flatMap((app, index) => appProblems(app, checks?.[index]));
   problems.push(...runtime.map((entry) => runtimeProblem(entry, snapshot)));
   for (const node of problemNodes(snapshot.structure.nodes)) {
     for (const problem of node.problems) problems.push({ level: 'warn', message: `${handleFor(node)}: ${problem}`, target: { node: node.key } });

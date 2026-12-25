@@ -47,7 +47,7 @@ describe('inputs', () => {
 
 describe('changes', () => {
   it('lists the controls set away from what the declaration starts with', () => {
-    expect(changesOf([salesApp()])).toEqual([{ app: 0, name: 'region', kind: 'filter', from: 'no value', to: 'is EU' }]);
+    expect(changesOf([salesApp()])).toEqual([{ app: '', name: 'region', kind: 'filter', from: 'no value', to: 'is EU' }]);
   });
 });
 
@@ -55,13 +55,13 @@ describe('problems', () => {
   it('lists failed queries, then wiring warnings and markup problems', () => {
     const problems = problemsOf(salesSnapshot());
     expect(problems.map((problem) => problem.level)).toEqual(['error', 'warn', 'warn']);
-    expect(problems[0]).toMatchObject({ message: 'orders failed: Unknown field orders.status', target: { entity: 'query', app: 0, name: 'orders' } });
+    expect(problems[0]).toMatchObject({ message: 'orders failed: Unknown field orders.status', target: { entity: 'query', app: '', name: 'orders' } });
     expect(problems[2]).toMatchObject({ target: { node: '1' } });
   });
 
   it('points a runtime error at its query, and only at a query the app has', () => {
     const at = (entity: string) => runtimeProblem({ event: { kind: 'app.uncaught', message: 'x', entity, at: '', mount: 1 }, count: 1 }, salesSnapshot());
-    expect(at('orders').target).toEqual({ entity: 'query', app: 0, name: 'orders' });
+    expect(at('orders').target).toEqual({ entity: 'query', app: '', name: 'orders' });
     expect(at('constructor').target).toBeUndefined();
     expect(at('toString').target).toBeUndefined();
   });
@@ -72,14 +72,14 @@ describe('problems', () => {
 });
 
 describe('request attribution', () => {
-  const stamped = (id: number, aql: string, query: string, app = 0) => entry(id, aql, { stamp: { app, query } });
+  const stamped = (id: number, aql: string, query: string, app = '') => entry(id, aql, { stamp: { app, query } });
 
   it('gives each query the requests stamped with its name, newest first, and keeps the rest apart', () => {
     const { byQuery, other } = attributeRequests(
       [stamped(1, REVENUE_AQL, 'revenue'), entry(2, REVENUE_AQL), stamped(3, REVENUE_AQL, 'revenue')],
       [salesApp()],
     );
-    expect(byQuery.get('0/revenue')?.map((item) => item.entry.id)).toEqual([3, 1]);
+    expect(byQuery.get('/revenue')?.map((item) => item.entry.id)).toEqual([3, 1]);
     expect(other.map((item) => item.id)).toEqual([2]);
   });
 
@@ -87,32 +87,32 @@ describe('request attribution', () => {
     const app = salesApp();
     app.declaration.queries.copy = { dataset: 'sales', aql: REVENUE_AQL };
     const { byQuery } = attributeRequests([stamped(1, 'explore old {}', 'revenue'), stamped(2, REVENUE_AQL, 'revenue')], [app]);
-    expect(byQuery.get('0/revenue')?.map((item) => item.entry.id)).toEqual([2, 1]);
-    expect(byQuery.get('0/copy')).toBeUndefined();
+    expect(byQuery.get('/revenue')?.map((item) => item.entry.id)).toEqual([2, 1]);
+    expect(byQuery.get('/copy')).toBeUndefined();
   });
 
   it('keeps a removed query\'s requests under its name, marked removed', () => {
     const { byQuery, removed } = attributeRequests([stamped(1, REVENUE_AQL, 'gone'), stamped(2, REVENUE_AQL, 'revenue')], [salesApp()]);
-    expect(byQuery.get('0/gone')).toBeUndefined();
+    expect(byQuery.get('/gone')).toBeUndefined();
     expect(removed.map(({ app, name, requests }) => ({ app, name, ids: requests.map((item) => item.entry.id) })))
-      .toEqual([{ app: 0, name: 'gone', ids: [1] }]);
+      .toEqual([{ app: '', name: 'gone', ids: [1] }]);
   });
 
   it('starts a query created again by its name afresh: the earlier one\'s requests go under removed', () => {
     const app = salesApp();
     app.queries.revenue = { ...app.queries.revenue!, id: 2 };
-    const withId = (id: number, query: number) => entry(id, REVENUE_AQL, { stamp: { app: 0, query: 'revenue', id: query } });
+    const withId = (id: number, query: number) => entry(id, REVENUE_AQL, { stamp: { app: '', query: 'revenue', id: query } });
     const { byQuery, removed } = attributeRequests([withId(1, 1), withId(2, 1), withId(3, 2)], [app]);
-    expect(byQuery.get('0/revenue')?.map((item) => item.entry.id)).toEqual([3]);
+    expect(byQuery.get('/revenue')?.map((item) => item.entry.id)).toEqual([3]);
     expect(removed.map(({ name, requests }) => [name, requests.map((item) => item.entry.id)])).toEqual([['revenue', [2, 1]]]);
   });
 
   it('falls back to the name when the stamp or the snapshot has no id', () => {
     const app = salesApp();
     app.queries.revenue = { ...app.queries.revenue!, id: 2 };
-    const { byQuery, removed } = attributeRequests([stamped(1, REVENUE_AQL, 'revenue'), entry(2, REVENUE_AQL, { stamp: { app: 0, query: 'orders', id: 9 } })], [app]);
-    expect(byQuery.get('0/revenue')?.map((item) => item.entry.id)).toEqual([1]);
-    expect(byQuery.get('0/orders')?.map((item) => item.entry.id)).toEqual([2]);
+    const { byQuery, removed } = attributeRequests([stamped(1, REVENUE_AQL, 'revenue'), entry(2, REVENUE_AQL, { stamp: { app: '', query: 'orders', id: 9 } })], [app]);
+    expect(byQuery.get('/revenue')?.map((item) => item.entry.id)).toEqual([1]);
+    expect(byQuery.get('/orders')?.map((item) => item.entry.id)).toEqual([2]);
     expect(removed).toEqual([]);
   });
 });
@@ -121,12 +121,12 @@ describe('the request log', () => {
   it('keeps the query a frame\'s call was stamped with', async () => {
     const { log, record } = createRequestLog();
     const context = {
-      name: 'core.submitQuery', caller: { kind: 'frame' }, chain: [{ kind: 'frame' }], origin: { kind: 'frame' }, signal: new AbortController().signal, trace: ['inspect'], stamp: { app: 0, query: 'revenue' },
+      name: 'core.submitQuery', caller: { kind: 'frame' }, chain: [{ kind: 'frame' }], origin: { kind: 'frame' }, signal: new AbortController().signal, trace: ['inspect'], stamp: { app: '', query: 'revenue' },
     } as const;
     await record({ dataset: 'sales', aql: REVENUE_AQL }, context, async () => ({ columns: [], values: [] }));
-    expect(log.entries()[0]?.stamp).toEqual({ app: 0, query: 'revenue' });
-    await record({ dataset: 'sales', aql: REVENUE_AQL }, { ...context, stamp: { app: 0, query: 'revenue', variant: 'underlying' } }, async () => ({ columns: [], values: [] }));
-    expect(log.entries()[1]?.stamp).toEqual({ app: 0, query: 'revenue', variant: 'underlying' });
+    expect(log.entries()[0]?.stamp).toEqual({ app: '', query: 'revenue' });
+    await record({ dataset: 'sales', aql: REVENUE_AQL }, { ...context, stamp: { app: '', query: 'revenue', variant: 'underlying' } }, async () => ({ columns: [], values: [] }));
+    expect(log.entries()[1]?.stamp).toEqual({ app: '', query: 'revenue', variant: 'underlying' });
   });
 });
 

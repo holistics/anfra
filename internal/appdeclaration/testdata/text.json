@@ -976,13 +976,13 @@
     "name": "a name of 100 characters, the longest it can be",
     "script": [
       "{ \"queries\": {",
-      "\"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé😀\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
       "} }"
     ],
     "want": "app",
     "app": {
       "queries": {
-        "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé😀": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
           "dataset": "sales",
           "aql": "x"
         }
@@ -996,8 +996,80 @@
     "name": "a name of 101 characters",
     "script": [
       "{ \"queries\": {",
-      "\"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé😀a\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
       "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a query whose name has spaces",
+    "script": [
+      "{ \"queries\": {",
+      "\"revenue by month\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a filter whose name has a slash",
+    "script": [
+      "{ \"filters\": {",
+      "\"sales/region\": { \"type\": \"string\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a date drill whose name starts with a digit",
+    "script": [
+      "{ \"dateDrills\": {",
+      "\"1grain\": {}",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a name in letters outside a to z",
+    "script": [
+      "{ \"queries\": {",
+      "\"tháng\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an app's name",
+    "script": [
+      "{ \"name\": \"dashboard\" }"
+    ],
+    "want": "app",
+    "app": {
+      "name": "dashboard",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "an app's name with a space",
+    "script": [
+      "{",
+      "\"name\": \"my dashboard\" }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an empty name for the app",
+    "script": [
+      "{",
+      "\"name\": \"\" }"
     ],
     "want": "error",
     "line": 3

@@ -22,7 +22,7 @@ func ReadText(definition []byte) (*App, []repoformat.AppIssue) {
 // appOf is d as App.toJSON() writes the app that Anfra.loadApp() builds from it.
 func appOf(d *repoformat.AppDeclaration) *App {
 	a := &App{
-		Title: d.Title, Timezone: d.Timezone, WeekStartDay: d.WeekStartDay,
+		Name: d.Name, Title: d.Title, Timezone: d.Timezone, WeekStartDay: d.WeekStartDay,
 		Queries: map[string]Query{}, Filters: map[string]Filter{}, DateDrills: map[string]DateDrill{},
 	}
 	if input := (AppInputDefaults{Timezone: d.Query.Default.Input.Timezone, WeekStartDay: d.Query.Default.Input.WeekStartDay}); input != (AppInputDefaults{}) {

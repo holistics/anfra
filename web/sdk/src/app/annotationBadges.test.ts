@@ -76,8 +76,8 @@ describe('the annotations badge', () => {
     await settle();
 
     expect(badges().map((badge) => [badge.dataset.for, badge.textContent, badge.getAttribute('aria-label'), badge.dataset.severity])).toEqual([
-      ['0/revenue#0', '2', '2 annotations, highest: critical', 'critical'],
-      ['0/revenue#1', '4', '4 annotations, highest: critical', 'critical'],
+      ['/revenue#0', '2', '2 annotations, highest: critical', 'critical'],
+      ['/revenue#1', '4', '4 annotations, highest: critical', 'critical'],
     ]);
   });
 
