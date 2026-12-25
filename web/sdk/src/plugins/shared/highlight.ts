@@ -55,3 +55,16 @@ export function tokenize (text: string, lang: Lang): Token[] {
   plain(text.length);
   return out;
 }
+
+/**
+ * The colours of the tokens `tokenize` finds, as `tok-<kind>` classes (and `tok-key`, a JSON key):
+ * one set for the panel's code blocks and for a plugin's frame body, light and dark.
+ */
+export const TOKEN_STYLES = `
+.tok-kw { color: light-dark(oklch(0.491 0.241 292.6), oklch(0.811 0.101 293.6)); font-weight: 600; }
+.tok-str { color: light-dark(oklch(0.508 0.105 165.6), oklch(0.845 0.13 165)); }
+.tok-key { color: light-dark(oklch(0.511 0.086 186.4), oklch(0.855 0.125 181.1)); }
+.tok-num { color: light-dark(oklch(0.555 0.146 49), oklch(0.879 0.153 91.6)); }
+.tok-com { color: var(--anfra-color-muted); font-style: italic; }
+.tok-fn { color: light-dark(oklch(0.488 0.217 264.4), oklch(0.809 0.096 251.8)); }
+`;
