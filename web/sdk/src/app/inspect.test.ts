@@ -54,7 +54,7 @@ describe('the app registry', () => {
     // The author's own variable is the only other reference; a host has nothing to read from.
     const sdk = build();
     const first = sdk.createApp({ title: 'first' });
-    const second = sdk.createApp({ title: 'second' });
+    const second = sdk.createApp({ name: 'second', title: 'second' });
 
     expect(sdk.apps).toEqual([first, second]);
   });

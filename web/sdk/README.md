@@ -119,8 +119,8 @@ the page:
 ```
 
 A **container** holds anything; a **block** holds no container or block. `data-anfra-query` and
-`data-anfra-control` name what an element is drawn by (`name`, or `app/name` for a frame with
-several apps). Ids are unique per kind. The markup is optional and partial, read only while a host
+`data-anfra-control` name what an element is drawn by (`name`, or `builder/name`
+for the app named `builder`). Ids are unique per kind. The markup is optional and partial, read only while a host
 inspects, and never thrown over: a wrong name or a block inside a block is reported in the tree.
 `byRegion.locate()` scrolls to the elements marked with that query and shows them for a moment.
 

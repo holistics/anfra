@@ -54,6 +54,7 @@ import type {
   SelectionOrCondition,
   WeekStartDay,
 } from '../common/types';
+import { isName, NAME_RULE } from '../common/names';
 
 const NO_CONDITIONS: readonly (SelectionCondition | SelectionOrCondition)[] = Object.freeze([]);
 
@@ -167,6 +168,12 @@ function toDataAppError (err: unknown, entity: string, failed = 'The query faile
 }
 
 export class App extends Observable implements AppContext {
+  /**
+   * What tells this app from the page's others, `''` unless its declaration sets one. Markup names
+   * an app by it (`data-anfra-query="builder/revenue"`).
+   */
+  readonly name: string;
+
   readonly title?: string;
 
   private _timezone?: string;
@@ -216,6 +223,10 @@ export class App extends Observable implements AppContext {
     private readonly extensions?: EntityExtensions<Query, Control>,
   ) {
     super();
+    if (declaration.name !== undefined && !isName(declaration.name)) {
+      throw new ValidationError(`'${String(declaration.name)}' can't be an app's name. ${NAME_RULE}.`);
+    }
+    this.name = declaration.name ?? '';
     this.title = declaration.title;
     this._timezone = declaration.timezone;
     assertWeekStartDay(declaration.weekStartDay, 'The app', 'weekStartDay');
@@ -681,7 +692,7 @@ export class App extends Observable implements AppContext {
       && annotation.anchor.rows.some((named) => rows.some((row) => rowMatches(named, row))));
     return {
       kind: 'rows',
-      app: this.index,
+      app: this.name,
       query: query.name,
       rows: [...rows],
       fields: derived?.fields ? [...derived.fields] : [],
@@ -941,7 +952,7 @@ export class App extends Observable implements AppContext {
     );
     try {
       // Sent through `kernel.call`, which adds the query's id.
-      return await send(request, options.signal ?? new AbortController().signal, { app: this.index, query: query.name });
+      return await send(request, options.signal ?? new AbortController().signal, { app: this.name, query: query.name });
     } catch (err) {
       if (isAbort(err)) throw err;
       throw toDataAppError(err, query.name, 'The export failed.');
@@ -966,6 +977,7 @@ export class App extends Observable implements AppContext {
     const input = Object.keys(this.queryInput).length > 0 ? { input: { ...this.queryInput } } : {};
     const cache = this.queryCacheDefaultDuration ? { cache: { duration: this.queryCacheDefaultDuration } } : {};
     return {
+      ...(this.name ? { name: this.name } : {}),
       ...(this.title ? { title: this.title } : {}),
       ...(this._timezone ? { timezone: this._timezone } : {}),
       ...(this._weekStartDay ? { weekStartDay: this._weekStartDay } : {}),
@@ -992,6 +1004,7 @@ export class App extends Observable implements AppContext {
    */
   toInspectJSON (): InspectedApp {
     return {
+      name: this.name,
       ...(this.title ? { title: this.title } : {}),
       ...(this._timezone ? { timezone: this._timezone } : {}),
       ...(this._weekStartDay ? { weekStartDay: this._weekStartDay } : {}),
@@ -1021,15 +1034,9 @@ export class App extends Observable implements AppContext {
   inspect (entity: 'query' | 'control', name: string, tab?: string): Promise<boolean> {
     if (!this.revealer) return Promise.resolve(false);
     return this.revealer({
-      app: this.index, entity, name, ...(tab !== undefined ? { tab } : {}),
+      app: this.name, entity, name, ...(tab !== undefined ? { tab } : {}),
     });
   }
-
-  /**
-   * @internal This app's index among the frame's apps, which is how a marked element names it
-   * (`data-anfra-query="1/revenue"`); 0 unless set by the instance that created it.
-   */
-  index = 0;
 
   /**
    * Bring an entity's marked elements into view: scroll to the first, show the overlay on all for
@@ -1040,7 +1047,7 @@ export class App extends Observable implements AppContext {
   locate (kind: LocateKind, name: string): boolean {
     const doc = globalThis.document;
     if (!doc) return false;
-    const elements = markersFor(doc, kind, this.index, name);
+    const elements = markersFor(doc, kind, this.name, name);
     if (!elements.length) return false;
     scrollTo(elements[0]);
     overlayFor(doc).flash(elements, {
@@ -1055,7 +1062,7 @@ export class App extends Observable implements AppContext {
 
   /** What a query's calls are stamped with, so the host can show each under its query. */
   private stampOf (query: Query): QueryStamp {
-    return { app: this.index, query: query.name, id: query.id };
+    return { app: this.name, query: query.name, id: query.id };
   }
 
   private assertNameFree (name: string, kind: string): void {

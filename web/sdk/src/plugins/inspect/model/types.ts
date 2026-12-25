@@ -19,8 +19,8 @@ export type QueriesFilter = 'all' | 'errors' | 'dirty';
  */
 export type InspectLink =
   | { tab: string, filter?: QueriesFilter }
-  | { table: string, app: number }
-  | { check: number, app: number }
+  | { table: string, app: string }
+  | { check: number, app: string }
   | { node: string };
 
 /** Where any link in a tab goes: one of `inspect`'s own targets, or a query or control the panel reveals in Queries. */

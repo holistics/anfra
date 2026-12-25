@@ -202,10 +202,10 @@ components:
       additionalProperties: false
       properties:
         app:
-          description: "which of the Data App's apps the call is for, by the order its page created them: 0 for the first"
-          format: int64
-          minimum: 0
-          type: integer
+          description: which of the Data App's apps the call is for, by its name. Leave it out for the app without a name
+          maxLength: 100
+          pattern: ^([A-Za-z][A-Za-z0-9_-]*)?$
+          type: string
         filter:
           description: the name of that app's filter control the call suggests values for. Not with query.
           type: string

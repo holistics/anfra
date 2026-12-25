@@ -37,6 +37,7 @@ export const ORDERS_AQL = 'explore sales {\n  dimensions { orders.status }\n  me
  */
 export function salesApp (overrides: Partial<InspectedApp> = {}): InspectedApp {
   return {
+    name: '',
     title: 'Sales',
     timezone: 'Asia/Singapore',
     hasChanges: false,
@@ -88,15 +89,15 @@ export function salesSnapshot (apps: InspectedApp[] = [salesApp()]): Snapshot {
     structure: {
       nodes: [{
         key: '0', kind: 'block', id: 'trend', label: 'Trend', problems: [], children: [
-          { key: '0.0', kind: 'query', name: 'revenue', app: 0, problems: [], children: [] },
-          { key: '0.1', kind: 'control', name: 'region', app: 0, problems: [], children: [] },
+          { key: '0.0', kind: 'query', name: 'revenue', app: '', problems: [], children: [] },
+          { key: '0.1', kind: 'control', name: 'region', app: '', problems: [], children: [] },
         ],
       }, {
         key: '1', kind: 'block', id: 'trend', problems: ['Another block is marked trend.'], children: [],
       }],
       usage: {
-        'query:0/revenue': { markers: 1, blocks: ['trend'] },
-        'control:0/region': { markers: 1, blocks: ['trend'] },
+        'query:/revenue': { markers: 1, blocks: ['trend'] },
+        'control:/region': { markers: 1, blocks: ['trend'] },
       },
     },
   } as Snapshot;
@@ -184,4 +185,4 @@ export async function inspect (options: { snapshot?: Snapshot, tab?: string, sub
 export const byTestId = <T extends HTMLElement = HTMLElement>(root: ParentNode, id: string) => root.querySelector<T>(`[data-testid="${id}"]`);
 
 /** What the frame stamps `revenue`'s calls with. */
-export const REVENUE_STAMP = { app: 0, query: 'revenue' } as const;
+export const REVENUE_STAMP = { app: '', query: 'revenue' } as const;

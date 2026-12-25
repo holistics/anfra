@@ -9,6 +9,8 @@ import type { OverlayLabel } from './overlay';
 import type {
   EntityUsage, InspectedStructure, LocateKind, StructureNode,
 } from '../common/types';
+import { ValidationError } from '../common/errors';
+import { findApp, isName } from '../common/names';
 
 export const ATTR = {
   container: 'data-anfra-container',
@@ -21,23 +23,42 @@ export const ATTR = {
 /** Every element that is in the structure. */
 export const MARKED = `[${ATTR.container}],[${ATTR.block}],[${ATTR.query}],[${ATTR.control}]`;
 
-/** A `[app/]name` reference as a marker writes it. */
+/** A `[app/]name` reference as a marker writes it: `app` is an app's name, empty for the app without one. */
 export interface EntityRef {
-  app: number;
+  app: string;
   name: string;
 }
 
 /** Parse one token of a `data-anfra-query` or `data-anfra-control` attribute; undefined if malformed. */
 export function parseRef (token: string): EntityRef | undefined {
-  const match = /^(?:(\d+)\/)?([^/\s]+)$/.exec(token);
-  if (!match) return undefined;
-  return { app: match[1] === undefined ? 0 : Number(match[1]), name: match[2] };
+  const parts = token.split('/');
+  const name = parts.pop();
+  const app = parts.length ? parts.join('/') : undefined;
+  if (!name || (app !== undefined && !isName(app))) return undefined;
+  return { app: app ?? '', name };
 }
 
 const tokens = (value: string | null): string[] => (value ?? '').split(/\s+/).filter(Boolean);
 
+/**
+ * What's wrong with a page whose marks name an app by its position (`1/trend`), as they did before
+ * apps had names; undefined when none does. No name starts with a digit, so such a mark is never right.
+ */
+export function positionMarkError (doc: Document): ValidationError | undefined {
+  for (const attr of [ATTR.query, ATTR.control]) {
+    for (const element of doc.querySelectorAll(`[${attr}]`)) {
+      const token = tokens(element.getAttribute(attr)).find((t) => /^\d+\//.test(t));
+      if (!token) continue;
+      const name = token.slice(token.indexOf('/') + 1);
+      return new ValidationError(`${attr}="${token}" names its app by its position, which no longer works. Write the app's name instead, `
+        + `such as builder/${name}, or ${name} alone for the app without a name.`);
+    }
+  }
+  return undefined;
+}
+
 /** The elements marked as drawn by one entity, in DOM order. */
-export function markersFor (doc: Document, kind: LocateKind, app: number, name: string): Element[] {
+export function markersFor (doc: Document, kind: LocateKind, app: string, name: string): Element[] {
   const attr = kind === 'query' ? ATTR.query : ATTR.control;
   return [...doc.querySelectorAll(`[${attr}]`)].filter((element) => tokens(element.getAttribute(attr))
     .some((token) => { const ref = parseRef(token); return ref?.app === app && ref.name === name; }));
@@ -51,7 +72,7 @@ export interface BuiltStructure extends InspectedStructure {
 }
 
 const hasEntity = (apps: readonly App[], kind: LocateKind, ref: EntityRef): boolean => {
-  const app = apps[ref.app];
+  const app = findApp(apps, ref.app);
   if (!app) return false;
   return Object.prototype.hasOwnProperty.call(kind === 'query' ? app.queries : app.controls, ref.name);
 };
@@ -115,14 +136,17 @@ export function buildStructure (doc: Document, apps: readonly App[]): BuiltStruc
       for (const token of tokens(element.getAttribute(kind === 'query' ? ATTR.query : ATTR.control))) {
         const ref = parseRef(token);
         const problems: string[] = [];
-        if (!ref) problems.push(`Can't read "${token}". Write the ${kind}'s name, or app/name when the page has several apps.`);
+        if (!ref) problems.push(`Can't read "${token}". Write the ${kind}'s name, after its app's name if it has one, such as builder/${kind === 'query' ? 'trend' : 'region'}.`);
         else if (!hasEntity(apps, kind, ref)) {
-          problems.push(apps[ref.app]
-            ? `No ${kind} is called "${ref.name}" in app ${ref.app}.`
-            : `The page has no app ${ref.app}.`);
+          const inApp = ref.app ? ` in the app "${ref.app}"` : apps.length > 1 ? ' in the app without a name' : '';
+          problems.push(findApp(apps, ref.app)
+            ? `No ${kind} is called "${ref.name}"${inApp}.`
+            : ref.app
+              ? `The page has no app named "${ref.app}".`
+              : `Every app on the page has a name, so write this ${kind}'s after its app's, such as ${apps[0]?.name ?? 'builder'}/${ref.name}.`);
         }
         place(under, {
-          kind, name: ref?.name ?? token, app: ref?.app ?? 0, problems,
+          kind, name: ref?.name ?? token, app: ref?.app ?? '', problems,
         }, element);
         if (ref && !problems.length) {
           const key = `${ref.app}/${ref.name}`;
@@ -144,7 +168,7 @@ export function buildStructure (doc: Document, apps: readonly App[]): BuiltStruc
 }
 
 /** The usage key the snapshot uses for one entity. */
-export const usageKey = (kind: LocateKind, app: number, name: string): string => `${kind}:${app}/${name}`;
+export const usageKey = (kind: LocateKind, app: string, name: string): string => `${kind}:${app}/${name}`;
 
 /** The element's size as the overlay shows it. */
 export function sizeOf (element: Element): string {
@@ -160,7 +184,7 @@ export function describeNode (node: StructureNode, element: Element, structure: 
       kind: node.kind, name: node.id ?? '', ...(node.label ? { label: node.label } : {}), size,
     };
   }
-  const use = structure.usage[usageKey(node.kind, node.app ?? 0, node.name ?? '')];
+  const use = structure.usage[usageKey(node.kind, node.app ?? '', node.name ?? '')];
   return {
     kind: node.kind,
     name: node.name ?? '',

@@ -8,7 +8,7 @@ import {
 import { useStorage } from '@vueuse/core';
 import CommandPalette, { type PaletteEntry } from '@/components/apps/CommandPalette.vue';
 import DataAppFrame from '@/components/apps/DataAppFrame.vue';
-import DatasetListBanner from '@/components/apps/DatasetListBanner.vue';
+import AppProblemBanner from '@/components/apps/AppProblemBanner.vue';
 import PluginPanel from '@/components/apps/PluginPanel.vue';
 import {
   AppHeader, AppSidebar, EmptyState, InlineCode, Scrim, SidebarPanel, SidebarPeek, SidebarResizer,
@@ -23,6 +23,7 @@ import { AppIcon } from '@/lib/appIcon';
 import {
   allApps, findApp, folderPaths, pathFromLocation, urlFor, type CatalogEntry,
 } from '@/lib/catalog';
+import { declarationProblem, type AppProblem } from '@/lib/appProblem';
 import { listProblem } from '@/lib/datasetList';
 import { layerOpen } from '@/lib/layers';
 import { commandIcon, overflowMenus } from '@/lib/pluginUI';
@@ -168,7 +169,10 @@ const app = shallowRef<MountedDataApp>();
 const panelVersion = ref(0);
 let keptPanel: { tab?: string } | undefined;
 let stopWatching: (() => void) | undefined;
+// The first mistake the open Data App makes in what it declares, said over it.
+const misdeclared = shallowRef<AppProblem>();
 function onAppMounted (host: Host, mounted: MountedDataApp): void {
+  misdeclared.value = undefined;
   stopWatching?.();
   runtime.value = host;
   app.value = mounted;
@@ -176,7 +180,11 @@ function onAppMounted (host: Host, mounted: MountedDataApp): void {
     panelVersion.value += 1;
     keptPanel = mounted.panel.open ? { tab: mounted.panel.tab } : undefined;
   };
-  const stops = [mounted.panel.subscribe(changed), mounted.onCommandsChange(changed)];
+  const stops = [
+    mounted.panel.subscribe(changed),
+    mounted.onCommandsChange(changed),
+    mounted.on('anfra.error', (event) => { misdeclared.value ??= declarationProblem(event); }),
+  ];
   stopWatching = () => stops.forEach((stop) => stop());
   if (keptPanel) mounted.panel.show(keptPanel.tab);
   panelVersion.value += 1;
@@ -186,6 +194,7 @@ function onAppUnmounted (mounted: MountedDataApp): void {
   if (app.value !== mounted) return;
   stopWatching?.();
   stopWatching = undefined;
+  misdeclared.value = undefined;
   app.value = undefined;
 }
 const panelOpen = computed(() => (panelVersion.value, app.value?.panel.open ?? false));
@@ -492,7 +501,8 @@ onBeforeUnmount(() => {
             </SidebarPeek>
           </template>
         </AppHeader>
-        <DatasetListBanner v-if="listed" :problem="listed" />
+        <AppProblemBanner v-if="listed" :problem="listed" />
+        <AppProblemBanner v-if="misdeclared" :problem="misdeclared" />
         <div
           ref="viewerBody"
           class="relative flex min-h-0 flex-1"

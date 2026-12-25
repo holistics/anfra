@@ -175,7 +175,7 @@ function createState (mount: MountContext): InspectState {
       // Data's `<app>/<name>`.
       for (const key of state.data.open) {
         const slash = key.indexOf('/');
-        if (!hasEntity(apps, 'query', Number(key.slice(0, slash)), key.slice(slash + 1))) state.data.open.delete(key);
+        if (!hasEntity(apps, 'query', key.slice(0, slash), key.slice(slash + 1))) state.data.open.delete(key);
       }
     },
     subscribe (listener) {

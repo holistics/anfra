@@ -4,7 +4,7 @@ import {
 import { layerRoot } from './layer';
 import { createSdk } from './sdk';
 import {
-  buildStructure, describeNode, markersFor, parseRef, usageKey,
+  buildStructure, describeNode, markersFor, parseRef, positionMarkError, usageKey,
 } from './structure';
 import { salesDataset, stubBackend, testUser } from './testSupport';
 import type { App } from './app';
@@ -38,9 +38,11 @@ function outline (nodes: StructureNode[], depth = 0): string[] {
 afterEach(() => { document.body.innerHTML = ''; });
 
 describe('parseRef', () => {
-  it('reads a bare name as app 0, and app/name as written', () => {
-    expect(parseRef('revenue')).toEqual({ app: 0, name: 'revenue' });
-    expect(parseRef('2/revenue')).toEqual({ app: 2, name: 'revenue' });
+  it('reads a bare name as the app without a name, and app/name as written', () => {
+    expect(parseRef('revenue')).toEqual({ app: '', name: 'revenue' });
+    expect(parseRef('builder/revenue')).toEqual({ app: 'builder', name: 'revenue' });
+    expect(parseRef('2/revenue')).toBeUndefined();
+    expect(parseRef('/revenue')).toBeUndefined();
     expect(parseRef('a/b/c')).toBeUndefined();
     expect(parseRef('')).toBeUndefined();
   });
@@ -74,8 +76,8 @@ describe('buildStructure', () => {
     expect(structure.nodes[0].children[0].key).toBe('0.0');
     expect(structure.nodes[0].children[1].children[1].key).toBe('0.1.1');
     expect(structure.usage).toEqual({
-      'query:0/revenue': { markers: 2, blocks: ['kpis', 'chart'] },
-      'control:0/region': { markers: 2, blocks: ['chart'] },
+      'query:/revenue': { markers: 2, blocks: ['kpis', 'chart'] },
+      'control:/region': { markers: 2, blocks: ['chart'] },
     });
   });
 
@@ -109,7 +111,7 @@ describe('buildStructure', () => {
       <div data-anfra-block=""></div>
       <div data-anfra-container="both" data-anfra-block="both"></div>
       <div data-anfra-query="nope"></div>
-      <div data-anfra-query="3/revenue"></div>
+      <div data-anfra-query="other/revenue"></div>
       <div data-anfra-control="bad/ref/here"></div>
     `);
     const { nodes, usage } = buildStructure(document, sdk.apps);
@@ -124,31 +126,54 @@ describe('buildStructure', () => {
       '1 block outer': ['Another block already has the id "outer".'],
       '2 block ': ['This block has no id.'],
       '3 container both': ['This element is marked as a container and as a block. It counts as a container.'],
-      '4 query nope': ['No query is called "nope" in app 0.'],
-      '5 query revenue': ['The page has no app 3.'],
-      '6 control bad/ref/here': ['Can\'t read "bad/ref/here". Write the control\'s name, or app/name when the page has several apps.'],
+      '4 query nope': ['No query is called "nope".'],
+      '5 query revenue': ['The page has no app named "other".'],
+      '6 control bad/ref/here': ['Can\'t read "bad/ref/here". Write the control\'s name, after its app\'s name if it has one, such as builder/region.'],
     });
     expect(usage).toEqual({});
   });
 
-  it('names an entity of a later app by its index', () => {
+  it('names an entity of another app after that app', () => {
     const sdk = build();
     revenueApp(sdk.createApp());
-    sdk.createApp().createQuery('other', { dataset: 'sales', aql: 'explore { measures { n: orders | count() } }' });
-    html('<div data-anfra-query="1/other revenue"></div>');
+    sdk.createApp({ name: 'builder' }).createQuery('other', { dataset: 'sales', aql: 'explore { measures { n: orders | count() } }' });
+    html('<div data-anfra-query="builder/other revenue"></div>');
     const { nodes, usage } = buildStructure(document, sdk.apps);
     expect(outline(nodes)).toEqual(['query other', 'query revenue']);
-    expect(nodes[0]).toMatchObject({ app: 1, name: 'other', problems: [] });
-    expect(Object.keys(usage)).toEqual([usageKey('query', 1, 'other'), usageKey('query', 0, 'revenue')]);
+    expect(nodes[0]).toMatchObject({ app: 'builder', name: 'other', problems: [] });
+    expect(Object.keys(usage)).toEqual([usageKey('query', 'builder', 'other'), usageKey('query', '', 'revenue')]);
+  });
+});
+
+describe('a bare name on a page whose apps all have names', () => {
+  it('is told to name the app', () => {
+    const sdk = build();
+    revenueApp(sdk.createApp({ name: 'sales' }));
+    html('<div data-anfra-query="revenue"></div>');
+    expect(buildStructure(document, sdk.apps).nodes[0].problems)
+      .toEqual(["Every app on the page has a name, so write this query's after its app's, such as sales/revenue."]);
+  });
+});
+
+describe('positionMarkError', () => {
+  it('says how to fix a mark that names its app by its position', () => {
+    html('<i data-anfra-query="revenue"></i><b data-anfra-control="region 1/grain"></b>');
+    expect(positionMarkError(document)?.message).toBe('data-anfra-control="1/grain" names its app by its position, which no longer works. '
+      + "Write the app's name instead, such as builder/grain, or grain alone for the app without a name.");
+  });
+
+  it('finds nothing wrong with a name, or an app named by its name', () => {
+    html('<i data-anfra-query="revenue builder/revenue"></i>');
+    expect(positionMarkError(document)).toBeUndefined();
   });
 });
 
 describe('markersFor and locate', () => {
   it('finds the elements marked with an entity, by bare name or app/name', () => {
-    html('<i data-anfra-query="revenue"></i><b data-anfra-query="0/revenue other"></b><u data-anfra-query="1/revenue"></u>');
-    expect(markersFor(document, 'query', 0, 'revenue').map((el) => el.tagName)).toEqual(['I', 'B']);
-    expect(markersFor(document, 'query', 1, 'revenue').map((el) => el.tagName)).toEqual(['U']);
-    expect(markersFor(document, 'control', 0, 'revenue')).toEqual([]);
+    html('<i data-anfra-query="revenue"></i><b data-anfra-query="revenue other"></b><u data-anfra-query="builder/revenue"></u>');
+    expect(markersFor(document, 'query', '', 'revenue').map((el) => el.tagName)).toEqual(['I', 'B']);
+    expect(markersFor(document, 'query', 'builder', 'revenue').map((el) => el.tagName)).toEqual(['U']);
+    expect(markersFor(document, 'control', '', 'revenue')).toEqual([]);
   });
 
   it('is how a query or control locates itself: false with nothing marked, true and shown otherwise', () => {

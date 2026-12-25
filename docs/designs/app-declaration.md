@@ -53,7 +53,7 @@ Listing apps doesn't need the declaration. `Catalog` keeps reading a definition'
 
 This is a current limit, and no security rests on it: a server grants only what the app declaration says, whatever the page's code adds. It's there because an author can query everything, and so never sees the query made in code that fails for a reader who can't. Allowing code to add queries later breaks no app, while forbidding it later would. So the refusal is one guard (`App.assertChangeable`) and the returned type, and the format says nothing of the mode.
 
-A page that needs both creates two apps: `loadApp()` for the shared dashboard, and `createApp()` for the builder beside it. A control can't reach across them.
+A page that needs both creates two apps: `loadApp()` for the shared dashboard, and `createApp()` for the builder beside it. One of them needs a [name](data-apps.md). A control can't reach across them.
 
 A chart with variants declares a query for each, and `app.execute()` runs them all, the hidden ones included.
 
@@ -65,7 +65,7 @@ There are two readers, one in Go and one in the SDK (`web/sdk/src/app/loadApp.ts
 - an unknown key, or a known one in another case;
 - `null`, a broken Unicode escape, and a number too large to hold, which `JSON.parse` takes;
 - a name that isn't declared, and a cross-filter between queries on two datasets;
-- a name longer than 100 characters.
+- an app's name, or the name of a query, filter or date drill, that [isn't one it can have](data-apps.md), and any key longer than 100 characters.
 
 A key repeated in one object is refused by the Go reader only: `JSON.parse` keeps the last and says nothing, so `anfra validate` is what reports it. The text of a query is the same on both sides to the byte, since `Check` compares it: the Go reader turns CRLF into LF, as a browser does.
 

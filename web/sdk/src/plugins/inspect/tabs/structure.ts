@@ -9,6 +9,7 @@ import type { TabContext } from '../../../host/contributions';
 import {
   attributeFor, countProblems, findNode, handleFor, plural,
 } from '../model/format';
+import { findApp } from '../../../common/names';
 import { LINEAGE_TAB, QUERIES_TAB } from '../model/types';
 import { stateOf } from '../state';
 import {
@@ -54,7 +55,7 @@ export default function structureTab (root: ShadowRoot, context: TabContext): ()
     tab.redraw();
   }
 
-  const appOf = (node: StructureNode) => panel.snapshot?.apps[node.app ?? 0];
+  const appOf = (node: StructureNode) => findApp(panel.snapshot?.apps ?? [], node.app ?? '');
   /** Whether the node is a query or control the app has, which Queries has a row for. */
   const declared = (node: StructureNode) => {
     if ((node.kind !== 'query' && node.kind !== 'control') || node.problems.length) return false;
@@ -62,8 +63,8 @@ export default function structureTab (root: ShadowRoot, context: TabContext): ()
     const name = node.name ?? '';
     return !!app && (node.kind === 'query' ? name in app.queries : name in app.controls);
   };
-  const showInQueries = (node: StructureNode) => panel.show(QUERIES_TAB, { entity: node.kind as 'query' | 'control', app: node.app ?? 0, name: node.name ?? '' });
-  const showData = (node: StructureNode) => state.reveal(panel, { table: node.name ?? '', app: node.app ?? 0 });
+  const showInQueries = (node: StructureNode) => panel.show(QUERIES_TAB, { entity: node.kind as 'query' | 'control', app: node.app ?? '', name: node.name ?? '' });
+  const showData = (node: StructureNode) => state.reveal(panel, { table: node.name ?? '', app: node.app ?? '' });
   // Lineage follows the selection: it pins the first card it draws under the node.
   const showInLineage = (node: StructureNode) => panel.show(LINEAGE_TAB, node.key);
   const select = (node: StructureNode) => {
@@ -162,7 +163,7 @@ export default function structureTab (root: ShadowRoot, context: TabContext): ()
       fields(doc, [
         [boxed(node) ? 'Id' : 'Name', (boxed(node) ? node.id : node.name) ?? ''],
         !!node.label && ['Label', node.label],
-        !!node.app && ['App', `App ${node.app}`],
+        !!node.app && ['App', node.app],
         ['Handle', h(doc, 'code', { class: 'wrap' }, handleFor(node))],
         node.children.length > 0 && ['Holds', plural(node.children.length, 'node')],
       ]),

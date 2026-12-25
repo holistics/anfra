@@ -33,9 +33,9 @@ var eventRequest = logkit.DefineEvent("http.request",
 // annotatable are the attributes of the request's record that the op serving
 // it adds (Annotate), beside the ones the request itself gives:
 //   - data_app: the id of the Data App the call comes from, as its input says;
-//   - data_app_call: what in the Data App it's for: the app's place, the kind
-//     and the name, such as 0/query/byDept or 0/filter/region. Only the name
-//     may hold a slash.
+//   - data_app_call: what in the Data App it's for: the kind and the name,
+//     after the app's name if it has one, such as query/byDept or
+//     builder/filter/region.
 var annotatable = []string{"data_app", "data_app_call"}
 
 // assignRequestID mints the request's id, returns it in the Request-Id header —

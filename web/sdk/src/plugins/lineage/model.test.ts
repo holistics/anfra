@@ -23,6 +23,7 @@ const column = (fieldName: string, modelId?: string, extra: Partial<ColumnMeta> 
   }) as ColumnMeta;
 
 const app = {
+  name: '',
   title: 'Sales',
   declaration: {
     queries: {
@@ -51,13 +52,13 @@ const structure: InspectedStructure = {
       id: 'revenue',
       label: 'Revenue',
       problems: [],
-      children: [{ key: '0.0', kind: 'query', app: 0, name: 'revenueByStatus', problems: [], children: [] }],
+      children: [{ key: '0.0', kind: 'query', app: '', name: 'revenueByStatus', problems: [], children: [] }],
     },
     { key: '1', kind: 'block', id: 'kpis', problems: [], children: [] },
   ],
   usage: {
-    'query:0/orders': { markers: 1, blocks: ['kpis'] },
-    'query:0/later': { markers: 1, blocks: ['kpis'] },
+    'query:/orders': { markers: 1, blocks: ['kpis'] },
+    'query:/later': { markers: 1, blocks: ['kpis'] },
   },
 };
 
@@ -97,10 +98,10 @@ describe('lineage', () => {
       },
     } as unknown as InspectedApp;
     const g = buildLineageGraph([withControl], structure, undefined);
-    expect(g.nodes.find((n) => n.id === 'control:0/status')?.kind).toBe('control');
-    expect(g.nodes.find((n) => n.id === 'control:0/status')?.isSet).toBe(true);
-    expect(g.nodes.some((n) => n.id === 'control:0/gone')).toBe(false);
-    expect(g.edges.find((e) => e.id === 'control:0/status->query:0/orders')?.fields).toEqual([
+    expect(g.nodes.find((n) => n.id === 'control:/status')?.kind).toBe('control');
+    expect(g.nodes.find((n) => n.id === 'control:/status')?.isSet).toBe(true);
+    expect(g.nodes.some((n) => n.id === 'control:/gone')).toBe(false);
+    expect(g.edges.find((e) => e.id === 'control:/status->query:/orders')?.fields).toEqual([
       'metric:ecommerce.order_count',
     ]);
   });
@@ -124,8 +125,8 @@ describe('lineage', () => {
       } as unknown as InspectedApp;
       const g = buildLineageGraph([withControl], structure, undefined);
       return {
-        card: g.nodes.find((n) => n.id === 'control:0/status'),
-        edge: g.edges.find((e) => e.id === 'control:0/status->query:0/orders'),
+        card: g.nodes.find((n) => n.id === 'control:/status'),
+        edge: g.edges.find((e) => e.id === 'control:/status->query:/orders'),
       };
     };
     const paid = { values: ['paid'] };
@@ -167,7 +168,7 @@ describe('lineage', () => {
     };
     const idle = buildLineageGraph([base as unknown as InspectedApp], structure, undefined);
     const edge = idle.edges.find((e) => e.kind === 'crossFilter');
-    expect(edge?.id).toBe('crossFilter:0/x1');
+    expect(edge?.id).toBe('crossFilter:/x1');
     expect(edge?.active).toBe(false);
     expect(idle.edges.filter((e) => e.kind === 'crossFilter').length).toBe(1);
 
@@ -234,9 +235,9 @@ describe('lineage', () => {
       'model:order_items',
       'model:orders',
       'model:products',
-      'query:0/later',
-      'query:0/orders',
-      'query:0/revenueByStatus',
+      'query:/later',
+      'query:/orders',
+      'query:/revenueByStatus',
       'table:ecommerce_duckdb/public.order_items',
       'table:ecommerce_duckdb/public.orders',
       'table:ecommerce_duckdb/public.products',
@@ -246,7 +247,7 @@ describe('lineage', () => {
     expect(byId.get('model:order_items')?.chips).toEqual(['quantity']);
     expect(byId.get('dataset:ecommerce')?.label).toBe('E-commerce');
     expect(byId.get('block:revenue')?.structureKey).toBe('0');
-    expect(byId.get('query:0/revenueByStatus')?.structureKey).toBe('0.0');
+    expect(byId.get('query:/revenueByStatus')?.structureKey).toBe('0.0');
   });
 
   test("a metric's path reaches the models it reads, not every model of its dataset", () => {
@@ -257,7 +258,7 @@ describe('lineage', () => {
       'metric:ecommerce.revenue',
       'model:order_items',
       'model:products',
-      'query:0/revenueByStatus',
+      'query:/revenueByStatus',
       'table:ecommerce_duckdb/public.order_items',
       'table:ecommerce_duckdb/public.products',
     ]);
@@ -272,8 +273,8 @@ describe('lineage', () => {
       'dimension:orders.status',
       'metric:ecommerce.order_count',
       'model:orders',
-      'query:0/orders',
-      'query:0/revenueByStatus',
+      'query:/orders',
+      'query:/revenueByStatus',
       'table:ecommerce_duckdb/public.orders',
     ]);
   });
@@ -302,23 +303,23 @@ describe('lineage', () => {
     );
 
     test('pinning the source shows what it filters, not what that is built from', () => {
-      const path = pathOf(crossed, 'query:0/orders');
+      const path = pathOf(crossed, 'query:/orders');
       expect([...path.nodes].sort()).toEqual([
         'block:kpis',
         'dataset:ecommerce',
         'metric:ecommerce.order_count',
         'model:orders',
-        'query:0/orders',
-        'query:0/revenueByStatus',
+        'query:/orders',
+        'query:/revenueByStatus',
         'table:ecommerce_duckdb/public.orders',
       ]);
-      expect(path.edges.has('crossFilter:0/x1')).toBeTruthy();
+      expect(path.edges.has('crossFilter:/x1')).toBeTruthy();
     });
 
     test('pinning the target walks up through the cross-filter to its source', () => {
-      const path = pathOf(crossed, 'query:0/revenueByStatus');
-      expect(path.nodes.has('query:0/orders')).toBeTruthy();
-      expect(path.edges.has('crossFilter:0/x1')).toBeTruthy();
+      const path = pathOf(crossed, 'query:/revenueByStatus');
+      expect(path.nodes.has('query:/orders')).toBeTruthy();
+      expect(path.edges.has('crossFilter:/x1')).toBeTruthy();
       expect(path.nodes.has('metric:ecommerce.revenue')).toBeTruthy();
       expect(path.nodes.has('model:products')).toBeTruthy();
       expect(path.nodes.has('metric:ecommerce.order_count')).toBeFalsy();
@@ -326,7 +327,7 @@ describe('lineage', () => {
   });
 
   test('a query that has not run still links to its block', () => {
-    expect(pathOf(graph, 'query:0/later').nodes.has('block:kpis')).toBeTruthy();
+    expect(pathOf(graph, 'query:/later').nodes.has('block:kpis')).toBeTruthy();
   });
 
   test('hiding a kind joins across it, keeping what each edge carries', () => {
@@ -364,7 +365,7 @@ describe('lineage', () => {
         [undefined, false],
       ] as const) {
         const shown = filterGraph(controlled(condition), { hidden: new Set(['query']), crossFilters: true });
-        const joined = shown.edges.find((e) => e.id === 'control:0/status->metric:ecommerce.order_count');
+        const joined = shown.edges.find((e) => e.id === 'control:/status->metric:ecommerce.order_count');
         expect(joined?.kind).toBe('control');
         expect(joined?.active).toBe(active);
       }
@@ -441,7 +442,7 @@ describe('lineage', () => {
       'dataset:ecommerce',
       'metric:ecommerce.order_count',
       'model:orders',
-      'query:0/orders',
+      'query:/orders',
       'table:ecommerce_duckdb/public.orders',
     ]);
   });
@@ -458,13 +459,13 @@ describe('a block marked twice', () => {
   test('is its first node, drawing the queries marked in either', () => {
     const twice: InspectedStructure = {
       nodes: [
-        { key: '0', kind: 'block', id: 'kpis', problems: [], children: [{ key: '0.0', kind: 'query', app: 0, name: 'orders', problems: [], children: [] }] },
-        { key: '1', kind: 'block', id: 'kpis', problems: ['Another block is marked kpis.'], children: [{ key: '1.0', kind: 'query', app: 0, name: 'later', problems: [], children: [] }] },
+        { key: '0', kind: 'block', id: 'kpis', problems: [], children: [{ key: '0.0', kind: 'query', app: '', name: 'orders', problems: [], children: [] }] },
+        { key: '1', kind: 'block', id: 'kpis', problems: ['Another block is marked kpis.'], children: [{ key: '1.0', kind: 'query', app: '', name: 'later', problems: [], children: [] }] },
       ],
       usage: {},
     };
     const g = buildLineageGraph([app], twice, undefined);
     expect(g.nodes.find((n) => n.id === 'block:kpis')?.structureKey).toBe('0');
-    expect(g.edges.filter((e) => e.source === 'block:kpis').map((e) => e.target).sort()).toEqual(['query:0/later', 'query:0/orders']);
+    expect(g.edges.filter((e) => e.source === 'block:kpis').map((e) => e.target).sort()).toEqual(['query:/later', 'query:/orders']);
   });
 });

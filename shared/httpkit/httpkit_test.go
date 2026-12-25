@@ -198,10 +198,10 @@ func TestUnservedCodeFailsClosed(t *testing.T) {
 // record doesn't take from an op is a mistake in the op, which fails it.
 func TestAnnotate(t *testing.T) {
 	_, line := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		httpkit.Annotate(r.Context(), slog.String("data_app", "apps/sales.html"), slog.String("data_app_call", "0/query/byDept"))
+		httpkit.Annotate(r.Context(), slog.String("data_app", "apps/sales.html"), slog.String("data_app_call", "query/byDept"))
 		httpkit.WriteJSON(w, http.StatusOK, map[string]string{"ok": "yes"})
 	})
-	if line["data_app"] != "apps/sales.html" || line["data_app_call"] != "0/query/byDept" {
+	if line["data_app"] != "apps/sales.html" || line["data_app_call"] != "query/byDept" {
 		t.Errorf("log line = %v", line)
 	}
 	rec, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {

@@ -123,15 +123,15 @@ Both run, filter, page and render the same. Both need the `anfra-datasets` list
 
 | Key | Holds |
 | --- | --- |
-| `title`, `timezone`, `weekStartDay`, `query.default` | What `createApp` takes, [below](#imperative-anfracreateapp). |
+| `name`, `title`, `timezone`, `weekStartDay`, `query.default` | What `createApp` takes, [below](#imperative-anfracreateapp). |
 | `queries.<name>` | `dataset`, `aql`, `pageSize?`, `cache?`, as `createQuery` takes. |
 | `filters.<name>` | What `createFilter` takes (`dataset`, `field`, `type`, `label`, `default`, `suggestedOptions`; a `field` needs its `dataset`), and `appliesTo`. |
 | `dateDrills.<name>` | `default`, `label`, and `appliesTo`. |
 | `appliesTo` | For each query the control reaches, the field it conditions: `"model.field"`, or, for a filter, `{ "field", "aggregation" }`. See [Mappings are explicit](#mappings-are-explicit). |
 | `crossFilters` | For each source query, the queries its picked rows filter: `{ "source": { "target": true } }`. `true` is the only value. |
 
-Any other key is an error, as is a wrong type, a `null`, a name that isn't declared, or one over 100
-characters. `loadApp()` throws a `ValidationError` for it, and `anfra validate` gives its line.
+Any other key is an error, as is a wrong type, a `null`, a name that isn't declared, or one that
+breaks [the rule for names](#names). `loadApp()` throws a `ValidationError` for it, and `anfra validate` gives its line.
 Validate also checks each dataset, field and query against the repo, and finds a repeated key, which
 the page can't: there the last one wins.
 
@@ -140,7 +140,7 @@ the page can't: there the last one wins.
 `setCondition`, `setGrain`, `setSort`, `setPageSize`, `select` and `fetchMore` work as in any app. A
 value known only at runtime goes in through a control, with `setCondition`. For chart variants ("by
 region", "by product"), declare a query for each and show one: `app.execute()` runs them all. A page
-with a fixed dashboard and a builder loads one app and makes a second with `createApp()`; a control
+with a fixed dashboard and a builder loads one app and makes a second with `createApp({ name: 'builder' })`; a control
 reaches only its own app's queries. Not mixing the two in one app is a limit for now.
 
 ### Imperative: `Anfra.createApp()`
@@ -184,7 +184,16 @@ host's Refresh command reads it again from the warehouse.
 | `app.selection` / `app.clearSelection()` | The current cross-filter selection. |
 | `app.abort()` | Cancels in-flight queries. |
 
-Names are unique per app across queries and controls.
+### Names
+
+- **A name starts with a letter, then has only letters (a to z), digits, `_` and `-`, up to 100
+  characters:** `revenue_by_month`, not `Revenue by month` or `sales.trend`. The same goes for an
+  app's `name`. In a builder that makes a name from what the reader types, make the name yourself
+  (`chart_1`) and keep the reader's text as the title it shows.
+- **Names are unique per app** across queries and controls.
+- **A page with several apps gives each its own `name`,** and only one can leave it out:
+  `Anfra.createApp({ name: 'builder' })`, or `"name": "dashboard"` in the app declaration. A page with one
+  app needs none. `app.name` reads it, and is `''` for the app without one.
 
 ### Changing the app while it runs
 
@@ -319,8 +328,8 @@ attribute each.
 | `data-anfra-annotations="<kinds>"` | an element marked `data-anfra-query` | The annotation kinds the chart draws (`mark line`), or `off`. The SDK shows a badge for the kinds left out. See [annotations.md](annotations.md). |
 | `data-anfra-render="skip"` | any element | Left out of every [picture](plugins/render.md), with what it holds: a download button, a spinner. |
 
-- Names are the ones the queries, filters and date drills are declared with. In a file that
-  creates several apps, write `app/name` with the app's index (`1/trend`); a bare name is app 0.
+- Names are the ones the queries, filters and date drills are declared with. For an app with
+  a `name`, write that first (`builder/trend`); `trend` alone is of the app without one.
 - Ids are required and unique per kind in the document.
 - Every query and control marker sits in a block, or on a block's own element. A control that
   stands alone (a filter in a toolbar) gets a block of its own; a control that belongs to one chart
@@ -530,7 +539,7 @@ Every error is the API's error document: branch on `err.scope` (who must act) an
 
 | Code | Scope | When | What to do |
 | --- | --- | --- | --- |
-| `declaration_invalid` | client | Thrown synchronously while declaring (a `ValidationError`): unknown dataset, unknown filter field, duplicate name, invalid mapping, disabled capability. | Fix the declaring line it names. It surfaces as an uncaught error in the console. |
+| `declaration_invalid` | client | Thrown synchronously while declaring (a `ValidationError`): unknown dataset, unknown filter field, a name that is taken or [not allowed](#names), a second app without a `name`, markup that names an app by its position (`1/trend`), invalid mapping, disabled capability. | Fix the declaring line it names. It surfaces as an uncaught error in the console. |
 | `query_invalid` | user | Stored on `query.error`: anfra refused the query's AQL. | Read `details.diagnostics` (or the message); fix the AQL. |
 | `validation_failed` | user | Stored on `query.error`: anfra refused part of the request a control or a cross-filter added (an unknown mapped field, an unsupported operator, a drill on a field no dimension is built on). `details.violations` names each entry (`input.filters[0].field`). | Fix that mapping or control. |
 | `query_failed` | user | The query ran and its data source failed it. | Read the message; it is the data source's. |

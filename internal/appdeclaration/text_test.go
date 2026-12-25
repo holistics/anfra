@@ -125,7 +125,7 @@ func TestReadingAnAppDeclarationTakesMemoryInProportionToItsSize(t *testing.T) {
 		}
 		return strings.Join(items, ", ")
 	}
-	long, name := strings.Repeat("a", size), strings.Repeat("é", 100)
+	long, name := strings.Repeat("a", size), strings.Repeat("a", 100)
 	const query = `"q#": { "dataset": "d", "aql": "x" }`
 	for _, c := range []struct {
 		name, script string

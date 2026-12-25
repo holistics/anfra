@@ -101,7 +101,7 @@ function blocksOf (nodes: StructureNode[], out = new Map<string, { node: Structu
 function entityNodesOf (nodes: StructureNode[], kind: 'query' | 'control', out = new Map<string, StructureNode>()) {
   for (const node of nodes) {
     if (node.kind === kind && node.name !== undefined) {
-      const key = `${node.app ?? 0}/${node.name}`;
+      const key = `${node.app ?? ''}/${node.name}`;
       if (!out.has(key)) out.set(key, node);
     }
     entityNodesOf(node.children, kind, out);
@@ -213,12 +213,12 @@ export function buildLineageGraph (
   const queryFields = new Map<string, Set<string>>();
   const appName = (app: InspectedApp, index: number) => (apps.length > 1 ? (app.title ?? `app ${index + 1}`) : undefined);
 
-  apps.forEach((app, appIndex) => {
+  apps.forEach((app, index) => {
     for (const [name, query] of Object.entries(app.queries)) {
       const dataset = app.declaration.queries[name]?.dataset;
-      const queryKey = `${appIndex}/${name}`;
+      const queryKey = `${app.name}/${name}`;
       const queryId = `query:${queryKey}`;
-      node({ id: queryId, kind: 'query', label: name, name: appName(app, appIndex), structureKey: queryNodes.get(queryKey)?.key });
+      node({ id: queryId, kind: 'query', label: name, name: appName(app, index), structureKey: queryNodes.get(queryKey)?.key });
       const fields = new Set<string>();
       queryFields.set(queryId, fields);
       if (!dataset) continue;
@@ -262,12 +262,12 @@ export function buildLineageGraph (
 
   // A control filters the queries it is mapped to. Like a block, its edge carries the query's fields,
   // so a path runs from the control through them.
-  apps.forEach((app, appIndex) => {
+  apps.forEach((app, index) => {
     for (const mapping of controlMappings(app)) {
-      const queryId = `query:${appIndex}/${mapping.to.name}`;
+      const queryId = `query:${app.name}/${mapping.to.name}`;
       if (!nodes.has(queryId)) continue;
       const name = mapping.from.name;
-      const controlId = `control:${appIndex}/${name}`;
+      const controlId = `control:${app.name}/${name}`;
       // The applied condition is what the queries ran with; the typed one is only pending.
       const control = app.controls[name];
       const isSet = (control?.appliedCondition?.values?.length ?? 0) > 0;
@@ -277,8 +277,8 @@ export function buildLineageGraph (
         id: controlId,
         kind: 'control',
         label: name,
-        name: appName(app, appIndex),
-        structureKey: controlNodes.get(`${appIndex}/${name}`)?.key,
+        name: appName(app, index),
+        structureKey: controlNodes.get(`${app.name}/${name}`)?.key,
         isSet,
         value,
         pending: control?.isDirty && typed !== value ? typed : undefined,
@@ -290,14 +290,14 @@ export function buildLineageGraph (
 
   // A cross-filter links two queries: a selection in the source filters the target. It is active
   // while the reader's applied selection is in the source query.
-  apps.forEach((app, appIndex) => {
+  apps.forEach((app) => {
     for (const cross of crossFilters(app)) {
-      const source = `query:${appIndex}/${cross.from.name}`;
-      const target = `query:${appIndex}/${cross.to.name}`;
+      const source = `query:${app.name}/${cross.from.name}`;
+      const target = `query:${app.name}/${cross.to.name}`;
       if (!nodes.has(source) || !nodes.has(target)) continue;
       const fields = queryFields.get(target);
       edge(source, target, fields?.size ? fields : [target], {
-        id: `crossFilter:${appIndex}/${cross.id}`,
+        id: `crossFilter:${app.name}/${cross.id}`,
         kind: 'crossFilter',
         active: app.appliedSelection?.source === cross.from.name,
       });
