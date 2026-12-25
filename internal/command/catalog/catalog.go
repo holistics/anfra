@@ -65,14 +65,11 @@ func dataSources(ctx context.Context, cc command.CommandContext) ([]ingest.DataS
 
 	out := make([]ingest.DataSource, 0, len(dialects))
 	for _, d := range dialects {
-		out = append(
-			out,
-			ingest.DataSource{
-				Name: d.Name,
-				DBType: d.DBType,
-				RunSQL: sqlrun.CreateRunner(cc, sources, d.Name)
-			}
-		)
+		out = append(out, ingest.DataSource{
+			Name:   d.Name,
+			DBType: d.DBType,
+			RunSQL: sqlrun.CreateRunner(cc, sources, d.Name),
+		})
 	}
 	return out, nil
 }
