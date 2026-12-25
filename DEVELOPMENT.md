@@ -16,7 +16,7 @@ Then, once:
 make setup
 ```
 
-It installs the web workspace (`web/`) and the git hooks that check commit messages, writes `.env.local` from `.env.local.example` if there is none (it never overwrites one), and downloads the sidecars, below. Fill `.env.local` in: `ANFRA_DEV_REPO`, the repo `make dev` serves. The `Makefile` reads it and exports it to everything it runs.
+It installs the web workspace (`web/`) and the git hooks that check commit messages, writes `.env.local` from `.env.local.example` if there is none (it never overwrites one), downloads the sidecars, and builds the docs, both below. Fill `.env.local` in: `ANFRA_DEV_REPO`, the repo `make dev` serves. The `Makefile` reads it and exports it to everything it runs.
 
 The `Makefile`'s other tools (air, hivemind, overmind, golangci-lint) are pinned in `tools/go.mod` and run with `go tool`: nothing to install.
 
@@ -40,6 +40,23 @@ To run your own build of a sidecar instead, set, in `.env.local`, an absolute pa
 
 Or set `ANFRA_NODE_URL` / `ANFRA_CANAL_QUERY_URL` to dial sidecars already running, so a rebuild of anfra doesn't respawn them; the check leaves those alone. See [sidecars](docs/designs/sidecars.md).
 
+### The docs
+
+`anfra docs` serves the docs built into anfra. An anfra built from source has none built in, and reads them from `.docs/docs.gob.gz` (git-ignored) in the checkout instead. `make docs` builds that file from the docs releases that `manifest.yml` pins, which are the ones a release of anfra embeds:
+
+```sh
+make docs   # download the pinned docs releases, if .docs/ lacks them, and build the docs
+```
+
+It needs gh, logged in as an account that can read holistics/amql-landing and holistics/anfra-docs. `make setup`, `make dev` and `make build` run it too. Without the docs, `anfra docs` fails with `docs_unavailable`, and everything else works.
+
+To see a docs change in `anfra docs` before it's released, export the docs in their repo (`pnpm export-docs --out <folder>`), and set the folder in `.env.local` as an absolute path. `make docs` then builds from it, in place of the pinned release:
+
+- `ANFRA_DOCS_AMQL_GUIDES_DIR`: the AML and AQL docs, from holistics/amql-landing.
+- `ANFRA_DOCS_ANFRA_DOCS_DIR`: anfra's docs, from holistics/anfra-docs.
+
+`make ci-docs` checks that searches find what they should in the docs. [Moving the docs' pins](docs/designs/release.md#the-docs-pins) says how a new docs release gets into anfra.
+
 ## Running it
 
 ```sh
@@ -52,7 +69,7 @@ make dev-tmux   # the same under overmind, in tmux: restart or attach to each pr
 To run a command against a repo yourself, build and call it from the repo's folder:
 
 ```sh
-make build                           # bin/anfra, with the frontend and the sidecars built in, as a release is
+make build                           # bin/anfra, with the frontend, the sidecars and the docs built in, as a release is
 cd <repo> && <path to>/bin/anfra show
 ```
 
@@ -62,7 +79,7 @@ CI (`.github/workflows/continuous_integration.yml`) runs one job per area of the
 
 ```sh
 make ci           # the checks CI would run for your branch: the areas it changed since origin/main
-make ci-<area>    # one CI job: lint, go, api, api-breaking, web, skills or manifest
+make ci-<area>    # one CI job: lint, go, docs, api, api-breaking, web, skills or manifest
 make check        # every static check: lint, vet, type-checks, generated files fresh, versions agree
 make test         # every build and test: Go (with -race), the SDK, the frontend, the skills
 ```
@@ -187,5 +204,5 @@ See [configs](docs/usage/configs.md) for every setting.
 ## Known pitfalls
 
 - **"anfra serve is already running for this repo"** under `make dev`: air can leave a server running when changes arrive while it rebuilds, and the next one then refuses to start. Stop the stray `anfra serve` (it is still listed by `anfra status` in that repo).
-- **A build with `-tags embed_sidecar`** embeds whatever is in `internal/sidecar/*/assets/` (git-ignored), which can be stale. Only releases need that tag.
+- **A build with `-tags embed_sidecar` or `-tags embed_docs`** embeds whatever is in `internal/sidecar/*/assets/` or `internal/docs/assets/` (git-ignored), which can be stale. Only releases need those tags.
 - **Images built on anfra's:** a root `RUN` step that writes to `$HOME` leaves root's files in anfra's home. See [docker](docs/usage/docker.md).

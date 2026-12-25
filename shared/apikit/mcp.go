@@ -39,6 +39,9 @@ import (
 type MCP[Call any] struct {
 	// Name and Version name the server to clients.
 	Name, Version string
+	// Instructions tell a client's agent how to use the server's tools. A
+	// client usually adds them to the agent's system prompt. Empty: none.
+	Instructions string
 	// Stateless resolves the caller and tools for every HTTP request. No MCP
 	// session ID conveys authority. The default preserves stateful local serving.
 	Stateless bool
@@ -174,7 +177,7 @@ func (m MCP[Call]) server(ctx context.Context, rt *Runtime, reg OpSet[Call], req
 	if err != nil {
 		return nil, err
 	}
-	s := mcp.NewServer(&mcp.Implementation{Name: m.Name, Version: m.Version}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: m.Name, Version: m.Version}, &mcp.ServerOptions{Instructions: m.Instructions})
 	s.AddReceivingMiddleware(m.traced)
 	for _, o := range ops {
 		meta := o.Meta()
@@ -365,15 +368,40 @@ func (m MCP[Call]) failed(ctx context.Context, err error) (*mcp.CallToolResult, 
 	return m.result(apperr.Envelope{Error: m.Codes.Render(err, requestid.From(ctx))}, true)
 }
 
+// MarkdownOutput is an op's output that an agent reads more easily as
+// markdown than as JSON, such as docs. Over MCP, the tool's result carries
+// the markdown as its text, and the JSON as its structured content.
+type MarkdownOutput interface {
+	// Markdown is the output as markdown. Where it tells the reader to call
+	// another op, it names the op as the reader calls it on the surface.
+	Markdown(s Surface) string
+}
+
+// Surface is how the reader of an output calls ops.
+type Surface string
+
+const (
+	// SurfaceCLI: the reader runs ops as a CLI's commands, such as
+	// `anfra docs read`.
+	SurfaceCLI Surface = "cli"
+	// SurfaceMCP: the reader calls ops as MCP tools, such as core.docs.read.
+	SurfaceMCP Surface = "mcp"
+)
+
 // result is v as a tool's result: its JSON as text, for any client, and as
-// structured content, for one that reads it.
+// structured content, for one that reads it. The text of a MarkdownOutput
+// is its markdown instead.
 func (m MCP[Call]) result(v any, isError bool) (*mcp.CallToolResult, error) {
 	b, err := jsonkit.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
+	text := string(b)
+	if md, ok := v.(MarkdownOutput); ok {
+		text = md.Markdown(SurfaceMCP)
+	}
 	return &mcp.CallToolResult{
-		Content:           []mcp.Content{&mcp.TextContent{Text: string(b)}},
+		Content:           []mcp.Content{&mcp.TextContent{Text: text}},
 		StructuredContent: jsontext.Value(b),
 		IsError:           isError,
 	}, nil

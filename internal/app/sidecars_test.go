@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"github.com/holistics/anfra/internal/command"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/dataperm"
+	"github.com/holistics/anfra/internal/docs"
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/query"
@@ -56,6 +58,7 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 	valid := repo.Resolve(fixture).Repo()
 	broken := repo.Resolve(brokenCopy(t, fixture)).Repo()
 	clients := startSidecars(ctx, t, valid)
+	useTestDocs(t)
 
 	const ok, invalid = StatusOK, StatusInvalid
 	q := func(text string) map[string]any { return map[string]any{"dataset": "ecommerce", "query": text} }
@@ -105,6 +108,11 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		{"validate, invalid", broken, clients, Request{Command: "validate"}, invalid, nil},
 		{"task start, observability off", valid, clients, Request{Command: "experimental.observability.task.start", Args: map[string]any{"goal": "how many products are there?"}}, ok, nil},
 		{"task note, observability off", valid, clients, Request{Command: "experimental.observability.task.note", Args: map[string]any{"kind": "finding", "text": "ids are unique"}}, ok, nil},
+		{"docs outline", valid, clients, Request{Command: "docs.outline"}, ok, nil},
+		{"docs outline, an id that is not there", valid, clients, Request{Command: "docs.outline", Args: map[string]any{"ids": []any{"amql:/nosuch"}}}, invalid, nil},
+		{"docs search", valid, clients, Request{Command: "docs.search", Args: map[string]any{"queries": []any{"revenue"}}}, ok, nil},
+		{"docs read", valid, clients, Request{Command: "docs.read", Args: map[string]any{"ids": []any{"amql:/aql/rank"}}}, ok, nil},
+		{"docs read, an id that is not there", valid, clients, Request{Command: "docs.read", Args: map[string]any{"ids": []any{"amql:/nosuch"}}}, invalid, nil},
 	}
 
 	t.Setenv("TMPDIR", t.TempDir())
@@ -416,6 +424,25 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 			t.Errorf("%s can answer invalid, but no case does", c.Name())
 		}
 	}
+}
+
+// useTestDocs has the docs commands read docs of one page, since the job that
+// runs these tests has no docs built. It works only before the first docs
+// command of the process, which loads the docs for good.
+func useTestDocs(t *testing.T) {
+	t.Helper()
+	text := "Rank products by revenue.\n"
+	var asset bytes.Buffer
+	if err := docs.WriteAsset(&asset, docs.Corpus{Pages: []docs.Page{
+		{ID: "amql:/aql/rank", Title: "Ranking", Description: "Rank items in AQL.", Text: text, Chunks: docs.Chunks(text)},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "docs.gob.gz")
+	if err := os.WriteFile(file, asset.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANFRA_DOCS_ASSET", file)
 }
 
 // shaped is a query on the fixture with everything that shapes a run, with

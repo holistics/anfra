@@ -1,12 +1,12 @@
 # Assemble the anfra single binary for every target: collect the pinned sidecar
-# binaries (built by their own repos' workflows and attached to Releases), embed
-# them, and cross-build the Go host. The anfra host is pure Go so all targets build
+# binaries (built by their own repos' workflows and attached to Releases) and the
+# pinned docs, embed them, and cross-build the Go host. The anfra host is pure Go so all targets build
 # on one runner; both sidecars are prebuilt per target by their own repos'
 # workflows — so this job only *collects* and cross-builds.
 #
 # Runs on a `v*` tag push: normally the one tag_and_release.yml pushes with its
 # deploy key, or a tag pushed by hand. The manifest.yml at that commit pins the sidecar
-# releases to embed, and the cloud servers login offers. Also runs on
+# and docs releases to embed, and the cloud servers login offers. Also runs on
 # workflow_dispatch: on a tag it releases that tag, on a branch it's a test build
 # (artifacts only, no release).
 #
@@ -116,7 +116,8 @@ jobs:
           # deploy key (gh can't use one) and NOT the per-repo GITHUB_TOKEN (it can't
           # read other repos). Fine-grained PAT settings:
           #   Resource owner:     holistics
-          #   Repository access:  holistics/holistics-core, holistics/canal
+          #   Repository access:  holistics/holistics-core, holistics/canal,
+          #                       holistics/amql-landing, holistics/anfra-docs
           #   Permissions:        Contents → Read-only   (Releases live under Contents)
           GH_TOKEN: ${{ secrets.ANFRA_DIST_TOKEN }}
           NODE_TAG: ${{ steps.m.outputs.node_tag }}
@@ -141,6 +142,18 @@ jobs:
             exit 1
           fi
 
+      # The docs that `anfra docs` serves, the same for every target. Only the download gets the
+      # token. A build without the docs fails (internal/docs/embed_release.go).
+      - name: Download the pinned docs bundles
+        env:
+          GH_TOKEN: ${{ secrets.ANFRA_DIST_TOKEN }} # the token above
+        run: scripts/docs.sh fetch
+      - name: Build the docs
+        run: |
+          scripts/docs.sh build
+          mkdir -p internal/docs/assets
+          cp .docs/docs.gob.gz internal/docs/assets/docs.gob.gz
+
       - name: Cross-build every target
         env:
           VERSION: ${{ steps.m.outputs.version }}
@@ -155,7 +168,7 @@ jobs:
             # Windows' anfra-canal loads DuckDB's own DLL (embed_release_windows.go).
             [ "${OS[$t]}" = windows ] && cp "sidecars/anfra-canal-$t-duckdb.dll" internal/sidecar/anfracanal/assets/duckdb.dll
             # -s -w strips the host's symbol table + DWARF (Phase 0).
-            GOOS="${OS[$t]}" GOARCH="${ARCH[$t]}" go build -tags embed_sidecar \
+            GOOS="${OS[$t]}" GOARCH="${ARCH[$t]}" go build -tags embed_sidecar,embed_docs \
               -ldflags "-s -w -X github.com/holistics/anfra/internal/meta.Version=$VERSION -X 'main.defaultCloudURL=$ANFRA_CLOUD_URL' -X 'main.defaultCloudSupportEmail=$ANFRA_CLOUD_SUPPORT_EMAIL'" \
               -o "release/anfra-$t" ./cmd/anfra
             # The image packages the Linux binaries as they are, laid out by platform

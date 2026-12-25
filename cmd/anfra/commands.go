@@ -24,6 +24,7 @@ import (
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/shared/apikit"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/appstep"
 	"github.com/holistics/anfra/shared/apptracing"
@@ -89,6 +90,7 @@ func appCommands(root *cobra.Command) []*cobra.Command {
 // subcommands': their one-line help.
 var groups = map[string]string{
 	"cache":                           "Manage the repo's caches",
+	"docs":                            "Look up the anfra, AML and AQL docs built into this anfra",
 	"experimental.observability.task": "Mark your work on each message from your user as a task, so it is evaluated per message",
 }
 
@@ -111,6 +113,9 @@ func buildCobraCommand(c command.Command) *cobra.Command {
 	cmd := &cobra.Command{Use: name, Short: c.Short(), Long: c.Long(), Args: cobra.NoArgs}
 	annotate(cmd, opAnnotation, c.Name())
 	markStructuredOutput(cmd) // its op's answer
+	if markdownOutput(c) {
+		annotate(cmd, defaultFormat, formatMarkdown)
+	}
 	if prettyViews[c.Name()] {
 		annotate(cmd, prettyView, "true")
 	}
@@ -541,6 +546,12 @@ type delivery struct {
 	link   bool
 }
 
+// markdownOutput reports whether c's answer renders as markdown
+// (apikit.MarkdownOutput), which the CLI prints by default.
+func markdownOutput(c command.Command) bool {
+	return c.Output().Implements(reflect.TypeFor[apikit.MarkdownOutput]())
+}
+
 // presentation is how the CLI shows a command's answer.
 type presentation int
 
@@ -677,14 +688,27 @@ func openLink(ctx context.Context, link string) (io.ReadCloser, error) {
 	return nil, fmt.Errorf("the export's link %q is not one the CLI can download", link)
 }
 
-// presentTo shows an answer as YAML on out, and turns an invalid verdict into a
-// silent exit code 1: the answer says why.
+// presentTo shows an answer on out: as markdown when its type renders it
+// (apikit.MarkdownOutput), in the pretty format when asked, and otherwise as
+// YAML. It turns an invalid verdict into a silent exit code 1: the answer
+// says why.
 func presentTo(c command.Command, body []byte, out io.Writer) error {
 	body, err := addHints(c, body)
 	if err != nil {
 		return err
 	}
-	if wantsPretty(prettyViews[c.Name()]) {
+	switch {
+	case markdownOutput(c) && !structuredAsked():
+		// The answer, its JSON, as its type again, though a server answered
+		// it, to render its markdown.
+		v := reflect.New(c.Output())
+		if err := jsonkit.Unmarshal(body, v.Interface()); err != nil {
+			return fmt.Errorf("decode %s's answer: %w", c.Name(), err)
+		}
+		if _, err := io.WriteString(out, v.Elem().Interface().(apikit.MarkdownOutput).Markdown(apikit.SurfaceCLI)); err != nil {
+			return err
+		}
+	case wantsPretty(prettyViews[c.Name()]):
 		// Its pretty view reads its type's hints: the answer, its JSON, as
 		// that type again, though a server answered it.
 		v := reflect.New(c.Output())
@@ -694,8 +718,10 @@ func presentTo(c command.Command, body []byte, out io.Writer) error {
 		if err := pretty.Render(out, v.Elem().Interface(), cliui.Width(out)); err != nil {
 			return err
 		}
-	} else if err := renderTo(body, "application/json", out); err != nil {
-		return err
+	default:
+		if err := renderTo(body, "application/json", out); err != nil {
+			return err
+		}
 	}
 	valid, err := c.Valid(body)
 	if err != nil {
