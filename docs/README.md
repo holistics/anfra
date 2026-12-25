@@ -28,6 +28,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [Data Apps](designs/data-apps.md) | Data Apps end to end: the SDK, the sandboxed frame, provisioning, Query Input, editing and removing entities while an app runs, appserve. |
 | [a Data App's declaration](designs/app-declaration.md) | What a Data App declares, read without a browser by running its definition in a wasm sandbox, for a platform: `engine.AppDeclarationReader`. |
 | [SDK plugins](designs/sdk-plugins.md) | Everything a Data App reaches is a plugin the host installs: how host, frame and plugins talk, middleware, the plugin layer. |
+| [breakdown](designs/breakdown.md) | Proof of concept: the `breakdown` plugin, a reader changing the dimensions a chart's query groups by; how Holistics' breakdown maps onto a Data App's AQL. |
 | [security](designs/security.md) | The trust model: what `anfra serve` protects, what it leaves to the operator. |
 | [data source safety](designs/data-source-safety.md) | Proposal: what anfra does so SQL can't easily be turned against the machines it reaches: safe defaults (DuckDB's community extensions off), refusing logins that can run shell commands unless a data source accepts the danger, and the best practices that stay the user's. |
 | [background routines](designs/background-routines.md) | Work a server runs beside its requests: its kinds, the rules, panics, and the `shared/routine` helper. |
@@ -51,6 +52,7 @@ Findings and options for work not yet designed.
 
 | Doc | Covers |
 |---|---|
+| [breakdown in Holistics](research/breakdown-in-holistics.md) | How Holistics' breakdown (change, add, remove a chart's dimensions) works, as a reference for anfra's `breakdown` plugin. |
 | [skills install](research/skills-install.md) | Installing the anfra skills into every coding agent, keeping them current, and what each agent supports. |
 | [observability](research/observability.md) | How coding agents and tracing tools name sessions, pass traces on and mark tasks, and the designs set aside for anfra. |
 

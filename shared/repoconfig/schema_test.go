@@ -85,7 +85,8 @@ func TestJSONSchema(t *testing.T) {
 	}
 	for _, name := range Plugins {
 		e := at("apps", "plugins", name, "enabled")
-		if e["type"] != "boolean" || e["default"] != true || e["title"] == "" || e["description"] == "" {
+		// breakdown is being tried out, so off by default.
+		if e["type"] != "boolean" || e["default"] != (name != "breakdown") || e["title"] == "" || e["description"] == "" {
 			t.Errorf("apps.plugins.%s.enabled: %v", name, e)
 		}
 	}
