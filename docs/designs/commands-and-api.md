@@ -24,7 +24,7 @@ Commands live in packages under `internal/command/` (one per group), and are reg
 |---|---|---|
 | CLI | `cmd/anfra/commands.go` | `anfra <group> <name>`: flags from the args (an object arg as JSON, or its fields as flags by their path, `--format-options.header`), output as YAML, JSON or pretty ([CLI output](#cli-output)). When the repo has a running `anfra serve`, the CLI sends the call there instead of starting its own sidecars, unless the command is CLI-local ([cli-vs-warm-server.md](cli-vs-warm-server.md)). |
 | HTTP | `shared/apikit` `HTTP` | `POST /api/core.<name>`, a JSON body in, the answer or an error envelope out. |
-| MCP | `shared/apikit` `MCP` | One tool per op, named like it, at `/mcp`. |
+| MCP | `shared/apikit` `MCP` | One tool per op, named like it, at `/mcp`. One more tool shows a Data App in a chat ([Data Apps in chat](mcp-apps.md#listing-and-reading-are-commands-showing-isnt)). |
 | In-process | `engine.Dispatch` | For a platform embedding anfra ([engine.md](engine.md)). |
 | Discovery | `shared/apikit` `Discovery` | `GET /api/ops`, `/api/ops?group=…`, `/api/ops/<name>`; and over MCP, the `list_operations` and `describe_operation` tools. |
 

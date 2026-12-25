@@ -52,6 +52,8 @@ The policy closes the convenient routes to the network, not every route, as Holi
 - A compromised CDN library runs beside the reader's results. `anfra validate` and `anfra publish` warn about a CDN script or stylesheet without an `integrity` hash (`repoformat.CheckApp`), which a browser checks before running it.
 - Fetches reach the CDNs and a host's added origins. They add no destination `img-src` does not already reach.
 
+**In a chat app**, a Data App runs in the same frame, inside a page of anfra's own that the chat app shows ([Data Apps in chat](mcp-apps.md#security)). anfra asks the chat app to let that page call only `core.apps.get`, `core.show` and `core.query`. The chat app enforces this, so it isn't an access control. Anyone who reaches `/mcp` can list, read and open every Data App, at either level of `--restrict-to` too, unless the server runs with `--no-apps`. Query results pass through the chat app, which may keep them.
+
 Under a dev frontend (`ANFRA_APPSERVE_DEV_URL`, maintainers only), pages redirect to the configured dev server, and only the request's path and query are carried over: its scheme and host come from the configuration (`internal/appserve/frontend.go`).
 
 ## Credentials
