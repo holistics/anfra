@@ -137,11 +137,24 @@ describe('an app from Anfra.loadApp()', () => {
   it('leaves a second app on the page to createApp', () => {
     const { sdk } = declaring(DECLARED);
     sdk.loadApp();
-    const builder = sdk.createApp({ title: 'Builder' });
+    const builder = sdk.createApp({ name: 'builder', title: 'Builder' });
     const query = builder.createQuery('trend', DECLARED.queries.trend);
     query.update({ aql: 'other' });
     query.remove();
-    expect(sdk.apps.map((app) => [app.index, app.title])).toEqual([[0, 'Sales'], [1, 'Builder']]);
+    expect(sdk.apps.map((app) => [app.name, app.title])).toEqual([['', 'Sales'], ['builder', 'Builder']]);
+  });
+
+  it('has the name its declaration gives it, which no other app on the page can take', () => {
+    const { sdk } = declaring({ ...DECLARED, name: 'dashboard' });
+    expect(sdk.loadApp().name).toBe('dashboard');
+    expect(sdk.createApp().name).toBe('');
+    expect(() => sdk.createApp({ name: 'dashboard' })).toThrow("The page already has an app named 'dashboard'.");
+  });
+
+  it('needs a name when an app without one was made first', () => {
+    const { sdk } = declaring(DECLARED);
+    sdk.createApp();
+    expect(() => sdk.loadApp()).toThrow('In an app declaration, add "name": "dashboard".');
   });
 
   it('is loaded once', () => {

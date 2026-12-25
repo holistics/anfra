@@ -15,6 +15,7 @@ import {
   candidates, entryLabel, PAGE_SIZE, plan, type Candidate,
 } from './model';
 import type { ViewDeps } from './view';
+import { findApp } from '../../common/names';
 
 interface Body {
   view: (root: ShadowRoot, deps: ViewDeps) => () => void;
@@ -22,7 +23,7 @@ interface Body {
 
 export default function setup (kernel: FrameKernel): void {
   const located = (target: RowsTarget): { app: App, query: Query } | undefined => {
-    const app = kernel.sdk.apps[target.app];
+    const app = findApp(kernel.sdk.apps, target.app);
     const query = app?.queries[target.query];
     return app && query ? { app, query } : undefined;
   };

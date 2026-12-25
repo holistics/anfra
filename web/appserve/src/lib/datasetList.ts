@@ -2,16 +2,7 @@
 // the banner over the app says it: a host lets the app query only the datasets it lists, so a
 // wrong list fails its queries.
 import { suggest } from '@holistics/anfra-sdk/common';
-
-/** A piece of a banner line: text, or code the reader writes, as the code it is. */
-export type Segment = string | { code: string };
-
-/** A banner: what fails and why, then how to fix it, and what to ask an agent, when it can. */
-export interface ListProblem {
-  cause: Segment[];
-  fix: Segment[];
-  agentHint?: string;
-}
+import type { AppProblem } from './appProblem';
 
 const META = '<meta name="anfra-datasets">';
 
@@ -27,7 +18,7 @@ const quote = (name: string) => JSON.stringify(name);
  * lists, undefined when it has no list at all; `known` is the repo's datasets, undefined when they
  * can't be told, and then a listed name isn't checked.
  */
-export function listProblem (listed: string[] | undefined, known: string[] | undefined): ListProblem | undefined {
+export function listProblem (listed: string[] | undefined, known: string[] | undefined): AppProblem | undefined {
   if (!listed) {
     return {
       cause: ["This app doesn't list the datasets it uses, so all its queries fail."],

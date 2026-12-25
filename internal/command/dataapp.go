@@ -45,7 +45,7 @@ func (o *CallOrigin) LogAttrs() []slog.Attr {
 // for a call for its page as a whole, such as the datasets it uses.
 type DataAppCall struct {
 	ID     string `json:"id" minLength:"1" doc:"the Data App's id: its path in the repo, such as apps/sales.html"`
-	App    int    `json:"app,omitempty" minimum:"0" doc:"which of the Data App's apps the call is for, by the order its page created them: 0 for the first"`
+	App    string `json:"app,omitempty" maxLength:"100" pattern:"^([A-Za-z][A-Za-z0-9_-]*)?$" doc:"which of the Data App's apps the call is for, by its name. Leave it out for the app without a name"`
 	Query  string `json:"query,omitempty" doc:"the name of that app's query the call runs or exports. Not with filter."`
 	Filter string `json:"filter,omitempty" doc:"the name of that app's filter control the call suggests values for. Not with query."`
 }
@@ -73,17 +73,20 @@ func (c *DataAppCall) LogAttrs() []slog.Attr {
 }
 
 // call is what in the Data App the call is for, as data_app_call logs it:
-// the app's place, the kind, then the name, such as 0/query/byDept or
-// 0/filter/region. Only the name may hold a slash, since it's the rest.
-// None when it names neither.
+// the kind and the name, after the app's name if it has one, such as
+// query/byDept or builder/filter/region. None when it names neither.
 func (c *DataAppCall) call() string {
+	call := ""
 	switch {
 	case c.Query != "":
-		return fmt.Sprintf("%d/query/%s", c.App, c.Query)
+		call = "query/" + c.Query
 	case c.Filter != "":
-		return fmt.Sprintf("%d/filter/%s", c.App, c.Filter)
+		call = "filter/" + c.Filter
 	}
-	return ""
+	if call != "" && c.App != "" {
+		return c.App + "/" + call
+	}
+	return call
 }
 
 // CallingApp is the Data App a call comes from, and what it may ask.

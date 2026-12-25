@@ -349,19 +349,19 @@ describe('coreApiBackend', () => {
     it("says which Data App a stamped query, export or filter's suggestions come from", async () => {
       const { client, sent } = api(asStream(answered), link, asStream({ ...answered, result: { fields: ['value'], records: [] } }));
       const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
-      await backend.submitQuery(request, signal, { app: 1, query: 'byStatus', id: 3, variant: 'underlying' });
-      await backend.exportQuery!(exportRequest, signal, { app: 0, query: 'byStatus' });
-      await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '', filter: { app: 0, name: 'status' } }, signal);
+      await backend.submitQuery(request, signal, { app: 'builder', query: 'byStatus', id: 3, variant: 'underlying' });
+      await backend.exportQuery!(exportRequest, signal, { app: '', query: 'byStatus' });
+      await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '', filter: { app: '', name: 'status' } }, signal);
       expect(sent.map((s) => (s.body as { call_origin?: unknown }).call_origin)).toEqual([
-        { data_app: { id: 'apps/sales.html', app: 1, query: 'byStatus' } },
-        { data_app: { id: 'apps/sales.html', app: 0, query: 'byStatus' } },
-        { data_app: { id: 'apps/sales.html', app: 0, filter: 'status' } },
+        { data_app: { id: 'apps/sales.html', app: 'builder', query: 'byStatus' } },
+        { data_app: { id: 'apps/sales.html', query: 'byStatus' } },
+        { data_app: { id: 'apps/sales.html', filter: 'status' } },
       ]);
     });
 
     it('names the Data App even for a call nothing stamps, and is left out only without one', async () => {
       const { client, sent } = api(asStream(answered), asStream(answered), asStream({ ...answered, result: { fields: ['value'], records: [] } }), link, ok({ results: [] }));
-      await coreApiBackend(client, { datasets }).submitQuery(request, signal, { app: 0, query: 'byStatus' });
+      await coreApiBackend(client, { datasets }).submitQuery(request, signal, { app: '', query: 'byStatus' });
       const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
       await backend.submitQuery(request, signal);
       await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '' }, signal);

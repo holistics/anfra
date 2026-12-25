@@ -4,6 +4,7 @@ package appdeclaration
 // checks calls against. Keys it doesn't name are ignored, so a declaration from a newer SDK still
 // reads; what such a key adds is then allowed nowhere, since the check knows nothing of it.
 type App struct {
+	Name         string               `json:"name,omitempty"`
 	Title        string               `json:"title,omitempty"`
 	Timezone     string               `json:"timezone,omitempty"`
 	WeekStartDay string               `json:"weekStartDay,omitempty"`

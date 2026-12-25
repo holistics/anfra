@@ -439,11 +439,8 @@ export interface components {
             text: string;
         };
         DataAppCall: {
-            /**
-             * Format: int64
-             * @description which of the Data App's apps the call is for, by the order its page created them: 0 for the first
-             */
-            app?: number;
+            /** @description which of the Data App's apps the call is for, by its name. Leave it out for the app without a name */
+            app?: string;
             /** @description the name of that app's filter control the call suggests values for. Not with query. */
             filter?: string;
             /** @description the Data App's id: its path in the repo, such as apps/sales.html */

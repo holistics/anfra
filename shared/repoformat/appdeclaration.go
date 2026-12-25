@@ -31,6 +31,7 @@ const appDeclarationType = "application/anfra-app"
 // queries, controls and mappings, read as text. The SDK reads the same script in the page, with
 // Anfra.loadApp() (web/sdk/src/app/loadApp.ts), and takes the same keys.
 type AppDeclaration struct {
+	Name         string                              `json:"name"`
 	Title        string                              `json:"title"`
 	Timezone     string                              `json:"timezone"`
 	WeekStartDay string                              `json:"weekStartDay"`
@@ -596,6 +597,13 @@ func oneOf(words []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
 }
 
+// appNameRe is what the names of apps, queries, filters and date drills can be. They
+// are ids, which the page's markup refers to, not labels. The SDK has the same rule
+// (web/sdk/src/common/names.ts).
+var appNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,99}$`)
+
+const appNameRule = "Start with a letter, then use only letters (a to z), digits, _ and -, up to 100 characters in all, such as revenue_by_month"
+
 var (
 	weekStartDays = []string{"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
 	filterTypes   = []string{"string", "number", "date", "boolean"}
@@ -610,12 +618,16 @@ var (
 func (d *AppDeclaration) check() []AppIssue {
 	var issues []AppIssue
 	more := false
-	add := func(path []string, format string, args ...any) {
+	// A message is made only when it's told: one can name every query, and there can be as many.
+	say := func(path []string, message func() string) {
 		if len(issues) >= maxAppDeclarationIssues {
 			more = true
 			return
 		}
-		issues = append(issues, AppIssue{Line: d.Line(path...), Message: "In the app declaration, " + strings.Join(path, ".") + " " + fmt.Sprintf(format, args...)})
+		issues = append(issues, AppIssue{Line: d.Line(path...), Message: "In the app declaration, " + message()})
+	}
+	add := func(path []string, format string, args ...any) {
+		say(path, func() string { return strings.Join(path, ".") + " " + fmt.Sprintf(format, args...) })
 	}
 	choice := func(value string, choices []string, path ...string) {
 		if _, given := d.source.at(path...); given && !slices.Contains(choices, value) {
@@ -633,6 +645,9 @@ func (d *AppDeclaration) check() []AppIssue {
 		}
 	}
 
+	if _, given := d.source.at("name"); given && !appNameRe.MatchString(d.Name) {
+		add([]string{"name"}, "can't be %q. %s", d.Name, appNameRule)
+	}
 	choice(d.WeekStartDay, weekStartDays, "weekStartDay")
 	choice(d.Query.Default.Input.WeekStartDay, weekStartDays, "query", "default", "input", "weekStartDay")
 	duration(d.Query.Default.Cache.Duration, "query", "default", "cache", "duration")
@@ -646,7 +661,9 @@ func (d *AppDeclaration) check() []AppIssue {
 		for _, name := range part.names {
 			path := []string{part.key, name}
 			if name == "" {
-				issues = append(issues, AppIssue{Line: d.Line(path...), Message: "In the app declaration, a name in " + part.key + " is empty. Give it one"})
+				say(path, func() string { return "a name in " + part.key + " is empty. Give it one" })
+			} else if !appNameRe.MatchString(name) {
+				say(path, func() string { return fmt.Sprintf("%s can't have the name %q. %s", part.key, name, appNameRule) })
 			}
 			if first, taken := declared[name]; taken {
 				add(path, "has the same name as %s. Give each query, filter and date drill its own", strings.Join(first, "."))

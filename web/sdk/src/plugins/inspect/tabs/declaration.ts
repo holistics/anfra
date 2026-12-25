@@ -86,14 +86,14 @@ export default function declarationTab (root: ShadowRoot, context: TabContext): 
         ? note(doc, 'No problems found.', { 'data-testid': 'checks-none' })
         : h(doc, 'ul', { class: 'checks', 'data-testid': 'checks' }, list.map((check, i) => {
           const { mark, label, tone } = MARKS[check.level];
-          return h(doc, 'li', { 'data-check': `${index}:${i}` },
+          return h(doc, 'li', { 'data-check': `${app.name}:${i}` },
             h(doc, 'button', {
               type: 'button',
               class: `check ${check.level}`,
               'data-tip': `Show ${check.about.name} in Queries`,
-              'data-key': `check:${index}:${i}`,
+              'data-key': `check:${app.name}:${i}`,
               'data-testid': `check-${index}-${i}`,
-              onclick: () => panel.show(QUERIES_TAB, { entity: check.about.entity, app: index, name: check.about.name }),
+              onclick: () => panel.show(QUERIES_TAB, { entity: check.about.entity, app: app.name, name: check.about.name }),
             },
             h(doc, 'span', { class: `mark ${tone}`, role: 'img', 'aria-label': label }, mark),
             h(doc, 'span', {}, named(check.message, entityNames(app)))));
@@ -122,10 +122,10 @@ export default function declarationTab (root: ShadowRoot, context: TabContext): 
     const controls = [...Object.keys(app.declaration.filters), ...Object.keys(app.declaration.dateDrills)];
     const mappings = controlMappings(app);
     const crosses = crossFilters(app);
-    const entity = (kind: 'query' | 'control', name: string) => link(doc, name, () => panel.show(QUERIES_TAB, { entity: kind, app: index, name }), {
+    const entity = (kind: 'query' | 'control', name: string) => link(doc, name, () => panel.show(QUERIES_TAB, { entity: kind, app: app.name, name }), {
       'data-tip': `Show ${name} in Queries`, 'data-testid': `wiring-${kind}-${name}`,
     });
-    return collapsible(doc, `wiring:${index}`, ['Wiring', hint('Which controls and cross-filters feed which queries, as declared by the app.')], () => h(doc, 'div', { class: 'table-wrap', 'data-testid': `wiring-${index}` },
+    return collapsible(doc, `wiring:${app.name}`, ['Wiring', hint('Which controls and cross-filters feed which queries, as declared by the app.')], () => h(doc, 'div', { class: 'table-wrap', 'data-testid': `wiring-${index}` },
       h(doc, 'table', {},
         h(doc, 'thead', {}, h(doc, 'tr', {},
           h(doc, 'th', {}, 'query'),

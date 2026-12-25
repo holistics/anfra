@@ -116,7 +116,7 @@ describe('the panel', () => {
       structure: {
         nodes: [{
           key: '0', kind: 'block', problems: [], children: [
-            { key: '0.0', kind: 'query', name: 'revenue', app: 0, problems: [], children: [] },
+            { key: '0.0', kind: 'query', name: 'revenue', app: '', problems: [], children: [] },
           ],
         }],
         usage: {},
@@ -125,11 +125,11 @@ describe('the panel', () => {
 
     it('keeps a one-shot reveal, with a new nonce for each, and never closes the panel', () => {
       const panel = mount();
-      panel.show(undefined, { entity: 'query', app: 0, name: 'revenue' });
+      panel.show(undefined, { entity: 'query', app: '', name: 'revenue' });
       expect(panel.open).toBe(true);
       const first = panel.revealed!;
-      expect(first).toMatchObject({ entity: 'query', app: 0, name: 'revenue' });
-      panel.show(undefined, { entity: 'query', app: 0, name: 'revenue' });
+      expect(first).toMatchObject({ entity: 'query', app: '', name: 'revenue' });
+      panel.show(undefined, { entity: 'query', app: '', name: 'revenue' });
       expect(panel.open).toBe(true);
       expect(panel.revealed!.nonce).toBeGreaterThan(first.nonce);
       panel.hide();
@@ -138,7 +138,7 @@ describe('the panel', () => {
 
     it('selects a marked entity it reveals, once a snapshot has it', () => {
       const panel = mount();
-      panel.show(undefined, { entity: 'query', app: 0, name: 'revenue' });
+      panel.show(undefined, { entity: 'query', app: '', name: 'revenue' });
       expect(panel.selection).toBeNull();
       fromFrame(event('anfra.snapshot', { apps: [] }));
       expect(panel.selection).toBeNull();
@@ -149,13 +149,13 @@ describe('the panel', () => {
       fromFrame(event('anfra.snapshot', marked));
       expect(panel.selection).toBe('0');
       // Already in the snapshot: selected at once.
-      panel.show(undefined, { entity: 'query', app: 0, name: 'revenue' });
+      panel.show(undefined, { entity: 'query', app: '', name: 'revenue' });
       expect(panel.selection).toBe('0.0');
     });
 
     it('lets a selection made after it win over the reveal still waiting', () => {
       const panel = mount();
-      panel.show(undefined, { entity: 'query', app: 0, name: 'revenue' });
+      panel.show(undefined, { entity: 'query', app: '', name: 'revenue' });
       panel.select('0');
       fromFrame(event('anfra.snapshot', marked));
       expect(panel.selection).toBe('0');

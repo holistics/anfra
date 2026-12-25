@@ -74,7 +74,7 @@ describe('the frame script', () => {
     // observed for a frame nobody inspects.
     onMessage!({ source: parent, data: { type: 'anfra:event', name: 'anfra.watch', payload: true } });
     expect(posted.at(-1)).toEqual([{ type: 'anfra:event', name: 'anfra.snapshot', payload: { apps: [], structure: { nodes: [], usage: {} } } }, 'http://127.0.0.1:7878']);
-    onMessage!({ source: parent, data: { type: 'anfra:event', name: 'anfra.locate', payload: { app: 0, kind: 'query', name: 'nothing' } } });
+    onMessage!({ source: parent, data: { type: 'anfra:event', name: 'anfra.locate', payload: { app: '', kind: 'query', name: 'nothing' } } });
     vi.advanceTimersByTime(100);
     expect(posted).toHaveLength(3);
     expect(posted.at(-1)?.[0]).toMatchObject({ type: 'anfra:event', name: 'anfra.snapshot' });
