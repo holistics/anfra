@@ -5,8 +5,11 @@ import {
   h, nextTick, ref, type Component,
 } from 'vue';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import SidebarPanel from '@/components/shell/SidebarPanel.vue';
+import type { Card } from '@/lib/releaseNotes';
 import type { Release } from '@/lib/server';
 import { mount as mountBare, unmountAll } from '@/test/mount';
+import ReleaseCard from './ReleaseCard.vue';
 import ReleaseNotesDialog from './ReleaseNotesDialog.vue';
 import ReleaseView from './ReleaseView.vue';
 
@@ -31,6 +34,69 @@ const settle = async (): Promise<void> => {
 
 const release = (version: string, date: string, changes: Release['changes'] = []): Release => ({
   version, date, url: `https://github.com/holistics/anfra/releases/tag/v${version}`, changes,
+});
+
+describe('ReleaseCard', () => {
+  it('offers an update with the versions it goes between, in mono', async () => {
+    const onOpen = vi.fn();
+    const { host } = await mount(ReleaseCard, { card: { kind: 'update', from: '0.21.0', to: '0.24.0' }, onOpen });
+    const card = host.querySelector('[data-testid="release-card"]')!;
+    expect(card.textContent).toContain('Update available');
+    const versions = host.querySelector('[data-testid="release-card-versions"]')!;
+    expect(versions.textContent!.trim()).toBe('v0.21.0 → v0.24.0');
+    expect(versions.className).toContain('font-mono');
+    host.querySelector<HTMLButtonElement>('[data-testid="release-card-open"]')!.click();
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  it('says what it was updated to, with a labelled ×', async () => {
+    const onDismiss = vi.fn();
+    const { host } = await mount(ReleaseCard, { card: { kind: 'updated', version: '0.24.0' }, onDismiss });
+    expect(host.textContent).toContain('Updated to v0.24.0');
+    expect(host.querySelector('[data-testid="release-card-versions"]')).toBeNull();
+    const dismiss = host.querySelector<HTMLButtonElement>('[data-testid="release-card-dismiss"]')!;
+    expect(dismiss.getAttribute('aria-label')).toBe('Dismiss');
+    expect(dismiss.hasAttribute('title')).toBe(false);
+    dismiss.click();
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SidebarPanel', () => {
+  const props = {
+    entries: [], loaded: true, collapsed: new Set<string>(), health: 'up', themeChoice: 'system', theme: 'light',
+  };
+
+  it('moves the focus to the help menu when the card it was in goes', async () => {
+    const card = ref<Card>();
+    card.value = { kind: 'updated', version: '0.24.0' };
+    const { host } = await mountBare(TooltipProvider, {}, () => h(SidebarPanel as Component, {
+      ...props, card: card.value, onDismissCard: () => { card.value = undefined; },
+    }));
+    host.querySelector<HTMLButtonElement>('[data-testid="release-card-dismiss"]')!.focus();
+    host.querySelector<HTMLButtonElement>('[data-testid="release-card-dismiss"]')!.click();
+    await settle();
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('help-menu');
+  });
+
+  it('lists the help links, and What\'s new with its unread dot, under the ? button', async () => {
+    const onOpenNotes = vi.fn();
+    const { host } = await mount(SidebarPanel, { ...props, unread: true, onOpenNotes });
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="help-menu"]')!;
+    expect(button.getAttribute('aria-label')).toBe("Help and what's new");
+    button.click();
+    await settle();
+    const menu = document.querySelector('[data-testid="help-options"]')!;
+    const links = [...menu.querySelectorAll('a')];
+    expect(links.map((a) => a.textContent!.trim())).toEqual(['Documentation', 'Roadmap', 'Community forum']);
+    expect(links.every((a) => a.target === '_blank')).toBe(true);
+    const whatsNew = menu.querySelector<HTMLElement>('[data-testid="whats-new"]')!;
+    expect(whatsNew.querySelector('[data-testid="unread-dot"]')).not.toBeNull();
+    expect(whatsNew.textContent).toContain(', unread');
+    whatsNew.click();
+    await settle();
+    expect(onOpenNotes).toHaveBeenCalledOnce();
+  });
 });
 
 describe('ReleaseView', () => {
