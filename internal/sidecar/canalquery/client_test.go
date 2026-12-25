@@ -348,7 +348,7 @@ func TestClientUnix(t *testing.T) {
 	if err := canal.WaitReady(context.Background()); err != nil {
 		t.Fatalf("WaitReady: %v", err)
 	}
-	if got, want := canal.BaseURL(), "unix:"+socketPath; got != want {
+	if got, want := canal.BaseURL(context.Background()), "unix:"+socketPath; got != want {
 		t.Errorf("BaseURL() = %q, want %q", got, want)
 	}
 	wrapped := 0

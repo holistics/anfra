@@ -40,7 +40,9 @@ Which sidecar releases a release embeds is pinned in `manifest.yml`, alongside a
 
 How Windows differs across anfra, and what to keep in mind when changing it: [anfra on Windows](../implementations/windows.md#keeping-it-working).
 
-**Known gap:** a sidecar that exits is not restarted. Every later call that needs it fails with `sidecar_unavailable` until anfra restarts. canal-lake is the exception: the query cache starts it again the next time a query needs it.
+**Restart.** A canal-query or canal-lake that exits, such as one the kernel's out-of-memory killer took, is started again the next time a call needs it. The calls it had in flight fail.
+
+**Known gap:** an anfra-node that exits is not restarted. Every later call that needs it fails with `sidecar_unavailable` until anfra restarts.
 
 ## Environment
 

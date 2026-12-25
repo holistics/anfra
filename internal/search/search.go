@@ -34,7 +34,7 @@ func Run(ctx context.Context, node *anfranode.Client, canal *canalquery.Client, 
 	}
 
 	return node.SearchCatalog(ctx, anfranode.CatalogSearchRequest{
-		Context: anfranode.CatalogContextOf(r, canal.BaseURL()),
+		Context: anfranode.CatalogContextOf(r, canal.BaseURL(ctx)),
 		Query:   req.Query,
 		Limit:   req.Limit,
 		Offset:  req.Offset,

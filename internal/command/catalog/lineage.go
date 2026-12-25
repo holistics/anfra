@@ -29,7 +29,7 @@ var Lineage = command.Define(command.Def[LineageInput, LineageResult]{
 		}
 		targets := in.targets()
 		res, err := cc.Clients.Node.CatalogLineage(ctx, anfranode.CatalogLineageRequest{
-			Context: anfranode.CatalogContextOf(cc.Repo, cc.Clients.CanalQuery.BaseURL()),
+			Context: anfranode.CatalogContextOf(cc.Repo, cc.Clients.CanalQuery.BaseURL(ctx)),
 			Targets: targets, Limit: in.Limit, Offset: in.Offset,
 		})
 		if err != nil {

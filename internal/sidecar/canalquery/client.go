@@ -32,6 +32,9 @@ type Client struct {
 	poolEviction PoolEviction
 	// tenant is whom the queries run for (ForTenant): canal-query's tenant_id.
 	tenant string
+	// revive, when set, starts the canal-query anfra spawned again if it has
+	// exited (Sidecar.revive).
+	revive func(context.Context) error
 }
 
 // NewClient builds a client for the canal-query at baseURL. With
@@ -88,11 +91,27 @@ func (c *Client) WithPoolEviction(eviction PoolEviction) *Client {
 // client, such as anfra-node catalog ingestion: its HTTP endpoint, or
 // unix:<path> for a host-spawned one. An HTTP client fails on the latter
 // ("unknown scheme") rather than reaching another canal-query.
-func (c *Client) BaseURL() string {
+// A spawned one that has exited is started again first.
+func (c *Client) BaseURL(ctx context.Context) string {
+	if c.revive != nil {
+		// Whoever takes the URL calls canal-query next, not through this client.
+		// If it doesn't start, that call fails and says so.
+		_ = c.revive(ctx)
+	}
 	if c.socketPath != "" {
 		return "unix:" + c.socketPath
 	}
 	return c.baseURL
+}
+
+// do sends a call to canal-query, started again first if it has exited.
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if c.revive != nil {
+		if err := c.revive(req.Context()); err != nil {
+			return nil, fmt.Errorf("start canal-query again: %w", err)
+		}
+	}
+	return c.http.Do(req)
 }
 
 // Health does a single /health check (unlike WaitReady, which polls).
@@ -101,7 +120,7 @@ func (c *Client) Health(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
@@ -478,7 +497,7 @@ func (c *Client) Stream(ctx context.Context, st Statement, h Handler) error {
 		return err
 	}
 	req.Header.Set("content-type", "application/json")
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return sidecar.Unreachable(ctx, Name, fmt.Errorf("canal query: %w", err))
 	}
@@ -570,7 +589,7 @@ func (c *Client) DropLakeKeys(ctx context.Context, keys []string) error {
 		return err
 	}
 	req.Header.Set("content-type", "application/json")
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return sidecar.Unreachable(ctx, Name, fmt.Errorf("canal-query lake action: %w", err))
 	}

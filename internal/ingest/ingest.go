@@ -23,7 +23,7 @@ func Run(ctx context.Context, node *anfranode.Client, canal *canalquery.Client, 
 	}
 
 	req := anfranode.CatalogIngestRequest{
-		Context: anfranode.CatalogContextOf(r, canal.BaseURL()),
+		Context: anfranode.CatalogContextOf(r, canal.BaseURL(ctx)),
 		Source:  source,
 	}
 	if err := node.IngestCatalog(ctx, req); err != nil {
