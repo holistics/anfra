@@ -24,18 +24,20 @@ export function useWhatsNew (version: Ref<server.Version | undefined>) {
   const running = computed(() => version.value?.current);
   const range = computed(() => (running.value ? newRange(running.value, version.value?.latest, reading.value.previous) : undefined));
 
-  let request: Promise<void> | undefined;
-  function loadHistory (): Promise<void> {
-    if (request) return request;
-    if (status.value === 'ready') return Promise.resolve();
+  // Each load is numbered: an answer that arrives after serve moved on is the old history.
+  let load = 0;
+  async function loadHistory (): Promise<void> {
+    if (status.value === 'loading' || status.value === 'ready') return;
     status.value = 'loading';
-    request = server.releases().then((releases) => {
+    const mine = ++load;
+    try {
+      const releases = await server.releases();
+      if (mine !== load) return;
       history.value = releases;
       status.value = 'ready';
-    }, () => {
-      status.value = 'error';
-    }).finally(() => { request = undefined; });
-    return request;
+    } catch {
+      if (mine === load) status.value = 'error';
+    }
   }
 
   async function loadReading (): Promise<void> {
@@ -69,35 +71,45 @@ export function useWhatsNew (version: Ref<server.Version | undefined>) {
   });
 
   // Answers can arrive out of order: each adds to what this page knows, never takes from it.
-  async function markRead (v: string): Promise<void> {
-    reading.value = { ...reading.value, read: [...reading.value.read, v] };
+  async function markRead (versions: string[]): Promise<void> {
+    reading.value = { ...reading.value, read: [...reading.value.read, ...versions] };
     try {
-      const answer = await server.markRead([v]);
+      const answer = await server.markRead(versions);
       reading.value = { previous: answer.previous, read: [...new Set([...reading.value.read, ...answer.read])] };
     } catch { /* kept for this page: the server says so again on the next load */ }
   }
   // Shown means read, whichever way the notes were opened.
   watch([selected, open], ([v, isOpen]) => {
-    if (isOpen && v && isUnread(v)) void markRead(v);
+    if (isOpen && v && isUnread(v)) void markRead([v]);
+  });
+  // Closing the notes reads the rest of what's new: their rail kept its dots while they were open.
+  // Notes that never loaded showed nothing to read.
+  watch(open, (isOpen, was) => {
+    if (!was || isOpen || status.value !== 'ready' || !range.value) return;
+    const unread = versionsIn(range.value, history.value).filter(isUnread);
+    if (unread.length) void markRead(unread);
   });
 
-  watch(range, (r) => { if (r) void loadHistory(); }, { immediate: true });
-  // A server back on another version has another history, and another place in it.
-  watch(running, (now, before) => {
+  // The history runs up to the newest release serve knows of: a newer one, whether serve found it
+  // or runs it, has another history.
+  const newest = computed(() => version.value?.latest ?? running.value);
+  watch(newest, (now, before) => {
     if (!before || now === before) return;
+    load++;
     history.value = [];
     status.value = 'idle';
-    void loadReading();
-    if (open.value) void loadHistory();
+    if (range.value || open.value) void loadHistory();
   });
+  // A server back on another version has another place in the history.
+  watch(running, (now, before) => { if (before && now !== before) void loadReading(); });
+  // By its ends: the same range read again, as on each read of the version, loads nothing more.
+  watch(() => range.value && `${range.value.after}..${range.value.through}`, (r) => { if (r) void loadHistory(); }, { immediate: true });
   void loadReading();
 
   function openNew (): void {
     scope.value = 'new';
     selected.value = pick(newReleases.value);
     open.value = true;
-    // Opening the notes reads the news an update brought; an update still to run keeps its card.
-    if (card.value?.kind === 'updated') dismissed.value = cardKey(card.value);
     void loadHistory();
   }
 
