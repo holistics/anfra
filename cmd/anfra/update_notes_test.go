@@ -2,11 +2,28 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/update"
 )
+
+// serve's start records a release, so the next start on another one knows what it replaced, and
+// passes over a build from source.
+func TestRecordRun(t *testing.T) {
+	t.Setenv("ANFRA_HOME", t.TempDir())
+	before := meta.Version
+	t.Cleanup(func() { meta.Version = before })
+	logger := slog.New(slog.DiscardHandler)
+	for _, v := range []string{"0.21.0", "0.25.0-rc.2+f4fb358", "0.24.0"} {
+		meta.Version = v
+		recordRun(logger)
+	}
+	if got := update.CurrentReading(); got.Previous != "0.21.0" {
+		t.Errorf("previous = %q, want 0.21.0", got.Previous)
+	}
+}
 
 // The notes read up to the newest release known, from the running version and the background
 // check's cache, without asking GitHub on a page's request.

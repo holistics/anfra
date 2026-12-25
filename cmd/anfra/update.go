@@ -234,11 +234,8 @@ func checkUpdates(logger *slog.Logger) func(context.Context) error {
 }
 
 // recordRun records the version serve runs, so its pages can say what an update replaced, however
-// the binary was replaced. A prerelease or a build from source was never updated to.
+// the binary was replaced.
 func recordRun(logger *slog.Logger) {
-	if !update.IsReleaseVersion(meta.Version) {
-		return
-	}
 	if err := update.RecordRun(meta.Version); err != nil {
 		logger.Warn("Couldn't record the version serve runs", logkit.EventKey, eventServeRunNotRecorded, "version", meta.Version, "error", err.Error())
 	}
