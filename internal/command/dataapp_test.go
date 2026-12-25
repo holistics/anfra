@@ -21,9 +21,9 @@ func TestDataAppCallLogAttrs(t *testing.T) {
 	}{
 		{"none", nil, nil},
 		{"a query", &command.DataAppCall{ID: "apps/hr.html", Query: "byDept"},
-			[]slog.Attr{slog.String("data_app", "apps/hr.html"), slog.String("data_app_call", "0/query/byDept")}},
-		{"a filter of the second app", &command.DataAppCall{ID: "apps/hr.html", App: 1, Filter: "region/east"},
-			[]slog.Attr{slog.String("data_app", "apps/hr.html"), slog.String("data_app_call", "1/filter/region/east")}},
+			[]slog.Attr{slog.String("data_app", "apps/hr.html"), slog.String("data_app_call", "query/byDept")}},
+		{"a filter of an app with a name", &command.DataAppCall{ID: "apps/hr.html", App: "builder", Filter: "region"},
+			[]slog.Attr{slog.String("data_app", "apps/hr.html"), slog.String("data_app_call", "builder/filter/region")}},
 		{"the Data App alone", &command.DataAppCall{ID: "apps/hr.html"},
 			[]slog.Attr{slog.String("data_app", "apps/hr.html")}},
 	} {

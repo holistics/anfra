@@ -172,9 +172,9 @@ describe('the modal', () => {
 
     const stamped = frame.calls.filter((call) => call.name !== 'anfra.body').map((call) => [call.name, call.stamp]);
     expect(stamped).toEqual([
-      ['core.submitQuery', { app: 0, query: 'revenue', id: 1 }],
-      ['core.submitQuery', { app: 0, query: 'revenue', id: 1, variant: 'underlying' }],
-      ['export.query', { app: 0, query: 'revenue', id: 1, variant: 'underlying' }],
+      ['core.submitQuery', { app: '', query: 'revenue', id: 1 }],
+      ['core.submitQuery', { app: '', query: 'revenue', id: 1, variant: 'underlying' }],
+      ['export.query', { app: '', query: 'revenue', id: 1, variant: 'underlying' }],
     ]);
   });
 

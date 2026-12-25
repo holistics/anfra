@@ -11,8 +11,8 @@ import type {
  * never import `app.ts` at runtime.
  */
 export interface AppContext {
-  /** Its index among the frame's apps: what a stamp names it by. */
-  readonly index: number;
+  /** Its name, empty for the app without one: what a stamp names it by. */
+  readonly name: string;
   readonly timezone?: string;
   /** What its queries get in their input when they set none: a timezone and a week start day. */
   readonly queryInputDefaults: QueryInputDefaults;
@@ -27,6 +27,13 @@ export interface AppContext {
   filterDataset (entity: string, declaration: { dataset?: string, field?: string }): DatasetIndex | undefined;
   /** Backs `query.update`: checks the change against the app, then swaps the declaration. */
   updateQuery (query: Query, changes: QueryUpdate): void;
+  /** Backs `query.setPageSize`, with the size checked. */
+  setPageSize (query: Query, pageSize: number): void;
+  /**
+   * Throws when the app was loaded from its app declaration, which code can't change. `call` is what
+   * the code called, and `entity` what it was called on.
+   */
+  assertChangeable (call: string, entity?: string): void;
   /** Backs `remove()` on a query or a control: takes it out, with its edges. */
   removeEntity (entity: Query | Control): void;
   /** Control edges only — cross-filter edges reach a query through the selection instead. */

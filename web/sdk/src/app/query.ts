@@ -42,6 +42,11 @@ export interface QueryUpdate {
   sort?: readonly QuerySort[];
 }
 
+function assertPageSize (name: string, pageSize: number, how: Giving): void {
+  if (Number.isInteger(pageSize) && pageSize >= 1) return;
+  throw new ValidationError(`${gave(`Query '${name}'`, 'pageSize', pageSize, how)}, but it must be a whole number of at least 1.`, name);
+}
+
 /**
  * What `createQuery` and `update` check of a declaration. `how` is how its settings were given:
  * declared by `createQuery`, or set by `update`.
@@ -50,10 +55,7 @@ export function assertDeclaration (name: string, declaration: QueryDeclaration, 
   if (!declaration.aql?.trim()) {
     throw new ValidationError(`Query '${name}' ${how} no AQL.`, name);
   }
-  const { pageSize } = declaration;
-  if (pageSize !== undefined && !(Number.isInteger(pageSize) && pageSize >= 1)) {
-    throw new ValidationError(`${gave(`Query '${name}'`, 'pageSize', pageSize, how)}, but it must be a whole number of at least 1.`, name);
-  }
+  if (declaration.pageSize !== undefined) assertPageSize(name, declaration.pageSize, how);
   assertCacheDuration(declaration.cache?.duration, `Query '${name}'`, 'cache.duration', name, how);
 }
 
@@ -180,6 +182,16 @@ export class Query extends Observable {
   update (changes: QueryUpdate): void {
     this.assertLive();
     this.app.updateQuery(this, changes);
+  }
+
+  /**
+   * Changes how many rows a page has, for a "rows per page" picker: a whole number of at least 1.
+   * Runs nothing: the next `app.execute()` gets the first page at the new size, with the sort kept.
+   */
+  setPageSize (pageSize: number): void {
+    this.assertLive();
+    assertPageSize(this.name, pageSize, 'sets');
+    if (pageSize !== this.pageSize) this.app.setPageSize(this, pageSize);
   }
 
   /**

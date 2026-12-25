@@ -7,7 +7,7 @@ import type { Condition, InspectedApp, InspectedControl } from '../../../common/
 import { formatCondition } from './format';
 
 export interface ControlChange {
-  app: number;
+  app: string;
   name: string;
   kind: InspectedControl['kind'];
   from: string;
@@ -46,14 +46,14 @@ export const isChanged = (app: InspectedApp, name: string, control: InspectedCon
   !same(originalCondition(app, name, control.kind), control.condition);
 
 export function changesOf (apps: InspectedApp[]): ControlChange[] {
-  return apps.flatMap((app, index) =>
+  return apps.flatMap((app) =>
     Object.entries(app.controls).flatMap(([name, control]) => {
       const original = originalCondition(app, name, control.kind);
       return same(original, control.condition)
         ? []
         : [
             {
-              app: index,
+              app: app.name,
               name,
               kind: control.kind,
               from: describe(original),

@@ -81,9 +81,21 @@ because the user corrects a written guess in one reply.
 The plan comes before the queries because it decides them. A comparison in the lead needs its
 own measure, and a breakdown its own query.
 
-Then write the declaration list: the datasets the app uses, every `createQuery` (dataset, dimensions, measures),
-`createFilter`, `createDateDrill`, `mapControl` and `mapCrossFilter`, with real field names, how
-each query renders (chart or table; default ECharts 6 from jsDelivr, as in the example), and which
+Pick the app's **mode** from the plan. Don't ask the user about it, and say in the list which it is:
+
+- **Declarative**, the default: every query is known when you write the page. Filters, date drills,
+  cross-filters, sorting, paging and a fixed set of chart variants (one query each) all fit. The app
+  is written out as data in one `<script type="application/anfra-app">`, which `anfra validate`
+  checks line by line, and `Anfra.loadApp()` loads it.
+- **Imperative**, when readers build their own charts, or a query's AQL depends on what they pick or
+  on an earlier result: code makes the app with `Anfra.createApp()`.
+- Ask only when the choice changes what the user gets, in their terms: "Should readers be able to
+  build their own charts, or only filter these?"
+- An existing app keeps its mode, unless the user asks to convert it.
+
+Then write the declaration list: the mode, the datasets the app uses, every query (dataset,
+dimensions, measures), filter and date drill, the queries each control applies to and every
+cross-filter, with real field names, how each query renders (chart or table; default ECharts 6 from jsDelivr, as in the example), and which
 blocks, if any, the reader can download from, one line each with its formats (`trend: CSV`). List
 a download only when the user asked for one, or propose one where it plainly helps (a detail
 table's data) and let them decide; none is the default. Leave pictures (PNG, PDF) to the host,
@@ -170,12 +182,14 @@ anfra applies to the query's `explore { }` before it runs.
   in `query.result.rows`, and what `sorts` and `setSort` name. Never name an alias after a model
   (`orders: orders | count(orders.id)`), because the alias then hides the model from the query's
   other measures.
-- **No limit.** Paging is the SDK's (`pageSize`, `fetchMore`). A query without `pageSize` gets
+- **No limit for paging.** Paging is the SDK's (`pageSize`, `setPageSize`, `fetchMore`), and `pageSize`
+  is only the size a page starts at. To cap the rows a reader can get (a top 10), write
+  `limit: 10` in the AQL. A query without `pageSize` gets
   every row, up to the server's maximum, past which it fails rather than truncating. The 10,000
   rows `anfra query` stops at are that command's page, not a cap on apps.
 - **Nothing a reader changes goes in the AQL text.** Static conditions go in `filters` or
-  `having`; a reader's choice is a control (`createFilter` + `mapControl`), never a string built
-  into the query.
+  `having`; a reader's choice is a control applied to the query, never a string built
+  into it.
 
 Run each query before it goes in the app, so a mistake surfaces here rather than in a frame:
 
@@ -197,8 +211,10 @@ Leave out `child` to trace a whole model or dataset: `[{"parent":"<dataset fqn>"
 
 One self-contained `.html` file in `apps/` (subfolders group apps in the list), with a `<title>` the
 list shows. `apps/sales/overview.html` opens at `/apps/sales/overview`. Follow the example's
-skeleton: declare everything, `subscribe` a render function, `execute()`, then wire controls and
-clicks to set state and `execute()` again. Keep its two layers apart: the look (styles, markup,
+skeleton: the app declaration above the script that calls `Anfra.loadApp()`, `subscribe` a render
+function, `execute()`, then wire controls and clicks to set state and `execute()` again. An
+imperative app declares everything in that script instead, with `createApp()`.
+[references/api.md](references/api.md#app) has both. Keep its two layers apart: the look (styles, markup,
 chart theme) and the SDK wiring. Lay the page out in the plan's order.
 
 List every dataset the app uses in its `<head>`, by fqn, separated by spaces:
@@ -213,8 +229,8 @@ without its script is a control that does nothing. Replace the example's header 
 line on the page's purpose and the plan's decisions (the lead, the defaults, what was left out), so
 the next change starts there.
 
-An app whose reader builds what it shows (a chart builder, a dashboard builder) edits and removes
-its queries, controls and edges as the reader works: name each with a stable id, never a title,
+An app whose reader builds what it shows (a chart builder, a dashboard builder) is imperative. It edits
+and removes its queries, controls and edges as the reader works: name each with a stable id, never a title,
 and see [Changing the app while it runs](references/api.md#changing-the-app-while-it-runs).
 
 The frame is a **sandbox** (`allow-scripts` only, opaque origin) under a **content policy**. Write
@@ -303,8 +319,10 @@ warnings and errors reach `anfra serve`'s log): working from the log alone, run 
 ## 5. Run and check it
 
 First run `anfra validate` and fix every `data_app` warning it reports: a file referenced beside the
-app (every `src`, `href` and CSS `url()` must be `https://`, `data:` or a `#` fragment), or a CDN
-script or stylesheet without `integrity`.
+app (every `src`, `href` and CSS `url()` must be `https://`, `data:` or a `#` fragment), a CDN
+script or stylesheet without `integrity`, or a mistake in the app declaration, with its line: its
+format, a dataset that isn't listed, a field that doesn't exist, or AQL that fails its check. It
+doesn't read an imperative app's queries.
 
 ```sh
 anfra status               # is a server already running for this repo, and where?

@@ -30,6 +30,11 @@ Over HTTP, a request that accepts application/x-ndjson gets the result as the qu
 	},
 	Normalize: QueryRequestParams.normalize,
 	Check:     QueryRequestParams.check,
+	CheckCallOrigin: command.CallOriginChecks[QueryRequestParams]{
+		DataApp: func(_ context.Context, _ command.CommandContext, app *command.CallingApp, in QueryRequestParams) error {
+			return in.checkDataApp(app)
+		},
+	},
 	Errors: []apperr.AnyCode{query.QueryInvalid, errcode.QueryFailed, errcode.DataPermsUnenforceable, query.ResultTooLarge, query.PageTooLarge,
 		errcode.RepoSettingsInvalid,
 		errcode.CacheMiss, errcode.CacheDisabled, errcode.CacheUnavailable}, // the last three for cache.cached_only alone
@@ -100,11 +105,7 @@ var Validate = command.Define(command.Def[QueryDefinition, query.QueryValidation
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true}); err != nil {
 			return query.QueryValidation{}, err
 		}
-		src, err := sourceOf(cc)
-		if err != nil {
-			return query.QueryValidation{}, err
-		}
-		return checkAQL(ctx, cc, src, in.Dataset, aql)
+		return CheckAQL(ctx, cc, in.Dataset, aql)
 	},
 	Valid: func(r query.QueryValidation) bool { return r.Valid },
 })

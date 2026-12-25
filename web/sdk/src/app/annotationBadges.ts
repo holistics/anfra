@@ -81,7 +81,7 @@ export function installAnnotationBadges (kernel: FrameKernel, contentUi: Content
     const badge = anchor();
     const at = badge ? { x: badge.x, y: badge.y + badge.height } : undefined;
     const opening = contentUi.popoverAt(anchor, {
-      about: { app: app.index, query: query.name },
+      about: { app: app.name, query: query.name },
       side: 'bottom',
       dismiss: 'outside',
       mount: (root) => body.annotationList(
@@ -112,11 +112,11 @@ export function installAnnotationBadges (kernel: FrameKernel, contentUi: Content
         const { annotations } = query;
         if (!annotations.length) continue;
         annotated = true;
-        markersFor(doc, 'query', app.index, query.name).forEach((element, position) => {
+        markersFor(doc, 'query', app.name, query.name).forEach((element, position) => {
           const covered = badgedAnnotations(element, annotations);
           if (!covered.length) return;
           const severity = highest(covered);
-          const id = `${app.index}/${query.name}#${position}`;
+          const id = `${app.name}/${query.name}#${position}`;
           parts.push(`${id}:${listId(annotations)}:${covered.length}`);
           list.push({
             id,

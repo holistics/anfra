@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/holistics/anfra/internal/attribution"
+	"github.com/holistics/anfra/internal/dataapp"
 	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/query"
@@ -55,6 +56,15 @@ type CommandContext struct {
 	// never in the repo); for a local repo they override its file. Nil: a local
 	// repo's file, and a managed repo has none (see ResolveDataSources).
 	DataSources datasource.DataSources
+	// DataApp is the Data App that a call's origin names (CallOrigin), by its id,
+	// for the ops to hold the call to the datasets the app lists. A host
+	// reads it from the app's definition, in the revision the call runs on
+	// (dataapp.Read), and answers apperr.NotFound when there's none. Nil: a local
+	// repo's file, and a managed repo refuses calls from a Data App.
+	DataApp func(ctx context.Context, id string) (dataapp.App, error)
+	// callingApp is the Data App the call is from, once Define has read it
+	// (CallingApp).
+	callingApp *CallingApp
 	// TenantID is the tenant the invocation acts for, as the host identifies it:
 	// its org, on a host that serves several. canal-query keys its warehouse
 	// connection pools by it, so that tenants never share a connection, and

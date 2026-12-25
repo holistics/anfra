@@ -202,10 +202,10 @@ components:
       additionalProperties: false
       properties:
         app:
-          description: "which of the Data App's apps the call is for, by the order its page created them: 0 for the first"
-          format: int64
-          minimum: 0
-          type: integer
+          description: which of the Data App's apps the call is for, by its name. Leave it out for the app without a name
+          maxLength: 100
+          pattern: ^([A-Za-z][A-Za-z0-9_-]*)?$
+          type: string
         filter:
           description: the name of that app's filter control the call suggests values for. Not with query.
           type: string
@@ -501,6 +501,34 @@ components:
           type: string
         status:
           const: 500
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
+    ErrorBodyDatasetNotListedInApp:
+      additionalProperties: false
+      description: The Data App doesn't list that dataset.
+      properties:
+        code:
+          const: dataset_not_listed_in_app
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: user
+          type: string
+        status:
+          const: 403
           type: integer
       required:
         - code
@@ -859,7 +887,7 @@ components:
       properties:
         call_origin:
           $ref: "#/components/schemas/CallOrigin"
-          description: where the call started, such as the Data App it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request.
+          description: where the call started, such as the Data App it's for, as the caller says it. A call from a Data App traces only what's in the datasets the Data App lists. anfra logs it with the request.
         limit:
           description: the most upstream entities to return per target, all of them by default
           format: int64
@@ -1347,7 +1375,7 @@ components:
           description: "how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."
         call_origin:
           $ref: "#/components/schemas/CallOrigin"
-          description: where the call started, such as the Data App and which of its queries it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request.
+          description: where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. anfra logs it with the request.
         data_source:
           description: the data source a SQL query runs against
           type: string
@@ -1573,7 +1601,7 @@ components:
           description: how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached.
         call_origin:
           $ref: "#/components/schemas/CallOrigin"
-          description: where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request.
+          description: where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. anfra logs it with the request.
         data_source:
           description: the data source a SQL query runs against
           type: string
@@ -2101,7 +2129,7 @@ components:
       properties:
         call_origin:
           $ref: "#/components/schemas/CallOrigin"
-          description: where the call started, such as the Data App whose page it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request.
+          description: where the call started, such as the Data App whose page it's for, as the caller says it. A call from a Data App shows only the datasets the Data App lists. anfra logs it with the request.
         detail:
           default: full
           description: "how much to show of each object. \"full\": a dataset's models, fields and metrics. \"index\": only its fqn, name and the file that defines it, and for the repo, its models too."
@@ -2957,6 +2985,17 @@ paths:
                   - error
                 type: object
           description: invalid_request
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
+                required:
+                  - error
+                type: object
+          description: dataset_not_listed_in_app
         "422":
           content:
             application/json:
@@ -3051,6 +3090,17 @@ paths:
                   - error
                 type: object
           description: invalid_request
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
+                required:
+                  - error
+                type: object
+          description: dataset_not_listed_in_app
         "422":
           content:
             application/json:
@@ -3194,6 +3244,17 @@ paths:
                   - error
                 type: object
           description: invalid_request
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
+                required:
+                  - error
+                type: object
+          description: dataset_not_listed_in_app
         "422":
           content:
             application/json:
@@ -3409,6 +3470,17 @@ paths:
                   - error
                 type: object
           description: invalid_request
+        "403":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
+                required:
+                  - error
+                type: object
+          description: dataset_not_listed_in_app
         "422":
           content:
             application/json:

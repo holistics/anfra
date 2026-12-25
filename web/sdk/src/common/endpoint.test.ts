@@ -103,14 +103,14 @@ describe('a call\'s stamp', () => {
     const posted: BridgeMessage[] = [];
     const frame = createEndpoint((m: BridgeMessage) => { posted.push(m); }, { answer: async () => undefined, event: () => {} });
 
-    void frame.call('core.submitQuery', {}, undefined, { app: 0, query: 'revenue' });
-    void frame.call('core.submitQuery', {}, undefined, { app: 0, query: 'revenue', variant: 'underlying', extra: 1 } as never);
-    void frame.call('core.submitQuery', {}, undefined, { app: 0, query: 'revenue', id: 3 });
+    void frame.call('core.submitQuery', {}, undefined, { app: '', query: 'revenue' });
+    void frame.call('core.submitQuery', {}, undefined, { app: '', query: 'revenue', variant: 'underlying', extra: 1 } as never);
+    void frame.call('core.submitQuery', {}, undefined, { app: '', query: 'revenue', id: 3 });
 
     expect(posted.map((m) => (m as { stamp?: unknown }).stamp)).toEqual([
-      { app: 0, query: 'revenue' },
-      { app: 0, query: 'revenue', variant: 'underlying' },
-      { app: 0, query: 'revenue', id: 3 },
+      { app: '', query: 'revenue' },
+      { app: '', query: 'revenue', variant: 'underlying' },
+      { app: '', query: 'revenue', id: 3 },
     ]);
   });
 });

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { coreApiBackend } from '../../api/backend';
 import { coreClient } from '../../api/client';
 import { createSdk } from '../sdk';
@@ -128,6 +128,64 @@ async function record () {
   };
 }
 
+/** A page that writes its app out, for the engine to read from its text and check the page's calls against. */
+const DECLARED_PAGE = `<!doctype html>
+<title>Declared</title>
+<meta name="anfra-datasets" content="sales">
+<script type="application/anfra-app">
+{
+  "timezone": "Asia/Singapore",
+  "queries": {
+    "revenue": {
+      "dataset": "sales",
+      "pageSize": 50,
+      "aql": \`
+        explore {
+          dimensions { region: users.region }
+          measures { total: orders | sum(orders.amount) }
+        }
+      \`
+    },
+    "trend": { "dataset": "sales", "aql": "explore { dimensions { month: orders.created_at | month() } }" }
+  },
+  "filters": {
+    "region": { "dataset": "sales", "field": "users.region", "appliesTo": { "revenue": "users.region" } },
+    "big": { "type": "number", "appliesTo": { "revenue": { "field": "orders.id", "aggregation": "count" } } }
+  },
+  "dateDrills": { "grain": { "default": "month", "appliesTo": { "trend": "orders.created_at" } } },
+  "crossFilters": { "revenue": { "trend": true } }
+}
+</script>`;
+
+/** The calls that page makes through Anfra.loadApp() as a reader uses every control, and changes a page's size. */
+async function recordDeclared () {
+  const stub = stubBackend({ submitQuery: rows });
+  const sdk = createSdk({ datasets: { sales: salesDataset }, user: testUser, backend: stub.backend });
+  vi.stubGlobal('document', new DOMParser().parseFromString(DECLARED_PAGE, 'text/html'));
+  const app = sdk.loadApp();
+  vi.unstubAllGlobals();
+  const { revenue } = app.queries;
+  const { region, big, grain } = app.controls;
+
+  await app.execute();
+  region.setCondition({ operator: 'is', values: ['APAC', 'EMEA'] });
+  big.setCondition({ operator: 'greater_than', values: ['5'] });
+  if (grain.kind === 'dateDrill') grain.setGrain('week');
+  revenue.setSort([{ field: 'total', direction: 'desc' }]);
+  await app.execute();
+  revenue.setPageSize(10);
+  await app.execute();
+  revenue.select([{ region: 'APAC' }]);
+  await app.execute();
+  return {
+    definition: DECLARED_PAGE,
+    columns: { revenue: rows.columns },
+    calls: stub.queries.map((request) => ({
+      query: request.aql.includes('month') ? 'trend' : 'revenue', dataset: request.dataset, aql: request.aql, input: request.input,
+    })),
+  };
+}
+
 /** What the backend sends the server for a filter's suggestions, from the page's request. */
 async function sent (request: FieldSuggestionsRequest) {
   let body: Record<string, unknown> = {};
@@ -145,7 +203,7 @@ async function sent (request: FieldSuggestionsRequest) {
 
 describe('what a page sends from its controls', () => {
   it('is what the engine checks calls from an app against', async () => {
-    const recorded = `${JSON.stringify({ ...await record(), picks: await recordPicks() }, null, 2)}\n`;
+    const recorded = `${JSON.stringify({ ...await record(), picks: await recordPicks(), declared: await recordDeclared() }, null, 2)}\n`;
     if (process.env.UPDATE_CONFORMANCE || !existsSync(FIXTURE)) {
       writeFileSync(FIXTURE, recorded);
     }

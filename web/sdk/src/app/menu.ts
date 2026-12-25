@@ -47,7 +47,7 @@ export type FrameMenuItem = FrameMenuItemBase & (
 
 /** The query a modal or popover is about: it closes when the query is removed. */
 export interface QueryAbout {
-  app: number;
+  app: string;
   query: string;
 }
 
@@ -298,7 +298,7 @@ export function installContentUi (kernel: FrameKernel): ContentUi {
 
   // A menu or a modal about a query the app removed shows what is gone: it closes.
   kernel.onApp((app) => app.onRemoved((entity) => {
-    if (entity.kind === 'query' && currentAbout?.app === app.index && currentAbout.query === entity.name) closeCurrent();
+    if (entity.kind === 'query' && currentAbout?.app === app.name && currentAbout.query === entity.name) closeCurrent();
   }));
 
   kernel.on('menu', (payload: unknown) => {

@@ -70,13 +70,8 @@ var (
 	// DatasetNotServed: a call to anfra serve restricted to the Data Apps'
 	// datasets (--restrict-to=using-data-app-datasets) named a dataset no Data
 	// App uses, or a model or field outside those. Of the CLI's codes,
-	// an op answers only with this and DatasetNotListedInApp: serve imports them.
+	// an op answers only with this, so serve imports it.
 	DatasetNotServed = apperr.DefinePublicCode(NS, "dataset_not_served", apperr.User, "No Data App on this server uses that dataset.")
-
-	// DatasetNotListedInApp: a call from a Data App named a dataset the Data App doesn't
-	// list as one it uses (repoformat.AppDatasets). serve answers with it, as
-	// with DatasetNotServed.
-	DatasetNotListedInApp = apperr.DefinePublicCode(NS, "dataset_not_listed_in_app", apperr.User, "The Data App doesn't list that dataset.")
 
 	// PullInterrupted: a pull stopped partway through writing files. A program
 	// runs anfra pull --abort, which puts them back, then pulls again.

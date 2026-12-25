@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -52,7 +53,11 @@ type Def[In, Out any] struct {
 	// one-shot CLI spawns none for it. It reads nothing but the input: it runs
 	// before a host authorizes the call. Nil: the schema is all.
 	Check func(in In) error
-	Run   func(ctx context.Context, cc CommandContext, in In) (Out, error)
+	// CheckCallOrigin refuses what the command may not do for where the call
+	// started. Required when In has a CallOrigin, whose own Check runs too, so a
+	// command that knows where its calls start can't leave it unheeded.
+	CheckCallOrigin CallOriginChecks[In]
+	Run             func(ctx context.Context, cc CommandContext, in In) (Out, error)
 	// Valid reports whether an answer is valid. Set for a command whose job is
 	// to judge something (a validator, a health check): an answer it reports
 	// invalid is still an answer, carrying its verdict, not an error. Nil: every
@@ -125,12 +130,18 @@ func Define[In, Out any](d Def[In, Out]) Command {
 		// Without it, the op's schema would miss the groups and required strings.
 		panic(fmt.Sprintf("command %s: its input needs TransformSchema, returning ArgsSchema", d.Name))
 	}
-	return &command[In, Out]{def: d, args: args}
+	origin := callOriginField(reflect.TypeFor[In]())
+	if missing := d.CheckCallOrigin.missing(); origin != nil && len(missing) > 0 {
+		panic(fmt.Sprintf("command %s: its input has a call origin, so it needs CheckCallOrigin.%s", d.Name, strings.Join(missing, " and ")))
+	}
+	return &command[In, Out]{def: d, args: args, origin: origin}
 }
 
 type command[In, Out any] struct {
 	def  Def[In, Out]
 	args []Arg
+	// origin is the index of In's CallOrigin (callOriginField), nil without one.
+	origin []int
 }
 
 func (c *command[In, Out]) Name() string         { return c.def.Name }
@@ -144,6 +155,9 @@ func (c *command[In, Out]) Errors() []apperr.Code {
 	codes := []apperr.Code{errcode.DataPermsMissing, apperr.ValidationFailed.Code()}
 	if c.def.Needs != nil {
 		codes = append(codes, errcode.SidecarUnavailable)
+	}
+	if c.origin != nil {
+		codes = append(codes, errcode.DatasetNotListedInApp)
 	}
 	for _, e := range c.def.Errors {
 		if !slices.Contains(codes, e.Code()) {
@@ -169,11 +183,14 @@ func (c *command[In, Out]) Needs(input []byte) Sidecars {
 }
 
 // prepare is in as the command runs it: its unset defaults applied, then
-// Normalize, then Check. The op's Prepare.
+// Normalize, then its call origin's Check and its own. The op's Prepare.
 func (c *command[In, Out]) prepare(in In) (In, error) {
 	applyDefaults(c.args, &in)
 	if c.def.Normalize != nil {
 		in = c.def.Normalize(in)
+	}
+	if err := callOriginOf(in, c.origin).Check(); err != nil {
+		return in, err
 	}
 	if c.def.Check != nil {
 		if err := c.def.Check(in); err != nil {
@@ -227,6 +244,16 @@ func (c *command[In, Out]) Register(reg *apikit.Registry[CommandContext, Command
 		Name: OpName(c.def.Name), Summary: c.def.Short, Doc: c.def.Long, Errors: errs,
 		ReadOnly: c.def.ReadOnly, Idempotent: c.def.Idempotent, NonDestructive: c.def.NonDestructive, Timeout: c.def.Timeout, HTTP: true, MCP: true, Events: c.def.Events,
 		Prepare: c.prepare,
-		Handle:  c.def.Run,
+		Handle:  c.run,
 	})
+}
+
+// run is Run, once the check for where the call started has let it.
+func (c *command[In, Out]) run(ctx context.Context, cc CommandContext, in In) (Out, error) {
+	cc, err := c.def.CheckCallOrigin.check(ctx, cc, callOriginOf(in, c.origin), in)
+	if err != nil {
+		var none Out
+		return none, err
+	}
+	return c.def.Run(ctx, cc, in)
 }

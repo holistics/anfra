@@ -59,13 +59,91 @@ for its readers. So a plugin may be missing even on a host that has it: always c
 
 ## Field references
 
-How you name a field **to the SDK** (in `createFilter` and `mapControl`):
+How you name a field **to the SDK** (a filter's `field`, and the field a control applies to):
 `model.field` for a model field, a bare `name` for a dataset-level metric. Names come from
 `Anfra.datasets`, never from labels. A filter's `field` is checked at once (a `ValidationError`
-with a "did you mean"); a `mapControl` field is not checked until the query runs, so a typo there
+with a "did you mean"); the field a control applies to is not checked until the query runs, so a typo there
 arrives as the query's `validation_failed` error, its violation at `input.filters[N].field`.
 
 ## App
+
+An app is made in one of two ways, and one app never mixes them:
+
+- **Declarative**, the default: its queries, controls and mappings are written as data in the page,
+  and `Anfra.loadApp()` loads them.
+- **Imperative**: code creates them, with `Anfra.createApp()`. For an app whose readers build their
+  own charts, or whose AQL depends on what they pick or on an earlier result.
+
+Both run, filter, page and render the same. Both need the `anfra-datasets` list
+([readers.md](readers.md)).
+
+### Declarative: `Anfra.loadApp()`
+
+```html
+<script type="application/anfra-app">
+{
+  "title": "Sales",
+  "queries": {
+    "trend": {
+      "dataset": "sales",
+      "aql": `
+        explore {
+          dimensions { month: orders.created_at | month() }
+          measures { revenue: sum(orders.amount) }
+        }
+      `
+    },
+    "orders": { "dataset": "sales", "aql": `explore { dimensions { id: orders.id, amount: orders.amount } }`, "pageSize": 50 }
+  },
+  "filters": {
+    "region": {
+      "dataset": "sales", "field": "users.region", "label": "Region",
+      "appliesTo": { "trend": "users.region", "orders": "users.region" }
+    },
+    "minRevenue": {
+      "type": "number",
+      "appliesTo": { "trend": { "field": "orders.amount", "aggregation": "sum" } }
+    }
+  },
+  "dateDrills": { "grain": { "default": "month", "appliesTo": { "trend": "orders.created_at" } } },
+  "crossFilters": { "trend": { "orders": true } }
+}
+</script>
+<script>
+  const app = Anfra.loadApp();
+  const { trend, orders } = app.queries;
+  const { region, grain } = app.controls;
+</script>
+```
+
+- **It is JSON, plus one rule: text between backticks is a string, kept exactly as written.** It has
+  no escapes, and `${` in it is an error, since nothing runs there. Write AQL that has a backtick of
+  its own in a normal JSON string. A key can't be in backticks. No comments or trailing commas.
+- **One per page, above the script that calls `loadApp()`,** which is called once.
+
+| Key | Holds |
+| --- | --- |
+| `name`, `title`, `timezone`, `weekStartDay`, `query.default` | What `createApp` takes, [below](#imperative-anfracreateapp). |
+| `queries.<name>` | `dataset`, `aql`, `pageSize?`, `cache?`, as `createQuery` takes. |
+| `filters.<name>` | What `createFilter` takes (`dataset`, `field`, `type`, `label`, `default`, `suggestedOptions`; a `field` needs its `dataset`), and `appliesTo`. |
+| `dateDrills.<name>` | `default`, `label`, and `appliesTo`. |
+| `appliesTo` | For each query the control reaches, the field it conditions: `"model.field"`, or, for a filter, `{ "field", "aggregation" }`. See [Mappings are explicit](#mappings-are-explicit). |
+| `crossFilters` | For each source query, the queries its picked rows filter: `{ "source": { "target": true } }`. `true` is the only value. |
+
+Any other key is an error, as is a wrong type, a `null`, a name that isn't declared, or one that
+breaks [the rule for names](#names). `loadApp()` throws a `ValidationError` for it, and `anfra validate` gives its line.
+Validate also checks each dataset, field and query against the repo, and finds a repeated key, which
+the page can't: there the last one wins.
+
+**Code can't change a loaded app's declaration.** The `create…` and `map…` calls, `update()` and
+`remove()` throw a `ValidationError`. What the reader does isn't part of the declaration, so
+`setCondition`, `setGrain`, `setSort`, `setPageSize`, `select` and `fetchMore` work as in any app. A
+value known only at runtime goes in through a control, with `setCondition`. For chart variants ("by
+region", "by product"), declare a query for each and show one: `app.execute()` runs them all. A page
+with a fixed dashboard and a builder loads one app and makes a second with `createApp({ name: 'builder' })`; a control
+reaches only its own app's queries. Not mixing the two in one app is a limit for now.
+
+### Imperative: `Anfra.createApp()`
 
 ```js
 const app = Anfra.createApp({
@@ -106,12 +184,21 @@ host's Refresh command reads it again from the warehouse.
 | `app.selection` / `app.clearSelection()` | The current cross-filter selection. |
 | `app.abort()` | Cancels in-flight queries. |
 
-Names are unique per app across queries and controls.
+### Names
+
+- **A name starts with a letter, then has only letters (a to z), digits, `_` and `-`, up to 100
+  characters:** `revenue_by_month`, not `Revenue by month` or `sales.trend`. The same goes for an
+  app's `name`. In a builder that makes a name from what the reader types, make the name yourself
+  (`chart_1`) and keep the reader's text as the title it shows.
+- **Names are unique per app** across queries and controls.
+- **A page with several apps gives each its own `name`,** and only one can leave it out:
+  `Anfra.createApp({ name: 'builder' })`, or `"name": "dashboard"` in the app declaration. A page with one
+  app needs none. `app.name` reads it, and is `''` for the app without one.
 
 ### Changing the app while it runs
 
 A dynamic app (a chart builder whose reader drags fields, a dashboard builder whose reader adds,
-edits and deletes widgets) can change what it declared at any time, including after `execute()`:
+edits and deletes widgets) made with `createApp()` can change what it declared at any time, including after `execute()`:
 
 - **Add**: `createQuery`, `createFilter`, `createDateDrill`, `mapControl`, `mapCrossFilter`.
 - **Edit in place**: `query.update({ dataset?, aql?, pageSize?, cache?, sort? })`,
@@ -139,8 +226,9 @@ What to handle:
 
 ### Mappings are explicit
 
-Nothing is wired for you. A filter on `users.region` affects no query until you
-`mapControl(region, query, { field: 'users.region' })` for each query it should reach. The mapped
+Nothing is wired for you. A filter on `users.region` affects no query until you name each query it
+should reach: in its `appliesTo`, or with `mapControl(region, query, { field: 'users.region' })` in an
+imperative app. The mapped
 field need not be selected by the query. With `aggregation` (`'sum'`, `'avg'`, `'count'`,
 `'count distinct'`, `'min'`, `'max'`, …) the condition applies to the aggregate, and anfra puts it
 in the query's `having`: a "revenue over 1000" filter is
@@ -155,6 +243,7 @@ a bare dataset metric is an aggregate condition too.
 | `query.result` | `{ columns, rows, meta: { numRows, page?, pageSize?, hasMore?, pivot? }, debug? }` (`page`, `pageSize` and `hasMore` only for a paged query, `pivot` only for a paged pivot), or `undefined` before success. Kept while re-executing, so you can render stale data under a spinner. For a paged query, `rows` and `numRows` count the pages loaded so far, not the whole result, and `debug` describes the latest page's request. |
 | `query.error` | The error when `state === 'error'`. |
 | `query.setSort([{ field, direction }])` | Sorts by a result column `name`. `[]` restores the AQL's own sort. Re-run with `execute()`. |
+| `query.setPageSize(n)` | Changes how many rows a page has, for a "rows per page" picker: a whole number of at least 1. The next `execute()` gets the first page at that size, with the sort kept. |
 | `await query.execute({ force? })` | Runs this query alone, with the inputs the app last applied, when its own sort or the timezone changed or its last run failed; with `force`, whatever changed, and a paged query from its first page. Applies none of the reader's pending control or selection changes: `app.execute()` applies those, for every query. Resolves `{ succeeded, failed }`, never rejects. For one block's own refresh or retry. |
 | `query.hasMore` / `await query.fetchMore()` | Appends the next page. Unlike `execute`, `fetchMore` rejects on failure. A query with no `pageSize` has no more pages: `fetchMore` rejects with a `ValidationError`. Each page is a query of its own, and a re-execute starts again from page 1, so sort a paged query down to a unique field, or rows can repeat or go missing between pages. |
 | `query.select(rows, { fields? })` | Sets the app's selection from rows of this query. `fields` (result column aliases) limits which columns become conditions. See [Cross-filtering](#cross-filtering). |
@@ -239,8 +328,8 @@ attribute each.
 | `data-anfra-annotations="<kinds>"` | an element marked `data-anfra-query` | The annotation kinds the chart draws (`mark line`), or `off`. The SDK shows a badge for the kinds left out. See [annotations.md](annotations.md). |
 | `data-anfra-render="skip"` | any element | Left out of every [picture](plugins/render.md), with what it holds: a download button, a spinner. |
 
-- Names are the ones given to `createQuery`, `createFilter` and `createDateDrill`. In a file that
-  creates several apps, write `app/name` with the app's index (`1/trend`); a bare name is app 0.
+- Names are the ones the queries, filters and date drills are declared with. For an app with
+  a `name`, write that first (`builder/trend`); `trend` alone is of the app without one.
 - Ids are required and unique per kind in the document.
 - Every query and control marker sits in a block, or on a block's own element. A control that
   stands alone (a filter in a toolbar) gets a block of its own; a control that belongs to one chart
@@ -260,6 +349,7 @@ definition for it to find the element the user means, then change that element a
 ## Filter
 
 ```js
+// In an imperative app. A declarative one has the same keys, and region is app.controls.region.
 // Field-backed: suggested options come from the field's values, as the reader may see them.
 const region = app.createFilter('region', { dataset: 'sales', field: 'users.region', label: 'Region' });
 await region.loadSuggestedOptions();  // or loadSuggestedOptions('ap') to search: [{ value: 'APAC' }, …]
@@ -449,7 +539,7 @@ Every error is the API's error document: branch on `err.scope` (who must act) an
 
 | Code | Scope | When | What to do |
 | --- | --- | --- | --- |
-| `declaration_invalid` | client | Thrown synchronously while declaring (a `ValidationError`): unknown dataset, unknown filter field, duplicate name, invalid mapping, disabled capability. | Fix the declaring line it names. It surfaces as an uncaught error in the console. |
+| `declaration_invalid` | client | Thrown synchronously while declaring (a `ValidationError`): unknown dataset, unknown filter field, a name that is taken or [not allowed](#names), a second app without a `name`, markup that names an app by its position (`1/trend`), invalid mapping, disabled capability. | Fix the declaring line it names. It surfaces as an uncaught error in the console. |
 | `query_invalid` | user | Stored on `query.error`: anfra refused the query's AQL. | Read `details.diagnostics` (or the message); fix the AQL. |
 | `validation_failed` | user | Stored on `query.error`: anfra refused part of the request a control or a cross-filter added (an unknown mapped field, an unsupported operator, a drill on a field no dimension is built on). `details.violations` names each entry (`input.filters[0].field`). | Fix that mapping or control. |
 | `query_failed` | user | The query ran and its data source failed it. | Read the message; it is the data source's. |

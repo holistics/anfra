@@ -19,9 +19,8 @@ The public packages are `engine` and `shared/*` (`apperr`, `appstep`, `apptracin
 | `Ops()` | every command as an `apikit` op (`core.<command>`), to serve as it is |
 | `QueryOp`, `ShowOp`, … | refs to the ops a platform authorizes on, with their input types (`QueryRequestParams`, …), to mount them by |
 | `Describe()`, `Commands()`, `ErrorCodes()` | what there is, for a platform to publish and to test against |
-| `NewAppDeclarationReader(bundle)`, `Read(ctx, definition, datasets)` | what a Data App's definition declares, run in a sandbox with the SDK's declaration bundle ([app-declaration.md](app-declaration.md)) |
-
-`AppDeclarationReader` is outside `Dispatch` on purpose, because it is not an op and nothing serves it: it takes a definition's bytes, which a managed repo has no file for, and only a host calls it: a platform, or `anfra serve` restricted to the Data Apps' datasets. It takes no `Invocation`: the platform passes the datasets of the definition's repo, from `show`, which it runs through `Dispatch`. The engine embeds no SDK: a platform brings the declaration bundle (`@holistics/anfra-sdk/declaration.js`) of the SDK version its Data Apps run, for example embedded at build time from its `node_modules`, and builds the reader once from it.
+| `ReadDataApp(definition)` | the datasets a Data App lists, read from its definition's text, for `Invocation.DataApp` ([data-apps.md](data-apps.md#the-datasets-an-app-uses)) |
+| `ReadDeclaredApp(definition)` | the app a Data App's definition writes out as data, read from its text ([app-declaration.md](app-declaration.md#written-as-data)) |
 
 The types (`Request`, `Response`, `Invocation`, `Repo`, `DataPerms`, …) are aliases of the internal ones, not wrappers: nothing converts between them, so nothing can drift.
 
@@ -46,6 +45,7 @@ The types (`Request`, `Response`, `Invocation`, `Repo`, `DataPerms`, …) are al
 - **The connection's mode**: every statement the engine runs is governed (compiled from a dataset) or ungoverned (SQL as written), and it asks `DataSources.Connection` for a connection in that statement's `DataPermMode`, from one place (`internal/query`'s `connect`). A platform may refuse a mode it did not grant the call on that data source: a second gate, behind its authorization and `DataPerms`, which decide and must be right on their own.
 - **`TenantID`**: whom the call runs for, as the platform identifies it. The engine decides nothing by it: canal-query keys its warehouse connection pools by it, so tenants never share a connection, and records it on its spans. A query without one is refused, never run under a shared default.
 - **`Attribution`**: who the caller is, for logs, spans and audit. It is baggage and nothing else: no command reads it and it never reaches the compiler. A value that must change the rows belongs in `Attributes`, and the engine keeps the two apart.
+- **`DataApp`**: how to read the Data App a call says it's from. The ops then hold the call to the datasets that app lists, whoever the caller is ([data-apps.md](data-apps.md#the-datasets-an-app-uses)). That limits the app, not the caller: whether the caller may open the app, or query those datasets, is still the platform's to decide.
 
 `Invocation` is the trusted half of a call: built server-side, never decoded from a request body, or a caller could assert their own permissions. `Request` (a command name and its args) is the untrusted half.
 

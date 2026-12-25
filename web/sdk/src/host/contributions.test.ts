@@ -392,7 +392,7 @@ describe('menu commands', () => {
   });
   describe('that reveal', () => {
     const rows = {
-      kind: 'rows', app: 0, query: 'revenue', rows: [{ region: 'EU' }], fields: ['region'], conditions: [],
+      kind: 'rows', app: '', query: 'revenue', rows: [{ region: 'EU' }], fields: ['region'], conditions: [],
     };
     const tab = (id: string) => ({ id, title: id, mount: () => {} });
     const look = definePlugin({
@@ -412,7 +412,7 @@ describe('menu commands', () => {
       const { fromFrame } = mountWith(look);
       fromFrame({ type: 'anfra:call', id: 1, name: 'anfra.run', request: { id: 'inspect.reveal', target: rows } });
       await settle();
-      expect(mounted!.panel).toMatchObject({ open: true, tab: 'inspect.data', revealed: { entity: 'query', app: 0, name: 'revenue' } });
+      expect(mounted!.panel).toMatchObject({ open: true, tab: 'inspect.data', revealed: { entity: 'query', app: '', name: 'revenue' } });
     });
 
     it('refuse a block', async () => {

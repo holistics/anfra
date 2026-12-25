@@ -1,6 +1,6 @@
 //go:build windows
 
-package appserve
+package dataapp
 
 import (
 	"os"
@@ -12,7 +12,7 @@ import (
 
 // A dot-file isn't served by its short name either (SECRET~1 for .secret),
 // which has no dot.
-func TestAppFileRefusesShortNameOfDotFile(t *testing.T) {
+func TestFileRefusesShortNameOfDotFile(t *testing.T) {
 	repo := t.TempDir()
 	for _, f := range []string{"apps/.secret", "apps/.hidden/a.txt"} {
 		path := filepath.Join(repo, filepath.FromSlash(f))
@@ -34,8 +34,8 @@ func TestAppFileRefusesShortNameOfDotFile(t *testing.T) {
 		if rel == f {
 			t.Skipf("this drive gives %s no short name", long)
 		}
-		if got := appFile(repo, rel); got != "" {
-			t.Errorf("appFile(%q) = %s, want refused: it is %s", rel, got, f)
+		if got := File(repo, rel); got != "" {
+			t.Errorf("File(%q) = %s, want refused: it is %s", rel, got, f)
 		}
 	}
 }
@@ -57,7 +57,7 @@ func shortName(t *testing.T, path string) string {
 // A Data App file's path holds no backslash, which Windows reads as a
 // separator, getting past the dot-file rule, and no colon, which reaches a
 // file's hidden stream on Windows.
-func TestAppFileRefusesBackslashAndColon(t *testing.T) {
+func TestFileRefusesBackslashAndColon(t *testing.T) {
 	repo := t.TempDir()
 	for _, f := range []string{"apps/x.html", "apps/sub/.secret"} {
 		path := filepath.Join(repo, filepath.FromSlash(f))
@@ -68,12 +68,12 @@ func TestAppFileRefusesBackslashAndColon(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if appFile(repo, "x.html") == "" {
+	if File(repo, "x.html") == "" {
 		t.Fatal("x.html isn't served")
 	}
 	for _, rel := range []string{`sub\.secret`, "x.html:hidden", `sub\..\x.html`} {
-		if got := appFile(repo, rel); got != "" {
-			t.Errorf("appFile(%q) = %s, want refused", rel, got)
+		if got := File(repo, rel); got != "" {
+			t.Errorf("File(%q) = %s, want refused", rel, got)
 		}
 	}
 }

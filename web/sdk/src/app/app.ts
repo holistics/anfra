@@ -54,6 +54,7 @@ import type {
   SelectionOrCondition,
   WeekStartDay,
 } from '../common/types';
+import { isName, NAME_RULE } from '../common/names';
 
 const NO_CONDITIONS: readonly (SelectionCondition | SelectionOrCondition)[] = Object.freeze([]);
 
@@ -167,6 +168,12 @@ function toDataAppError (err: unknown, entity: string, failed = 'The query faile
 }
 
 export class App extends Observable implements AppContext {
+  /**
+   * What tells this app from the page's others, `''` unless its declaration sets one. Markup names
+   * an app by it (`data-anfra-query="builder/revenue"`).
+   */
+  readonly name: string;
+
   readonly title?: string;
 
   private _timezone?: string;
@@ -216,6 +223,10 @@ export class App extends Observable implements AppContext {
     private readonly extensions?: EntityExtensions<Query, Control>,
   ) {
     super();
+    if (declaration.name !== undefined && !isName(declaration.name)) {
+      throw new ValidationError(`'${String(declaration.name)}' can't be an app's name. ${NAME_RULE}.`);
+    }
+    this.name = declaration.name ?? '';
     this.title = declaration.title;
     this._timezone = declaration.timezone;
     assertWeekStartDay(declaration.weekStartDay, 'The app', 'weekStartDay');
@@ -252,7 +263,27 @@ export class App extends Observable implements AppContext {
     return this._crossFilters;
   }
 
+  /** Whether it was loaded from its app declaration (`Anfra.loadApp()`), which code can't change. */
+  private declared = false;
+
+  /** @internal `Anfra.loadApp()`'s, once it has built everything the app declaration declares. */
+  markDeclared (): void {
+    this.declared = true;
+  }
+
+  /** @internal The one refusal that keeps a page from mixing what it declares with what it creates. */
+  assertChangeable (call: string, entity?: string): void {
+    if (!this.declared) return;
+    throw new ValidationError(
+      `${call} can't be used on an app from Anfra.loadApp(), whose queries, controls and mappings are only those its `
+      + '<script type="application/anfra-app"> declares. Change them there. For queries that the page has to build '
+      + 'itself, create a second app beside it with Anfra.createApp().',
+      entity,
+    );
+  }
+
   createQuery (name: string, declaration: QueryDeclaration): Query {
+    this.assertChangeable('app.createQuery', name);
     this.assertNameFree(name, 'query');
     const query = applyExtensions(new Query(name, this, declaration, this.nextQueryId++), this.extensions?.query);
     this._queries.set(name, query);
@@ -263,6 +294,7 @@ export class App extends Observable implements AppContext {
   }
 
   createFilter (name: string, declaration: FilterDeclaration & { dataset?: string }): Filter {
+    this.assertChangeable('app.createFilter', name);
     this.assertNameFree(name, 'filter');
     const dataset = this.filterDataset(name, declaration);
     const filter = applyExtensions(new Filter(name, this, declaration, dataset, this.backend), this.extensions?.control);
@@ -272,6 +304,7 @@ export class App extends Observable implements AppContext {
   }
 
   createDateDrill (name: string, declaration: DateDrillDeclaration = {}): DateDrillControl {
+    this.assertChangeable('app.createDateDrill', name);
     if (this.features?.dateDrill === false) {
       // Worth failing loudly: with the toggle off the condition still goes on the wire and the
       // server ignores it, so every query succeeds at the declared grain and the control appears
@@ -301,6 +334,7 @@ export class App extends Observable implements AppContext {
     to: Query,
     options: { field: string, aggregation?: FilterAggregation },
   ): Mapping {
+    this.assertChangeable('app.mapControl');
     if (!(from instanceof Control)) {
       throw new ValidationError(
         'mapControl expects a control as its source. To let one query cross-filter another, use '
@@ -351,6 +385,7 @@ export class App extends Observable implements AppContext {
    * never cascades, so `a -> b` and `b -> a` simply means either chart may drive the other.
    */
   mapCrossFilter (from: Query, to: Query): CrossFilter {
+    this.assertChangeable('app.mapCrossFilter');
     if (!(from instanceof Query) || !(to instanceof Query)) {
       throw new ValidationError(
         'mapCrossFilter expects two queries. To let a control condition a query, use '
@@ -395,8 +430,19 @@ export class App extends Observable implements AppContext {
     return edge;
   }
 
-  /** @internal Backs `query.update`: checks the change against the app, then swaps it in. */
+  /** @internal Backs `query.update`. */
   updateQuery (query: Query, changes: QueryUpdate): void {
+    this.assertChangeable('query.update', query.name);
+    this.changeQuery(query, changes);
+  }
+
+  /** @internal Backs `query.setPageSize`: a reader's choice, so an app that was loaded takes it too. */
+  setPageSize (query: Query, pageSize: number): void {
+    this.changeQuery(query, { pageSize });
+  }
+
+  /** Checks a change to a query against the app, then swaps it in. */
+  private changeQuery (query: Query, changes: QueryUpdate): void {
     const previous = query.declaration;
     const declaration = withChanges<QueryDeclaration>(previous, changes, ['dataset', 'aql', 'pageSize', 'cache']);
     assertDeclaration(query.name, declaration, 'sets');
@@ -426,6 +472,7 @@ export class App extends Observable implements AppContext {
 
   /** @internal Backs `remove()` on a query or a control: takes it out, with its edges. */
   removeEntity (entity: Query | Control): void {
+    this.assertChangeable(`${entity.kind}.remove`, entity.name);
     if (entity instanceof Query) {
       if (this._queries.get(entity.name) !== entity) {
         throw new ValidationError(`Query '${entity.name}' belongs to a different app.`, entity.name);
@@ -449,6 +496,7 @@ export class App extends Observable implements AppContext {
 
   /** @internal Backs `remove()` on an edge. */
   removeEdge (edge: Edge): void {
+    this.assertChangeable(edge.kind === 'control' ? 'mapping.remove' : 'crossFilter.remove');
     if (!this.dropEdges((candidate) => candidate === edge)) {
       throw new ValidationError(`Edge '${edge.id}' belongs to a different app.`, edge.from.name);
     }
@@ -644,7 +692,7 @@ export class App extends Observable implements AppContext {
       && annotation.anchor.rows.some((named) => rows.some((row) => rowMatches(named, row))));
     return {
       kind: 'rows',
-      app: this.index,
+      app: this.name,
       query: query.name,
       rows: [...rows],
       fields: derived?.fields ? [...derived.fields] : [],
@@ -904,7 +952,7 @@ export class App extends Observable implements AppContext {
     );
     try {
       // Sent through `kernel.call`, which adds the query's id.
-      return await send(request, options.signal ?? new AbortController().signal, { app: this.index, query: query.name });
+      return await send(request, options.signal ?? new AbortController().signal, { app: this.name, query: query.name });
     } catch (err) {
       if (isAbort(err)) throw err;
       throw toDataAppError(err, query.name, 'The export failed.');
@@ -929,6 +977,7 @@ export class App extends Observable implements AppContext {
     const input = Object.keys(this.queryInput).length > 0 ? { input: { ...this.queryInput } } : {};
     const cache = this.queryCacheDefaultDuration ? { cache: { duration: this.queryCacheDefaultDuration } } : {};
     return {
+      ...(this.name ? { name: this.name } : {}),
       ...(this.title ? { title: this.title } : {}),
       ...(this._timezone ? { timezone: this._timezone } : {}),
       ...(this._weekStartDay ? { weekStartDay: this._weekStartDay } : {}),
@@ -955,6 +1004,7 @@ export class App extends Observable implements AppContext {
    */
   toInspectJSON (): InspectedApp {
     return {
+      name: this.name,
       ...(this.title ? { title: this.title } : {}),
       ...(this._timezone ? { timezone: this._timezone } : {}),
       ...(this._weekStartDay ? { weekStartDay: this._weekStartDay } : {}),
@@ -984,15 +1034,9 @@ export class App extends Observable implements AppContext {
   inspect (entity: 'query' | 'control', name: string, tab?: string): Promise<boolean> {
     if (!this.revealer) return Promise.resolve(false);
     return this.revealer({
-      app: this.index, entity, name, ...(tab !== undefined ? { tab } : {}),
+      app: this.name, entity, name, ...(tab !== undefined ? { tab } : {}),
     });
   }
-
-  /**
-   * @internal This app's index among the frame's apps, which is how a marked element names it
-   * (`data-anfra-query="1/revenue"`); 0 unless set by the instance that created it.
-   */
-  index = 0;
 
   /**
    * Bring an entity's marked elements into view: scroll to the first, show the overlay on all for
@@ -1003,7 +1047,7 @@ export class App extends Observable implements AppContext {
   locate (kind: LocateKind, name: string): boolean {
     const doc = globalThis.document;
     if (!doc) return false;
-    const elements = markersFor(doc, kind, this.index, name);
+    const elements = markersFor(doc, kind, this.name, name);
     if (!elements.length) return false;
     scrollTo(elements[0]);
     overlayFor(doc).flash(elements, {
@@ -1018,7 +1062,7 @@ export class App extends Observable implements AppContext {
 
   /** What a query's calls are stamped with, so the host can show each under its query. */
   private stampOf (query: Query): QueryStamp {
-    return { app: this.index, query: query.name, id: query.id };
+    return { app: this.name, query: query.name, id: query.id };
   }
 
   private assertNameFree (name: string, kind: string): void {

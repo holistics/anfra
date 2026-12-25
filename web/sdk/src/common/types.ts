@@ -335,6 +335,11 @@ export interface DateDrillDeclaration {
 }
 
 export interface AppDeclaration {
+  /**
+   * What tells the app from the page's others. A page with one app needs none. With several, each
+   * has its own, and only one can leave it out. A letter, then letters, digits, `_` and `-`.
+   */
+  name?: string;
   title?: string;
   /**
    * The app's timezone: for its own UI (`app.timezone`), and for its queries unless
@@ -728,6 +733,8 @@ export interface CrossFilterJson {
 export type MappingJson = ControlMappingJson | CrossFilterJson;
 
 export interface AppJson {
+  /** Absent for the app without a name. */
+  name?: string;
   title?: string;
   timezone?: string;
   weekStartDay?: WeekStartDay;
@@ -775,7 +782,7 @@ export type StructureKind = 'container' | 'block' | LocateKind;
 
 /**
  * One node of the structure. A container or block has an `id`; a query or control node has the
- * entity's `app` index and `name`. `key` is the node's index path in the tree (`0.2.1`), what a
+ * entity's `name`, and the name of its `app`, empty for the app without one. `key` is the node's index path in the tree (`0.2.1`), what a
  * host uses to point at it; it is stable while the tree is unchanged.
  */
 export interface StructureNode {
@@ -783,7 +790,7 @@ export interface StructureNode {
   kind: StructureKind;
   id?: string;
   label?: string;
-  app?: number;
+  app?: string;
   name?: string;
   /** What is wrong with this node's markup, in words. Reported, never thrown. */
   problems: string[];
@@ -805,7 +812,7 @@ export interface InspectedStructure {
 /** What a host asks a frame to locate: a node of the structure, or an entity wherever it is drawn. */
 export type LocateTarget =
   | { node: string }
-  | { app: number, kind: LocateKind, name: string };
+  | { app: string, kind: LocateKind, name: string };
 
 export interface InspectedQuery {
   /** Which query of its name, as its calls are stamped; absent from an older frame. */
@@ -846,6 +853,8 @@ export interface InspectedSelection {
 }
 
 export interface InspectedApp {
+  /** Empty for the app without a name. */
+  name: string;
   title?: string;
   timezone?: string;
   weekStartDay?: WeekStartDay;
@@ -1039,11 +1048,10 @@ export interface FieldSuggestionsRequest {
   /** What the reader has typed so far; empty for the first page of options. */
   q: string;
   /**
-   * The filter control the suggestions are for: its app's index among the frame's apps, and its
-   * name. The frame's word, as a stamp is: for showing and logging the call under its filter, never
+   * The filter control the suggestions are for: its app's name, and its name. The frame's word, as a stamp is: for showing and logging the call under its filter, never
    * for deciding what it may do.
    */
-  filter?: { app: number, name: string };
+  filter?: { app: string, name: string };
 }
 
 /** What `Anfra.lineage()` takes besides its targets. Every option is optional. */
@@ -1083,11 +1091,11 @@ export type LineageCard = Schemas['DiagramCard'];
 
 /**
  * The query a call is for, as the frame stamps it: a query's run or page (`core.submitQuery`), or its
- * export (`export.query`). The app's index among the frame's apps and the query's name. The frame's
+ * export (`export.query`). The app's name and the query's name. The frame's
  * word: for showing a call under its query, never for deciding what the call may do.
  */
 export interface QueryStamp {
-  app: number;
+  app: string;
   query: string;
   /**
    * Which query of that name: a query removed and created again under its name has a new id. Absent

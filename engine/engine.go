@@ -14,10 +14,12 @@
 // Keeping the surface small is the point, not an accident. Everything the
 // engine knows how to do is reachable through Dispatch, and everything else
 // here exists only to build one call: connect to sidecars, open a repo, state
-// what the caller may see. The one exception is AppDeclarationReader, which is
-// not a command and nothing serves it. If a symbol below is not needed for
-// that, it should not be here — and if something in internal/ is needed and is
-// not here, adding it is a deliberate act rather than an import away.
+// what the caller may see. The exceptions are what reads a Data App's
+// definition: ReadDataApp, for Invocation.DataApp, and ReadDeclaredApp, with
+// the types that check a page's calls against what it answers. Neither is a
+// command, and nothing serves them. If a symbol below is not needed for that,
+// it should not be here — and if something in internal/ is needed and is not
+// here, adding it is a deliberate act rather than an import away.
 //
 // # What this package is NOT for
 //
@@ -51,6 +53,7 @@ import (
 	"github.com/holistics/anfra/internal/command/catalog"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/command/show"
+	"github.com/holistics/anfra/internal/dataapp"
 	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/errcode"
@@ -61,6 +64,7 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apikit"
 	"github.com/holistics/anfra/shared/apperr"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // The types below are aliases, not wrappers: an engine.Request IS an
@@ -265,6 +269,9 @@ var (
 	// RepoSettingsInvalid: a query, when the Invocation's QueryDefaults carry
 	// an Err, or don't pass their Check.
 	RepoSettingsInvalid = errcode.RepoSettingsInvalid
+	// DatasetNotListedInApp: a call from a Data App named a dataset the Data App
+	// doesn't list, or SQL, whoever opened the app (Invocation.DataApp).
+	DatasetNotListedInApp = errcode.DatasetNotListedInApp
 )
 
 // Namespace is the engine's namespace, for its codes and its steps: anfra.
@@ -403,7 +410,7 @@ type (
 	QueryCompiled = querycmd.QueryCompiled
 	// ShowResult is core.show's answer: what Dispatch gives as a show's Data.
 	ShowResult = anfranode.ShowResult
-	// ShowDataset is a dataset in ShowResult: what AppDeclarationReader reads a definition against.
+	// ShowDataset is a dataset in ShowResult: what a host may show a caller cut down (PartialDataset).
 	ShowDataset = anfranode.ShowDataset
 	// ShowDigests is what tells two revisions of a repo apart, in ShowResult. A host that shows a
 	// caller only part of the repo must leave it out.
@@ -538,31 +545,45 @@ func Dispatch(ctx context.Context, inv Invocation, req Request) (Response, error
 	return app.Dispatch(ctx, inv, req)
 }
 
-// AppDeclaration is what a Data App's definition declares: one declaration per app it creates,
-// as App.toJSON() returns it in a running page, and what kept it from being complete. A
-// permission decided on one with Problems should fail closed. See
-// docs/designs/app-declaration.md.
-type AppDeclaration = appdeclaration.Result
+// DataApp is what a Data App may ask of its repo, read from its definition: the datasets it lists.
+// The ops hold every call whose origin names the app to it, whoever opened it, so a host only
+// decides who may use the app.
+//
+// It can't be changed, so a host may keep it for a definition that hasn't changed.
+type DataApp = dataapp.App
 
-// AppDeclarationProblem is something that may have kept an AppDeclaration from being complete.
-type AppDeclarationProblem = appdeclaration.Problem
+// ReadDataApp reads a Data App's definition, its HTML, for Invocation.DataApp. It runs none of it,
+// and needs no repo or anfra-node. It takes time and memory in proportion to the definition, so cap
+// its size. It doesn't check that the datasets exist.
+func ReadDataApp(definition []byte) DataApp { return dataapp.Read(definition) }
 
-// AppDeclarationProblemKind is what kind of thing an AppDeclarationProblem is.
-type AppDeclarationProblemKind = appdeclaration.ProblemKind
-
-// The kinds of AppDeclarationProblem.
-const (
-	// AppDeclarationScriptError: a script threw, and what it would have declared after that is missing.
-	AppDeclarationScriptError = appdeclaration.ScriptError
-	// AppDeclarationLimit: the run took too long or used too much memory, and was stopped.
-	AppDeclarationLimit = appdeclaration.Limit
-	// AppDeclarationNoApp: the definition creates no app.
-	AppDeclarationNoApp = appdeclaration.NoApp
-)
-
-// DeclaredApp is one app of an AppDeclaration, one of its Apps read back into types, for checking
-// the calls a page sends from it (DeclaredApp.Check). Keys it doesn't name are ignored.
+// DeclaredApp is the app a Data App definition declares as data (ReadDeclaredApp), for checking the
+// calls a page sends from it (DeclaredApp.Check).
 type DeclaredApp = appdeclaration.App
+
+// AppDeclarationIssue is something wrong in the app declaration a definition writes out: the line of
+// the definition it's on, and what to do about it.
+type AppDeclarationIssue = repoformat.AppIssue
+
+// ReadDeclaredApp reads the app that a Data App definition writes out in its
+// <script type="application/anfra-app">, from the definition's text. It runs nothing, and needs no
+// datasets, repo or anfra-node. It answers one of three things:
+//
+//   - nil and no issues: the definition has no app declaration, and its code creates its app.
+//   - nil and issues: it has one that isn't right. None of it is answered, so a caller treats it
+//     as one that has none, and fails closed.
+//   - the app, whose DeclaredApp.Check and CheckSuggestion check the calls its page sends.
+//
+// It doesn't check that the datasets, fields or AQL exist, or that the definition lists its datasets
+// (<meta name="anfra-datasets">), which alone says what the app may use. An app the definition's code
+// creates beside this one isn't in the answer.
+//
+// The page can draw something else than it declares, so show a person who decides who may use the
+// app this answer, not the page. Reading takes time and memory in proportion to the definition: cap
+// its size, and keep the answer for a definition that hasn't changed.
+func ReadDeclaredApp(definition []byte) (*DeclaredApp, []AppDeclarationIssue) {
+	return appdeclaration.ReadText(definition)
+}
 
 // The parts of a DeclaredApp.
 type (
@@ -624,33 +645,4 @@ func AppSuggestionAQL(field string) string { return appdeclaration.SuggestionAQL
 // for the reader's own queries (ShowPermissions). ok is false when the apps don't use d.
 func PartialDataset(apps []DeclaredApp, d ShowDataset) (cut ShowDataset, ok bool) {
 	return appdeclaration.PartialDataset(apps, d)
-}
-
-// AppDeclarationReader reads Data App declarations with one SDK's declaration bundle.
-type AppDeclarationReader struct {
-	reader *appdeclaration.Reader
-}
-
-// NewAppDeclarationReader compiles QuickJS and bundle, the SDK's declaration bundle
-// (@holistics/anfra-sdk/declaration.js, the version the host's Data Apps run), once. It refuses a
-// bundle that is not one, or whose protocol this version of the engine does not read.
-func NewAppDeclarationReader(bundle []byte) (*AppDeclarationReader, error) {
-	reader, err := appdeclaration.NewReader(bundle)
-	if err != nil {
-		return nil, err
-	}
-	return &AppDeclarationReader{reader: reader}, nil
-}
-
-// Read runs a Data App definition and returns what its apps declare, against datasets: the
-// datasets of the repo the definition is in, as the show op answers them (ShowResult's
-// Object.Repo.Datasets), which the SDK checks the definition's queries and filters against.
-//
-// It takes the definition's bytes and the datasets, not an Invocation, so a run needs nothing but
-// its inputs: a host reads the datasets once for all the apps of a revision, and may run
-// definitions where there is no repo or sidecar. The run is in a sandbox that reaches no network
-// or filesystem. A definition that declares less than it should is an answer with Problems, not an
-// error; an error means the run could not take place.
-func (r *AppDeclarationReader) Read(ctx context.Context, definition []byte, datasets []ShowDataset) (AppDeclaration, error) {
-	return r.reader.Read(ctx, definition, datasets)
 }

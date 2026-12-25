@@ -119,7 +119,7 @@ Every control has a visible label. "Clear selection" shows only while there is a
 
 - **Title:** what the page is about, in a few of the reader's words, sentence case: "Subscription
   growth". Never "Dashboard", "Overview" or "Analytics". Keep `<title>`, `h1` and
-  `createApp({ title })` the same.
+  the app's `title` the same.
 - **Card heading:** what is plotted and against what: "New signups by week, vs the previous 13".
 - **One name per concept** in tile, chart, table and tooltip, taken from the field's label
   in sentence case. Never a field name, query name or alias.

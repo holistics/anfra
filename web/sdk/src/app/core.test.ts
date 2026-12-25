@@ -34,7 +34,7 @@ describe('core.execute, from the host', () => {
     const region = sales.createFilter('region', { field: 'users.region' });
     sales.mapControl(region, revenue, { field: 'users.region' });
     region.setCondition({ operator: 'is', values: ['APAC'] });
-    const other = f.anfra.createApp();
+    const other = f.anfra.createApp({ name: 'other' });
     other.createQuery('orders', { dataset: 'sales', aql });
     other.createQuery('failing', { dataset: 'sales', aql: 'explore { broken }' });
     await sales.execute();

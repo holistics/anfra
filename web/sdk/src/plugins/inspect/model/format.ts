@@ -54,18 +54,18 @@ export function formatIn (value: Date | string | undefined, now: number = Date.n
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** An entity's key, as the structure's usage names it: `query:<app>/<name>`. */
-export const entityKey = (kind: LocateKind, app: number, name: string) => `${kind}:${app}/${name}`;
+export const entityKey = (kind: LocateKind, app: string, name: string) => `${kind}:${app}/${name}`;
 
 /** The attribute a marked element carries for an entity, as the definition writes it. */
-export function entityAttribute (kind: LocateKind, app: number, name: string): string {
-  return `data-anfra-${kind}="${app === 0 ? '' : `${app}/`}${name}"`;
+export function entityAttribute (kind: LocateKind, app: string, name: string): string {
+  return `data-anfra-${kind}="${app === '' ? '' : `${app}/`}${name}"`;
 }
 
 /** The attribute that marks a node, as the definition writes it: `data-anfra-block="river"`. */
 export function attributeFor (node: StructureNode): string {
   return node.kind === 'container' || node.kind === 'block'
     ? `data-anfra-${node.kind}="${node.id ?? ''}"`
-    : entityAttribute(node.kind, node.app ?? 0, node.name ?? '');
+    : entityAttribute(node.kind, node.app ?? '', node.name ?? '');
 }
 
 /**
@@ -79,7 +79,7 @@ export function handleFor (node: StructureNode): string {
 }
 
 /** How an entity is drawn: the snapshot's usage entry, or none. */
-export function usageOf (structure: InspectedStructure | undefined, kind: LocateKind, app: number, name: string): EntityUsage | undefined {
+export function usageOf (structure: InspectedStructure | undefined, kind: LocateKind, app: string, name: string): EntityUsage | undefined {
   return structure?.usage[entityKey(kind, app, name)];
 }
 
@@ -100,9 +100,9 @@ export function countProblems (nodes: StructureNode[]): number {
  * The node of a block by its id. Where an id repeats, the one that holds the entity wins, since
  * that is the block the entity is drawn in.
  */
-export function blockNodeKey (structure: InspectedStructure | undefined, id: string, kind: LocateKind, app: number, name: string): string | undefined {
+export function blockNodeKey (structure: InspectedStructure | undefined, id: string, kind: LocateKind, app: string, name: string): string | undefined {
   const blocks: StructureNode[] = [];
-  const holds = (node: StructureNode): boolean => node.children.some((child) => (child.kind === kind && (child.app ?? 0) === app && child.name === name) || holds(child));
+  const holds = (node: StructureNode): boolean => node.children.some((child) => (child.kind === kind && (child.app ?? '') === app && child.name === name) || holds(child));
   const walk = (nodes: StructureNode[]) => {
     for (const node of nodes) {
       if (node.kind === 'block' && node.id === id) blocks.push(node);
@@ -114,9 +114,9 @@ export function blockNodeKey (structure: InspectedStructure | undefined, id: str
 }
 
 /** The key of an entity's first marker in the structure, in document order; undefined when it has none. */
-export function entityNodeKey (nodes: StructureNode[], kind: 'query' | 'control', app: number, name: string): string | undefined {
+export function entityNodeKey (nodes: StructureNode[], kind: 'query' | 'control', app: string, name: string): string | undefined {
   for (const node of nodes) {
-    if (node.kind === kind && (node.app ?? 0) === app && node.name === name) return node.key;
+    if (node.kind === kind && (node.app ?? '') === app && node.name === name) return node.key;
     const found = entityNodeKey(node.children, kind, app, name);
     if (found) return found;
   }
@@ -129,14 +129,14 @@ export function entityNodeKey (nodes: StructureNode[], kind: 'query' | 'control'
  */
 export function firstEntityUnder (
   nodes: StructureNode[], key: string, kinds: readonly ('query' | 'control')[] = ['query', 'control'],
-): { entity: 'query' | 'control', app: number, name: string } | undefined {
+): { entity: 'query' | 'control', app: string, name: string } | undefined {
   const first = (node: StructureNode): StructureNode | undefined => ((node.kind === 'query' || node.kind === 'control') && kinds.includes(node.kind)
     ? node
     : node.children.map(first).find((entity) => entity !== undefined));
   const root = findNode(nodes, key);
   const entity = root && first(root);
   return entity && (entity.kind === 'query' || entity.kind === 'control')
-    ? { entity: entity.kind, app: entity.app ?? 0, name: entity.name ?? '' }
+    ? { entity: entity.kind, app: entity.app ?? '', name: entity.name ?? '' }
     : undefined;
 }
 

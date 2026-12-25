@@ -22,7 +22,7 @@ import type {
 
 const DATE_GRAINS: DateGrain[] = ['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute'];
 
-function assertGrain (entity: string, grain: DateGrain): void {
+export function assertGrain (entity: string, grain: DateGrain): void {
   if (!DATE_GRAINS.includes(grain)) {
     throw new ValidationError(
       `Invalid grain '${grain}'. Expected one of: ${DATE_GRAINS.join(', ')}.`,
@@ -298,6 +298,7 @@ export class Filter extends Control {
    */
   update (changes: FilterUpdate): void {
     this.assertLive();
+    this.app.assertChangeable('filter.update', this.name);
     const declaration = withChanges<FilterDeclaration & { dataset?: string }>(this._declaration, withSuggestedOptions(this.name, changes));
     const previous = this._declaration as FilterDeclaration & { dataset?: string };
     const redefined = (['field', 'dataset', 'type'] as const).some((key) => declaration[key] !== previous[key]);
@@ -403,7 +404,7 @@ export class Filter extends Control {
           model,
           field: resolved.fieldName,
           q: search ?? '',
-          filter: { app: this.app.index, name: this.name },
+          filter: { app: this.app.name, name: this.name },
         },
         controller.signal,
       ).catch((err: unknown) => {
@@ -446,6 +447,7 @@ export class DateDrillControl extends Control {
   /** Edits its label or default. The reader's grain stays; `reset()` goes to the new default. */
   update (changes: DateDrillDeclaration): void {
     this.assertLive();
+    this.app.assertChangeable('dateDrill.update', this.name);
     const declaration = withChanges(this._declaration, changes);
     const initial = drillCondition(this.name, declaration.default);
     this._declaration = declaration;

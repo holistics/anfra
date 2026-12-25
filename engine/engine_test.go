@@ -5,9 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holistics/anfra/internal/sdkscript/sdkscripttest"
 	"github.com/holistics/anfra/shared/apikit"
-	"github.com/holistics/anfra/shared/jsonkit"
 
 	"github.com/holistics/anfra/engine"
 )
@@ -151,44 +149,26 @@ func TestRefsNameTheirOps(t *testing.T) {
 	}
 }
 
-// AppDeclarationReader runs a definition against the datasets it's given, with nothing else: a
-// query on one of them is declared, and one on a dataset they don't have throws, as in a browser.
-func TestAppDeclarationReaderReadsAgainstTheDatasetsGiven(t *testing.T) {
-	reader, err := engine.NewAppDeclarationReader(sdkscripttest.Load(t, sdkscripttest.Declaration))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// As a host has them from show's answer.
-	var datasets []engine.ShowDataset
-	if err := jsonkit.Unmarshal([]byte(`[{"kind": "dataset", "fqn": "sales", "name": "sales", "models": [{
-		"fqn": "orders", "name": "orders",
-		"fields": [{"fqn": "orders.amount", "name": "amount", "role": "dimension", "type": "number"}]
-	}]}]`), &datasets); err != nil {
-		t.Fatal(err)
-	}
+// A definition's app declaration is read from its text: none, one that's wrong, or the app, which
+// checks a call.
+func TestReadDeclaredApp(t *testing.T) {
+	const good = `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": "x" } } }</script>`
 
-	got, err := reader.Read(context.Background(), []byte(`<script>
-const app = Anfra.createApp({});
-app.createQuery('total', { dataset: 'sales', aql: 'orders | select(orders.amount)' });
-</script>`), datasets)
-	if err != nil {
-		t.Fatal(err)
+	if app, issues := engine.ReadDeclaredApp([]byte(`<script>Anfra.createApp()</script>`)); app != nil || issues != nil {
+		t.Errorf("no app declaration: %+v, %+v", app, issues)
 	}
-	if !got.Complete() || len(got.Apps) != 1 {
-		t.Fatalf("declaration: %+v", got)
+	app, issues := engine.ReadDeclaredApp([]byte("<p></p>\n" + strings.Replace(good, `"aql"`, `"AQL"`, 1)))
+	if app != nil || len(issues) != 1 || issues[0].Line != 2 {
+		t.Errorf("a broken one: %+v, %+v, want one issue on line 2", app, issues)
 	}
-	if queries, _ := got.Apps[0]["queries"].(map[string]any); queries["total"] == nil {
-		t.Fatalf("queries: %+v", got.Apps[0]["queries"])
+	app, issues = engine.ReadDeclaredApp([]byte(good))
+	if app == nil || issues != nil {
+		t.Fatalf("a good one: %+v, %+v", app, issues)
 	}
-
-	got, err = reader.Read(context.Background(), []byte(`<script>
-const app = Anfra.createApp({});
-app.createQuery('total', { dataset: 'missing', aql: 'orders | select(orders.amount)' });
-</script>`), datasets)
-	if err != nil {
-		t.Fatal(err)
+	if got := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "x"}, nil); len(got) != 0 {
+		t.Errorf("its own query departs: %+v", got)
 	}
-	if got.Complete() || got.Problems[0].Kind != engine.AppDeclarationScriptError {
-		t.Errorf("a query on a dataset not given: %+v, want a script error", got)
+	if got := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "y"}, nil); len(got) == 0 {
+		t.Error("another AQL conforms")
 	}
 }

@@ -439,11 +439,8 @@ export interface components {
             text: string;
         };
         DataAppCall: {
-            /**
-             * Format: int64
-             * @description which of the Data App's apps the call is for, by the order its page created them: 0 for the first
-             */
-            app?: number;
+            /** @description which of the Data App's apps the call is for, by its name. Leave it out for the app without a name */
+            app?: string;
             /** @description the name of that app's filter control the call suggests values for. Not with query. */
             filter?: string;
             /** @description the Data App's id: its path in the repo, such as apps/sales.html */
@@ -586,6 +583,18 @@ export interface components {
             scope: "server";
             /** @constant */
             status: 500;
+        };
+        /** @description The Data App doesn't list that dataset. */
+        ErrorBodyDatasetNotListedInApp: {
+            /** @constant */
+            code: "dataset_not_listed_in_app";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
         };
         /** @description This server cannot make exports. */
         ErrorBodyExportsUnavailable: {
@@ -748,7 +757,7 @@ export interface components {
             source?: string;
         };
         LineageInput: {
-            /** @description where the call started, such as the Data App it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App it's for, as the caller says it. A call from a Data App traces only what's in the datasets the Data App lists. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /**
              * Format: int64
@@ -1055,7 +1064,7 @@ export interface components {
         QueryExportRequestParams: {
             /** @description how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
-            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
@@ -1182,7 +1191,7 @@ export interface components {
         QueryRequestParams: {
             /** @description how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
-            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
@@ -1456,7 +1465,7 @@ export interface components {
             name: string;
         };
         ShowInput: {
-            /** @description where the call started, such as the Data App whose page it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App whose page it's for, as the caller says it. A call from a Data App shows only the datasets the Data App lists. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /**
              * @description how much to show of each object. "full": a dataset's models, fields and metrics. "index": only its fqn, name and the file that defines it, and for the repo, its models too.
@@ -2062,6 +2071,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description dataset_not_listed_in_app */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
+                    };
+                };
+            };
             /** @description validation_failed */
             422: {
                 headers: {
@@ -2128,6 +2148,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description dataset_not_listed_in_app */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
                     };
                 };
             };
@@ -2264,6 +2295,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description dataset_not_listed_in_app */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
                     };
                 };
             };
@@ -2481,6 +2523,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description dataset_not_listed_in_app */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
                     };
                 };
             };
