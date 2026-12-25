@@ -1,7 +1,7 @@
-// A window and the project in it: what it shows, and the project's server and chat while it is open.
+// The window of a project: what it shows, and the project's server and chat while it is open.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { BrowserWindow, dialog, shell } from 'electron';
+import { type BrowserWindow, dialog, shell } from 'electron';
 import {
   allApps, findApp, pathFromLocation, type CatalogEntry,
 } from '@/lib/catalog';
@@ -11,14 +11,14 @@ import {
 } from '../bridge';
 import type { AgentCommand } from './agentSession';
 import type { Anfra } from './anfra';
-import { APP_URL } from './appPage';
+import { openAppWindow } from './appWindow';
 import { Chat, type EarlierChat } from './chat';
 import { CdpError } from './dataAppDebugger';
 import { followDataApps, listDataApps } from './dataApps';
 import { DataAppView } from './dataAppView';
 import { withNewDataApp } from './linking';
 import { ProjectMemory } from './projectMemory';
-import { findProject, type Projects } from './projects';
+import type { Projects } from './projects';
 import { openProjectServer, ServerStartError, type ProjectServer } from './projectServer';
 
 /** A project's time open in the window, from its opening on. Closing it aborts it. */
@@ -37,37 +37,46 @@ export class ProjectWindow {
   private static readonly stopping = new Set<Promise<void>>();
 
   readonly window: BrowserWindow;
-  private current: WindowState;
+  private current: Exclude<WindowState, { view: 'start' }>;
   private session: Session | undefined;
   /** Where the page leaves room for a Data App. */
   private area: Area | undefined;
   /** Whether a question to the user is open. */
   private asking = false;
 
-  /** `agentCommand` is how to run the agent in a project's folder. */
+  /** Opens the project, once the user trusts it. `agentCommand` is how to run the agent in a project's folder. */
   constructor (
+    project: Project,
     private readonly projects: Projects,
     private readonly anfra: Anfra,
     private readonly agentCommand: (dir: string) => Promise<AgentCommand>,
     /** The app's data folder. */
     private readonly dataDir: string,
   ) {
-    this.current = { view: 'start', recent: projects.recent() };
-    this.window = openAppWindow((url) => this.openLink(url));
+    this.current = { view: 'trust', project };
+    this.window = openAppWindow({
+      width: 1440, height: 900, minWidth: 900, minHeight: 560, title: project.name,
+    }, (url) => this.openLink(url));
     ProjectWindow.all.add(this);
     this.window.on('close', (event) => {
       if (!this.session?.chat?.working) return;
       event.preventDefault();
-      void this.mayStopAgent('close').then((may) => { if (may) this.window.destroy(); });
+      void this.mayClose().then((may) => { if (may) this.window.destroy(); });
     });
     this.window.on('closed', () => {
       ProjectWindow.all.delete(this);
       this.endSession();
     });
+    if (projects.isTrusted(project)) void this.start(project);
   }
 
   static of (window: BrowserWindow | null): ProjectWindow | undefined {
     return [...ProjectWindow.all].find((candidate) => candidate.window === window);
+  }
+
+  /** The window that has the project, if one does. */
+  static with (project: Project): ProjectWindow | undefined {
+    return [...ProjectWindow.all].find((candidate) => candidate.project.dir === project.dir);
   }
 
   /** Tells every window's page. */
@@ -98,41 +107,7 @@ export class ProjectWindow {
 
   /** The projects opened before, the last one first, without the one in this window. */
   otherProjects (): Project[] {
-    return this.projects.recent().filter(({ dir }) => dir !== this.project?.dir);
-  }
-
-  async choose (): Promise<void> {
-    const { canceled, filePaths } = await dialog.showOpenDialog(this.window, {
-      title: 'Open an anfra project', buttonLabel: 'Open', properties: ['openDirectory'],
-    });
-    if (!canceled) this.openProject(filePaths[0]);
-  }
-
-  /**
-   * Opens the project in `dir`: here on the start screen, else in a new window, because a window that has a
-   * project keeps it. If a window already has this one, that window comes to the front instead.
-   */
-  openProject (dir: string): void {
-    let project: Project;
-    try {
-      project = findProject(dir);
-    } catch (err) {
-      this.windowToOpenIn().show({ view: 'start', recent: this.projects.recent(), problem: (err as Error).message });
-      return;
-    }
-    const open = [...ProjectWindow.all].find((window) => window.project?.dir === project.dir);
-    if (open) {
-      if (open.window.isMinimized()) open.window.restore();
-      open.window.focus();
-      return;
-    }
-    const target = this.windowToOpenIn();
-    if (this.projects.isTrusted(project)) void target.start(project);
-    else target.show({ view: 'trust', project });
-  }
-
-  private windowToOpenIn (): ProjectWindow {
-    return this.project ? new ProjectWindow(this.projects, this.anfra, this.agentCommand, this.dataDir) : this;
+    return this.projects.recent().filter(({ dir }) => dir !== this.project.dir);
   }
 
   trustProject (): void {
@@ -145,12 +120,8 @@ export class ProjectWindow {
     if (this.current.view === 'failed') void this.start(this.current.project);
   }
 
-  async closeProject (): Promise<void> {
-    const { session } = this;
-    if (!await this.mayStopAgent('close') || this.session !== session) return;
-    this.endSession();
-    this.show({ view: 'start', recent: this.projects.recent() });
-  }
+  /** Whether the window may close. Asks the user first if that stops the agent. */
+  mayClose (): Promise<boolean> { return this.mayStopAgent('close'); }
 
   async openDataApp (dataAppPath: string): Promise<void> {
     const { session, openChat } = this;
@@ -310,9 +281,7 @@ export class ProjectWindow {
     this.show(next);
   }
 
-  private get project (): Project | undefined {
-    return this.current.view === 'start' ? undefined : this.current.project;
-  }
+  private get project (): Project { return this.current.project; }
 
   private async start (project: Project): Promise<void> {
     this.endSession();
@@ -387,40 +356,13 @@ export class ProjectWindow {
     void stopped.finally(() => ProjectWindow.stopping.delete(stopped));
   }
 
-  private show (state: WindowState): void {
+  private show (state: ProjectWindow['current']): void {
     this.current = state;
     if (this.window.isDestroyed()) return;
-    this.window.setTitle('project' in state ? state.project.name : 'anfra');
     this.tell('window.state', state);
   }
 
   private tell<Name extends EventName> (name: Name, event: Events[Name]): void {
     if (!this.window.isDestroyed()) this.window.webContents.send(channelOf(name), event);
   }
-}
-
-/** Opens a window on the app's page, which has the bridge. `onLink` is told of a link followed there. */
-function openAppWindow (onLink: (url: string) => void): BrowserWindow {
-  const window = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 900,
-    minHeight: 560,
-    title: 'anfra',
-    show: false,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
-    },
-  });
-  window.once('ready-to-show', () => window.show());
-  // The project's name, not the page's title.
-  window.on('page-title-updated', (event) => event.preventDefault());
-  // The app's page never goes elsewhere.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    onLink(url);
-    return { action: 'deny' };
-  });
-  window.webContents.on('will-navigate', (event) => event.preventDefault());
-  void window.loadURL(APP_URL);
-  return window;
 }

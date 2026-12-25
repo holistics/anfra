@@ -4,19 +4,30 @@ import { channelOf, type RequestName, type Requests } from '../bridge';
 import type { AgentInstall } from './agentInstall';
 import { isAppPage } from './appPage';
 import { ProjectWindow } from './projectWindow';
+import type { StartWindow } from './startWindow';
+import type { Windows } from './windows';
 
-type Answers = {
-  [Name in RequestName]: (window: ProjectWindow, input: Requests[Name]['input']) => Requests[Name]['answer'] | Promise<Requests[Name]['answer']>;
+type Answers<Window, Name extends RequestName> = {
+  [Each in Name]: (window: Window, input: Requests[Each]['input']) => Requests[Each]['answer'] | Promise<Requests[Each]['answer']>;
 };
 
-const answersWith = (agentInstall: AgentInstall): Answers => ({
+/** The requests that the start window's page may make too. */
+type SharedName = 'window.state' | 'project.new' | 'project.choose' | 'project.open' | 'theme.set';
+
+const sharedAnswers = (windows: Windows): Answers<StartWindow | ProjectWindow, SharedName> => ({
   'window.state': (window) => window.state,
+  'project.new': ({ window }, kind) => windows.newProject(kind, window),
+  'project.choose': ({ window }) => windows.chooseProject(window),
+  'project.open': (_window, { dir }) => windows.openProject(dir),
+  // Every page of the app that follows the device then follows this.
+  'theme.set': (_window, { choice }) => { nativeTheme.themeSource = choice; },
+});
+
+const projectAnswers = (windows: Windows, agentInstall: AgentInstall): Answers<ProjectWindow, Exclude<RequestName, SharedName>> => ({
   'project.others': (window) => window.otherProjects(),
-  'project.choose': (window) => window.choose(),
-  'project.open': (window, { dir }) => window.openProject(dir),
   'project.trust': (window) => window.trustProject(),
   'project.retry': (window) => window.retry(),
-  'project.close': (window) => window.closeProject(),
+  'project.close': (window) => windows.closeProject(window),
   'dataApp.open': (window, input) => window.openDataApp(input.path),
   'file.show': (window, input) => window.showFile(input.path),
   'dataApp.place': (window, { area }) => window.placeDataApp(area),
@@ -31,18 +42,23 @@ const answersWith = (agentInstall: AgentInstall): Answers => ({
   'chat.stop': (window, { chat }) => window.stopTurn(chat),
   'chat.answerPermission': (window, { chat, id, optionId }) => window.answerPermission(chat, id, optionId),
   'chat.answerQuestions': (window, { chat, id, answers }) => window.answerQuestions(chat, id, answers),
-  // Every page of the app that follows the device then follows this.
-  'theme.set': (_window, { choice }) => { nativeTheme.themeSource = choice; },
 });
 
 /** Answers every request. Only a window's own page is answered: any other frame is refused. */
-export function answerRequests (agentInstall: AgentInstall): void {
-  for (const [name, answer] of Object.entries(answersWith(agentInstall))) {
-    ipcMain.handle(channelOf(name), (event, input) => {
-      const window = ProjectWindow.of(BrowserWindow.fromWebContents(event.sender));
-      const own = window?.window.webContents === event.sender && event.senderFrame !== null && isAppPage(event.senderFrame.url);
-      if (!own) throw new Error(`${name} is only for the app's own page`);
-      return answer(window, input as never);
-    });
-  }
+export function answerRequests (windows: Windows, agentInstall: AgentInstall): void {
+  const answerIn = <Window extends StartWindow | ProjectWindow>(
+    answers: Record<string, (window: Window, input: never) => unknown>,
+    windowOf: (window: BrowserWindow | null) => Window | undefined,
+  ) => {
+    for (const [name, answer] of Object.entries(answers)) {
+      ipcMain.handle(channelOf(name), (event, input) => {
+        const window = windowOf(BrowserWindow.fromWebContents(event.sender));
+        const own = window?.window.webContents === event.sender && event.senderFrame !== null && isAppPage(event.senderFrame.url);
+        if (!own) throw new Error(`${name} isn't a request this page may make`);
+        return answer(window, input as never);
+      });
+    }
+  };
+  answerIn(sharedAnswers(windows), (window) => windows.of(window));
+  answerIn(projectAnswers(windows, agentInstall), (window) => ProjectWindow.of(window));
 }

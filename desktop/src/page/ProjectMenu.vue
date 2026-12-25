@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // The project's name at the top of the sidebar, and the menu it opens: the user's other projects, each of which
-// opens in a window of its own. The Data App's web view covers whatever reaches past the sidebar, so the menu
-// is no wider.
-import { ChevronsUpDown, FolderOpen } from '@lucide/vue';
+// opens in a window of its own, and the way back to the start window. The Data App's web view covers whatever
+// reaches past the sidebar, so the menu is no wider.
+import {
+  ChevronsUpDown, FolderOpen, Plus, X,
+} from '@lucide/vue';
 import { useEventListener } from '@vueuse/core';
 import { ref } from 'vue';
 import Logo from '@/components/Logo.vue';
@@ -57,9 +59,18 @@ useEventListener(window, 'blur', () => { open.value = false; });
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
       </template>
+      <DropdownMenuItem @select="request('project.new', 'blank')">
+        <Plus class="icon-weak" />
+        New project…
+      </DropdownMenuItem>
       <DropdownMenuItem @select="request('project.choose')">
         <FolderOpen class="icon-weak" />
-        Open folder…
+        Open project…
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem @select="request('project.close')">
+        <X class="icon-weak" />
+        Close project
       </DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>

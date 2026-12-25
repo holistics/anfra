@@ -1,11 +1,6 @@
 <script setup lang="ts">
 // The window's ground: a white panel on the paper chrome, with the theme switch under it.
-import { Moon, Sun } from '@lucide/vue';
-import { Button } from '@/components/ui/button';
-import { useTheme } from '@/lib/theme';
-
-const { theme, setTheme } = useTheme();
-const toggleTheme = () => setTheme(theme.value === 'dark' ? 'light' : 'dark');
+import ThemeSwitch from './ThemeSwitch.vue';
 </script>
 
 <template>
@@ -14,10 +9,7 @@ const toggleTheme = () => setTheme(theme.value === 'dark' ? 'light' : 'dark');
       <slot />
     </main>
     <footer class="flex justify-end p-1">
-      <Button variant="ghost" size="icon" :aria-label="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'" @click="toggleTheme">
-        <Sun v-if="theme === 'dark'" />
-        <Moon v-else />
-      </Button>
+      <ThemeSwitch />
     </footer>
   </div>
 </template>

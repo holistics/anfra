@@ -26,9 +26,9 @@ watch(choice, (next) => { void window.anfraDesktop.request('theme.set', { choice
 
 <template>
   <ProjectView v-if="state?.view === 'project'" :project="state.project" :data-apps="state.dataApps" :chat="state.chat" />
+  <StartScreen v-else-if="state?.view === 'start'" :recent="state.recent" :downloading-sample="state.downloadingSample" :problem="state.problem" />
   <WindowPanel v-else>
-    <StartScreen v-if="state?.view === 'start'" :recent="state.recent" :problem="state.problem" />
-    <TrustScreen v-else-if="state?.view === 'trust'" :project="state.project" />
+    <TrustScreen v-if="state?.view === 'trust'" :project="state.project" />
     <p v-else-if="state?.view === 'starting'" class="m-auto text-weak" role="status">Opening {{ state.project.name }}…</p>
     <ServerFailed v-else-if="state?.view === 'failed'" :title="state.title" :problem="state.problem" :log="state.log" />
   </WindowPanel>

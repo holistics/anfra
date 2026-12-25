@@ -12,12 +12,13 @@ import { setMenu } from './menu';
 import { Projects } from './projects';
 import { ProjectWindow } from './projectWindow';
 import { answerRequests } from './requests';
+import { Windows } from './windows';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
-// One app at a time, so two never write the same files: opening it again opens a window here.
+// One app at a time, so two never write the same files: opening it again shows this one's start window.
 if (app.requestSingleInstanceLock()) void app.whenReady().then(start);
 else app.quit();
 
@@ -42,13 +43,17 @@ function start (): void {
     agentEnv ??= loginShellEnv();
     return { program: claudeCode.program, cwd: dir, env: withAnfra(await agentEnv, binary) };
   };
-  const openWindow = () => new ProjectWindow(projects, anfra, claudeCodeIn, app.getPath('userData'));
+  const windows = new Windows(
+    projects,
+    anfra,
+    (project) => new ProjectWindow(project, projects, anfra, claudeCodeIn, app.getPath('userData')),
+  );
 
-  answerRequests(claudeCode);
-  setMenu(openWindow);
-  openWindow();
-  app.on('second-instance', openWindow);
-  app.on('activate', (_event, hasVisibleWindows) => { if (!hasVisibleWindows) openWindow(); });
+  answerRequests(windows, claudeCode);
+  setMenu(windows);
+  windows.showStart();
+  app.on('second-instance', () => { windows.showStart(); });
+  app.on('activate', (_event, hasVisibleWindows) => { if (!hasVisibleWindows) windows.showStart(); });
 }
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

@@ -40,9 +40,16 @@ describe('Projects', () => {
     const reread = new Projects(root);
     expect(reread.isTrusted(sales)).toBe(true);
     expect(reread.isTrusted(marketing)).toBe(false);
-    expect(reread.recent()).toEqual([sales, marketing]);
+    expect(reread.recent()).toMatchObject([sales, marketing]);
     rmSync(sales.dir, { recursive: true });
-    expect(reread.recent()).toEqual([marketing]);
+    expect(reread.recent()).toMatchObject([marketing]);
+  });
+
+  it('says when each recent project was last opened, but not of one an older version kept', () => {
+    const [sales, marketing] = [findProject(projectFolder('sales')), findProject(projectFolder('marketing'))];
+    writeFileSync(path.join(root, 'projects.json'), JSON.stringify({ recent: [sales.dir, marketing.dir] }));
+    new Projects(root).opened(marketing, new Date(5000));
+    expect(new Projects(root).recent()).toEqual([{ ...marketing, openedAt: 5000 }, sales]);
   });
 
   it('trusts nothing when its file is damaged', () => {

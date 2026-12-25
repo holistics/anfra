@@ -9,9 +9,16 @@ import type { ThemeChoice } from '@/lib/theme';
 /** A folder with an anfra project in it. */
 export interface Project { name: string, dir: string }
 
+/** A project opened before. `openedAt` is when it last was, in milliseconds, if the app knows. */
+export interface RecentProject extends Project { openedAt?: number }
+
+/** What a new project begins with: nothing of the user's yet, or anfra's sample project. */
+export type NewProject = 'blank' | 'sample';
+
 /** What a window shows. */
 export type WindowState =
-  | { view: 'start', recent: Project[], problem?: string }
+  /** The start window, where the user picks a project. The others are a project's window. */
+  | { view: 'start', recent: RecentProject[], downloadingSample: boolean, problem?: string }
   /** The user hasn't said yet whether they trust the project. */
   | { view: 'trust', project: Project }
   | { view: 'starting', project: Project }
@@ -69,17 +76,16 @@ export interface Requests {
   'window.state': { input: void, answer: WindowState };
   /** The projects opened before, the last one first, without the one in this window. */
   'project.others': { input: void, answer: Project[] };
+  /** Asks the user for a folder, makes a project in it, and opens it. */
+  'project.new': { input: NewProject, answer: void };
   /** Asks the user for a folder, and opens the project in it, as `project.open` does. */
   'project.choose': { input: void, answer: void };
-  /**
-   * Opens the project in this window if it has none, else in a new one. If a window already has it, that
-   * window comes to the front instead.
-   */
+  /** Opens the project in a window of its own. If a window already has it, that window comes to the front instead. */
   'project.open': { input: { dir: string }, answer: void };
   /** The user trusts the project the window asks about. */
   'project.trust': { input: void, answer: void };
   'project.retry': { input: void, answer: void };
-  /** Back to the start screen. */
+  /** Closes the project's window, and goes back to the start window. */
   'project.close': { input: void, answer: void };
   /** Shows the Data App and its last chat instead of those that show. Asks the user first if that stops the agent. */
   'dataApp.open': { input: { path: string }, answer: void };

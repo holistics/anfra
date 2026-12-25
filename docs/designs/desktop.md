@@ -40,7 +40,7 @@ This is the high-level design. Each part gets its own detail before it is built.
 
 The sidebar lists what the project has. A click there replaces what the window shows.
 
-The project's name, at the top of the sidebar, opens a menu of the other recent projects, with **Open folder…** for any other. A project picked there opens in a new window, and this window's server and agent carry on. If a window already has that project, it comes to the front instead. Only a window on the start screen, which has no project, opens one in place.
+The project's name, at the top of the sidebar, opens a menu of the other recent projects, with **New project…** and **Open project…** for any other. A project picked there opens in a new window, and this window's server and agent carry on. If a window already has that project, it comes to the front instead. **Close project**, at the end of the menu, goes back to the [start window](#the-start-window).
 
 - **A Data App** has its chat on its right. It runs in an Electron web view of its own. The user drags the edge between the two to resize the chat.
 - **The row at the top** has a button at each end, which hides and shows the sidebar and the chat. They have a row of their own because the Data App's web view covers whatever the page draws under it. A hidden chat goes on working, and shows again when its agent needs the user's answer.
@@ -54,6 +54,20 @@ The project's name, at the top of the sidebar, opens a menu of the other recent 
 ### No tabs yet
 
 An early prototype had a tab for each Data App, with its chat and its agent. We left them out of the first version until we know from users whether they need several Data Apps open at once. Tabs also cost more than a tab bar: a web view and an agent for each, agents that change the same files at the same time, and a new Data App that several chats could have made.
+
+### The start window
+
+The app opens with a small window of its own, 980 by 640 and of a fixed size, where the user picks a project. The three ways to one are on its left, and the recent projects on its right. Without recent projects, only the three buttons show, in the middle.
+
+| Button | What it does in the folder the user chooses |
+|---|---|
+| **New project…** | Runs `anfra init`, and opens the project. A folder that is a project already only opens |
+| **New sample project…** | Runs `anfra init --example`, which downloads the sample from GitHub, and opens it. Closing the start window stops the download |
+| **Open project…** | Opens the project there. If there is none, the start window says so |
+
+- **Opening a project closes the start window,** once the project's window shows. Closing a project brings it back. We chose two windows over one that changes its size, which would jump on the screen. Obsidian does the same.
+- **A folder that has files already** is used only after the user agrees. `anfra init` replaces no file, but its files would land among the user's.
+- **A project the app makes in an empty folder is trusted,** because every file in it is anfra's. In any other folder, the app asks, as for [any project](#security).
 
 ## The server
 
@@ -150,7 +164,7 @@ ACP requires the app to show a terminal for this, so the sign-in dialog holds a 
 - **A Data App gets no access to the machine.** Its web view has no bridge to the app. Only the app's own pages do.
 - **The agent's debugging stays inside one Data App.** A web view's own debugging connection can reach the app's page and its bridge, so a separate view isn't enough. The app runs only the commands on a short list, and picks the page or the Data App's frame for each by itself. Commands that could open another page, read a file or paste what the user copied are refused. It never opens Electron's remote debugging port, which exposes every page to every program on the machine.
 - **The agent follows the user's own Claude Code rules.** The app shows every permission request that Claude Code makes. It doesn't limit the agent to the project, and an action that the user's settings or mode already allow runs without a request.
-- **Opening a project asks whether the user trusts it.** A project's settings can hold hooks, which run commands, and rules that allow actions. Claude Code asks this itself in a terminal, but not through the adapter.
+- **Opening a project asks whether the user trusts it,** unless the app [made it in an empty folder](#the-start-window). A project's settings can hold hooks, which run commands, and rules that allow actions. Claude Code asks this itself in a terminal, but not through the adapter.
 - **Before external users,** two changes in core: `anfra serve` authenticates its callers, and a data source's credentials can live in the system's credential store instead of `data_sources.yml`. On macOS the second also needs signed binaries, because the system ties a saved secret to the program's signature.
 
 What stays true even then: the agent sees the rows its queries return, and authentication doesn't stop other programs running as the same user.
@@ -192,9 +206,9 @@ At first the agent couldn't see what it built. A chart named every month one too
 
 These gaps are left, the ones that matter most first:
 
-- **The app can't start a project.** It opens only a folder where `anfra init` has run, which takes a terminal.
+- **A new project has no data.** The app makes one from the [start window](#the-start-window), but the user has to ask the agent to connect a CSV file or a database, or edit `data_sources.yml`.
 
-  > Open: whether the app creates a project from an empty folder or a CSV file, and whether that comes before the internal alpha.
+  > Open: whether the app asks for a CSV file or a database when it makes the project, before the UI pages and the CSV import exist.
 - **The app depends on the skills the user has.** With older ones, the agent ends its answers by asking the user to run `anfra agent setup` in a terminal. We haven't tried it without any.
 
   > Open: whether the app brings anfra's skills with it, or installs and updates them in the user's setup.
