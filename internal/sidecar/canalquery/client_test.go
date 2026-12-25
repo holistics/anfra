@@ -262,7 +262,7 @@ func TestExternalDoesNotSpawn(t *testing.T) {
 	if err := canal.Start(context.Background()); err != nil {
 		t.Fatalf("Start against an external canal-query: %v", err)
 	}
-	if canal.proc != nil {
+	if canal.processSupervisor != nil {
 		t.Error("a process was spawned for an external canal-query")
 	}
 	if canal.Client() == nil {
