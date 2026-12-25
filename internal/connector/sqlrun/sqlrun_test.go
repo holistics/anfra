@@ -33,22 +33,7 @@ func (s *connections) Connection(_ context.Context, name string, mode datasource
 	return datasource.DataSource{Name: name, DBType: "postgresql", Connection: map[string]any{"password": "secret"}, Settings: map[string]any{"require_ssl": true}}, s.err
 }
 
-type recordedQueries struct {
-	compiled []command.CompiledQuery
-	finished []command.FinishedQuery
-}
-
-func (o *recordedQueries) QueryCompiled(_ context.Context, q command.CompiledQuery) {
-	o.compiled = append(o.compiled, q)
-}
-
-func (o *recordedQueries) QueryOnWarehouse(context.Context, command.QueryID, string) {}
-
-func (o *recordedQueries) QueryFinished(_ context.Context, _ command.QueryID, f command.FinishedQuery) {
-	o.finished = append(o.finished, f)
-}
-
-func TestCanalRunsAsWrittenThroughCanalQuery(t *testing.T) {
+func TestRunnerRunsAsWrittenThroughCanalQuery(t *testing.T) {
 	requests, rowCount := 0, 1
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
@@ -69,27 +54,23 @@ func TestCanalRunsAsWrittenThroughCanalQuery(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	sources, observer := &connections{}, &recordedQueries{}
+	sources := &connections{}
 	cc := command.CommandContext{
 		DataPerms: dataperm.Ungoverned(), TenantID: "org",
-		Clients: command.Clients{CanalQuery: canalquery.NewClient(srv.URL, false)}, Observers: command.Observers{Queries: observer},
+		Clients: command.Clients{CanalQuery: canalquery.NewClient(srv.URL, false)},
 	}
 
-	rows, err := Canal(cc, sources, "pg")(context.Background(), "select names")
+	rows, err := CreateRunner(cc, sources, "pg")(context.Background(), "select names")
 	if err != nil || !reflect.DeepEqual(rows, []connector.Row{{"table_name": "orders", "key_sequence": float64(1)}}) {
 		t.Fatalf("rows = %v, %v", rows, err)
 	}
 	if !reflect.DeepEqual(sources.modes, []datasource.DataPermMode{datasource.DataPermModeUngoverned}) {
 		t.Errorf("modes = %v", sources.modes)
 	}
-	if len(observer.compiled) != 1 || observer.compiled[0].DataSource != "pg" || observer.compiled[0].SQL != "select names" ||
-		len(observer.finished) != 1 || observer.finished[0].Rows != 1 {
-		t.Errorf("observed %+v, %+v", observer.compiled, observer.finished)
-	}
 
 	// A refused connection reaches no warehouse.
 	sources.err = errors.New("access denied")
-	if _, err := Canal(cc, sources, "pg")(context.Background(), "select names"); err == nil || requests != 1 {
+	if _, err := CreateRunner(cc, sources, "pg")(context.Background(), "select names"); err == nil || requests != 1 {
 		t.Fatalf("a refused connection: %v, requests %d", err, requests)
 	}
 
@@ -97,13 +78,13 @@ func TestCanalRunsAsWrittenThroughCanalQuery(t *testing.T) {
 	sources.err, sources.modes = nil, nil
 	governed := cc
 	governed.DataPerms = dataperm.Governed(nil)
-	if _, err := Canal(governed, sources, "pg")(context.Background(), "select names"); err == nil || len(sources.modes) != 0 {
+	if _, err := CreateRunner(governed, sources, "pg")(context.Background(), "select names"); err == nil || len(sources.modes) != 0 {
 		t.Fatalf("governed: %v, connections %v", err, sources.modes)
 	}
 
 	// The host's maximum rows bound a result.
 	cc.QueryLimits, rowCount = query.Limits{MaxResultRows: 1}, 2
-	if _, err := Canal(cc, sources, "pg")(context.Background(), "select names"); !errors.Is(err, query.ResultTooLarge) {
+	if _, err := CreateRunner(cc, sources, "pg")(context.Background(), "select names"); !errors.Is(err, query.ResultTooLarge) {
 		t.Fatalf("an oversized result: %v", err)
 	}
 }

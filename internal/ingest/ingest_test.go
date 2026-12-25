@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
-	"sync"
 	"testing"
 
 	"github.com/holistics/anfra/internal/connector"
@@ -35,22 +34,13 @@ func node(t *testing.T, captured *[]anfranode.CatalogIngestRequest) *anfranode.C
 	return anfranode.NewClientHTTP(srv.URL)
 }
 
-// sources are a repo's data sources.
-type sources []datasource.Dialect
-
-func (s sources) Dialects(context.Context) ([]datasource.Dialect, error) { return s, nil }
-func (s sources) Connection(context.Context, string, datasource.DataPermMode) (datasource.DataSource, error) {
-	return datasource.DataSource{}, datasource.ErrUnknown
-}
-
 // warehouses are fake warehouses of data sources. Each answers its first two
 // statements, its tables' and its columns', with one table of one column, and
 // the rest with no rows; and fails every statement of a data source in
 // failing. They record the statements run on each data source.
 type warehouses struct {
-	of      sources
+	of      []datasource.Dialect
 	failing map[string]bool
-	mu      sync.Mutex
 	ran     map[string]int
 }
 
@@ -59,38 +49,33 @@ func (w *warehouses) request(t *testing.T) Request {
 	w.ran = map[string]int{}
 	dir := t.TempDir()
 	r := repo.Local{Dir: dir, ID: "repo-123", DataDir: filepath.Join(t.TempDir(), "repos", "repo-123"), ConfigDir: filepath.Join(dir, ".anfra")}.Repo()
-	return Request{
-		Context:     anfranode.CatalogContextOf(r, "unix:/canal.sock"),
-		Source:      "warehouse",
-		DataSources: func() (datasource.DataSources, error) { return w.of, nil },
-		RunSQL: func(given datasource.DataSources, dataSource string) connector.RunSQL {
-			return func(ctx context.Context, _ string) ([]connector.Row, error) {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				if !reflect.DeepEqual(given, w.of) {
-					return nil, errors.New("not given the resolved data sources")
-				}
-				w.mu.Lock()
-				w.ran[dataSource]++
-				statement := w.ran[dataSource]
-				w.mu.Unlock()
+	req := Request{Context: anfranode.CatalogContextOf(r, "unix:/canal.sock"), Source: "warehouse"}
+	for _, ds := range w.of {
+		req.DataSources = append(req.DataSources, DataSource{Name: ds.Name, DBType: ds.DBType, RunSQL: w.runSQLOn(ds.Name)})
+	}
+	return req
+}
 
-				if w.failing[dataSource] {
-					return nil, errors.New("access denied")
-				}
-				if statement > 2 {
-					return nil, nil
-				}
-				return []connector.Row{{"database_name": dataSource, "schema_name": "public", "table_name": "orders", "kind": "table", "column_name": "id", "data_type": "bigint"}}, nil
-			}
-		},
+func (w *warehouses) runSQLOn(dataSource string) connector.RunSQL {
+	return func(ctx context.Context, _ string) ([]connector.Row, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		w.ran[dataSource]++
+
+		if w.failing[dataSource] {
+			return nil, errors.New("access denied")
+		}
+		if w.ran[dataSource] > 2 {
+			return nil, nil
+		}
+		return []connector.Row{{"database_name": dataSource, "schema_name": "public", "table_name": "orders", "kind": "table", "column_name": "id", "data_type": "bigint"}}, nil
 	}
 }
 
 func TestRunSendsTheSchemaOfEverySourceWithAConnector(t *testing.T) {
 	var captured []anfranode.CatalogIngestRequest
-	w := warehouses{of: sources{{Name: "duck", DBType: "duckdb"}, {Name: "pg", DBType: "postgresql"}, {Name: "pg_dev", DBType: "postgresql"}, {Name: "sf", DBType: "snowflake"}}}
+	w := warehouses{of: []datasource.Dialect{{Name: "duck", DBType: "duckdb"}, {Name: "pg", DBType: "postgresql"}, {Name: "pg_dev", DBType: "postgresql"}, {Name: "sf", DBType: "snowflake"}}}
 	req := w.request(t)
 
 	if err := Run(context.Background(), node(t, &captured), req); err != nil {
@@ -119,25 +104,23 @@ func TestRunSendsTheSchemaOfEverySourceWithAConnector(t *testing.T) {
 
 func TestRunLeavesOutADataSourceItCannotRead(t *testing.T) {
 	var captured []anfranode.CatalogIngestRequest
-	w := warehouses{of: sources{{Name: "pg", DBType: "postgresql"}, {Name: "sf", DBType: "snowflake"}}, failing: map[string]bool{"pg": true}}
+	w := warehouses{of: []datasource.Dialect{{Name: "pg", DBType: "postgresql"}, {Name: "sf", DBType: "snowflake"}}, failing: map[string]bool{"pg": true}}
 	req := w.request(t)
 
 	if err := Run(context.Background(), node(t, &captured), req); err != nil || len(captured[0].DataSources) != 1 || captured[0].DataSources[0].Name != "sf" {
 		t.Fatalf("Run = %+v, %v", captured, err)
 	}
 
-	// Data sources that cannot be resolved, as a managed repo's whose host
-	// supplies none, are all left out, and the catalog is still built.
-	captured = nil
-	req.DataSources = func() (datasource.DataSources, error) { return nil, errors.New("no data_sources.yml") }
+	// A repo without data sources still has a catalog.
+	captured, req.DataSources = nil, nil
 	if err := Run(context.Background(), node(t, &captured), req); err != nil || len(captured) != 1 || captured[0].DataSources != nil {
-		t.Fatalf("Run without data sources = %+v, %v", captured, err)
+		t.Fatalf("no data sources: Run = %+v, %v", captured, err)
 	}
 }
 
 func TestRunStopsWhenItsContextEnds(t *testing.T) {
 	var captured []anfranode.CatalogIngestRequest
-	w := warehouses{of: sources{{Name: "pg", DBType: "postgresql"}}}
+	w := warehouses{of: []datasource.Dialect{{Name: "pg", DBType: "postgresql"}}}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 

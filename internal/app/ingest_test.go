@@ -75,3 +75,31 @@ func TestIngestContinuesWhenADataSourceCannotBeRead(t *testing.T) {
 		t.Fatal("a data source that failed to read reached Node")
 	}
 }
+
+// unlistable are data sources whose dialects cannot be listed.
+type unlistable struct{ datasource.Set }
+
+func (unlistable) Dialects(context.Context) ([]datasource.Dialect, error) {
+	return nil, errors.New("no such environment variable")
+}
+
+// A repo whose data sources cannot be listed still has a catalog, of its
+// context sources alone.
+func TestIngestContinuesWithoutDataSourcesItCannotList(t *testing.T) {
+	for name, sources := range map[string]datasource.DataSources{"not supplied": nil, "unlistable": unlistable{}} {
+		var node fakeNode
+		srv := node.serve(t, nil)
+		cc := command.CommandContext{
+			Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL), CanalQuery: canalquery.NewClient("http://unused", false)},
+			Repo:    managedRepo(t), DataPerms: dataperm.Ungoverned(),
+			DataSources: sources,
+		}
+
+		if _, err := Invoke(context.Background(), cc, "ingest", []byte(`{}`)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(node.calls) != 1 || node.calls[0] != "catalog.ingest" || node.params[0]["dataSources"] != nil {
+			t.Errorf("%s: calls = %v, params = %+v", name, node.calls, node.params)
+		}
+	}
+}
