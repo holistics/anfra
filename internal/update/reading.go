@@ -75,7 +75,12 @@ func writeNotesRecord(r notesRecord) error {
 // that one becomes the previous, and marks of releases up to it go: no range
 // of new releases reaches them any more. A server starting again on the same
 // version changes nothing, so every repo's server agrees on what it replaced.
+// A prerelease or a build from source records nothing: it was never updated
+// to.
 func RecordRun(version string) error {
+	if !IsReleaseVersion(version) {
+		return nil
+	}
 	notesMu.Lock()
 	defer notesMu.Unlock()
 	r := readNotesRecord()

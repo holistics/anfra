@@ -35,6 +35,19 @@ func TestRecordRunKeepsWhatAnUpdateReplaced(t *testing.T) {
 	}
 }
 
+func TestRecordRunSkipsPrereleasesAndBuilds(t *testing.T) {
+	t.Setenv("ANFRA_HOME", t.TempDir())
+	mustRecordRun(t, "0.21.0")
+	for _, v := range []string{"0.25.0-rc.1", "0.24.0+f4fb358", "dev"} {
+		mustRecordRun(t, v)
+	}
+	// Still on 0.21.0 as far as the record knows, so the next release replaced it.
+	mustRecordRun(t, "0.24.0")
+	if got := CurrentReading(); got.Previous != "0.21.0" {
+		t.Errorf("previous = %q, want 0.21.0", got.Previous)
+	}
+}
+
 // A downgrade replaced nothing newer: the marks stay, for the update that comes after it.
 func TestRecordRunAfterADowngrade(t *testing.T) {
 	t.Setenv("ANFRA_HOME", t.TempDir())

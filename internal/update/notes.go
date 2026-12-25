@@ -94,7 +94,7 @@ func notesBetween(changes, from, to string) []Notes {
 			continue
 		}
 		v := canonicalVersion(m[1])
-		if !semver.IsValid(v) || semver.Prerelease(v) != "" || from != "" && semver.Compare(v, lo) <= 0 || semver.Compare(v, hi) > 0 {
+		if !semver.IsValid(v) || semver.Prerelease(v) != "" || (from != "" && semver.Compare(v, lo) <= 0) || semver.Compare(v, hi) > 0 {
 			continue
 		}
 		ver := tagVersion(m[1])
