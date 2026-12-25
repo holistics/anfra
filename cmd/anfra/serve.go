@@ -95,7 +95,8 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		return err
 	}
 	opts.siteURL = site
-	return withRepo(ctx, true, func(ctx context.Context, h hostContext) error {
+	var restart serveRestart
+	err = withRepo(ctx, true, func(ctx context.Context, h hostContext) error {
 		if f, ok := findServer(ctx, h.repo); ok {
 			return clierr.Precondition("anfra serve is already running for this repo, at %s.", f.URL)
 		}
@@ -152,6 +153,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 				// make dev's Vite dev server, which serves the frontend from source.
 				DevFrontendURL: os.Getenv("ANFRA_APPSERVE_DEV_URL"),
 				ReleaseNotes:   newReleaseNotes(),
+				Updater:        newServeUpdater(h.cfg.Logger, ln, opts.siteURL, stop, &restart),
 			})
 			if !apps.FrontendBuilt() {
 				h.cfg.Logger.Warn("Built without Data App pages", logkit.EventKey, eventServeNoAppPages, "hint", "this anfra was built without its Data App pages; /apps/ says how to build them")
@@ -179,7 +181,9 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		}
 		defer removeRuntime(h.repo, info.InstanceID)
 
+		drained := make(chan struct{})
 		go func() {
+			defer close(drained)
 			<-ctx.Done() // SIGINT/SIGTERM, from the root context in main, or the idle timeout
 			// Drain with a fresh deadline: WithoutCancel keeps ctx's values but drops
 			// its (already-fired) cancellation, so Shutdown gets the full 5s.
@@ -214,8 +218,16 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
+		// Serve returns as the drain begins: the requests in flight, an update's last event
+		// among them, finish before the sidecars stop, or the process is replaced.
+		<-drained
 		return nil
 	})
+	// Stopped by a signal while it was to restart: the person stopping it wins.
+	if err == nil && restart.binary() != "" && ctx.Err() == nil {
+		return restart.run()
+	}
+	return err
 }
 
 // baseURLOf is the server's root as r's caller reached it: site
@@ -283,6 +295,9 @@ const exportLinkLife = time.Hour
 // and naming the repo whose server holds it — and otherwise defaultAddr, or a
 // free loopback port when that one is taken.
 func listen(r repo.Local, addr string) (net.Listener, error) {
+	if ln, ok := takeOverListener(); ok {
+		return ln, nil
+	}
 	explicit := addr != ""
 	if !explicit {
 		addr = defaultAddr
@@ -401,10 +416,11 @@ func coreAPI(contextFor func(*http.Request) command.CommandContext) apikit.HTTP[
 // apperr's generic ones, and the HTTP status of each.
 var codes = httpkit.Codes{
 	Namespaces: []apperr.Namespace{errcode.NS},
-	// What the pages' routes fail with when GitHub can't be reached: no op
-	// declares it.
-	Imported: []apperr.Code{clierr.Unavailable.Code()},
+	// What the pages' routes fail with, when GitHub can't be reached or an
+	// update of anfra can't run: no op declares them.
+	Imported: []apperr.Code{clierr.PreconditionFailed, clierr.Unavailable.Code()},
 	Status: map[apperr.Code]int{
+		clierr.PreconditionFailed: http.StatusConflict,
 		clierr.Unavailable.Code(): http.StatusBadGateway,
 		query.QueryInvalid.Code(): http.StatusUnprocessableEntity,
 		// A result over the maximum: the caller narrows the query.
