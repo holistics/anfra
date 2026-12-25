@@ -73,7 +73,11 @@ async function checkHealth (): Promise<void> {
   if (was === 'unreachable' && health.value !== 'unreachable') {
     void refreshAll();
     void loadVersion();
+    return;
   }
+  // The version, from the server's cached check: a release the hourly check finds shows in an open
+  // tab without a reload.
+  if (health.value !== 'unreachable') void loadVersion();
 }
 
 async function loadVersion (): Promise<void> {
