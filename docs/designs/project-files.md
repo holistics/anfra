@@ -83,7 +83,6 @@ Each bold cell is one of the bugs above. Fixing them one by one would work for n
 Not goals:
 
 - Reading `.gitignore`.
-- Letting users load AML from other dot-folders.
 
 ## The rules
 
