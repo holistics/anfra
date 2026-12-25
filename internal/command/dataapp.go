@@ -124,5 +124,5 @@ func (a *CallingApp) CheckDataset(fqn string) error {
 		return nil
 	}
 	return apperr.New(errcode.DatasetNotListedInApp, fmt.Sprintf("%s doesn't list dataset %q, so it can't use it. "+
-		"Add it to the Data App's <meta name=\"anfra-datasets\">.", a.Call.ID, fqn))
+		"Someone who can edit the app can add it to its <meta name=\"anfra-datasets\">.", a.Call.ID, fqn))
 }
