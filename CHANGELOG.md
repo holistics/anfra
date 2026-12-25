@@ -1,3 +1,12 @@
+## [0.30.1-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.30.1-rc.1) (2026-12-25)
+
+### Bug Fixes
+
+* send postgres client certificates, via anfra-canal 1.3.1 ([49cc1d4](https://github.com/holistics/anfra/commit/49cc1d482c919e238d02238d57ee05f3c7b69b9f))
+
+### Security
+
+* bump ws, minimatch, glob, vite, air (W52) ([2b4cf58](https://github.com/holistics/anfra/commit/2b4cf58d240d1d7700e0d9fc5641183ed439d257))
 ## [0.30.0](https://github.com/holistics/anfra/compare/v0.29.0...v0.30.0) (2026-12-24)
 
 ### Features
