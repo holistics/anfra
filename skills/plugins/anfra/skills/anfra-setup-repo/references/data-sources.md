@@ -10,7 +10,7 @@ to the database driver unchanged, so its keys must match exactly:
 - **Names to get right:** `user` (not `username`); `dbname` (not `database`), except Athena
   (`database`) and Oracle (`service_name`); Snowflake's `host` is the full account host (there is
   no `account` key).
-- **SSL/TLS:** set `require_ssl` and `verify_ssl` under `settings`. Certificate keys take PEM contents, not a path, and are used only when both settings are true. `postgresql`, `redshift`, `clickhouse` and `prestodb` take `ssl_root_cert`, and anfra doesn't send a client certificate from `ssl_cert` and `ssl_key`; `mysql` takes `require_ssl` only and never checks the certificate. For `prestodb`, see [Connect your data](https://anfra.ai/docs/connect-your-data#presto-and-trino).
+- **SSL/TLS:** set `require_ssl` and `verify_ssl` under `settings`. Certificate keys take PEM contents, not a path, and are used only when both settings are true. `postgresql`, `redshift`, `clickhouse` and `prestodb` take `ssl_root_cert`. If a `postgresql` or `redshift` server requires a client certificate, also set `verify_ssl_client: true` under `settings`, with `ssl_cert` and `ssl_key` in `connection`. `mysql` takes `require_ssl` only and never checks the certificate. For `prestodb`, see [Connect your data](https://anfra.ai/docs/connect-your-data#presto-and-trino).
 
 ## By type
 
