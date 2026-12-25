@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import {
   client, McpOverAcpProvider, methods, ndJsonStream, PROTOCOL_VERSION, RequestError,
-  type ClientConnection, type ContentBlock, type CreateElicitationResponse, type ElicitationFormMode, type McpServer, type NewSessionRequest, type RequestPermissionOutcome, type RequestPermissionRequest, type StopReason,
+  type ClientConnection, type ContentBlock, type CreateElicitationResponse, type ElicitationFormMode, type McpServer, type NewSessionRequest, type RequestPermissionOutcome, type RequestPermissionRequest, type SessionConfigOption, type StopReason,
 } from '@agentclientprotocol/sdk/unstable'; // for MCP over ACP
 import { CDP_SERVER_NAME, cdpServer } from './cdpServer';
 import type { CdpCommand } from './dataAppDebugger';
@@ -15,6 +15,8 @@ export interface AgentCommand { program: string, cwd: string, env: NodeJS.Proces
 
 export interface AgentListener {
   onUpdate (update: SessionUpdate): void;
+  /** The agent works with this model: told when the session opens, and at every change of its options. */
+  onModel (name: string): void;
   onPermission (request: RequestPermissionRequest): Promise<RequestPermissionOutcome>;
   onQuestions (form: ElicitationFormMode & { message: string }): Promise<CreateElicitationResponse>;
   /** Runs a CDP command in the Data App of the chat, and answers its result. */
@@ -42,7 +44,7 @@ export class AgentSession {
   private id: string | undefined;
 
   /** Starts the agent. `open` then opens the session, and `stop` ends both at any time. */
-  constructor (private readonly command: AgentCommand, listener: AgentListener) {
+  constructor (private readonly command: AgentCommand, private readonly listener: AgentListener) {
     // Detached makes it a process group, so that a stop can reach what the agent started too.
     const child = spawn(command.program, [], {
       cwd: command.cwd, env: command.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true,
@@ -58,7 +60,10 @@ export class AgentSession {
     });
     const servers = new McpOverAcpProvider();
     this.connection = client({ name: 'anfra-desktop' })
-      .onNotification(methods.client.session.update, ({ params }) => listener.onUpdate(params.update as SessionUpdate)) // those only the unstable part has aren't shown
+      .onNotification(methods.client.session.update, ({ params: { update } }) => {
+        if (update.sessionUpdate === 'config_option_update') this.tellModel(update.configOptions);
+        else listener.onUpdate(update as SessionUpdate); // those only the unstable part has aren't shown
+      })
       .onRequest(methods.client.session.requestPermission, async ({ params }) => ({ outcome: await listener.onPermission(params) }))
       // The app takes no other kind of question, and says so when the session opens.
       .onRequest(methods.client.elicitation.create, ({ params }) => (params.mode === 'form'
@@ -91,13 +96,15 @@ export class AgentSession {
         clientInfo: { name: 'anfra-desktop', title: 'anfra Desktop', version: '0.0.0' },
       });
       const setup: NewSessionRequest = { cwd: this.command.cwd, mcpServers: agentCapabilities?.mcpCapabilities?.acp ? [this.cdp] : [] };
-      const found = earlier !== undefined && await agent.request(methods.agent.session.resume, { ...setup, sessionId: earlier }).then(() => true, (err) => {
-        if (err instanceof RequestError && err.code === NOT_FOUND) return false;
-        throw err;
-      });
-      const id = found ? earlier : (await agent.request(methods.agent.session.new, setup)).sessionId;
-      this.id = id;
-      return id;
+      const resumed = earlier === undefined ? undefined : await agent.request(methods.agent.session.resume, { ...setup, sessionId: earlier })
+        .then(({ configOptions }) => ({ sessionId: earlier, configOptions }), (err) => {
+          if (err instanceof RequestError && err.code === NOT_FOUND) return undefined;
+          throw err;
+        });
+      const { sessionId, configOptions } = resumed ?? await agent.request(methods.agent.session.new, setup);
+      this.id = sessionId;
+      this.tellModel(configOptions);
+      return sessionId;
     });
   }
 
@@ -128,6 +135,11 @@ export class AgentSession {
     return this.id;
   }
 
+  private tellModel (options: SessionConfigOption[] | null | undefined): void {
+    const model = modelIn(options ?? []);
+    if (model) this.listener.onModel(model);
+  }
+
   private killGroup (): void {
     try {
       if (this.child.pid) process.kill(-this.child.pid, 'SIGKILL');
@@ -150,4 +162,14 @@ export class AgentSession {
       throw new AgentError((err as Error).message);
     }
   }
+}
+
+/** The name of the model that the session's options have picked, if the agent tells. */
+function modelIn (options: SessionConfigOption[]): string | undefined {
+  const picked = options.find(({ category }) => category === 'model');
+  if (picked?.type !== 'select') return undefined;
+  const model = picked.options.flatMap((option) => ('options' in option ? option.options : option)).find(({ value }) => value === picked.currentValue);
+  if (!model) return picked.currentValue;
+  // Claude Code names this one "Default (recommended)", and only its description says which model that is.
+  return model.value === 'default' ? model.description ?? model.name : model.name;
 }

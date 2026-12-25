@@ -22,9 +22,12 @@ export type WindowState =
 
 /**
  * The chat the window shows, beside its Data App. `path` is the Data App's file's, under the project's
- * apps/. Without one, the chat hasn't made its Data App yet.
+ * apps/. Without one, the chat hasn't made its Data App yet. Without a `title`, no message was sent.
  */
-export interface OpenChat { id: string, path?: string }
+export interface OpenChat { id: string, path?: string, title?: string }
+
+/** A chat that has begun, as a list of them has it. `at` is when something last happened in it, in milliseconds. */
+export interface ListedChat extends OpenChat { at?: number }
 
 /** Whether the app has its own copy of the agent. `bytes` is the size of the download. */
 export type AgentInstallState =
@@ -43,6 +46,8 @@ export type ChatEvent =
   | { type: 'message', text: string }
   /** The agent no longer has the chat's session. It began a new one, which knows nothing of what came before. */
   | { type: 'sessionLost' }
+  /** The agent works with this model from now on. `model` is its name, for the user. */
+  | { type: 'modelUsed', model: string }
   /** The agent told something, as ACP has it: a piece of its answer, a tool call, a plan. */
   | { type: 'update', update: SessionUpdate }
   | { type: 'permissionAsked', id: string, toolCall: ToolCallUpdate, options: PermissionOption[] }
@@ -76,7 +81,7 @@ export interface Requests {
   'project.retry': { input: void, answer: void };
   /** Back to the start screen. */
   'project.close': { input: void, answer: void };
-  /** Shows the Data App and its chat instead of those that show. Asks the user first if that stops the agent. */
+  /** Shows the Data App and its last chat instead of those that show. Asks the user first if that stops the agent. */
   'dataApp.open': { input: { path: string }, answer: void };
   /** Opens the file if it is a Data App, else shows it in its folder. `path` is under the project's folder. */
   'file.show': { input: { path: string }, answer: void };
@@ -87,6 +92,12 @@ export interface Requests {
   'agent.state': { input: void, answer: AgentInstallState };
   /** Downloads and installs the agent. `agent.state` events tell how it goes. */
   'agent.install': { input: void, answer: void };
+  /** The chats about the Data App that shows, the last used first. In a chat without one, those that have none either. */
+  'chat.list': { input: void, answer: ListedChat[] };
+  /** Shows a chat of the list. Asks the user first, as `dataApp.open` does. */
+  'chat.open': { input: { chat: string }, answer: void };
+  /** Shows a new chat about the same Data App. Asks the user first, as `dataApp.open` does. */
+  'chat.new': { input: void, answer: void };
   /** What has happened so far in the chat. Here and below, `chat` is its id, and only the one that shows is answered. */
   'chat.events': { input: { chat: string }, answer: ChatEvent[] };
   'chat.send': { input: { chat: string, text: string }, answer: void };

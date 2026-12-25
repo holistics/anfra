@@ -9,6 +9,10 @@ let sessions = 0;
 let canAsk = false;
 let mcpServers = [];
 const mcp = new McpOverAcpCaller();
+const modelOptions = (currentValue) => [{
+  id: 'model', name: 'Model', category: 'model', type: 'select', currentValue,
+  options: [{ value: 'default', name: 'Default (recommended)', description: 'Opus 5.6' }, { value: 'haiku', name: 'Haiku 5.5' }],
+}];
 
 appendFileSync('starts', 'started\n');
 process.on('SIGTERM', () => { appendFileSync('stops', 'stopped\n'); process.exit(0); });
@@ -23,7 +27,7 @@ const app = agent({ name: 'fake' })
     if (process.env.FAKE_AGENT === 'signed out') throw RequestError.authRequired();
     if (process.env.FAKE_AGENT === 'forgetful') return { sessionId: 'new-session' };
     sessions += 1;
-    return { sessionId: `session-${sessions}` };
+    return { sessionId: `session-${sessions}`, configOptions: process.env.FAKE_AGENT === 'with models' ? modelOptions('default') : undefined };
   })
   .onRequest(methods.agent.session.resume, () => {
     if (process.env.FAKE_AGENT === 'forgetful') throw RequestError.resourceNotFound();
@@ -51,6 +55,14 @@ const app = agent({ name: 'fake' })
       await client.notify(methods.client.session.update, {
         sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'call-3', title: 'See', content, rawOutput: content, _meta: { claudeCode: { toolName: 'see', toolResponse: content } } },
       });
+      return { stopReason: 'end_turn' };
+    }
+    if (text === 'model') {
+      await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'config_option_update', configOptions: modelOptions('haiku') } });
+      return { stopReason: 'end_turn' };
+    }
+    if (text === 'title') {
+      await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'session_info_update', title: 'Sales by month' } });
       return { stopReason: 'end_turn' };
     }
     if (text === 'crash') { console.error('out of memory'); process.exit(2); }

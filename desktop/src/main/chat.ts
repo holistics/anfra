@@ -8,6 +8,8 @@ export interface ChatListener {
   onEvent (event: ChatEvent, at: number): void;
   /** The chat goes on in this session with the agent. */
   onSession (sessionId: string): void;
+  /** The agent gave the chat a title. */
+  onTitle (title: string): void;
   /** The agent runs a CDP command in the chat's Data App, which this answers with its result. */
   onCdpCommand (command: CdpCommand): Promise<object>;
 }
@@ -15,7 +17,7 @@ export interface ChatListener {
 /** A chat from before: what happened in it, and its session with the agent, if it got one. */
 export interface EarlierChat { events: ChatEvent[], sessionId?: string }
 
-/** The updates a chat shows. The others tell of its title, and the agent's commands, cost and settings. */
+/** The updates a chat shows. The others tell of its title, and the agent's commands and cost. */
 const SHOWN = new Set<SessionUpdate['sessionUpdate']>(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 
 /** How long after a turn a file can still be its work: the server tells of one a moment after it is written. */
@@ -109,7 +111,9 @@ export class Chat {
     const session = new AgentSession(command, {
       onUpdate: (update) => {
         if (SHOWN.has(update.sessionUpdate)) this.add({ type: 'update', update: withoutUnshown(update) });
+        else if (update.sessionUpdate === 'session_info_update' && update.title && !this.closed) this.listener.onTitle(update.title);
       },
+      onModel: (model) => { if (model !== this.model) this.add({ type: 'modelUsed', model }); },
       onPermission: ({ toolCall, options }) => new Promise((resolve) => {
         const id = String(this.events.length);
         this.permissions.set(id, (optionId) => {
@@ -143,6 +147,12 @@ export class Chat {
       throw err;
     }
     return session;
+  }
+
+  /** The model the agent last worked with. */
+  private get model (): string | undefined {
+    const used = this.events.findLast(({ type }) => type === 'modelUsed');
+    return used?.type === 'modelUsed' ? used.model : undefined;
   }
 
   private cancelRequests (): void {

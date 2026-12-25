@@ -10,20 +10,35 @@ beforeEach(() => { dataDir = mkdtempSync(path.join(tmpdir(), 'anfra-desktop-'));
 const memoryOf = (dir: string) => new ProjectMemory(dataDir, { name: 'sales', dir });
 const said = (text: string): ChatEvent => ({ type: 'message', text });
 
-it('brings back the open chat, and each Data App\'s chat, of that project only', () => {
+it('brings back the open chat, and the chats that have begun, of that project only', () => {
   const memory = memoryOf('/work/sales');
   memory.keepChat({ id: 'chat-1' });
   memory.keepChat({ id: 'chat-1', sessionId: 'session-1' });
   memory.addEvent('chat-1', said('hello'));
-  memory.keepOpenChat({ id: 'chat-1', path: 'a.html' });
+  memory.keepOpenChat({ id: 'chat-1', path: 'a.html', title: 'Sales' });
 
   const again = memoryOf('/work/sales');
-  expect(again.openChat).toEqual({ id: 'chat-1', path: 'a.html' });
+  expect(again.openChat).toEqual({ id: 'chat-1', path: 'a.html', title: 'Sales' });
   again.keepOpenChat({ id: 'chat-2' });
-  expect(memoryOf('/work/sales').chatOf('a.html')).toBe('chat-1');
+  expect(memoryOf('/work/sales').chats).toEqual([{ id: 'chat-1', path: 'a.html', title: 'Sales' }]);
   expect(again.sessionOf('chat-1')).toBe('session-1');
   expect(again.eventsOf('chat-1')).toEqual([said('hello')]);
-  expect(memoryOf('/other/sales').chatOf('a.html')).toBeUndefined();
+  expect(memoryOf('/other/sales').chats).toEqual([]);
+});
+
+it('has the chat used last first', () => {
+  const memory = memoryOf('/work/sales');
+  for (const id of ['chat-1', 'chat-2', 'chat-1']) memory.keepChat({ id });
+  expect(memory.chats.map(({ id }) => id)).toEqual(['chat-1', 'chat-2']);
+});
+
+it('keeps every chat of a Data App with it when one of them renames it', () => {
+  const memory = memoryOf('/work/sales');
+  memory.keepChat({ id: 'chat-1', path: 'a.html' });
+  memory.keepChat({ id: 'chat-2', path: 'other.html' });
+  memory.keepChat({ id: 'chat-3', path: 'a.html' });
+  memory.keepOpenChat({ id: 'chat-3', path: 'b.html' });
+  expect(memory.chats.map(({ path: linked }) => linked)).toEqual(['b.html', 'other.html', 'b.html']);
 });
 
 it('loses only the event that a crash cut short', () => {

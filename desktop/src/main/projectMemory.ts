@@ -3,15 +3,16 @@
 // chat. None of it is in the repo, because a chat's session with the agent exists only on this machine.
 import { createHash } from 'node:crypto';
 import {
-  appendFileSync, mkdirSync, readFileSync, rmSync,
+  appendFileSync, mkdirSync, readFileSync, statSync,
 } from 'node:fs';
 import path from 'node:path';
 import type { ChatEvent, OpenChat, Project } from '../bridge';
 import { writeJson } from './jsonFile';
 
-/** A chat that has begun. `path` is its Data App's, and `sessionId` its last session with the agent. */
-export interface ChatLink { id: string, path?: string, sessionId?: string }
+/** A chat that has begun. `sessionId` is its last session with the agent. */
+export interface ChatLink extends OpenChat { sessionId?: string }
 
+/** `chats` has the chat used last at its end. */
 interface Remembered { dir: string, openChat?: OpenChat, chats: ChatLink[] }
 
 export class ProjectMemory {
@@ -26,9 +27,14 @@ export class ProjectMemory {
   /** The chat that showed when the project was last open. */
   get openChat (): OpenChat | undefined { return this.remembered.openChat; }
 
-  /** The chat last linked to the Data App, if it has one. */
-  chatOf (dataAppPath: string): string | undefined {
-    return this.remembered.chats.findLast((chat) => chat.path === dataAppPath)?.id;
+  /** The chats that have begun, the last used first. */
+  get chats (): OpenChat[] {
+    return this.remembered.chats.map(({ id, path: dataAppPath, title }) => ({ id, path: dataAppPath, title })).reverse();
+  }
+
+  /** When something last happened in the chat, in milliseconds. */
+  lastEventAt (chatId: string): number | undefined {
+    return statSync(this.fileOf(chatId), { throwIfNoEntry: false })?.mtimeMs;
   }
 
   sessionOf (chatId: string): string | undefined {
@@ -52,9 +58,13 @@ export class ProjectMemory {
     });
   }
 
-  /** Remembers the chat that shows, and the Data App it goes with. */
+  /** Remembers the chat that shows, with its Data App and title. The other chats of a Data App it renamed follow. */
   keepOpenChat (openChat?: OpenChat): void {
-    const chats = this.remembered.chats.map((chat) => (chat.id === openChat?.id ? { ...chat, path: openChat.path } : chat));
+    const before = this.remembered.chats.find(({ id }) => id === openChat?.id)?.path;
+    const chats = this.remembered.chats.map((chat) => {
+      if (chat.id === openChat?.id) return { ...chat, ...openChat };
+      return before && chat.path === before ? { ...chat, path: openChat?.path } : chat;
+    });
     this.keep({ ...this.remembered, openChat, chats });
   }
 
@@ -69,11 +79,6 @@ export class ProjectMemory {
       mkdirSync(this.folder, { recursive: true, mode: 0o700 });
       appendFileSync(this.fileOf(chatId), `\n${JSON.stringify(event)}`, { mode: 0o600 });
     });
-  }
-
-  forgetChat (chatId: string): void {
-    orWarn(() => rmSync(this.fileOf(chatId), { force: true }));
-    this.keep({ ...this.remembered, chats: this.remembered.chats.filter(({ id }) => id !== chatId) });
   }
 
   private keep (remembered: Remembered): void {

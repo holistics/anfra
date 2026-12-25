@@ -6,8 +6,8 @@ import {
   allApps, findApp, pathFromLocation, type CatalogEntry,
 } from '@/lib/catalog';
 import {
-  channelOf, type Area, type ChatEvent, type EventName, type Events, type FormAnswers, type OpenChat, type Project,
-  type WindowState,
+  channelOf, type Area, type ChatEvent, type EventName, type Events, type FormAnswers, type ListedChat, type OpenChat,
+  type Project, type WindowState,
 } from '../bridge';
 import type { AgentCommand } from './agentSession';
 import type { Anfra } from './anfra';
@@ -156,7 +156,27 @@ export class ProjectWindow {
     const { session, openChat } = this;
     if (this.current.view !== 'project' || !session || openChat?.path === dataAppPath) return;
     if (!allApps(this.current.dataApps).some((entry) => entry.path === dataAppPath)) return;
-    await this.switchTo({ id: session.memory.chatOf(dataAppPath) ?? randomUUID(), path: dataAppPath });
+    await this.switchTo(session.memory.chats.find((chat) => chat.path === dataAppPath) ?? { id: randomUUID(), path: dataAppPath });
+  }
+
+  /** The chats about the Data App that shows, the last used first. In a chat without one, those that have none either. */
+  listChats (): ListedChat[] {
+    const { session, openChat } = this;
+    if (!session || !openChat) return [];
+    return session.memory.chats.filter((chat) => chat.path === openChat.path)
+      .map((chat) => ({ ...chat, at: session.memory.lastEventAt(chat.id) }));
+  }
+
+  /** Shows one of the project's chats, and its Data App. */
+  async showChat (id: string): Promise<void> {
+    const chat = this.session?.memory.chats.find((candidate) => candidate.id === id);
+    if (chat && this.openChat?.id !== id) await this.switchTo(chat);
+  }
+
+  /** Shows a new chat about the same Data App, unless the one that shows is still new. */
+  async startAfresh (): Promise<void> {
+    const { openChat } = this;
+    if (openChat && this.chatOf(openChat.id)) await this.switchTo({ id: randomUUID(), path: openChat.path });
   }
 
   /** Shows only a new chat, which will make its Data App. */
@@ -171,29 +191,11 @@ export class ProjectWindow {
   /** Shows the chat instead of the one that shows, whose agent stops. The user may be asked first, and stay. */
   private async switchTo (next: OpenChat): Promise<void> {
     const { session, openChat: left } = this;
-    if (!session) return;
-    const chat = left && this.chatOf(left.id);
-    if (left && chat && !await this.mayLeave(chat, left.path !== undefined)) return;
+    if (!session || !await this.mayStopAgent('switch')) return;
     // While the user was asked, the project may have closed, or another chat been opened.
     if (this.session !== session || this.openChat?.id !== left?.id) return;
-    // Only its Data App leads back to a chat, and it may have made one while the user was asked.
-    if (left && !this.openChat?.path) session.memory.forgetChat(left.id);
     ProjectWindow.closeChat(session);
     this.showProject({ chat: next });
-  }
-
-  /** Asks the user before the agent is stopped in its work, and before a chat is lost. */
-  private async mayLeave (chat: Chat, hasDataApp: boolean): Promise<boolean> {
-    if (hasDataApp) return this.mayStopAgent('switch');
-    return this.confirm(chat.working ? {
-      message: "Claude Code hasn't finished",
-      detail: 'If you switch now, it stops, and this chat is deleted, because it has no Data App yet.',
-      buttons: ['Stop and switch', 'Keep working'],
-    } : {
-      message: 'Delete this chat?',
-      detail: "It has no Data App yet, so you can't open it again.",
-      buttons: ['Delete chat', 'Cancel'],
-    });
   }
 
   /** Asks the user before `action` stops the agent, unless it has finished. */
@@ -247,10 +249,13 @@ export class ProjectWindow {
 
   /** Sends a message in the chat, which begins with the first one. */
   sendMessage (id: string, text: string): void {
-    const { session, openChat } = this;
-    if (!session || this.current.view !== 'project' || openChat?.id !== id) return;
+    const { session } = this;
+    if (!session || this.current.view !== 'project' || this.openChat?.id !== id) return;
+    // The first message names the chat until the agent does.
+    const openChat = { ...this.openChat, title: this.openChat.title ?? text.split('\n', 1)[0] };
     const chat = this.chatOf(id) ?? this.newChat(session, this.current.project, id);
     session.memory.keepChat({ ...openChat, sessionId: session.memory.sessionOf(id) });
+    this.showProject({ chat: openChat });
     void chat.send(text, openChat.path && path.join(this.current.project.dir, 'apps', openChat.path));
   }
 
@@ -273,7 +278,8 @@ export class ProjectWindow {
         this.tell('chat.event', { chat: id, at, event });
         if (event.type === 'turnEnded' || event.type === 'turnFailed') session.view?.endDebugging();
       },
-      onSession: (sessionId) => session.memory.keepChat({ id, path: this.openChat?.path, sessionId }),
+      onSession: (sessionId) => session.memory.keepChat({ ...this.openChat, id, sessionId }),
+      onTitle: (title) => this.showProject({ chat: { ...this.openChat, id, title } }),
       onCdpCommand: async (command) => {
         // An agent that is stopping must not reach the Data App that shows next.
         if (session.chat !== chat || !session.view) throw new CdpError('This chat is closed.');

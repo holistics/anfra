@@ -2,7 +2,7 @@
 // The chat with the agent. The main process keeps what happened in it, and tells what happens next.
 import { ArrowUp, LoaderCircle, Square } from '@lucide/vue';
 import {
-  computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef,
+  computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch,
 } from 'vue';
 import { Button } from '@/components/ui/button';
 import type { ChatEvent, OpenChat } from '../bridge';
@@ -20,9 +20,11 @@ const props = defineProps<{
   chat: OpenChat;
   /** The name of its Data App. */
   label?: string;
-  /** The messages not sent yet, by their Data App's path, for when the user comes back to it. */
+  /** The messages not sent yet, by their Data App's path, or their chat's id without one, for when the user comes back. */
   drafts: Map<string, string>;
 }>();
+/** The agent began to wait for the user. */
+const emit = defineEmits<{ ask: [] }>();
 const { request, on } = window.anfraDesktop;
 
 const transcript = reactive(emptyTranscript());
@@ -46,12 +48,20 @@ onBeforeUnmount(stopFollowing);
 
 /** Whether the agent waits for the user, who then has something to answer in the chat. */
 const asking = computed(() => transcript.entries.some((entry) => (entry.kind === 'questions' ? entry.open : entry.kind === 'tool' && asksPermission(entry))));
+watch(asking, (now) => { if (now) emit('ask'); });
 
 const input = useTemplateRef('input');
-onMounted(() => { if (!props.chat.path) input.value?.focus(); }); // all there is to do in a new chat
+const focus = () => input.value?.focus();
+defineExpose({ focus });
+onMounted(async () => {
+  if (props.chat.path) return;
+  await nextTick(); // a chat that was hidden shows only now
+  focus(); // all there is to do in a new chat
+});
 
-const draft = ref(props.drafts.get(props.chat.path ?? '') ?? '');
-onBeforeUnmount(() => { if (props.chat.path) props.drafts.set(props.chat.path, draft.value); });
+const draftKey = () => props.chat.path ?? props.chat.id;
+const draft = ref(props.drafts.get(draftKey()) ?? '');
+onBeforeUnmount(() => { props.drafts.set(draftKey(), draft.value); });
 function send () {
   const text = draft.value.trim();
   if (!text || transcript.working) return;
@@ -107,7 +117,8 @@ const answerPermission = (id: string, optionId: string) => request('chat.answerP
           aria-label="Message"
           @keydown.enter="onEnter"
         />
-        <div class="flex justify-end p-2">
+        <div class="flex items-center justify-end gap-2 p-2">
+          <span v-if="transcript.model" class="min-w-0 truncate text-caption text-weak" title="The model Claude Code uses"><span class="sr-only">Model: </span>{{ transcript.model }}</span>
           <Button v-if="transcript.working" variant="outline" size="icon" aria-label="Stop" title="Stop" @click="request('chat.stop', { chat: chat.id })"><Square /></Button>
           <Button v-else size="icon" aria-label="Send" title="Send" :disabled="!draft.trim()" @click="send"><ArrowUp /></Button>
         </div>

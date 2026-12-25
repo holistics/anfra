@@ -39,6 +39,8 @@ export interface Transcript {
   entries: TranscriptEntry[];
   /** The agent's plan for the work it hasn't finished. */
   plan: PlanEntry[];
+  /** The model the agent last worked with. */
+  model?: string;
   /** Whether the agent is working on the last message. */
   working: boolean;
 }
@@ -67,6 +69,9 @@ export function addEvent (transcript: Transcript, event: ChatEvent): void {
       break;
     case 'sessionLost':
       entries.push({ kind: 'note', text: "Claude Code no longer has the earlier messages, so it doesn't remember them" });
+      break;
+    case 'modelUsed':
+      transcript.model = event.model;
       break;
     case 'update':
       addUpdate(transcript, event.update);

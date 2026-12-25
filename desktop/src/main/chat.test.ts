@@ -14,19 +14,21 @@ let env: NodeJS.ProcessEnv;
 let chat: Chat;
 let heard: (event: ChatEvent) => void;
 let sessions: string[];
+let titles: string[];
 let runCdp: (command: CdpCommand) => Promise<object>;
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'anfra-desktop-'));
   env = { ...process.env };
   heard = () => {};
   sessions = [];
+  titles = [];
   runCdp = async () => ({});
   chat = chatWith();
 });
 afterEach(() => chat.close());
 
 const chatWith = (earlier?: EarlierChat) => new Chat(async () => ({ program, cwd: dir, env }), {
-  onEvent: (event) => heard(event), onSession: (id) => { sessions.push(id); }, onCdpCommand: (command) => runCdp(command),
+  onEvent: (event) => heard(event), onSession: (id) => { sessions.push(id); }, onTitle: (title) => { titles.push(title); }, onCdpCommand: (command) => runCdp(command),
 }, earlier);
 
 const until = (type: ChatEvent['type']) => new Promise<ChatEvent>((resolve) => { heard = (event) => { if (event.type === type) resolve(event); }; });
@@ -61,6 +63,21 @@ describe('Chat', () => {
     chat.answerQuestions((event as { id: string }).id, { colour: 'green' });
     await turn;
     expect(said()).toEqual(['you like green']);
+  });
+
+  it('says which model the agent uses, when it starts and when it changes', async () => {
+    env.FAKE_AGENT = 'with models';
+    const models = () => chat.events.flatMap((event) => (event.type === 'modelUsed' ? [event.model] : []));
+    await chat.send('hello');
+    expect(models()).toEqual(['Opus 5.6']);
+    await chat.send('model');
+    await chat.send('model');
+    expect(models()).toEqual(['Opus 5.6', 'Haiku 5.5']);
+  });
+
+  it("tells the agent's title for the chat", async () => {
+    await chat.send('title');
+    expect(titles).toEqual(['Sales by month']);
   });
 
   it("runs the agent's CDP commands in the Data App, and gives it the result", async () => {
@@ -174,7 +191,7 @@ describe('Chat', () => {
   });
 
   it('says so when the agent cannot start', async () => {
-    chat = new Chat(async () => ({ program: '/nowhere/agent', cwd: dir, env }), { onEvent: () => {}, onSession: () => {}, onCdpCommand: async () => ({}) });
+    chat = new Chat(async () => ({ program: '/nowhere/agent', cwd: dir, env }), { onEvent: () => {}, onSession: () => {}, onTitle: () => {}, onCdpCommand: async () => ({}) });
     await chat.send('hello');
     expect(chat.events.at(-1)).toMatchObject({ type: 'turnFailed', log: expect.stringContaining('ENOENT') });
   });

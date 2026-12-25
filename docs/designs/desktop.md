@@ -15,7 +15,7 @@ This is the high-level design. Each part gets its own detail before it is built.
 | Windows | One project per window | A server serves one repo |
 | What a window shows | One Data App or UI page at a time. Another one picked in the sidebar replaces it | It is the simplest to use and to build. [Tabs](#no-tabs-yet) wait until we have more input |
 | Where a Data App runs | In a web view of its own, showing `anfra serve`'s page | The page with access to the machine stays separate, and a bad Data App doesn't stop the chat ([tested](../research/desktop-data-app-view.md)) |
-| Chat | One per Data App, only for building Data Apps. UI pages have none | A chat belongs to what it builds |
+| Chat | About one Data App, which can have several. Only for building Data Apps, so UI pages have none | A chat belongs to what it builds, and a long one can be started afresh |
 | Chat components | shadcn-vue's, with Comark for Markdown | appserve already builds on shadcn-vue, and the components take any agent's messages ([compared](../research/desktop-chat-ui.md)). The ones the chat uses are copied to `desktop/src/page/components/ui` |
 | The user's Claude Code setup | Shared in full: sign-in, settings, skills, plugins and MCP servers | The agent works as well here as when the user runs it directly ([below](#the-users-own-setup)) |
 | Agents at work | One per window. Switching to another Data App stops it, and so does closing or quitting. The app asks the user first | The user always sees what the agent does ([below](#switching-while-the-agent-works)) |
@@ -28,12 +28,14 @@ This is the high-level design. Each part gets its own detail before it is built.
 ## The window
 
 ```text
-┌─ sidebar ───┬────────────────────────────┬────────────────────┐
-│ + New       │                            │                    │
-│ Data Apps   │  the Data App              │  chat              │
-│ Data        │  (its own web view)        │  (the app's page)  │
-│ Settings    │                            │                    │
-└─────────────┴────────────────────────────┴────────────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│ [sidebar]                                                [chat] │
+├─ sidebar ───┬────────────────────────────┬──────────────────────┤
+│ + New       │                            │ title  [chats] [new] │
+│ Data Apps   │  the Data App              │ chat                 │
+│ Data        │  (its own web view)        │ (the app's page)     │
+│ Settings    │                            │ message      [model] │
+└─────────────┴────────────────────────────┴──────────────────────┘
 ```
 
 The sidebar lists what the project has. A click there replaces what the window shows.
@@ -41,6 +43,7 @@ The sidebar lists what the project has. A click there replaces what the window s
 The project's name, at the top of the sidebar, opens a menu of the other recent projects, with **Open folder…** for any other. A project picked there opens in a new window, and this window's server and agent carry on. If a window already has that project, it comes to the front instead. Only a window on the start screen, which has no project, opens one in place.
 
 - **A Data App** has its chat on its right. It runs in an Electron web view of its own. The user drags the edge between the two to resize the chat.
+- **The row at the top** has a button at each end, which hides and shows the sidebar and the chat. They have a row of their own because the Data App's web view covers whatever the page draws under it. A hidden chat goes on working, and shows again when its agent needs the user's answer.
 - **Menus and dialogs:** the app's page can't draw over that web view. The Data App's own menus, such as Download, are drawn by the page inside it. A dialog over the whole window needs a view on top.
 - **A UI page** (data sources, datasets and metrics, settings) is a page of the app itself, at full width.
 - **New Data App,** at the top of the sidebar, shows only a new chat. The Data App appears beside it once the agent creates its file.
@@ -60,11 +63,13 @@ Each window has one server, shared by its Data App, its agent and the CLI. The a
 
 Each chat is a session of its own with the agent, over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). The agent runs in a process of its own, which starts at the first message and stops when the user leaves the chat. The chat is [linked to its Data App](#linking-a-chat-to-its-data-app), so it can be continued later.
 
+The message box shows the model that Claude Code uses, once the agent has started. The user can't change it there: it follows their own setup.
+
 The chat can also create and change the semantic model while it builds a Data App. Without that, a new user would have no way to get a first model. The datasets and metrics page only shows the model.
 
 ### Switching while the agent works
 
-Only the chat that shows has an agent. If the agent hasn't finished when the user opens another Data App or starts a new one, the app first asks:
+Only the chat that shows has an agent. If the agent hasn't finished when the user opens another chat or Data App, or starts a new one, the app first asks:
 
 - **Stop and switch** stops the agent. The changes it has made stay in the project, and may be incomplete. The chat stays with its Data App, says that it was interrupted, and goes on with the user's next message.
 - **Keep working** changes nothing. It is the default.
@@ -93,11 +98,18 @@ One difference stays. The app runs the version of Claude Code it was tested with
 
 A chat opened from an existing Data App is linked from the start. A new chat has no file yet, so the app links it to the first new `.html` file that appears under `apps/` while its agent works. The server's file events tell of the file, however the agent wrote it. Only one agent works in a window, so the file is taken to be that agent's. A file that the user, or an agent in a terminal, adds at that moment would be linked by mistake.
 
-Other files the chat creates only appear in the sidebar. If the chat renames its Data App, the link follows. If the file is deleted, the chat stays.
+Other files the chat creates only appear in the sidebar. If the chat renames its Data App, the link follows, and so do those of the Data App's other chats. If the file is deleted, the chat stays.
 
 The agent is told which Data App shows beside the chat, so the user can say "this page". The app adds a mention of the file to the first message, and again when the file changes.
 
-A Data App has one chat, and opening the Data App again brings it back. A chat with no Data App has nothing that leads back to it, so the app asks before the user leaves one, and then deletes its copy.
+### Going back to a chat
+
+A Data App can have several chats, and opening it brings back the one used last. The header of the chat has its title and two buttons:
+
+- **Chats** lists the chats of this Data App only, the last used first. After picking one, the next message goes on in the same session with the agent. In a chat that has no Data App yet, it lists the others that have none, so the user can go back to one from **New Data App**.
+- **New chat** starts afresh on the same Data App. The earlier chat stays in the list.
+
+Claude Code gives the chat its title. Until it does, the first message is the title.
 
 The app keeps the link and the session's ID in its own data folder, not in the repo, because a session exists only on one machine. Two things follow:
 
@@ -189,9 +201,6 @@ These gaps are left, the ones that matter most first:
 - **An error doesn't reach the chat.** The Data App's header marks it, but the user has to tell the agent about it. The agent can read the errors once it looks.
 
   > Open: whether the app tells the agent by itself, or offers the user a button to send the error.
-- **A Data App's chat can't be started afresh.** Its one chat only gets longer.
-
-  > Open: whether starting afresh deletes the earlier chat or keeps it to read.
 - **A file in the project only shows in its folder** when the user follows a link to it, unless it is a Data App. The app doesn't open it, because the agent wrote the link, and opening a file can run it.
 
   > Open: whether the app shows text files itself, to read only.
