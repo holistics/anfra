@@ -33,7 +33,7 @@ type Connector interface {
 }
 
 // RunSQL runs one statement, as written, on a data source, and answers its
-// rows: sqlrun.Canal's, through canal-query.
+// rows: sqlrun.RunSQLOn's, through canal-query.
 type RunSQL func(ctx context.Context, sql string) ([]Row, error)
 
 // List is what one of a Connector's methods fetched, and a warning for each

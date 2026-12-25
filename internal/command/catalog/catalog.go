@@ -5,18 +5,20 @@ package catalog
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/holistics/anfra/internal/command"
-	"github.com/holistics/anfra/internal/connector"
 	"github.com/holistics/anfra/internal/connector/sqlrun"
-	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/ingest"
 	"github.com/holistics/anfra/internal/search"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/shared/logkit"
 )
+
+var eventDataSourcesSkipped = logkit.DefineEvent("catalog.data_sources_skipped", "The repo's data sources could not be listed, so ingest continued without their schemas.", "error")
 
 // Ingest builds the local search catalog from context sources.
 var Ingest = command.Define(command.Def[IngestInput, string]{
@@ -29,20 +31,51 @@ var Ingest = command.Define(command.Def[IngestInput, string]{
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true, CanalQuery: true}); err != nil {
 			return "", err
 		}
-		err := ingest.Run(ctx, cc.Clients.Node, ingest.Request{
+
+		dataSources, err := dataSources(ctx, cc)
+		if err != nil {
+			slog.WarnContext(ctx, "Data sources left out of the catalog", logkit.EventKey, eventDataSourcesSkipped, "error", err)
+		}
+
+		err = ingest.Run(ctx, cc.Clients.Node, ingest.Request{
 			Context:     anfranode.CatalogContextOf(cc.Repo, cc.Clients.CanalQuery.BaseURL()),
 			Source:      in.Source,
-			DataSources: cc.ResolveDataSources,
-			RunSQL: func(sources datasource.DataSources, dataSource string) connector.RunSQL {
-				return sqlrun.Canal(cc, sources, dataSource)
-			},
+			DataSources: dataSources,
 		})
+
 		if err != nil {
 			return "", err
 		}
+
 		return "ingest complete", nil
 	},
 })
+
+// dataSources are the repo's data sources, each with the RunSQL that fetches its
+// schema.
+func dataSources(ctx context.Context, cc command.CommandContext) ([]ingest.DataSource, error) {
+	sources, err := cc.ResolveDataSources()
+	if err != nil {
+		return nil, err
+	}
+	dialects, err := sources.Dialects(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]ingest.DataSource, 0, len(dialects))
+	for _, d := range dialects {
+		out = append(
+			out,
+			ingest.DataSource{
+				Name: d.Name,
+				DBType: d.DBType,
+				RunSQL: sqlrun.CreateRunner(cc, sources, d.Name)
+			}
+		)
+	}
+	return out, nil
+}
 
 // Search searches the local catalog.
 var Search = command.Define(command.Def[SearchInput, anfranode.CatalogSearchResult]{
