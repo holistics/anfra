@@ -139,7 +139,7 @@ func pagingContext(ctx context.Context, t *testing.T, r repo.Repo) command.Comma
 	local, _ := r.Local()
 	cfg := sidecar.Config{RepoID: local.ID}
 	dir := filepath.Join(t.TempDir(), "query")
-	lake, err := canallake.New(cfg, localquerycache.LakeDir(dir))
+	lake, err := canallake.New(ctx, cfg, localquerycache.LakeDir(dir))
 	if err != nil {
 		t.Fatal(err)
 	}

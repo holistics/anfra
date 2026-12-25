@@ -103,11 +103,8 @@ func TestExternalDoesNotSpawn(t *testing.T) {
 	if err := node.Start(context.Background()); err != nil {
 		t.Fatalf("Start against an external sidecar: %v", err)
 	}
-	if node.proc != nil {
+	if node.processSupervisor != nil {
 		t.Error("a process was spawned for an external sidecar")
-	}
-	if node.socketPath != "" {
-		t.Errorf("socketPath = %q, want empty for an external sidecar", node.socketPath)
 	}
 	if node.Client() == nil {
 		t.Fatal("Client() is nil")
@@ -133,7 +130,7 @@ func TestExternalUnreachable(t *testing.T) {
 	if elapsed > 3*time.Second {
 		t.Errorf("Start took %v; it should stop when the context does, not run the full deadline", elapsed)
 	}
-	if node.proc != nil {
+	if node.processSupervisor != nil {
 		t.Error("a process was spawned after the external sidecar failed")
 	}
 }

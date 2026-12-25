@@ -32,15 +32,13 @@ var waitStep = appstep.Define(errcode.NS, "wait_for_sidecar")
 // ProcessSupervisorSpec is what a ProcessSupervisor runs, and how.
 type ProcessSupervisorSpec struct {
 	Name string
-	// Socket is where the sidecar listens (SocketPath). Every process of it
-	// listens at the same one.
-	Socket string
-	// Proc is how to spawn the sidecar. It is asked before each start.
-	Proc func() (ProcSpec, error)
-	// Ready waits until the sidecar just spawned can take requests. Its context
-	// ends if the sidecar exits first. It must not connect through Transport,
-	// whose requests wait for what Ready decides.
-	Ready func(context.Context) error
+	// Proc is how to spawn a sidecar that listens at socket. It is asked before
+	// each start.
+	Proc func(socket string) (ProcSpec, error)
+	// Ready waits until the sidecar just spawned takes requests at socket. Its
+	// context ends if the sidecar exits first. It must not connect through
+	// Transport, whose requests wait for what Ready decides.
+	Ready func(ctx context.Context, socket string) error
 	// Restart is how the sidecar is restarted. The zero policy never does, and
 	// Transport's requests then never wait.
 	Restart RestartPolicy
@@ -57,6 +55,7 @@ type ProcessSupervisorSpec struct {
 // has one in its Sidecar, unless the sidecar is an external one.
 type ProcessSupervisor struct {
 	spec     ProcessSupervisorSpec
+	socket   string // where every process of the sidecar listens
 	routines *routine.Group
 
 	mu           sync.Mutex
@@ -64,47 +63,112 @@ type ProcessSupervisor struct {
 	stateChanged chan struct{} // closed, and replaced, each time state changes
 }
 
-// state is whether the sidecar is running, down until a restart, or stopped for
-// good. The zero state is a sidecar not started yet.
+// state is what the supervisor knows of the sidecar; status says what it adds up
+// to. The zero state is a sidecar not started yet.
 type state struct {
-	proc    *Process  // the process that takes requests; nil while the sidecar is down
-	downAt  time.Time // when it went down, while proc is nil
-	stopped error     // why it won't be started again; nil while it may be
+	proc   *Process  // the process that takes requests; nil while the sidecar is down
+	downAt time.Time // when it went down, while proc is nil
+	// stopped is why the sidecar won't be started again; nil while it may be. It
+	// may be set while proc still runs: proc then takes requests until it exits.
+	stopped error
 }
 
-// NewProcessSupervisor is spec's ProcessSupervisor, not yet started.
-func NewProcessSupervisor(spec ProcessSupervisorSpec) *ProcessSupervisor {
+// status is what a request finds the sidecar to be.
+type status int
+
+const (
+	statusNotStarted status = iota
+	statusRunning
+	statusRestarting // down, and a restart is coming
+	statusStopped    // down, and no restart is coming: state.stopped says why
+)
+
+// status is computed, never stored, so that it can't disagree with st.
+func (st state) status() status {
+	switch {
+	case st.ready():
+		return statusRunning
+	case st.stopped != nil:
+		return statusStopped
+	case st.proc == nil && st.downAt.IsZero():
+		return statusNotStarted
+	default:
+		return statusRestarting
+	}
+}
+
+// NewProcessSupervisor is spec's ProcessSupervisor, not yet started. It makes the
+// folder of the sidecar's socket, which Close removes: call Close even if the
+// sidecar never started.
+func NewProcessSupervisor(spec ProcessSupervisorSpec) (*ProcessSupervisor, error) {
+	socket, err := createSocketPath(spec.Name)
+	if err != nil {
+		return nil, err
+	}
 	if spec.ResetAttemptsAfter == 0 {
 		spec.ResetAttemptsAfter = 30 * time.Second
 	}
 	return &ProcessSupervisor{
 		spec:         spec,
+		socket:       socket,
 		routines:     routine.NewGroup("sidecar", spec.Logger),
 		stateChanged: make(chan struct{}),
-	}
+	}, nil
 }
+
+// Socket is where the sidecar listens, once started.
+func (s *ProcessSupervisor) Socket() string { return s.socket }
 
 // Start starts the sidecar and waits until it's ready. From then on, unless the
 // policy is zero, the sidecar is started again whenever it exits, until ctx
 // ends or Close. A failed Start isn't retried.
 func (s *ProcessSupervisor) Start(ctx context.Context) error {
+	return s.startAndKeepRestarting(ctx, ctx)
+}
+
+// StartOnDemand is Start for a sidecar that requests start: each request that
+// needs it calls this, and only the first starts it. ctx, the request's, ends
+// only the start; the restarts go on until serveCtx, the server's, ends, or
+// Close. After a failed start, the next call tries again, at the same socket.
+// Once the sidecar is stopped for good, it fails.
+//
+// The caller makes sure that no two calls, nor a call and Close, run at once.
+func (s *ProcessSupervisor) StartOnDemand(ctx, serveCtx context.Context) error {
+	st, _ := s.currentState()
+	switch st.status() {
+	case statusRunning, statusRestarting:
+		return nil
+	case statusStopped:
+		return st.stopped
+	case statusNotStarted:
+	}
+	return s.startAndKeepRestarting(ctx, serveCtx)
+}
+
+// startAndKeepRestarting starts the sidecar on ctx, then restarts it whenever it
+// exits, until serveCtx ends or Close.
+func (s *ProcessSupervisor) startAndKeepRestarting(ctx, serveCtx context.Context) error {
 	proc, err := s.start(ctx)
 	if err != nil {
-		RemoveSocket(s.spec.Socket)
 		return err
 	}
-	s.setState(state{proc: proc})
-	s.spec.Logger.InfoContext(ctx, "Sidecar ready", logkit.EventKey, EventReady, "name", s.spec.Name, "socket", s.spec.Socket)
-	if s.spec.Restart.MaxAttempts == 0 {
+	st := state{proc: proc}
+	shouldRestart := s.spec.Restart.MaxAttempts > 0
+	if !shouldRestart {
+		st.stopped = fmt.Errorf("%s is down, and restarts are off", s.spec.Name)
+	}
+	s.setState(st)
+	s.spec.Logger.InfoContext(ctx, "Sidecar ready", logkit.EventKey, EventReady, "name", s.spec.Name, "socket", s.socket)
+	if !shouldRestart {
 		return nil
 	}
 
 	s.routines.Loop("sidecar.restart", func(loopCtx context.Context) error {
-		// loopCtx ends at Close. Restarts end sooner if ctx ends first: anfra is
-		// then stopping, and an exit of the sidecar is no crash.
+		// loopCtx ends at Close. Restarts end sooner if serveCtx ends first: anfra
+		// is then stopping, and an exit of the sidecar is no crash.
 		restartCtx, cancel := context.WithCancel(loopCtx)
 		defer cancel()
-		undo := context.AfterFunc(ctx, cancel)
+		undo := context.AfterFunc(serveCtx, cancel)
 		defer undo()
 
 		// Blocks until restartCtx ends, or it gives up.
@@ -134,23 +198,28 @@ func (s *ProcessSupervisor) Start(ctx context.Context) error {
 // (Process.Close).
 func (s *ProcessSupervisor) Close(ctx context.Context) {
 	_ = s.routines.Stop(context.WithoutCancel(ctx))
-	if st, _ := s.currentState(); st.proc != nil {
+	st, _ := s.currentState()
+	if st.stopped == nil { // it was never started, and must not be from now on
+		st.stopped = fmt.Errorf("%s is down, and anfra is stopping", s.spec.Name)
+		s.setState(st)
+	}
+	if st.proc != nil {
 		st.proc.Close(ctx)
 	}
-	RemoveSocket(s.spec.Socket)
+	removeSocket(s.socket)
 }
 
 // start spawns the sidecar and waits until it's ready. When it fails, nothing
 // is left running.
 func (s *ProcessSupervisor) start(ctx context.Context) (*Process, error) {
-	spec, err := s.spec.Proc()
+	spec, err := s.spec.Proc(s.socket)
 	if err != nil {
 		return nil, err
 	}
 	// A sidecar that was killed leaves its socket file behind, and the next one
 	// can't listen while the file exists. No other process uses this path: its
-	// folder was made for this supervisor (SocketPath).
-	if err := os.Remove(s.spec.Socket); err != nil && !os.IsNotExist(err) {
+	// folder was made for this supervisor (createSocketPath).
+	if err := os.Remove(s.socket); err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("remove the old socket of %s: %w", s.spec.Name, err)
 	}
 	proc, err := StartProcess(ctx, spec)
@@ -167,7 +236,7 @@ func (s *ProcessSupervisor) start(ctx context.Context) (*Process, error) {
 		case <-readyCtx.Done():
 		}
 	}()
-	err = s.spec.Ready(readyCtx)
+	err = s.spec.Ready(readyCtx, s.socket)
 	if err == nil {
 		return proc, nil
 	}
@@ -217,9 +286,10 @@ func (s *ProcessSupervisor) restartProcessWheneverItExits(ctx context.Context, p
 			}
 
 			// The waiting requests go on.
-			proc, down, readyAt = started, false, time.Now()
+			proc, readyAt = started, time.Now()
+			down = false //nolint:ineffassign,wastedassign // not read until the next exit sets it, but it must not say a running proc is down
 			s.setState(state{proc: proc})
-			log.InfoContext(ctx, "Sidecar ready", logkit.EventKey, EventReady, "name", s.spec.Name, "socket", s.spec.Socket,
+			log.InfoContext(ctx, "Sidecar ready", logkit.EventKey, EventReady, "name", s.spec.Name, "socket", s.socket,
 				"down_for", rounded(readyAt.Sub(downAt)), "attempt", attempts.count)
 		}
 
@@ -307,7 +377,7 @@ func (s *ProcessSupervisor) dial(ctx context.Context) (net.Conn, error) {
 		}
 		st, _ := s.currentState()
 		var d net.Dialer
-		conn, err := d.DialContext(ctx, "unix", s.spec.Socket)
+		conn, err := d.DialContext(ctx, "unix", s.socket)
 		if err == nil || !shouldWait {
 			return conn, err
 		}
@@ -356,7 +426,7 @@ func (s *ProcessSupervisor) WaitReady(ctx context.Context) (err error) {
 // not. A process that exited, which the supervisor doesn't know yet, is taken to
 // have gone down at waitingSince, when the request began to wait.
 func (s *ProcessSupervisor) remainingWaitTime(st state, waitingSince time.Time) (time.Duration, error) {
-	if st.stopped != nil {
+	if st.status() == statusStopped {
 		return 0, st.stopped
 	}
 	downAt := st.downAt

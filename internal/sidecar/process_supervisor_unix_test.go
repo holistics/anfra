@@ -97,18 +97,15 @@ func startFakeSidecar(ctx context.Context, t *testing.T, policy RestartPolicy) f
 // newFakeSidecar is a ProcessSupervisor of a fake sidecar, not yet started.
 func newFakeSidecar(t *testing.T, policy RestartPolicy) fakeSidecar {
 	t.Helper()
-	socket, err := SocketPath("fake")
-	if err != nil {
-		t.Fatal(err)
-	}
 	f := fakeSidecar{log: &logBuffer{}}
-	f.ProcessSupervisor = NewProcessSupervisor(ProcessSupervisorSpec{
-		Name: "fake", Socket: socket, Restart: policy, Logger: slog.New(slog.NewTextHandler(f.log, nil)),
-		Proc: func() (ProcSpec, error) {
+	var err error
+	f.ProcessSupervisor, err = NewProcessSupervisor(ProcessSupervisorSpec{
+		Name: "fake", Restart: policy, Logger: slog.New(slog.NewTextHandler(f.log, nil)),
+		Proc: func(socket string) (ProcSpec, error) {
 			return ProcSpec{Name: "fake", Path: os.Args[0], ExtraEnv: []string{fakeSidecarEnv + "=" + socket},
 				Stderr: f.log, Logger: slog.New(slog.NewTextHandler(f.log, nil))}, nil
 		},
-		Ready: func(ctx context.Context) error {
+		Ready: func(ctx context.Context, socket string) error {
 			for {
 				var d net.Dialer
 				if conn, err := d.DialContext(ctx, "unix", socket); err == nil {
@@ -122,6 +119,9 @@ func newFakeSidecar(t *testing.T, policy RestartPolicy) fakeSidecar {
 			}
 		},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		f.Close(context.Background())
 		if t.Failed() {
@@ -145,7 +145,7 @@ func (f fakeSidecar) touch(t *testing.T, name string) {
 }
 
 func (f fakeSidecar) file(name string) string {
-	return filepath.Join(filepath.Dir(f.spec.Socket), name)
+	return filepath.Join(filepath.Dir(f.socket), name)
 }
 
 // crash kills the sidecar, and returns once the supervisor knows.
@@ -276,12 +276,16 @@ func TestProcessSupervisorRestartsOnceWithOneAttempt(t *testing.T) {
 func TestProcessSupervisorReportsASocketItCannotRemove(t *testing.T) {
 	f := newFakeSidecar(t, testPolicy)
 	// A folder with a file in it can't be removed as a socket file is.
-	if err := os.MkdirAll(filepath.Join(f.spec.Socket, "file"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(f.socket, "file"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	err := f.Start(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "remove the old socket of fake") {
 		t.Fatalf("Start = %v, want the failed removal", err)
+	}
+	f.Close(t.Context())
+	if _, err := os.Stat(filepath.Dir(f.socket)); !os.IsNotExist(err) {
+		t.Errorf("the socket's folder after Close: %v, want it removed, though Start failed", err)
 	}
 }
 
@@ -386,6 +390,51 @@ func TestProcessSupervisorDoesNotRestartAsTheServerStops(t *testing.T) {
 	}
 	if strings.Contains(f.log.String(), "routine.failed") {
 		t.Error("the restarts' end was logged as a failure")
+	}
+}
+
+// With restarts off, WaitReady fails at once too, whatever the longest wait is:
+// there is no restart to wait for.
+func TestProcessSupervisorWaitsForNoRestart(t *testing.T) {
+	f := startFakeSidecar(t.Context(), t, RestartPolicy{MaxWait: 10 * time.Second})
+	if err := f.WaitReady(t.Context()); err != nil {
+		t.Errorf("while it runs: %v", err)
+	}
+	proc := f.proc()
+	_ = proc.cmd.Process.Kill()
+	<-proc.Done()
+	start := time.Now()
+	if err := f.WaitReady(t.Context()); err == nil || time.Since(start) > time.Second {
+		t.Errorf("%v after %s, want it to fail at once", err, time.Since(start))
+	}
+}
+
+func TestProcessSupervisorStatus(t *testing.T) {
+	f := newFakeSidecar(t, RestartPolicy{MaxAttempts: 3, MaxDelay: 10 * time.Second, MaxWait: 10 * time.Second})
+	check := func(when string, want status) {
+		t.Helper()
+		if st, _ := f.currentState(); st.status() != want {
+			t.Errorf("%s: status %d, want %d", when, st.status(), want)
+		}
+	}
+	check("before the start", statusNotStarted)
+	if err := f.StartOnDemand(t.Context(), t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check("once started", statusRunning)
+
+	broken := filepath.Join(filepath.Dir(f.socket), "broken")
+	if err := os.WriteFile(broken, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	proc := f.proc()
+	_ = proc.cmd.Process.Kill()
+	<-proc.Done()
+	check("after a crash", statusRestarting)
+	f.Close(t.Context())
+	check("after Close", statusStopped)
+	if err := f.StartOnDemand(t.Context(), t.Context()); err == nil {
+		t.Error("StartOnDemand after Close: want it refused")
 	}
 }
 

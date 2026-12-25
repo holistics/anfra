@@ -148,7 +148,7 @@ func withRepo(ctx context.Context, logStderr bool, restart sidecar.RestartPolicy
 		lg.Logger.Warn("Repo settings unusable", logkit.EventKey, eventQueryCacheSettingsUnknown, "path", repoconfig.Path(repo.Dir), "error", settingsErr,
 			"hint", "queries are refused until the settings file is fixed")
 	}
-	queryCache := newQueryCache(repo, cfg, canalQueryCfg.URL, settings, settingsErr)
+	queryCache := newQueryCache(ctx, repo, cfg, canalQueryCfg.URL, settings, settingsErr)
 	// canal-query reaches canal-lake at its socket, chosen before either runs.
 	canalQueryCfg.CanalLakeSocket = queryCache.lakeSocket
 	defer queryCache.Close(context.WithoutCancel(ctx))
@@ -176,9 +176,10 @@ type queryCache struct {
 // newQueryCache is the repo's query cache, under its folder in anfra's home.
 // Its canal-lake is chosen a socket now, and started when first needed. One
 // whose socket can't be chosen fails when started, so a command that never
-// caches isn't failed by it. A canal-query at a URL is a deployment's, which
-// runs its canal-lake too: anfra starts none.
-func newQueryCache(repo repo.Local, cfg sidecar.Config, canalQueryURL string, settings repoconfig.Config, settingsErr error) queryCache {
+// caches isn't failed by it. Once started, it is restarted until ctx, the
+// process's, ends. A canal-query at a URL is a deployment's, which runs its
+// canal-lake too: anfra starts none.
+func newQueryCache(ctx context.Context, repo repo.Local, cfg sidecar.Config, canalQueryURL string, settings repoconfig.Config, settingsErr error) queryCache {
 	dir := filepath.Join(repo.CacheDir(), "query")
 	disabled := queryCacheDisabled(settings, settingsErr)
 	o := localquerycache.Options{
@@ -199,7 +200,7 @@ func newQueryCache(repo repo.Local, cfg sidecar.Config, canalQueryURL string, se
 		o.Lake = deployedLake{}
 		return queryCache{Cache: localquerycache.New(dir, o)}
 	}
-	lake, err := canallake.New(cfg, localquerycache.LakeDir(dir))
+	lake, err := canallake.New(ctx, cfg, localquerycache.LakeDir(dir))
 	if err != nil {
 		o.Lake = failedLake{err}
 		return queryCache{Cache: localquerycache.New(dir, o)}
