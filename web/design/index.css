@@ -1,5 +1,6 @@
-/* Everything a host needs: the fonts, the tokens, the type roles and the class layer. */
+/* Everything a host needs: the fonts, the tokens, the type roles, the class layer and prose. */
 @import './fonts.css';
 @import './tokens.css';
 @import './type.css';
 @import './components.css';
+@import './prose.css';
