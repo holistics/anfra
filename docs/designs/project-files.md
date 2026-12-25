@@ -96,7 +96,12 @@ Rule 1 has two exceptions:
 - **`.holistics/`** at the project's root. Its `.aml` files are used and published.
 - **`.anfra/config.yml`**, which is published as it is today.
 
-Of the files that are left, a project is its `.aml` files and everything in `apps/`. That part doesn't change.
+After skipping those, anfra uses two kinds of files:
+
+- **`.aml` files**, in any folder. They define the models and datasets, and anfra compiles them.
+- **Everything in `apps/`.** These are the Data Apps: the pages people open, and the images and scripts they use.
+
+It leaves out everything else, such as `README.md`. This is how publish already works today.
 
 ### The `ignore` setting
 
