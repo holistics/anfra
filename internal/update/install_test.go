@@ -18,7 +18,7 @@ import (
 // binary is an anfra that says it is version, or one that doesn't start when version is "".
 func binary(version string) []byte {
 	if version == "" {
-		return []byte("#!/bin/sh\nexit 1\n")
+		return []byte("#!/bin/sh\necho 'dyld: Library not loaded' >&2\nexit 1\n")
 	}
 	return []byte("#!/bin/sh\necho '{\"version\":\"" + version + "\"}'\n")
 }
@@ -91,8 +91,8 @@ func TestInstallPutsBackABinaryThatDoesNotStart(t *testing.T) {
 	releases(t, binary(""))
 	exe := installed(t, "0.21.0")
 	err := Install(context.Background(), exe, "0.24.0", InstallProgress{})
-	if err == nil || !strings.Contains(err.Error(), "the one you had is back") {
-		t.Fatalf("got %v, want the binary put back", err)
+	if err == nil || !strings.Contains(err.Error(), "the one you had is back") || !strings.Contains(err.Error(), "dyld: Library not loaded") {
+		t.Fatalf("got %v, want the binary put back, and why it didn't start", err)
 	}
 	if v, err := binaryVersion(context.Background(), exe); err != nil || v != "0.21.0" {
 		t.Errorf("the binary says %q (%v), want 0.21.0 back", v, err)
@@ -141,6 +141,10 @@ func TestInstallWhileAnotherProcessUpdates(t *testing.T) {
 func TestCheckReplaceable(t *testing.T) {
 	if err := CheckReplaceable(installed(t, "0.21.0")); err != nil {
 		t.Errorf("a binary in a folder this user writes: %v", err)
+	}
+	// root writes any folder, whatever its mode.
+	if os.Getuid() == 0 {
+		t.Skip("run as root: no folder is closed to it")
 	}
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "anfra")

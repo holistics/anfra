@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/holistics/anfra/internal/clierr"
@@ -87,6 +88,13 @@ func binaryVersion(ctx context.Context, exe string) (string, error) {
 	cmd.Env = append(os.Environ(), envflag.NoUpdateNotifier+"=1")
 	out, err := cmd.Output()
 	if err != nil {
+		// What a binary that won't start says first is why: a library it can't load, or its panic.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			if why, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n"); why != "" {
+				return "", fmt.Errorf("%w: %s", err, why)
+			}
+		}
 		return "", err
 	}
 	var answer struct {
