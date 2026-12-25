@@ -11,6 +11,7 @@ type Answers = {
 
 const answersWith = (agentInstall: AgentInstall): Answers => ({
   'window.state': (window) => window.state,
+  'project.others': (window) => window.otherProjects(),
   'project.choose': (window) => window.choose(),
   'project.open': (window, { dir }) => window.openProject(dir),
   'project.trust': (window) => window.trustProject(),

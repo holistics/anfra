@@ -96,6 +96,11 @@ export class ProjectWindow {
 
   get state (): WindowState { return this.current; }
 
+  /** The projects opened before, the last one first, without the one in this window. */
+  otherProjects (): Project[] {
+    return this.projects.recent().filter(({ dir }) => dir !== this.project?.dir);
+  }
+
   async choose (): Promise<void> {
     const { canceled, filePaths } = await dialog.showOpenDialog(this.window, {
       title: 'Open an anfra project', buttonLabel: 'Open', properties: ['openDirectory'],
@@ -103,23 +108,31 @@ export class ProjectWindow {
     if (!canceled) this.openProject(filePaths[0]);
   }
 
+  /**
+   * Opens the project in `dir`: here on the start screen, else in a new window, because a window that has a
+   * project keeps it. If a window already has this one, that window comes to the front instead.
+   */
   openProject (dir: string): void {
     let project: Project;
     try {
       project = findProject(dir);
     } catch (err) {
-      this.endSession();
-      this.show({ view: 'start', recent: this.projects.recent(), problem: (err as Error).message });
+      this.windowToOpenIn().show({ view: 'start', recent: this.projects.recent(), problem: (err as Error).message });
       return;
     }
-    const other = [...ProjectWindow.all].find((window) => window !== this && window.project?.dir === project.dir);
-    if (other) {
-      other.window.focus();
+    const open = [...ProjectWindow.all].find((window) => window.project?.dir === project.dir);
+    if (open) {
+      if (open.window.isMinimized()) open.window.restore();
+      open.window.focus();
       return;
     }
-    this.endSession();
-    if (this.projects.isTrusted(project)) void this.start(project);
-    else this.show({ view: 'trust', project });
+    const target = this.windowToOpenIn();
+    if (this.projects.isTrusted(project)) void target.start(project);
+    else target.show({ view: 'trust', project });
+  }
+
+  private windowToOpenIn (): ProjectWindow {
+    return this.project ? new ProjectWindow(this.projects, this.anfra, this.agentCommand, this.dataDir) : this;
   }
 
   trustProject (): void {

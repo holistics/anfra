@@ -62,8 +62,14 @@ export interface Area { x: number, y: number, width: number, height: number }
 /** Each request the page can make: what it sends, and what it gets back. */
 export interface Requests {
   'window.state': { input: void, answer: WindowState };
-  /** Asks the user for a folder, and opens the project in it. */
+  /** The projects opened before, the last one first, without the one in this window. */
+  'project.others': { input: void, answer: Project[] };
+  /** Asks the user for a folder, and opens the project in it, as `project.open` does. */
   'project.choose': { input: void, answer: void };
+  /**
+   * Opens the project in this window if it has none, else in a new one. If a window already has it, that
+   * window comes to the front instead.
+   */
   'project.open': { input: { dir: string }, answer: void };
   /** The user trusts the project the window asks about. */
   'project.trust': { input: void, answer: void };

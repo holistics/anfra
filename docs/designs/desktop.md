@@ -38,6 +38,8 @@ This is the high-level design. Each part gets its own detail before it is built.
 
 The sidebar lists what the project has. A click there replaces what the window shows.
 
+The project's name, at the top of the sidebar, opens a menu of the other recent projects, with **Open folder…** for any other. A project picked there opens in a new window, and this window's server and agent carry on. If a window already has that project, it comes to the front instead. Only a window on the start screen, which has no project, opens one in place.
+
 - **A Data App** has its chat on its right. It runs in an Electron web view of its own. The user drags the edge between the two to resize the chat.
 - **Menus and dialogs:** the app's page can't draw over that web view. The Data App's own menus, such as Download, are drawn by the page inside it. A dialog over the whole window needs a view on top.
 - **A UI page** (data sources, datasets and metrics, settings) is a page of the app itself, at full width.

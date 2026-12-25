@@ -2,12 +2,11 @@
 // An open project: its Data Apps in the sidebar, and the open one beside its chat, which has the whole width
 // until it has made its Data App. The main process draws the Data App's web view over the room this page
 // leaves for it, so nothing of this page can show on top of it there.
-import { Plus, X } from '@lucide/vue';
+import { Plus } from '@lucide/vue';
 import { useStorage } from '@vueuse/core';
 import {
   computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch,
 } from 'vue';
-import Logo from '@/components/Logo.vue';
 import { EmptyState, SidebarFoot } from '@/components/shell';
 import AppTree from '@/components/shell/AppTree.vue';
 import { sidebarGroupLabel, sidebarMenuButton } from '@/components/shell/sidebar-menu';
@@ -21,6 +20,7 @@ import type { AgentInstallState, OpenChat, Project } from '../bridge';
 import AgentSetup from './AgentSetup.vue';
 import ChatPanel from './ChatPanel.vue';
 import { PROJECT_DIR } from './projectFile';
+import ProjectMenu from './ProjectMenu.vue';
 
 const props = defineProps<{ project: Project, dataApps: CatalogEntry[], chat?: OpenChat }>();
 const { request, on } = window.anfraDesktop;
@@ -69,12 +69,8 @@ onBeforeUnmount(() => {
   <TooltipProvider :delay-duration="0">
     <div class="grid h-screen grid-cols-[256px_minmax(0,1fr)] bg-sidebar text-body text-default">
       <nav class="flex min-h-0 min-w-0 flex-col p-2 text-sidebar-foreground" aria-label="Data Apps">
-        <div class="flex shrink-0 items-center gap-1 p-2">
-          <Logo class="mx-1.5 size-5 shrink-0 fill-(--anfra-color-icon-logo)" />
-          <h1 class="min-w-0 flex-1 truncate px-1 text-label text-default" :title="project.dir">{{ project.name }}</h1>
-          <Button variant="ghost" size="icon-sm" aria-label="Close project" title="Close project" @click="request('project.close')">
-            <X />
-          </Button>
+        <div class="shrink-0 p-2">
+          <ProjectMenu :project="project" />
         </div>
         <div class="shrink-0 px-2 pt-2">
           <button type="button" :class="sidebarMenuButton" :data-active="isNew || undefined" :aria-current="isNew ? 'page' : undefined" @click="request('dataApp.new')">

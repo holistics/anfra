@@ -6,11 +6,7 @@ const isMac = process.platform === 'darwin';
 
 export function setMenu (openWindow: () => ProjectWindow): void {
   const focused = () => ProjectWindow.of(BrowserWindow.getFocusedWindow());
-  const openProject = () => {
-    const window = focused();
-    // One project per window: a window that has one keeps it.
-    void (window?.state.view === 'start' ? window : openWindow()).choose();
-  };
+  const openProject = () => { void (focused() ?? openWindow()).choose(); };
   const file: MenuItemConstructorOptions[] = [
     { label: 'New window', accelerator: 'CmdOrCtrl+Shift+N', click: () => { openWindow(); } },
     { label: 'Open project…', accelerator: 'CmdOrCtrl+O', click: openProject },
