@@ -52,19 +52,26 @@ func NewClient(baseURL string, enablePooling bool) *Client {
 // NewClientUnix is NewClient for a host-spawned canal-query, dialed over its
 // Unix socket.
 func NewClientUnix(socketPath string, enablePooling bool) *Client {
-	return &Client{
+	c := &Client{
 		baseURL:    "http://unix",
 		socketPath: socketPath,
-		http: &http.Client{
-			Transport: &http.Transport{
-				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-					var d net.Dialer
-					return d.DialContext(ctx, "unix", socketPath)
-				},
-			},
-		},
-		pooling: enablePooling,
+		pooling:    enablePooling,
 	}
+	return c.WithTransport(&http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socketPath)
+		},
+	})
+}
+
+// WithTransport is the client sending its requests over transport, such as one
+// whose requests wait for a canal-query that is being restarted. Its HTTP client
+// is a new one, so anything that wraps the HTTP client has to come after.
+func (c *Client) WithTransport(transport http.RoundTripper) *Client {
+	t := *c
+	t.http = &http.Client{Transport: transport}
+	return &t
 }
 
 // WithPoolSettings is the client with defaults for what a statement's own Pool
@@ -86,9 +93,10 @@ func (c *Client) BaseURL() string {
 	return c.baseURL
 }
 
-// Health does a single /health check (unlike WaitReady, which polls).
+// Health does a single /health check (unlike WaitReady, which polls). It
+// doesn't wait for a canal-query that is being restarted.
 func (c *Client) Health(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/health", nil)
+	req, err := http.NewRequestWithContext(sidecar.WithoutWait(ctx), http.MethodGet, c.baseURL+"/health", nil)
 	if err != nil {
 		return err
 	}

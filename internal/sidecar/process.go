@@ -19,7 +19,8 @@ var (
 	eventUntied  = logkit.DefineEvent("sidecar.untied", "A sidecar may outlive anfra if anfra is killed: tying it to anfra failed (Windows: its Job Object).", "name", "child_pid", "error")
 	// EventReady is a sidecar answering, started here (socket) or already
 	// running at a URL (owned false).
-	EventReady = logkit.DefineEvent("sidecar.ready", "A sidecar is ready for calls.", "name", "url", "socket", "owned")
+	// down_for and attempt are a restart's (ProcessSupervisor).
+	EventReady = logkit.DefineEvent("sidecar.ready", "A sidecar is ready for calls.", "name", "url", "socket", "owned", "down_for", "attempt")
 )
 
 // Process is the shared lifecycle of any spawned sidecar: orphan-prevention
@@ -28,6 +29,7 @@ var (
 type Process struct {
 	name   string
 	cmd    *exec.Cmd
+	start  time.Time
 	done   chan struct{} // closed once the process has exited
 	stdin  *os.File      // held open; closing on host exit trips a stdin-EOF watchdog if the child has one
 	logger *slog.Logger
@@ -81,6 +83,10 @@ func StartProcess(ctx context.Context, spec ProcSpec) (*Process, error) {
 	cmd.Dir = spec.Dir
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
+	// A child process that outlives the sidecar can hold its stdout or stderr
+	// open. Without this limit, Wait would return only once that child ends, and
+	// the sidecar's exit would go unnoticed until then.
+	cmd.WaitDelay = time.Second
 	cmd.Env = childEnv(os.Environ(), spec.EnvPrefix, spec.DefaultEnv, spec.ExtraEnv)
 
 	var stdin *os.File
@@ -106,13 +112,23 @@ func StartProcess(ctx context.Context, spec ProcSpec) (*Process, error) {
 	if err := tieToHost(cmd); err != nil {
 		logger.WarnContext(ctx, "Sidecar may outlive anfra", logkit.EventKey, eventUntied, "name", spec.Name, "child_pid", cmd.Process.Pid, "error", err)
 	}
-	p := &Process{name: spec.Name, cmd: cmd, done: make(chan struct{}), stdin: stdin, logger: logger}
-	go func() { _ = cmd.Wait(); close(p.done) }()
+	p := &Process{name: spec.Name, cmd: cmd, start: time.Now(), done: make(chan struct{}), stdin: stdin, logger: logger}
+	go func() {
+		_ = cmd.Wait()
+		if stdin != nil {
+			stdin.Close() // nobody reads it anymore
+		}
+		close(p.done)
+	}()
 	return p, nil
 }
 
 // Done is closed once the sidecar has exited, stopped by Close or not.
 func (p *Process) Done() <-chan struct{} { return p.done }
+
+// ExitStatus is how the sidecar exited, "exit status 1" or "signal: killed".
+// Only once Done is closed.
+func (p *Process) ExitStatus() string { return p.cmd.ProcessState.String() }
 
 // Logger is the supervisor's logger (defaulted in StartProcess), so supervisors
 // can log their own events without re-defaulting.
