@@ -55,6 +55,8 @@ The list is explicit, in `cmd/anfra` beside `invoke` (`cliLocal`), for the same 
 
 A server started with `--restrict-to` serves people who may only look at and query datasets: it refuses their SQL, and some commands ([security.md](security.md#the-server-has-no-authentication)). The CLI's user owns the repo, and their own runs allow all of it. Forwarded, their `anfra query --lang sql` or `anfra validate` would be refused. So beside such a server, the CLI forwards nothing and runs every command itself, with its own sidecars, cold. The server records its restriction in its runtime file (`restrict_to`), which is how the CLI knows.
 
+A server started with `--no-apps` doesn't serve `apps list` and `apps get`, so the CLI runs those two itself. The runtime file says so too (`no_apps`).
+
 The console starts its own server for its user, so it starts it unrestricted (`--restrict-to=`), whatever `ANFRA_RESTRICT_TO` says.
 
 ## Guidelines

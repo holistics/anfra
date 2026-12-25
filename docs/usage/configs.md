@@ -126,8 +126,8 @@ A repo is often someone else's work, and anfra doesn't ask whether you trust it.
 | Flag | Effect |
 |---|---|
 | `--addr host:port` | Where to listen. Default: a loopback address, or a free port when another repo's server holds it; `anfra status` says where. Anything but loopback is reachable by others, and `serve` has no authentication. |
-| `--no-mcp` | Without the MCP endpoint (`/mcp`). |
-| `--no-apps` | Without the Data Apps (`/`, `/apps/…`). |
+| `--no-mcp` | Without the MCP endpoint (`/mcp`), so also without Data Apps in [chat apps](mcp-apps.md). |
+| `--no-apps` | Without the Data Apps (`/`, `/apps/…`), in chat apps too. Nor can callers list them or read their HTML (`core.apps.list`, `core.apps.get`). |
 | `--no-watch` | The Data Apps without live reload. |
 | `--restrict-to <level>` | Limit what callers can do, for a server other people reach: `using-datasets` or `using-data-app-datasets` ([below](#restricting-callers)). Default: no restriction. |
 
@@ -142,7 +142,7 @@ A repo is often someone else's work, and anfra doesn't ask whether you trust it.
 
 At either level:
 
-- Callers can only look at and query datasets, in AQL. SQL queries are refused, and so are SQL passthrough functions (`sql_text`, `agg_number`, …) written in a query.
+- Callers can only list and read Data Apps, and look at and query datasets, in AQL. SQL queries are refused, and so are SQL passthrough functions (`sql_text`, `agg_number`, …) written in a query.
 - Nothing callers do deletes or overwrites anything on the server.
 - Callers have no user attributes, since `serve` knows nothing of them. A query is refused when a data rule that reads a user attribute applies to it.
 - The CLI in the repo runs its commands itself rather than on the server, so its own SQL still runs.

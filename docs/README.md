@@ -28,6 +28,7 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [Data Apps](designs/data-apps.md) | Data Apps end to end: the SDK, the sandboxed frame, provisioning, Query Input, editing and removing entities while an app runs, appserve. |
 | [a Data App's declaration](designs/app-declaration.md) | What a Data App declares, read without a browser by running its definition in a wasm sandbox, for a platform: `engine.AppDeclarationReader`. |
 | [SDK plugins](designs/sdk-plugins.md) | Everything a Data App reaches is a plugin the host installs: how host, frame and plugins talk, middleware, the plugin layer. |
+| [Data Apps in chat](designs/mcp-apps.md) | A repo's Data Apps opened inside a chat app over MCP Apps: the tools a chat app uses, the page and its sandbox, and what a platform supplies. |
 | [security](designs/security.md) | The trust model: what `anfra serve` protects, what it leaves to the operator. |
 | [data source safety](designs/data-source-safety.md) | Proposal: what anfra does so SQL can't easily be turned against the machines it reaches: safe defaults (DuckDB's community extensions off), refusing logins that can run shell commands unless a data source accepts the danger, and the best practices that stay the user's. |
 | [background routines](designs/background-routines.md) | Work a server runs beside its requests: its kinds, the rules, panics, and the `shared/routine` helper. |
