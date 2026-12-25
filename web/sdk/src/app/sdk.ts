@@ -1,6 +1,7 @@
 import { App } from './app';
 import type { Query } from './query';
 import type { Control } from './controls';
+import { buildDeclaredApp, readAppDeclaration, type DeclaredApp } from './loadApp';
 import type { EntityExtensions } from './extensions';
 import { DatasetIndex } from './validation';
 import { ValidationError } from '../common/errors';
@@ -198,10 +199,41 @@ export class Sdk {
   }
 
   createApp (declaration: AppDeclaration = {}): App {
-    const app = new App(declaration, this.indices, this.backend, this.gates, this.extensions);
+    const app = this.newApp(declaration);
+    this.add(app);
+    return app;
+  }
+
+  /**
+   * The app that the page declares in its `<script type="application/anfra-app">`: its queries,
+   * controls and mappings, written as data, which `anfra validate` and a server read without
+   * running the page. Code can't add to it, change it or take from it: `createApp` makes an app
+   * whose code does. The script has to be above the one that calls this, and one app is all a page
+   * can load. Throws a `ValidationError` when the script isn't there or isn't right.
+   */
+  loadApp (): DeclaredApp {
+    if (this.loaded) {
+      throw new ValidationError('Anfra.loadApp() was already called, and a page has one app declaration. Keep the app it returned.');
+    }
+    const app = buildDeclaredApp(readAppDeclaration(globalThis.document), (declaration) => this.newApp(declaration));
+    this.loaded = true;
+    this.add(app);
+    return app as unknown as DeclaredApp;
+  }
+
+  private loaded = false;
+
+  /** @internal Told of each app as it joins `apps`: the bootstrap's, for the plugins. */
+  onApp?: (app: App) => void;
+
+  private newApp (declaration: AppDeclaration): App {
+    return new App(declaration, this.indices, this.backend, this.gates, this.extensions);
+  }
+
+  private add (app: App): void {
     app.index = this._apps.length;
     this._apps.push(app);
-    return app;
+    this.onApp?.(app);
   }
 
   /**

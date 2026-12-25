@@ -1,0 +1,135 @@
+<!doctype html>
+<title>Balance Room</title>
+<meta name="anfra-datasets" content="monsterleague">
+  <script type="application/anfra-app">
+  {
+    "title": "Balance Room",
+    "queries": {
+      "kpis": {
+        "dataset": "monsterleague",
+        "aql": `
+      explore {
+        measures {
+          battles: count_distinct(ml_battle_picks.battle_id),
+          players: count_distinct(ml_battle_picks.player_id),
+          avg_duration: avg(ml_battles.duration_seconds)
+        }
+      }`
+      },
+      "roster": {
+        "dataset": "monsterleague",
+        "aql": `
+      explore {
+        dimensions {
+          creature: ml_creatures.name,
+          type: ml_types.name,
+          color: ml_types.color_hex,
+          rarity: ml_creatures.rarity,
+          description: ml_creatures.description,
+          icon: ml_creatures.icon_svg,
+          author: ml_creatures.icon_author
+        }
+        measures { pick_rate: pick_rate, win_rate: win_rate, picks: count(ml_battle_picks.id) }
+        sorts { win_rate desc }
+      }`
+      },
+      "meta": {
+        "dataset": "monsterleague",
+        "aql": `
+      explore {
+        dimensions { period: ml_battles.started_at | week() }
+        measures { win_rate: win_rate, pick_rate: pick_rate }
+        sorts { period asc }
+      }`
+      },
+      "matchups": {
+        "dataset": "monsterleague",
+        "aql": `
+      explore {
+        dimensions { opponent: ml_opposing_picks.opponent_type }
+        measures { win_rate: matchup_win_rate }
+        sorts { win_rate desc }
+      }`
+      },
+      "regions": {
+        "dataset": "monsterleague",
+        "aql": `
+      explore {
+        dimensions { period: ml_battles.started_at | month(), region: ml_battles.region }
+        measures { pick_rate: pick_rate }
+        sorts { period asc }
+      }`
+      },
+      "profile": {
+        "dataset": "monsterleague",
+        "aql": `
+      explore {
+        dimensions {
+          patch: ml_creature_stats_by_patch.patch_version,
+          hp: ml_creature_stats_by_patch.hp,
+          attack: ml_creature_stats_by_patch.attack,
+          defense: ml_creature_stats_by_patch.defense,
+          speed: ml_creature_stats_by_patch.speed,
+          total: ml_creature_stats_by_patch.stat_total
+        }
+        sorts { patch asc }
+      }`
+      },
+      "activity": {
+        "dataset": "monsterleague",
+        "aql": `
+      explore {
+        dimensions { period: ml_battles.started_at | week() }
+        measures { players: count_distinct(ml_battle_picks.player_id), battles: count_distinct(ml_battle_picks.battle_id) }
+        sorts { period asc }
+      }`
+      },
+      "patches": {
+        "dataset": "monsterleague",
+        "aql": `
+      explore {
+        dimensions { version: ml_patches.version, released_at: ml_patches.released_at, notes: ml_patches.notes }
+        sorts { version asc }
+      }`
+      },
+      "types": {
+        "dataset": "monsterleague",
+        "aql": `
+      explore { dimensions { name: ml_types.name, color: ml_types.color_hex } }`
+      }
+    },
+    "filters": {
+      "patch": {
+        "dataset": "monsterleague", "field": "ml_patches.version", "label": "Patch",
+        "appliesTo": {
+          "kpis": "ml_patches.version",
+          "roster": "ml_patches.version",
+          "matchups": "ml_patches.version"
+        }
+      },
+      "region": {
+        "dataset": "monsterleague", "field": "ml_battles.region", "label": "Region",
+        "appliesTo": {
+          "kpis": "ml_battles.region",
+          "roster": "ml_battles.region",
+          "meta": "ml_battles.region",
+          "matchups": "ml_battles.region",
+          "activity": "ml_battles.region"
+        }
+      }
+    },
+    "dateDrills": {
+      "grain": {
+        "default": "week",
+        "appliesTo": { "meta": "ml_battles.started_at", "activity": "ml_battles.started_at" }
+      }
+    },
+    "crossFilters": {
+      "roster": { "meta": true, "matchups": true, "regions": true, "profile": true }
+    }
+  }
+  </script>
+<script>
+  const app = Anfra.loadApp();
+  app.execute();
+</script>
