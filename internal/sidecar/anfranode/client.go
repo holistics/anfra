@@ -34,18 +34,22 @@ type Client struct {
 
 // NewClientUnix dials a host-spawned sidecar over its Unix socket.
 func NewClientUnix(socketPath string) *Client {
-	return &Client{
-		baseURL:    "http://unix",
-		socketPath: socketPath,
-		http: &http.Client{
-			Transport: &http.Transport{
-				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-					var d net.Dialer
-					return d.DialContext(ctx, "unix", socketPath)
-				},
-			},
+	c := &Client{baseURL: "http://unix", socketPath: socketPath}
+	return c.WithTransport(&http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socketPath)
 		},
-	}
+	})
+}
+
+// WithTransport is the client sending its requests over transport, such as one
+// whose requests wait for an anfra-node that is being restarted. Its HTTP client
+// is a new one, so anything that wraps the HTTP client has to come after.
+func (c *Client) WithTransport(transport http.RoundTripper) *Client {
+	t := *c
+	t.http = &http.Client{Transport: transport}
+	return &t
 }
 
 // NewClientHTTP connects to an anfra-node reachable over TCP, e.g. a
@@ -334,10 +338,11 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 	return nil
 }
 
-// Ping is the liveness check.
+// Ping is the liveness check. It doesn't wait for an anfra-node that is being
+// restarted.
 func (c *Client) Ping(ctx context.Context) (map[string]any, error) {
 	var res map[string]any
-	err := c.Call(ctx, "ping", nil, &res)
+	err := c.Call(sidecar.WithoutWait(ctx), "ping", nil, &res)
 	return res, err
 }
 
@@ -366,10 +371,10 @@ type PoolInfo struct {
 }
 
 // Info asks anfra-node about itself. Its main process answers, so it answers
-// while every worker is busy.
+// while every worker is busy. As Ping, it doesn't wait for a restart.
 func (c *Client) Info(ctx context.Context) (Info, error) {
 	var res Info
-	err := c.Call(ctx, "info", nil, &res)
+	err := c.Call(sidecar.WithoutWait(ctx), "info", nil, &res)
 	return res, err
 }
 

@@ -1,13 +1,8 @@
-//go:build !windows
-
 package canalquery
 
 import (
 	"context"
 	"errors"
-	"log/slog"
-	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -16,26 +11,6 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/anfracanal"
 	"github.com/holistics/anfra/internal/sidecar/sidecartest"
 )
-
-// pidHandler keeps the pid of the last sidecar spawned, from its log record.
-type pidHandler struct {
-	slog.Handler
-	pid *atomic.Int64
-}
-
-func (h pidHandler) Handle(_ context.Context, r slog.Record) error {
-	if r.Message == "Sidecar started" {
-		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "child_pid" {
-				h.pid.Store(a.Value.Int64())
-			}
-			return true
-		})
-	}
-	return nil
-}
-
-func (h pidHandler) Enabled(context.Context, slog.Level) bool { return true }
 
 // A query that arrives after canal-query was killed waits for its restart and
 // runs under a server's policy; a one-shot command's fails. It needs
@@ -51,9 +26,8 @@ func TestRestartAgainstRealBinary(t *testing.T) {
 		{"one-shot command", sidecar.RestartPolicy{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var pid atomic.Int64
-			logger := slog.New(pidHandler{slog.DiscardHandler, &pid})
-			canal := New(sidecar.Config{Logger: logger, Restart: tc.policy}, Config{EnablePooling: true})
+			var spawned sidecartest.Spawned
+			canal := New(sidecar.Config{Logger: spawned.Logger(), Restart: tc.policy}, Config{EnablePooling: true})
 			if err := canal.Start(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -65,10 +39,8 @@ func TestRestartAgainstRealBinary(t *testing.T) {
 			if err := run(); err != nil {
 				t.Fatalf("before the kill: %v", err)
 			}
-			first := pid.Load()
-			if err := syscall.Kill(int(first), syscall.SIGKILL); err != nil {
-				t.Fatal(err)
-			}
+			first := spawned.PID()
+			spawned.Kill(t)
 			time.Sleep(20 * time.Millisecond) // for the first query's idle connection to close
 
 			start := time.Now()
@@ -78,7 +50,7 @@ func TestRestartAgainstRealBinary(t *testing.T) {
 				if err != nil {
 					t.Errorf("a query after the kill: %v", err)
 				}
-				if pid.Load() == first {
+				if spawned.PID() == first {
 					t.Error("canal-query wasn't started again")
 				}
 				return

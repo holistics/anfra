@@ -70,23 +70,24 @@ func (c *Sidecar) Start(ctx context.Context) error {
 		return nil
 	}
 
-	socketPath, err := sidecar.SocketPath(Name)
-	if err != nil {
-		return err
-	}
-	processSupervisor := sidecar.NewProcessSupervisor(sidecar.ProcessSupervisorSpec{
-		Name:    Name,
-		Socket:  socketPath,
-		Proc:    func() (sidecar.ProcSpec, error) { return c.procSpec(socketPath) },
-		Ready:   NewClientUnix(socketPath, false).WaitReady, // not c.client, whose requests wait for what Ready decides
+	processSupervisor, err := sidecar.NewProcessSupervisor(sidecar.ProcessSupervisorSpec{
+		Name: Name,
+		Proc: c.procSpec,
+		Ready: func(ctx context.Context, socketPath string) error {
+			return NewClientUnix(socketPath, false).WaitReady(ctx) // not c.client, whose requests wait for what Ready decides
+		},
 		Restart: c.shared.Restart,
 		Logger:  c.shared.Log(),
 	})
+	if err != nil {
+		return err
+	}
 	if err := processSupervisor.Start(ctx); err != nil {
+		processSupervisor.Close(ctx)
 		return err
 	}
 	c.processSupervisor = processSupervisor
-	c.client = NewClientUnix(socketPath, c.cfg.EnablePooling).WithTransport(processSupervisor.Transport()).WithPoolSettings(c.cfg.DefaultPoolSettings, c.cfg.OverridePoolSettings)
+	c.client = NewClientUnix(processSupervisor.Socket(), c.cfg.EnablePooling).WithTransport(processSupervisor.Transport()).WithPoolSettings(c.cfg.DefaultPoolSettings, c.cfg.OverridePoolSettings)
 	c.shared.Wrap(Name, c.client.http)
 	return nil
 }
