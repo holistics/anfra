@@ -284,7 +284,7 @@ Cloud and appserve build these with shadcn-vue (appserve's are in `web/appserve/
 | `.a-kbd`, `.a-kbd-group` | Kbd, KbdGroup | a combination is a group, one Kbd per key |
 | `.a-nav-label`, `.a-nav-item`, `.a-tree`, `.a-tree-row` | SidebarGroupLabel, SidebarMenuButton, SidebarMenuSub, SidebarMenuSubButton | `data-size="sm"` on a nav item; the current page is `aria-current="page"` |
 
-Prose has its own file, `prose.css`, outside the class layer, because every host uses it, appserve included. `.a-prose` sets markdown text, such as release notes, in the type roles. The lists, inline code, links, code blocks, images, tables and headings inside it need no class of their own. Its links are underlined at rest, and its emphasis is weight 500.
+Prose has its own file, `prose.css`, outside the class layer, because every host uses it, appserve included. `.a-prose` sets markdown text, such as release notes, in the type roles. The lists, inline code, links, code blocks, images, tables and headings inside it need no class of their own. Its links are underlined at rest and take the link hover colour under the pointer, and its emphasis is weight 500.
 
 A change to a Cloud component's look is a change to its class here, in the same release.
 
