@@ -50,6 +50,23 @@ export function formatIn (value: Date | string | undefined, now: number = Date.n
   return `in ${Math.floor(seconds / 86400)}d`;
 }
 
+/** A timezone's offset in each month since 1970; its name when the browser doesn't know it. */
+function clockOf (timezone: string): string {
+  try {
+    const format = new Intl.DateTimeFormat('en-US', { timeZone: timezone, timeZoneName: 'longOffset' });
+    const months = (new Date().getUTCFullYear() - 1969) * 12;
+    return Array.from({ length: months }, (_, month) => format.format(Date.UTC(1970, month))).join();
+  } catch {
+    return timezone;
+  }
+}
+
+/**
+ * Whether two timezones keep the same clock, as two names of one zone do: Asia/Saigon and
+ * Asia/Ho_Chi_Minh. Their names can't tell, since Safari doesn't resolve one to the other.
+ */
+export const sameTimezone = (a: string, b: string) => a === b || clockOf(a) === clockOf(b);
+
 /** A count and its noun: `1 row`, `2 rows`. */
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
