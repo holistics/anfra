@@ -88,6 +88,13 @@ Every section is built the same way. A module in the main process does the work,
 - **A DuckDB file has to exist.** anfra creates one that doesn't, so a wrong path would seem to work.
 - **The list of database types** is a copy of anfra Cloud's, plus DuckDB, in `desktop/src/dataSourceTypes.ts`.
 
+**Repo settings** and **Data Apps** show the settings in `.anfra/config.yml`: how queries run, and what Data Apps may reach and do.
+
+- **anfra describes the settings.** `anfra config show --with-schema` gives each one's label, description, type, value, and what set it. A setting that a newer anfra adds shows without a change to the app. One of a new top-level part, beside `query`, `aql` and `apps`, needs a section.
+- **anfra checks and writes each change,** with `anfra config set` and `unset`. The page shows a refusal beside the setting, in anfra's words.
+- **`config.local.yml` wins,** so a setting it holds is read-only, and the page says where to change it.
+- **The server restarts when a change needs it.** The chat, its agent and the Data App stay. The app doesn't restart a server it didn't start, so it asks the user to.
+
 ## The server
 
 Each window has one server, shared by its Data App, its agent and the CLI. The app attaches to a compatible server already running for the project. Otherwise it starts one, and stops it when the window closes. It never stops a server it didn't start.

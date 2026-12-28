@@ -2,6 +2,8 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import type { RepoSetting, SettingValue } from '../bridge';
+import { settingsFrom, type ShownConfig } from './repoSettings';
 
 export interface Anfra {
   /**
@@ -13,6 +15,10 @@ export interface Anfra {
   initDataSources (dir: string): Promise<void>;
   /** Runs SQL on a data source. Fails with the database's own message. */
   query (dir: string, query: { dataSource: string, sql: string, signal: AbortSignal }): Promise<void>;
+  /** The project's settings, from its files and anfra's defaults. */
+  settings (dir: string): Promise<RepoSetting[]>;
+  /** Changes a setting in the project's file, or takes it out without a value. `needsRestart` is whether a server that runs uses it only once it restarts. */
+  changeSetting (dir: string, key: string, value?: SettingValue): Promise<{ needsRestart: boolean }>;
   /** The version of anfra itself. */
   version (): Promise<string>;
   /** The URL of the `anfra serve` running for the project in `dir`, if there is one. */
@@ -29,6 +35,15 @@ export function anfraAt (binary: string): Anfra {
     async initDataSources (dir) { await run(binary, ['init', '--data-sources', '--yes'], { cwd: dir }); },
     async query (dir, { dataSource, sql, signal }) {
       await run(binary, ['query', '--lang=sql', `--data-source=${dataSource}`, sql], { cwd: dir, signal });
+    },
+    async settings (dir) {
+      return settingsFrom(JSON.parse(await run(binary, ['config', 'show', '--with-schema'], { cwd: dir })) as ShownConfig);
+    },
+    async changeSetting (dir, key, value) {
+      const values = [value ?? []].flat().map(String);
+      const args = values.length ? ['config', 'set', key, ...values] : ['config', 'unset', key]; // no list is set to nothing
+      const { needs_restart: needsRestart } = JSON.parse(await run(binary, args, { cwd: dir })) as { needs_restart: boolean };
+      return { needsRestart };
     },
     async version () {
       return (JSON.parse(await run(binary, ['version'])) as { version: string }).version;

@@ -82,7 +82,7 @@ function resizeChat (event: PointerEvent) {
 const room = useTemplateRef('room');
 const placed = new ResizeObserver(() => {
   const { x, y, width, height } = room.value!.getBoundingClientRect();
-  // Out of sight, the view keeps its size, or the agent couldn't take pictures of it.
+  // Without a width, the settings or a new chat have taken its place.
   void request('dataApp.place', width ? { area: { x, y, width, height } } : {});
 });
 onMounted(() => placed.observe(room.value!));

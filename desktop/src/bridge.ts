@@ -94,6 +94,25 @@ export interface DataSourceChange {
   settings: Record<string, string>;
 }
 
+export type SettingValue = string | boolean | string[];
+
+/** One of the project's settings, as anfra describes it, with the value it has on this computer. */
+export interface RepoSetting {
+  /** Its key in .anfra/config.yml, such as `query.cache.enabled`. */
+  key: string;
+  label: string;
+  description: string;
+  /** The headings it goes under, the outer one first. */
+  headings: [string, string];
+  /** Without one, nothing sets it and it has no default. */
+  value?: SettingValue;
+  /** What gives it that value: anfra's default, the project's file, or the user's own file, which wins. */
+  setBy: 'default' | 'project' | 'computer';
+  /** What it takes. `options` are the only values, or the only items of a list. */
+  type: 'boolean' | 'text' | 'timezone' | 'list';
+  options?: string[];
+}
+
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
 
@@ -149,6 +168,12 @@ export interface Requests {
   'dataSource.delete': { input: { name: string }, answer: void };
   /** Asks the user for a DuckDB file. Without an answer, they chose none. */
   'dataSource.chooseFile': { input: void, answer: string | undefined };
+  'repoSetting.list': { input: void, answer: RepoSetting[] };
+  /**
+   * Changes a setting in the project's file, or takes it out without a value. If the server has to restart to use
+   * it, the app restarts the one it started. `serverIsStale` is whether the user has to restart theirs.
+   */
+  'repoSetting.change': { input: { key: string, value?: SettingValue }, answer: { serverIsStale: boolean } };
   /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }
