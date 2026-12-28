@@ -333,6 +333,19 @@ func TestPrintErrorSidecarHelp(t *testing.T) {
 	}
 }
 
+// A sidecar that exited may have done the work, so its help doesn't just say to
+// try again.
+func TestPrintErrorSidecarExitedHelp(t *testing.T) {
+	var out bytes.Buffer
+	printError(&out, apperr.NewWith(errcode.SidecarExited, "canal-query exited unexpectedly while running this request.",
+		errcode.SidecarExit{Sidecar: "canal-query", ExitCode: 137}), "")
+	for _, want := range []string{"code: sidecar_exited", "sidecar: canal-query", "exit_code: 137", "anfra logs", "only if doing the work twice does no harm"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out.String())
+		}
+	}
+}
+
 // A failed command's code is the one its answer gives, through the command's
 // wrapping: its own, or a running server's for a forwarded command.
 func TestAFailedCommandAnswersItsOwnCode(t *testing.T) {

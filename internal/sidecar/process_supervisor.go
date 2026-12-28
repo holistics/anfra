@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -357,14 +356,6 @@ func WithoutWait(ctx context.Context) context.Context {
 	return context.WithValue(ctx, noWait{}, true)
 }
 
-// Transport is a new HTTP transport to the sidecar. Its requests wait while the
-// sidecar is being restarted, unless their context is WithoutWait.
-func (s *ProcessSupervisor) Transport() http.RoundTripper {
-	return &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return s.dial(ctx) },
-	}
-}
-
 // dial connects to the sidecar, once it's ready (WaitReady). Nothing has been
 // sent when it fails.
 func (s *ProcessSupervisor) dial(ctx context.Context) (net.Conn, error) {
@@ -378,19 +369,17 @@ func (s *ProcessSupervisor) dial(ctx context.Context) (net.Conn, error) {
 		st, _ := s.currentState()
 		var d net.Dialer
 		conn, err := d.DialContext(ctx, "unix", s.socket)
+		if err == nil && st.proc != nil {
+			return &processConn{Conn: conn, proc: st.proc}, nil
+		}
 		if err == nil || !shouldWait {
 			return conn, err
 		}
 		if st.proc == nil {
 			continue // it went down since WaitReady
 		}
-		// It may have exited, and the supervisor not know yet: learning that takes
-		// up to WaitDelay. So wait a little longer than that.
-		select {
-		case <-st.proc.Done():
-		case <-ctx.Done():
-			return nil, err
-		case <-time.After(st.proc.cmd.WaitDelay + 500*time.Millisecond):
+		// It may have exited, and the supervisor not know yet.
+		if !st.proc.waitForExit(ctx) {
 			return nil, err
 		}
 	}

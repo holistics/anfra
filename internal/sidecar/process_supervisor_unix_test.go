@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,11 +17,15 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/holistics/anfra/internal/errcode"
+	"github.com/holistics/anfra/shared/apperr"
 )
 
 // fakeSidecarEnv makes this test program a fake sidecar listening at the socket
 // it names, or, when the file beside the socket named "broken" exists, one that
-// exits as it starts.
+// exits as it starts, or, when the one named "http" does, one that answers HTTP
+// (serveFakeHTTP).
 const fakeSidecarEnv = "ANFRA_TEST_FAKE_SIDECAR"
 
 func TestMain(m *testing.M) {
@@ -46,6 +51,9 @@ func runFakeSidecar(socket string) {
 	if err != nil {
 		os.Exit(5)
 	}
+	if _, err := os.Stat(filepath.Join(dir, "http")); err == nil { //nolint:gosec // G703: the test's own folder
+		serveFakeHTTP(l, dir)
+	}
 	for {
 		conn, err := l.Accept()
 		if err != nil {
@@ -53,6 +61,18 @@ func runFakeSidecar(socket string) {
 		}
 		conn.Close()
 	}
+}
+
+// serveFakeHTTP answers each request, but one for /hang: it creates the file
+// "hanging" once it has that one, and never answers it.
+func serveFakeHTTP(l net.Listener, dir string) {
+	_ = http.Serve(l, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { //nolint:gosec // a test's
+		if r.URL.Path == "/hang" {
+			_ = os.WriteFile(filepath.Join(dir, "hanging"), nil, 0o600) //nolint:gosec // G703: the test's own folder
+			select {}
+		}
+	}))
+	os.Exit(7)
 }
 
 // logBuffer is a log that a test reads while the supervisor writes it.
@@ -467,4 +487,40 @@ func TestProcessSupervisorEndsWhatTheSidecarLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.eventually(t, "the worker ends", func() bool { return errors.Is(syscall.Kill(-group, 0), syscall.ESRCH) })
+}
+
+// The request that was running fails with the exit's code, though the sidecar's
+// worker delays the report of the exit.
+func TestProcessSupervisorFailsTheRunningRequest(t *testing.T) {
+	f := newFakeSidecar(t, testPolicy)
+	f.touch(t, "http")
+	f.touch(t, "with_worker")
+	if err := f.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: f.Transport()}
+	post := func(path string) error {
+		ctx := t.Context()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix"+path, strings.NewReader("{}"))
+		if err != nil {
+			return err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return Unreachable(ctx, "fake", err)
+		}
+		return resp.Body.Close()
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- post("/hang") }()
+	f.eventually(t, "the request reaches the sidecar", func() bool { _, err := os.Stat(f.file("hanging")); return err == nil })
+	f.crash(t)
+
+	err := <-failed
+	if e := apperr.From(err); e.Code != errcode.SidecarExited.Code() || e.Details != (errcode.SidecarExit{Sidecar: "fake", ExitCode: 137}) {
+		t.Errorf("the running request: %v, details %+v, want sidecar_exited", err, e.Details)
+	}
+	if err := post("/"); err != nil {
+		t.Errorf("a request after the exit: %v", err)
+	}
 }

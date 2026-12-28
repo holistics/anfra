@@ -488,6 +488,9 @@ func (c *Client) Stream(ctx context.Context, st Statement, h Handler) error {
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 64*1024*1024) // rows can be large
 	for scanner.Scan() {
+		if scanner.Err() != nil {
+			break // the stream broke: line may be cut short, and isn't canal-query's to answer for
+		}
 		line := bytes.TrimSpace(scanner.Bytes())
 		switch {
 		case len(line) == 0:

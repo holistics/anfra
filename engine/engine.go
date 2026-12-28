@@ -160,6 +160,10 @@ type (
 	// and the dangerous privilege its login has.
 	DangerousPrivilege = query.DangerousPrivilege
 
+	// SidecarExit is the details of SidecarExited: the sidecar that exited, and
+	// how.
+	SidecarExit = errcode.SidecarExit
+
 	// QueryDefaults are what a repo's queries get when they set none (a time
 	// zone, a week start day, a cache duration), and which of them a query
 	// can't change, set on an Invocation as QueryDefaults. The zero value is
@@ -226,6 +230,11 @@ var (
 	// SidecarUnavailable: a sidecar the command needs did not respond, or is
 	// not connected.
 	SidecarUnavailable = errcode.SidecarUnavailable
+	// SidecarExited: a sidecar that anfra started exited while running the
+	// request, and may have done the work before it exited. Its details are
+	// SidecarExit. No sidecar given to Connect fails with it, as anfra can't see
+	// that one exit.
+	SidecarExited = errcode.SidecarExited
 	// QueryInvalid: a query that cannot run or compile, with its diagnostics.
 	QueryInvalid = query.QueryInvalid
 	// QueryFailed: the data source did not run the query — the database

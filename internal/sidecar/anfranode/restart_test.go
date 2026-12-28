@@ -1,12 +1,15 @@
 package anfranode
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,11 +17,19 @@ import (
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/sidecartest"
+	"github.com/holistics/anfra/shared/apperr"
 )
 
 // fakeNode makes this test program an anfra-node that answers every call with
-// its process's id.
-const fakeNode = "ANFRANODE_TEST_FAKE"
+// its process's id, but for the crashing methods: it exits with status 3 while
+// it runs one, having added a line to the file that crashLog names.
+const (
+	fakeNode = "ANFRANODE_TEST_FAKE"
+	crashLog = "ANFRANODE_TEST_CRASH_LOG"
+
+	crashBeforeAnswering = "test.crash_before_answering"
+	crashWhileAnswering  = "test.crash_while_answering"
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeNode) != "" {
@@ -35,6 +46,16 @@ func runFakeNode() {
 	}
 	_ = http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { //nolint:gosec // a test's
 		if r.URL.Path == "/rpc" {
+			body, _ := io.ReadAll(r.Body)
+			if bytes.Contains(body, []byte("test.crash_")) {
+				if bytes.Contains(body, []byte(crashWhileAnswering)) {
+					_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"pi`)
+					_ = http.NewResponseController(w).Flush()
+				}
+				f, _ := os.OpenFile(os.Getenv(crashLog), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // G703: the test's own file
+				_, _ = f.WriteString("crash\n")
+				os.Exit(3)
+			}
 			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"result":{"pid":%d}}`, os.Getpid())
 		}
 	}))
@@ -105,4 +126,40 @@ func TestRestart(t *testing.T) {
 			t.Errorf("Info: %v after %s, want it to fail at once", err, time.Since(began))
 		}
 	})
+}
+
+// A call that anfra-node exits while running fails with sidecar_exited, whether
+// or not its answer has begun, and isn't sent to the next anfra-node, which takes
+// the next call.
+func TestACallThatANodeExitsWhileRunning(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANFRA_NODE_BIN", bin)
+	t.Setenv(fakeNode, "1")
+	for _, method := range []string{crashBeforeAnswering, crashWhileAnswering} {
+		t.Run(method, func(t *testing.T) {
+			crashes := filepath.Join(t.TempDir(), "crashes")
+			t.Setenv(crashLog, crashes)
+			var spawned sidecartest.Spawned
+			node := New(sidecar.Config{Logger: spawned.Logger(), Restart: sidecar.DefaultRestartPolicy}, Config{})
+			if err := node.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			defer node.Close(context.Background())
+
+			err := node.Client().Call(t.Context(), method, nil, nil)
+			e := apperr.From(err)
+			if e == nil || e.Code != errcode.SidecarExited.Code() || e.Details != (errcode.SidecarExit{Sidecar: Name, ExitCode: 3}) {
+				t.Errorf("got %v, want sidecar_exited with its details", err)
+			}
+			if err := node.Client().Call(t.Context(), "aql.validate", nil, nil); err != nil {
+				t.Errorf("the next call: %v", err)
+			}
+			if got, _ := os.ReadFile(crashes); string(got) != "crash\n" {
+				t.Errorf("anfra-node got the call %d times, want once", bytes.Count(got, []byte("\n")))
+			}
+		})
+	}
 }

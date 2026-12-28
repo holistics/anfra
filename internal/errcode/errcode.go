@@ -20,6 +20,10 @@ var (
 	UnknownCommand     = apperr.DefinePublicCode(NS, "unknown_command", apperr.Client, "No such command.")
 	DataPermsMissing   = apperr.DefinePublicCode(NS, "data_perms_missing", apperr.Client, "No data permissions were decided.")
 	SidecarUnavailable = apperr.DefinePublicCode(NS, "sidecar_unavailable", apperr.Server, "A sidecar (a process anfra runs to compile AML or run queries) is unavailable.")
+	// SidecarExited: a sidecar exited while running the request. It may have done
+	// the work before it exited, so, unlike with SidecarUnavailable, sending the
+	// request again may do the work twice.
+	SidecarExited = apperr.DefinePublicCodeWith[SidecarExit](NS, "sidecar_exited", apperr.Server, "A sidecar (a process anfra runs to compile AML or run queries) exited while running the request.")
 	// QueryFailed: the data source did not run the query — the database
 	// rejecting it, or the data source unreachable, or its credentials refused:
 	// what canal-query scopes "User", without saying which. Each is the user's to
@@ -74,3 +78,11 @@ var (
 	// seeds.
 	SeedsExpired = apperr.DefinePublicCode(NS, "seeds_expired", apperr.Client, "The query's results are out of date. Run it again.")
 )
+
+// SidecarExit is which sidecar exited, and how. It holds no SQL, path or data, so
+// any client may see it. sidecar.Process.ExitCode says what the codes mean on
+// Linux, macOS and Windows, with references.
+type SidecarExit struct {
+	Sidecar  string `json:"sidecar" doc:"the sidecar's name, such as canal-query"`
+	ExitCode int    `json:"exit_code" doc:"the exit code of the sidecar's process. If a signal killed the process, 128 plus the signal's number, such as 137 for SIGKILL"`
+}

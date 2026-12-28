@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"syscall"
 	"time"
 
 	"github.com/holistics/anfra/shared/logkit"
@@ -129,6 +130,46 @@ func (p *Process) Done() <-chan struct{} { return p.done }
 // ExitStatus is how the sidecar exited, "exit status 1" or "signal: killed".
 // Only once Done is closed.
 func (p *Process) ExitStatus() string { return p.cmd.ProcessState.String() }
+
+// ExitCode is the sidecar's exit code, or, if a signal killed it, 128 plus the
+// signal's number, as shells and Docker give it. Only once Done is closed.
+//
+// What a code means depends on the system:
+//
+//   - Linux and macOS: 137 is SIGKILL (9), and 139 is SIGSEGV (11). Some other
+//     signals have different numbers on each: SIGBUS is 7 on Linux, 10 on macOS.
+//   - Windows, which has no signals: a crash's code is its exception's, an
+//     NTSTATUS value, such as 3221225477 (0xC0000005) for an access violation.
+//
+// References:
+//
+//   - 128 plus the signal: https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html
+//   - Linux's signals: https://man7.org/linux/man-pages/man7/signal.7.html
+//   - macOS's signals (man 3 signal): https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/signal.3.html
+//   - Windows' exit codes: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getexitcodeprocess
+//   - Windows' NTSTATUS values: https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-erref/596a1078-e883-4972-9bbc-49e60bebca55
+func (p *Process) ExitCode() int {
+	// Never signaled on Windows, which has no signals.
+	if ws, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return 128 + int(ws.Signal())
+	}
+	return p.cmd.ProcessState.ExitCode()
+}
+
+// waitForExit waits for the exit of a process whose connection just broke or was
+// refused, and reports whether it exited. The exit is known a little later than
+// the connection breaks: by up to WaitDelay, when a child process holds the
+// sidecar's output open.
+func (p *Process) waitForExit(ctx context.Context) (exited bool) {
+	select {
+	case <-p.done:
+		return true
+	case <-ctx.Done():
+		return false
+	case <-time.After(p.cmd.WaitDelay + 500*time.Millisecond):
+		return false
+	}
+}
 
 // Logger is the supervisor's logger (defaulted in StartProcess), so supervisors
 // can log their own events without re-defaulting.

@@ -325,7 +325,11 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 
 	var rpcResp rpcResponse
 	if err := jsonkit.UnmarshalRead(resp.Body, &rpcResp); err != nil {
-		return fmt.Errorf("decode %s response: %w", method, err)
+		err = fmt.Errorf("decode %s response: %w", method, err)
+		if exited, ok := sidecar.Exited(ctx, Name, err); ok {
+			return exited
+		}
+		return err
 	}
 	if rpcResp.Error != nil {
 		// Left as anfra-node answered it: what a public error means is the
