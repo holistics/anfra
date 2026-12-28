@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/holistics/anfra/internal/appdeclaration"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/jsonkit"
 	"github.com/holistics/anfra/shared/repoformat"
 )
@@ -76,3 +77,13 @@ func (a App) DeclarationFor(name string) *appdeclaration.App {
 // Declared is the app that the page declares, or nil when it declares none or its declaration has a
 // mistake.
 func (a App) Declared() *appdeclaration.App { return a.read.Declared }
+
+// PartialDataset is d cut down to the fields and metrics that the controls the app declares use, for a
+// reader who may run its declared queries without querying d themselves. It's marked partial. ok is
+// false when nothing the app declares uses d, or d failed to compile.
+func (a App) PartialDataset(d anfranode.ShowDataset) (cut anfranode.ShowDataset, ok bool) {
+	if a.read.Declared == nil {
+		return anfranode.ShowDataset{}, false
+	}
+	return a.read.Declared.PartialDataset(d)
+}

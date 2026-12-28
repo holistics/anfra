@@ -149,26 +149,21 @@ func TestRefsNameTheirOps(t *testing.T) {
 	}
 }
 
-// A definition's app declaration is read from its text: none, one that's wrong, or the app, which
-// checks a call.
-func TestReadDeclaredApp(t *testing.T) {
+// A host tells from what it reads of a definition whether it declares no app, declares one with a
+// mistake, or declares one.
+func TestReadDataApp(t *testing.T) {
 	const good = `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": "x" } } }</script>`
 
-	if app, issues := engine.ReadDeclaredApp([]byte(`<script>Anfra.createApp()</script>`)); app != nil || issues != nil {
-		t.Errorf("no app declaration: %+v, %+v", app, issues)
+	none := engine.ReadDataApp([]byte(`<script>Anfra.createApp()</script>`))
+	if none.Declared() != nil || len(none.DeclarationMistakes()) != 0 {
+		t.Errorf("no app declaration: %+v, %+v", none.Declared(), none.DeclarationMistakes())
 	}
-	app, issues := engine.ReadDeclaredApp([]byte("<p></p>\n" + strings.Replace(good, `"aql"`, `"AQL"`, 1)))
-	if app != nil || len(issues) != 1 || issues[0].Line != 2 {
-		t.Errorf("a broken one: %+v, %+v, want one issue on line 2", app, issues)
+	broken := engine.ReadDataApp([]byte("<p></p>\n" + strings.Replace(good, `"aql"`, `"AQL"`, 1)))
+	if mistakes := broken.DeclarationMistakes(); broken.Declared() != nil || len(mistakes) != 1 || mistakes[0].Line != 2 {
+		t.Errorf("a broken one: %+v, %+v, want one mistake on line 2", broken.Declared(), mistakes)
 	}
-	app, issues = engine.ReadDeclaredApp([]byte(good))
-	if app == nil || issues != nil {
-		t.Fatalf("a good one: %+v, %+v", app, issues)
-	}
-	if got, err := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "x"}, nil); len(got) != 0 || err != nil {
-		t.Errorf("its own query departs: %+v", got)
-	}
-	if got, _ := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "y"}, nil); len(got) == 0 {
-		t.Error("another AQL conforms")
+	whole := engine.ReadDataApp([]byte(good))
+	if d := whole.Declared(); d == nil || d.Queries["q"].AQL != "x" || len(whole.DeclarationMistakes()) != 0 {
+		t.Errorf("a good one: %+v, %+v", d, whole.DeclarationMistakes())
 	}
 }

@@ -154,9 +154,9 @@ most one `contains` filter on that field: what the reader typed. Anything else d
 input does. The SDK's conformance test records these calls too, so a change to what the SDK sends
 fails the Go test until the check takes it.
 
-**Cutting a dataset down** (`PartialDataset`) is the other use of a declaration a host has. For a reader
-who may run an app's queries without querying a dataset, a host shows that dataset as the apps name
-it: the fields and metrics their filters and control mappings name, with their labels and types, and
+**Cutting a dataset down** (`DataApp.PartialDataset`) is the other use of a declaration a host has. For a reader
+who may run an app's queries without querying a dataset, a host shows that dataset as the app names
+it: the fields and metrics its filters and control mappings name, with their labels and types, and
 none of how anything is defined. It's marked in the dataset's `permissions` (`read: partial`,
 `can_query: false`), so the page's plugins offer nothing the reader can't run. When the filters
 name none of its fields, it comes with no models, and the SDK's `loadDatasets` keeps it by its mark:

@@ -15,10 +15,9 @@
 // engine knows how to do is reachable through Dispatch, and everything else
 // here exists only to build one call: connect to sidecars, open a repo, state
 // what the caller may see. The exceptions are what reads a Data App's
-// definition: ReadDataApp, for Invocation.LoadDataApp, CompileDataAppQueries,
-// which compiles ahead what checking its calls may need, and ReadDeclaredApp, with
-// the types that check a page's calls against what it answers. None is a
-// command, and nothing serves them. If a symbol below is not needed for that,
+// definition: ReadDataApp, for Invocation.LoadDataApp, and CompileDataAppQueries,
+// which compiles ahead what checking its calls may need. Neither is a command,
+// and nothing serves them. If a symbol below is not needed for that,
 // it should not be here — and if something in internal/ is needed and is not
 // here, adding it is a deliberate act rather than an import away.
 //
@@ -48,7 +47,6 @@ import (
 	"net/http"
 
 	"github.com/holistics/anfra/internal/app"
-	"github.com/holistics/anfra/internal/appdeclaration"
 	"github.com/holistics/anfra/internal/attribution"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/command/catalog"
@@ -65,7 +63,6 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apikit"
 	"github.com/holistics/anfra/shared/apperr"
-	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // The types below are aliases, not wrappers: an engine.Request IS an
@@ -420,7 +417,7 @@ type (
 	QueryCompiled = querycmd.QueryCompiled
 	// ShowResult is core.show's answer: what Dispatch gives as a show's Data.
 	ShowResult = anfranode.ShowResult
-	// ShowDataset is a dataset in ShowResult: what a host may show a caller cut down (PartialDataset).
+	// ShowDataset is a dataset in ShowResult: what a host may show a caller cut down (DataApp.PartialDataset).
 	ShowDataset = anfranode.ShowDataset
 	// ShowDigests is what tells two revisions of a repo apart, in ShowResult. A host that shows a
 	// caller only part of the repo must leave it out.
@@ -591,85 +588,8 @@ func CompileDataAppQueries(ctx context.Context, inv Invocation, id string) (map[
 
 // ReadDataApp reads a Data App's definition, its HTML, for Invocation.LoadDataApp. It runs none of it,
 // and needs no repo or anfra-node. It takes time and memory in proportion to the definition, so cap
-// its size. It doesn't check that the datasets exist.
-func ReadDataApp(definition []byte) DataApp { return dataapp.Read(definition) }
-
-// DeclaredApp is the app a Data App definition declares as data (ReadDeclaredApp), for checking the
-// calls a page sends from it (DeclaredApp.Check).
-type DeclaredApp = appdeclaration.App
-
-// AppDeclarationIssue is something wrong in the app declaration a definition writes out: the line of
-// the definition it's on, and what to do about it.
-type AppDeclarationIssue = repoformat.AppIssue
-
-// ReadDeclaredApp reads the app that a Data App definition writes out in its
-// <script type="application/anfra-app">, from the definition's text. It runs nothing, and needs no
-// datasets, repo or anfra-node. It answers one of three things:
-//
-//   - nil and no issues: the definition has no app declaration, and its code creates its app.
-//   - nil and issues: it has one that isn't right. None of it is answered, so a caller treats it
-//     as one that has none, and fails closed.
-//   - the app, whose DeclaredApp.Check and CheckSuggestion check the calls its page sends.
-//
-// It doesn't check that the datasets, fields or AQL exist, or that the definition lists its datasets
-// (<meta name="anfra-datasets">), which alone says what the app may use. An app the definition's code
-// creates beside this one isn't in the answer.
+// its size. It doesn't check that the datasets, fields or AQL exist.
 //
 // The page can draw something else than it declares, so show a person who decides who may use the
-// app this answer, not the page. Reading takes time and memory in proportion to the definition: cap
-// its size, and keep the answer for a definition that hasn't changed.
-func ReadDeclaredApp(definition []byte) (*DeclaredApp, []AppDeclarationIssue) {
-	return appdeclaration.ReadText(definition)
-}
-
-// The parts of a DeclaredApp.
-type (
-	DeclaredQuery     = appdeclaration.Query
-	DeclaredFilter    = appdeclaration.Filter
-	DeclaredDateDrill = appdeclaration.DateDrill
-	DeclaredMapping   = appdeclaration.Mapping
-)
-
-// CrossFilterColumn is a column of a query that picking its rows can filter other queries by.
-type CrossFilterColumn = appdeclaration.CrossFilterColumn
-
-// AppQueryCall is a query a page sends from one of its apps, checked against the app's declaration.
-type AppQueryCall = appdeclaration.QueryCall
-
-// AppQueryDeparture is one way an AppQueryCall departs from what its app's declaration makes the page
-// send. A host decides which it allows: the engine knows nothing of who may call.
-type AppQueryDeparture = appdeclaration.Departure
-
-// AppQueryDepartureKind is what kind of departure an AppQueryDeparture is.
-type AppQueryDepartureKind = appdeclaration.DepartureKind
-
-// The kinds of AppQueryDeparture.
-const (
-	AppQueryNotDeclared         = appdeclaration.QueryNotDeclared
-	AppQueryDatasetDiffers      = appdeclaration.DatasetDiffers
-	AppQueryAQLDiffers          = appdeclaration.AQLDiffers
-	AppQueryAQLConditionAdded   = appdeclaration.AQLConditionAdded
-	AppQueryFilterNotMapped     = appdeclaration.FilterNotMapped
-	AppQueryDateDrillNotMapped  = appdeclaration.DateDrillNotMapped
-	AppQueryTimezoneDiffers     = appdeclaration.TimezoneDiffers
-	AppQueryWeekStartDayDiffers = appdeclaration.WeekStartDayDiffers
-	AppQuerySeedsGiven          = appdeclaration.SeedsGiven
-	// AppFilterNotDeclared is an AppSuggestionCall's: the app declares no filter of its name, or
-	// one with no field.
-	AppFilterNotDeclared = appdeclaration.FilterNotDeclared
-)
-
-// AppSuggestionCall is the query a page sends for a filter's suggestions, checked against the app's
-// declaration (DeclaredApp.CheckSuggestion). It departs in the kinds AppQueryCall does, and in
-// AppFilterNotDeclared.
-type AppSuggestionCall = appdeclaration.SuggestionCall
-
-// AppSuggestionAQL is the query of a filter's suggestions on field, as the SDK sends it.
-func AppSuggestionAQL(field string) string { return appdeclaration.SuggestionAQL(field) }
-
-// PartialDataset is d as apps name it, for a reader who may run the apps' queries without querying
-// d: only the fields and metrics their filters and control mappings name, marked partial and not
-// for the reader's own queries (ShowPermissions). ok is false when the apps don't use d.
-func PartialDataset(apps []DeclaredApp, d ShowDataset) (cut ShowDataset, ok bool) {
-	return appdeclaration.PartialDataset(apps, d)
-}
+// app this answer, not the page.
+func ReadDataApp(definition []byte) DataApp { return dataapp.Read(definition) }
