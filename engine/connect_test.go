@@ -79,7 +79,7 @@ func TestConnectWithoutOptions(t *testing.T) {
 
 // A duration canal-query can't be given is refused before anything is dialed.
 func TestWithPoolEvictionRefusesBadDurations(t *testing.T) {
-	for _, bad := range []engine.PoolEviction{{IdleTimeout: -time.Minute}, {Interval: 500 * time.Millisecond}} {
+	for _, bad := range []engine.PoolEviction{{IdleTimeout: -time.Minute}, {Interval: 500 * time.Millisecond}, {IdleTimeout: 48 * time.Hour}, {Interval: 2 * time.Hour}} {
 		_, _, err := engine.Connect(context.Background(), "http://127.0.0.1:1", "http://127.0.0.1:1", engine.WithPoolEviction(bad))
 		if err == nil || !strings.Contains(err.Error(), "PoolEviction.") {
 			t.Errorf("%+v: error %v, want the field refused", bad, err)

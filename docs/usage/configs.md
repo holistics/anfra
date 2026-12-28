@@ -18,7 +18,7 @@ anfra reads them on every command, so an edit needs no restart, except `config.y
 
 ### A data source's connection pool
 
-`anfra serve` keeps warehouse connections open between queries, because opening one can take longer than the query. If idle connections use up the warehouse's connection limit, close them sooner in the data source's `settings`:
+`anfra serve` keeps warehouse connections open between queries, because opening one can take longer than the query. If idle connections use up the warehouse's connection limit, keep fewer of them, or close them sooner, in the data source's `settings`:
 
 ```yaml
 data_sources:
@@ -27,18 +27,33 @@ data_sources:
     connection:
       # ...
     settings:
+      pool_max_idle: 2
       pool_idle_timeout_s: 600       # 10 minutes
       pool_eviction_interval_s: 120  # 2 minutes
 ```
 
-| Setting | Effect |
-|---|---|
-| `pool_idle_timeout_s` | How long a connection may stay unused before it's closed. Default: `3600` (1 hour). |
-| `pool_eviction_interval_s` | How often to look for connections past that timeout, so a connection may stay open for up to this much longer. Each time, the idle connections that are kept are also tested. Default: `900` (15 minutes). |
+| Setting | Effect | Allowed | Default |
+|---|---|---|---|
+| `pool_enabled` | Whether to keep connections open between queries. `false` opens a connection for each query and closes it afterwards ([below](#turning-the-pool-off)). | `true` or `false` | `true` |
+| `pool_max_total` | The most connections the pool holds, in use and idle. This doesn't limit how many queries run at once: when all of them are in use, a query opens a connection of its own and closes it afterwards. | `1` to `100` | `10` |
+| `pool_max_idle` | The most unused connections to keep open. It can't be more than `pool_max_total`. | `1` to `50` | `5` |
+| `pool_idle_timeout_s` | How long a connection may stay unused before it's closed. | `60` (1 minute) to `86400` (1 day) | `3600` (1 hour) |
+| `pool_eviction_interval_s` | How often to look for connections past that timeout, so a connection may stay open for up to this much longer. Each time, the idle connections that are kept are also tested, which runs a query on some warehouses, such as Athena and Presto. | `60` (1 minute) to `3600` (1 hour) | `900` (15 minutes), or the idle timeout if that's shorter |
 
-Each is a whole number of seconds, at least `1`. Restart `anfra serve` after changing them, because a pool keeps the durations it was created with. If you run canal-query yourself (`ANFRA_CANAL_QUERY_URL`), restart that instead.
+Numbers must be whole. anfra refuses a query on a data source whose pool settings are out of range or misspelled. Restart `anfra serve` after changing a size or a duration, because a pool keeps the sizes and durations it was created with. If you run canal-query yourself (`ANFRA_CANAL_QUERY_URL`), restart that instead.
 
-To change the defaults for every data source, set `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT` and `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` ([below](#anfra-serve)).
+To change the default durations for every data source, set `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT` and `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` ([below](#anfra-serve)).
+
+#### Turning the pool off
+
+If the warehouse shouldn't have any idle connections, set `pool_enabled: false`:
+
+```yaml
+    settings:
+      pool_enabled: false
+```
+
+Each query then waits for a new connection, and the other pool settings have no effect. The setting applies from the next query. Connections that are already in the pool stay open until they pass their idle timeout, so restart `anfra serve` to close them now.
 
 ### `config.yml`
 
@@ -276,7 +291,7 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 |---|---|
 | `ANFRA_SITE_URL` | The URL callers reach the server at, when it is not the one their requests name: behind a proxy that terminates TLS or serves it under a path, say `https://data.example.com/anfra`. Links the server makes (an export's) start with it. Default: unset, and a link starts with the scheme and host the caller used. |
 | `TMPDIR` | Where exports' files go until their links expire (`anfra-exports-<uid>/` in it). Default: the system's temp directory, `/tmp` on Linux. Where `/tmp` is held in memory (`tmpfs`), point it at a disk for large exports. |
-| `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT`, `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` | `pool_idle_timeout_s` and `pool_eviction_interval_s` for every data source that doesn't set its own ([above](#a-data-sources-connection-pool)), but written as durations in whole seconds, such as `90s`, `10m` or `1h`. Defaults: `1h` and `15m`. |
+| `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT`, `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` | `pool_idle_timeout_s` and `pool_eviction_interval_s` for every data source that doesn't set its own ([above](#a-data-sources-connection-pool)), but written as durations in whole seconds, such as `90s`, `10m` or `1h`. The allowed ranges and defaults are the same. |
 
 ### Logs
 

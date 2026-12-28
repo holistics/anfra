@@ -2,6 +2,7 @@ package canalquery
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -15,47 +16,84 @@ type PoolEviction struct {
 	// connections sooner.
 	IdleTimeout time.Duration
 	// Interval is how often canal-query looks for such connections, so one may
-	// outlive IdleTimeout by as much: 15 minutes by default. Each time, it also
-	// tests the idle connections it keeps.
+	// outlive IdleTimeout by as much: 15 minutes by default, or IdleTimeout when
+	// that is shorter, so that a short timeout is worth setting alone. Each time,
+	// it also tests the idle connections it keeps, which on some warehouses runs
+	// a query.
 	Interval time.Duration
 }
 
-// DefaultPoolEviction is anfra's own, for what nothing else sets.
-var DefaultPoolEviction = PoolEviction{IdleTimeout: time.Hour, Interval: 15 * time.Minute}
+// defaultIdleTimeout and maxDefaultInterval are anfra's own, for what nothing
+// else sets (withDefaults).
+const (
+	defaultIdleTimeout = time.Hour
+	maxDefaultInterval = 15 * time.Minute
+)
 
-// Check refuses a duration canal-query can't be given: it takes whole seconds.
-func (e PoolEviction) Check() error {
-	if err := checkPoolDuration("IdleTimeout", e.IdleTimeout); err != nil {
-		return err
-	}
-	return checkPoolDuration("Interval", e.Interval)
+// PoolDurationRange is what one of PoolEviction's durations may be, in whole
+// seconds. It is there to catch mistakes, most of all one in the unit: 10 meant
+// as minutes, or 600000 as milliseconds.
+type PoolDurationRange struct{ Min, Max time.Duration }
+
+var (
+	// PoolIdleTimeoutRange ends at a day, past which a connection is kept for
+	// nobody.
+	PoolIdleTimeoutRange = PoolDurationRange{Min: time.Minute, Max: 24 * time.Hour}
+	// PoolIntervalRange keeps canal-query from testing idle connections
+	// constantly, or so rarely that IdleTimeout means little.
+	PoolIntervalRange = PoolDurationRange{Min: time.Minute, Max: time.Hour}
+)
+
+// Contains reports whether d is in r, and in whole seconds.
+func (r PoolDurationRange) Contains(d time.Duration) bool {
+	return d >= r.Min && d <= r.Max && d%time.Second == 0
 }
 
-func checkPoolDuration(field string, d time.Duration) error {
-	if d < 0 || d%time.Second != 0 {
-		return fmt.Errorf("PoolEviction.%s is %s, but it must be a whole number of seconds, or 0 to leave it unset", field, d)
+// String is r as a person writes durations: "1m to 24h".
+func (r PoolDurationRange) String() string {
+	short := func(d time.Duration) string {
+		return strings.TrimSuffix(strings.TrimSuffix(d.String(), "0s"), "0m")
+	}
+	return short(r.Min) + " to " + short(r.Max)
+}
+
+// Check refuses a duration that is set but out of its range.
+func (e PoolEviction) Check() error {
+	if e.IdleTimeout != 0 && !PoolIdleTimeoutRange.Contains(e.IdleTimeout) {
+		return poolDurationError("IdleTimeout", e.IdleTimeout, PoolIdleTimeoutRange)
+	}
+	if e.Interval != 0 && !PoolIntervalRange.Contains(e.Interval) {
+		return poolDurationError("Interval", e.Interval, PoolIntervalRange)
 	}
 	return nil
 }
 
-// ParsePoolDuration is raw as one of PoolEviction's durations, as a person
-// writes it. It refuses 0, which could be meant as "never" or "at once" and
-// would be neither.
-func ParsePoolDuration(raw string) (time.Duration, error) {
+func poolDurationError(field string, d time.Duration, r PoolDurationRange) error {
+	return fmt.Errorf("PoolEviction.%s is %s, but it must be a whole number of seconds, from %s, or 0 to leave it unset", field, d, r)
+}
+
+// ParsePoolDuration is raw, as a person writes a duration, as one in r.
+func ParsePoolDuration(raw string, r PoolDurationRange) (time.Duration, error) {
 	d, err := time.ParseDuration(raw)
-	if err != nil || d < time.Second || d%time.Second != 0 {
-		return 0, fmt.Errorf("must be a duration in whole seconds, at least 1s, such as 90s, 10m or 1h, not %q", raw)
+	if err != nil || !r.Contains(d) {
+		return 0, fmt.Errorf("must be a duration in whole seconds, from %s, such as 90s or 10m, not %q", r, raw)
 	}
 	return d, nil
 }
 
-// WithDefaults is e with each duration it doesn't set taken from defaults.
-func (e PoolEviction) WithDefaults(defaults PoolEviction) PoolEviction {
+// Or is e with each duration it doesn't set taken from fallback.
+func (e PoolEviction) Or(fallback PoolEviction) PoolEviction {
 	if e.IdleTimeout == 0 {
-		e.IdleTimeout = defaults.IdleTimeout
+		e.IdleTimeout = fallback.IdleTimeout
 	}
 	if e.Interval == 0 {
-		e.Interval = defaults.Interval
+		e.Interval = fallback.Interval
 	}
 	return e
+}
+
+// withDefaults is e with each duration it doesn't set at anfra's default.
+func (e PoolEviction) withDefaults() PoolEviction {
+	e = e.Or(PoolEviction{IdleTimeout: defaultIdleTimeout})
+	return e.Or(PoolEviction{Interval: min(maxDefaultInterval, e.IdleTimeout)})
 }

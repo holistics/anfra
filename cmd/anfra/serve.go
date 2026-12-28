@@ -341,24 +341,24 @@ const (
 // poolEviction is when the server's idle warehouse connections are closed, for
 // data sources that don't set it, as the environment says. A duration that is unset stays zero, its default.
 func poolEviction() (canalquery.PoolEviction, error) {
-	idle, err := poolDuration(poolIdleTimeoutEnv)
+	idle, err := poolDuration(poolIdleTimeoutEnv, canalquery.PoolIdleTimeoutRange)
 	if err != nil {
 		return canalquery.PoolEviction{}, err
 	}
-	interval, err := poolDuration(poolEvictionIntervalEnv)
+	interval, err := poolDuration(poolEvictionIntervalEnv, canalquery.PoolIntervalRange)
 	if err != nil {
 		return canalquery.PoolEviction{}, err
 	}
 	return canalquery.PoolEviction{IdleTimeout: idle, Interval: interval}, nil
 }
 
-// poolDuration is the variable env as a duration, 0 when unset.
-func poolDuration(env string) (time.Duration, error) {
+// poolDuration is the variable env as a duration in r, 0 when unset.
+func poolDuration(env string, r canalquery.PoolDurationRange) (time.Duration, error) {
 	raw := strings.TrimSpace(os.Getenv(env))
 	if raw == "" {
 		return 0, nil
 	}
-	d, err := canalquery.ParsePoolDuration(raw)
+	d, err := canalquery.ParsePoolDuration(raw, r)
 	if err != nil {
 		return 0, refused(env, "invalid", fmt.Sprintf("%s %v.", env, err))
 	}

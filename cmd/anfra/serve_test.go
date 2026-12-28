@@ -716,7 +716,7 @@ func TestPoolEvictionFromEnv(t *testing.T) {
 		t.Errorf("got %+v %v, want %+v", got, err, want)
 	}
 	for _, env := range []string{poolIdleTimeoutEnv, poolEvictionIntervalEnv} {
-		for _, bad := range []string{"600", "0", "0s", "-1m", "500ms", "1.5s", "soon"} {
+		for _, bad := range []string{"600", "0", "0s", "-1m", "500ms", "90.5s", "59s", "25h", "soon"} {
 			t.Run(env+"="+bad, func(t *testing.T) {
 				t.Setenv(env, bad)
 				if _, err := poolEviction(); err == nil || !strings.Contains(err.Error(), env) {
