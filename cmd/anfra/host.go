@@ -99,6 +99,8 @@ type hostContext struct {
 	appLogger *slog.Logger
 	// queryCache is the repo's query cache, its store opened at first use.
 	queryCache *localquerycache.Cache
+	// lake is the query cache's canal-lake; nil when anfra runs none.
+	lake *canallake.Sidecar
 	// queryDefaults are what the repo's queries get when they set none.
 	queryDefaults command.QueryDefaults
 }
@@ -170,6 +172,7 @@ func withRepo(ctx context.Context, opts hostOptions, fn func(ctx context.Context
 		logger:        lg.Logger,
 		appLogger:     lg.App,
 		queryCache:    queryCache.Cache,
+		lake:          queryCache.lake,
 		queryDefaults: queryDefaults(settings, settingsErr),
 		cfg:           cfg,
 		nodeCfg:       nodeCfg,
@@ -177,10 +180,11 @@ func withRepo(ctx context.Context, opts hostOptions, fn func(ctx context.Context
 	})
 }
 
-// queryCache is the repo's query cache, and its canal-lake's socket: empty
-// when the cache is off, which runs no canal-lake.
+// queryCache is the repo's query cache, and its canal-lake with its socket: nil
+// and empty when anfra runs no canal-lake, as when the cache is off.
 type queryCache struct {
 	*localquerycache.Cache
+	lake       *canallake.Sidecar
 	lakeSocket string
 }
 
@@ -217,7 +221,7 @@ func newQueryCache(ctx context.Context, repo repo.Local, cfg sidecar.Config, can
 		return queryCache{Cache: localquerycache.New(dir, o)}
 	}
 	o.Lake = lake
-	return queryCache{Cache: localquerycache.New(dir, o), lakeSocket: lake.SocketPath()}
+	return queryCache{Cache: localquerycache.New(dir, o), lake: lake, lakeSocket: lake.SocketPath()}
 }
 
 // deployedLake is the canal-lake a deployment runs beside its canal-query:

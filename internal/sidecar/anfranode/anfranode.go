@@ -120,6 +120,9 @@ func (a *Sidecar) procSpec(ctx context.Context, socketPath string) (sidecar.Proc
 // Client returns the RPC client for the spawned sidecar.
 func (a *Sidecar) Client() *Client { return a.client }
 
+// Status is how the anfra-node that anfra runs has fared (sidecar.Supervised).
+func (a *Sidecar) Status() (sidecar.Status, bool) { return a.processSupervisor.Status() }
+
 // Close stops the sidecar and removes its socket. A no-op for an external
 // sidecar, which this process never owned.
 //

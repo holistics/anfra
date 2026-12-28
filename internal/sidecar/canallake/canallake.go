@@ -153,6 +153,10 @@ func waitListening(ctx context.Context, socket string) error {
 	}
 }
 
+// Status is how canal-lake has fared (sidecar.Supervised): ok is false until a
+// query starts it.
+func (s *Sidecar) Status() (sidecar.Status, bool) { return s.processSupervisor.Status() }
+
 // Close stops canal-lake, if it runs, and removes its socket.
 //
 // ctx carries the trace its log record joins; it is not for cancellation

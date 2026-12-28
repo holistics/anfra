@@ -32,6 +32,7 @@ import (
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/internal/sidecar/canallake"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apikit"
 	"github.com/holistics/anfra/shared/apperr"
@@ -166,6 +167,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		}
 		defer stopPprof()
 
+		startedAt := time.Now().UTC()
 		// Warm sidecars live for the server's lifetime, so enable canal-query
 		// connection pooling: DB connections are reused across requests.
 		canalQueryCfg := h.canalQueryCfg
@@ -185,7 +187,11 @@ func runServe(ctx context.Context, opts serveOptions) error {
 
 		checkQueryCache(ctx, h)
 
-		info := command.ServerInfo{URL: "http://" + ln.Addr().String(), InstanceID: newInstanceID(), Version: meta.Version}
+		info := command.ServerInfo{URL: "http://" + ln.Addr().String(), InstanceID: newInstanceID(), Version: meta.Version,
+			StartedAt: startedAt, Sidecars: map[string]sidecar.Supervised{anfranode.Name: node, canalquery.Name: canal}}
+		if h.lake != nil {
+			info.Sidecars[canallake.Name] = h.lake
+		}
 		cc := h.commandContext(command.Clients{Node: node.Client(), CanalQuery: canal.Client()})
 		cc.Server = &info
 		if opts.restrictTo != "" {
@@ -240,7 +246,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 
 		if err := writeRuntime(h.repo, runtimeFile{
 			PID: os.Getpid(), URL: info.URL, RepoID: h.repo.ID, RepoDir: h.repo.Dir, InstanceID: info.InstanceID,
-			Version: info.Version, StartedAt: time.Now().UTC(),
+			Version: info.Version, StartedAt: startedAt,
 			Config: runtimeConfig{NodeURL: h.nodeCfg.URL, CanalQueryURL: h.canalQueryCfg.URL, NoAppLogs: envflag.On(envflag.NoAppLogs),
 				RestrictTo: opts.restrictTo},
 		}); err != nil {

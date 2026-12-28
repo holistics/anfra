@@ -524,3 +524,45 @@ func TestProcessSupervisorFailsTheRunningRequest(t *testing.T) {
 		t.Errorf("a request after the exit: %v", err)
 	}
 }
+
+func TestProcessSupervisorStatusAfterExits(t *testing.T) {
+	f := newFakeSidecar(t, testPolicy)
+	if r, ok := f.Status(); ok {
+		t.Errorf("before the start: %+v, want none", r)
+	}
+	if err := f.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := f.Status(); !ok || r != (Status{Health: HealthOK}) {
+		t.Errorf("before any exit: %+v", r)
+	}
+
+	before := time.Now()
+	f.crash(t)
+	if err := dial(t.Context(), f); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := f.Status()
+	if r.Health != HealthOK || r.Restarts != 1 || r.LastExit == nil || r.LastExit.Code != 137 || r.LastExit.At.Before(before) {
+		t.Errorf("once restarted: %+v, last exit %+v, want the exit kept", r, r.LastExit)
+	}
+
+	f.touch(t, "broken")
+	f.crash(t)
+	f.eventually(t, "giving up", func() bool { r, _ = f.Status(); return r.Health == HealthStopped })
+	// The first restart, soon followed by an exit, counts among the 3 attempts.
+	if r.Restarts != 3 {
+		t.Errorf("once given up on: %+v", r)
+	}
+}
+
+// With restarts off, the exit is reported too, and no restart is coming.
+func TestProcessSupervisorStatusWithoutAPolicy(t *testing.T) {
+	f := startFakeSidecar(t.Context(), t, RestartPolicy{})
+	proc := f.proc()
+	_ = proc.cmd.Process.Kill()
+	<-proc.Done()
+	if r, ok := f.Status(); !ok || r.Health != HealthStopped || r.Restarts != 0 || r.LastExit == nil || r.LastExit.Code != 137 {
+		t.Errorf("after the exit: %+v", r)
+	}
+}

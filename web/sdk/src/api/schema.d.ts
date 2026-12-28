@@ -788,6 +788,19 @@ export interface components {
             /** @constant */
             status: 422;
         };
+        /** @description A sidecar (a process anfra runs to compile AML or run queries) exited while running the request. */
+        ErrorBodySidecarExited: {
+            /** @constant */
+            code: "sidecar_exited";
+            context?: components["schemas"]["ContextEntry"][];
+            details?: components["schemas"]["SidecarExit"];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "server";
+            /** @constant */
+            status: 502;
+        };
         /** @description A sidecar (a process anfra runs to compile AML or run queries) is unavailable. */
         ErrorBodySidecarUnavailable: {
             /** @constant */
@@ -902,10 +915,17 @@ export interface components {
             workers: number;
         };
         NodeStatus: {
-            /** @description "ok" when anfra-node answers. Otherwise why it doesn't: "unavailable" when the server has no connection to it, or the error it gave. */
+            /** @description "ok" when the sidecar works. "restarting": it exited, and anfra is starting it again. "stopped": anfra gave up on starting it again, so it stays down until anfra serve is restarted. "unavailable": the server has no connection to it. Otherwise, the error it gave. */
             health: string;
+            /** @description the last time the sidecar exited unexpectedly since the server started. Absent if it never did. */
+            last_exit?: components["schemas"]["SidecarLastExit"];
             /** @description anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer. */
             pool?: components["schemas"]["NodePool"];
+            /**
+             * Format: int64
+             * @description how many times anfra has tried to start the sidecar again since the server started, failed attempts included. Absent if it never exited.
+             */
+            restarts?: number;
         };
         NoteInput: {
             /**
@@ -1510,6 +1530,11 @@ export interface components {
         ServerStatus: {
             instance_id?: string;
             sidecars?: components["schemas"]["SidecarsStatus"];
+            /**
+             * Format: date-time
+             * @description when the server started. The sidecars' restarts are counted from then.
+             */
+            started_at?: string;
             /** @enum {string} */
             state: "healthy" | "degraded" | "not_running";
             url?: string;
@@ -1694,11 +1719,38 @@ export interface components {
             /** @description the tag's name, as the AML writes it */
             name: string;
         };
+        SidecarExit: {
+            /**
+             * Format: int64
+             * @description the exit code of the sidecar's process. If a signal killed the process, 128 plus the signal's number, such as 137 for SIGKILL
+             */
+            exit_code: number;
+            /** @description the sidecar's name, such as canal-query */
+            sidecar: string;
+        };
+        SidecarLastExit: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description the exit code of the sidecar's process. If a signal killed it, 128 plus the signal's number, such as 137 for SIGKILL, which often means that the machine ran out of memory.
+             */
+            exit_code: number;
+        };
         SidecarStatus: {
-            /** @description "ok" when the sidecar answers. Otherwise why it doesn't: "unavailable" when the server has no connection to it, or the error it gave. */
+            /** @description "ok" when the sidecar works. "restarting": it exited, and anfra is starting it again. "stopped": anfra gave up on starting it again, so it stays down until anfra serve is restarted. "unavailable": the server has no connection to it. Otherwise, the error it gave. */
             health: string;
+            /** @description the last time the sidecar exited unexpectedly since the server started. Absent if it never did. */
+            last_exit?: components["schemas"]["SidecarLastExit"];
+            /**
+             * Format: int64
+             * @description how many times anfra has tried to start the sidecar again since the server started, failed attempts included. Absent if it never exited.
+             */
+            restarts?: number;
         };
         SidecarsStatus: {
+            /** @description canal-lake, which stores the query cache's results. Queries still run without it, uncached. Absent until a cached query first needs it. */
+            "canal-lake"?: components["schemas"]["SidecarStatus"];
             /** @description canal-query, which runs queries */
             "canal-query": components["schemas"]["SidecarStatus"];
             /** @description anfra-node, which compiles AML and AQL */
@@ -1901,6 +1953,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyCacheDisabled"] | components["schemas"]["ErrorBodyCacheUnavailable"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -2143,6 +2206,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
             /** @description sidecar_unavailable */
             503: {
                 headers: {
@@ -2219,6 +2293,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -2302,6 +2387,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
             /** @description sidecar_unavailable */
             503: {
                 headers: {
@@ -2367,6 +2463,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoSettingsInvalid"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -2460,6 +2567,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
             /** @description sidecar_unavailable */
             503: {
                 headers: {
@@ -2525,6 +2643,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -2595,6 +2724,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -2674,6 +2814,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -2935,6 +3086,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
