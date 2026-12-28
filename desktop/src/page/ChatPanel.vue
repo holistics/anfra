@@ -13,8 +13,8 @@ import MarkdownText from './MarkdownText.vue';
 import PlanProgress from './PlanProgress.vue';
 import QuestionCard from './QuestionCard.vue';
 import ThinkingRow from './ThinkingRow.vue';
-import ToolCallRow from './ToolCallRow.vue';
-import { addEvent, asksPermission, emptyTranscript } from './transcript';
+import ToolCallGroup from './ToolCallGroup.vue';
+import { addEvent, asksPermission, emptyTranscript, rowsOf } from './transcript';
 
 const props = defineProps<{
   chat: OpenChat;
@@ -45,6 +45,10 @@ onMounted(async () => {
   for (const [at, event] of (await request('chat.events', { chat: props.chat.id })).entries()) receive(at, event);
 });
 onBeforeUnmount(stopFollowing);
+
+const rows = computed(() => rowsOf(transcript.entries));
+/** The row the agent may still add to. */
+const ongoing = computed(() => (transcript.working ? rows.value.at(-1) : undefined));
 
 /** Whether the agent waits for the user, who then has something to answer in the chat. */
 const asking = computed(() => transcript.entries.some((entry) => (entry.kind === 'questions' ? entry.open : entry.kind === 'tool' && asksPermission(entry))));
@@ -83,11 +87,11 @@ const answerPermission = (id: string, optionId: string) => request('chat.answerP
       <MessageScroller class="flex-1">
         <MessageScrollerViewport>
           <MessageScrollerContent class="mx-auto w-full max-w-3xl gap-3 p-4">
-            <MessageScrollerItem v-for="(entry, at) in transcript.entries" :key="`${at} ${entry.kind}`" :message-id="String(at)" :scroll-anchor="entry.kind === 'user'">
+            <MessageScrollerItem v-for="{ at, entry } in rows" :key="`${at} ${entry.kind}`" :message-id="String(at)" :scroll-anchor="entry.kind === 'user'">
               <p v-if="entry.kind === 'user'" class="ml-auto w-fit max-w-[85%] rounded-lg bg-secondary-default px-3 py-2 break-words whitespace-pre-wrap">{{ entry.text }}</p>
-              <MarkdownText v-else-if="entry.kind === 'agent'" :text="entry.text" :streaming="transcript.working && at === transcript.entries.length - 1" />
-              <ThinkingRow v-else-if="entry.kind === 'thinking'" :text="entry.text" :ongoing="transcript.working && at === transcript.entries.length - 1" />
-              <ToolCallRow v-else-if="entry.kind === 'tool'" :call="entry" @answer="answerPermission" />
+              <MarkdownText v-else-if="entry.kind === 'agent'" :text="entry.text" :streaming="at === ongoing?.at" />
+              <ThinkingRow v-else-if="entry.kind === 'thinking'" :text="entry.text" :ongoing="at === ongoing?.at" />
+              <ToolCallGroup v-else-if="entry.kind === 'calls'" :calls="entry.calls" :ongoing="at === ongoing?.at" @answer="answerPermission" />
               <QuestionCard v-else-if="entry.kind === 'questions'" :asked="entry" @answer="request('chat.answerQuestions', { chat: chat.id, id: entry.id, answers: $event })" />
               <p v-else-if="entry.kind === 'note'" class="text-caption text-weak">{{ entry.text }}</p>
               <div v-else class="flex flex-col gap-2" role="alert">

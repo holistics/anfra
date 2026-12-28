@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import type { ChatEvent } from '../bridge';
-import { addEvent, emptyTranscript } from './transcript';
+import { addEvent, emptyTranscript, rowsOf } from './transcript';
 
 const transcriptOf = (events: ChatEvent[]) => {
   const transcript = emptyTranscript();
@@ -117,5 +117,14 @@ describe('addEvent', () => {
     expect(transcriptOf([message, says('a')]).working).toBe(true);
     expect(transcriptOf([message, { type: 'turnFailed', problem: 'x', log: '' }]).working).toBe(false);
     expect(transcriptOf([message, ended, message]).working).toBe(true);
+  });
+});
+
+describe('rowsOf', () => {
+  it('puts calls that follow each other in one row, which keeps its place as more join it', () => {
+    const rows = (events: ChatEvent[]) => rowsOf(transcriptOf(events).entries).map(({ at, entry }) => [at, entry.kind === 'calls' ? entry.calls.map(({ id }) => id) : entry.kind]);
+    const events = [message, calls('1'), says('Now.'), calls('2')];
+    expect(rows(events)).toEqual([[0, 'user'], [1, ['1']], [2, 'agent'], [3, ['2']]]);
+    expect(rows([...events, calls('3'), says('Done.')])).toEqual([[0, 'user'], [1, ['1']], [2, 'agent'], [3, ['2', '3']], [5, 'agent']]);
   });
 });

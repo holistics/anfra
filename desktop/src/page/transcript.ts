@@ -13,7 +13,7 @@ export interface ToolCall {
   kind: 'tool';
   id: string;
   title: string;
-  /** What it runs in the Data App, when it does. */
+  /** What it runs in the Data App, when it does. Empty until the agent says it. */
   code?: string;
   /** The command it runs, when it does, and what that does, in the agent's words. */
   command?: string;
@@ -40,6 +40,12 @@ export type TranscriptEntry =
   | { kind: 'note', text: string }
   | { kind: 'problem', text: string, log: string };
 
+/** A row of the chat: an entry, or the calls that followed each other. `at` is the place of its first entry. */
+export interface TranscriptRow {
+  at: number;
+  entry: Exclude<TranscriptEntry, ToolCall> | { kind: 'calls', calls: ToolCall[] };
+}
+
 export interface Transcript {
   entries: TranscriptEntry[];
   /** The agent's plan for the work it hasn't finished. */
@@ -63,6 +69,17 @@ const STOP_NOTES: Partial<Record<StopReason, string>> = {
 const STATUSES: Record<ToolCallStatus, ToolCall['status']> = {
   pending: 'running', in_progress: 'running', completed: 'done', failed: 'failed',
 };
+
+export function rowsOf (entries: TranscriptEntry[]): TranscriptRow[] {
+  const rows: TranscriptRow[] = [];
+  for (const [at, entry] of entries.entries()) {
+    const last = rows.at(-1)?.entry;
+    if (entry.kind !== 'tool') rows.push({ at, entry });
+    else if (last?.kind === 'calls') last.calls.push(entry);
+    else rows.push({ at, entry: { kind: 'calls', calls: [entry] } });
+  }
+  return rows;
+}
 
 /** Adds what happened next in the chat. */
 export function addEvent (transcript: Transcript, event: ChatEvent): void {
@@ -170,7 +187,7 @@ function change (call: ToolCall, update: ToolCallUpdate): void {
   const { command, description } = (update.rawInput ?? {}) as Record<string, unknown>;
   const { title = update.title, code } = cdpCallOf(update) ?? {};
   if (title) call.title = title;
-  if (code) call.code = code;
+  if (code !== undefined) call.code = code || (call.code ?? '');
   if (kind) call.action = kind;
   if (status) call.status = STATUSES[status] ?? call.status;
   if (content) call.content = content;

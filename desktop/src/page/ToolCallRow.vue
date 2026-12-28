@@ -15,7 +15,7 @@ import {
 import FileDiff from './FileDiff.vue';
 import { linesChanged } from './fileDiff';
 import MarkdownText from './MarkdownText.vue';
-import { callText, outcomeOf } from './toolCallText';
+import { callText, countText, outcomeOf } from './toolCallText';
 import { asksPermission, type ToolCall } from './transcript';
 
 const props = defineProps<{ call: ToolCall }>();
@@ -27,7 +27,7 @@ const ICONS: Partial<Record<ToolCall['action'], typeof Wrench>> = {
 /** The command, as the user has to see it before they allow it. */
 const command = computed(() => (props.call.action === 'execute' ? props.call.command ?? props.call.title : undefined));
 const outcome = computed(() => outcomeOf(props.call));
-const running = computed(() => props.call.status === 'running' && !props.call.permission?.open);
+const running = computed(() => props.call.status === 'running' && !asksPermission(props.call));
 const changed = computed(() => {
   const changes = props.call.content.filter((part) => part.type === 'diff');
   return changes.length ? linesChanged(changes) : undefined;
@@ -49,7 +49,7 @@ const [DefineLine, ReuseLine] = createReusableTemplate();
       <TraceIcon><Spinner v-if="running" /><component :is="ICONS[call.action] ?? Wrench" v-else /></TraceIcon>
       <TraceTitle>{{ callText(call) }}</TraceTitle>
       <TraceDescription v-if="outcome">{{ outcome }}</TraceDescription>
-      <TraceDescription v-else-if="changed"><span aria-hidden="true">+{{ changed.added }} −{{ changed.removed }}</span><span class="sr-only">{{ changed.added }} lines added, {{ changed.removed }} removed</span></TraceDescription>
+      <TraceDescription v-else-if="changed"><span aria-hidden="true">+{{ changed.added }} −{{ changed.removed }}</span><span class="sr-only">{{ countText(changed.added, 'line') }} added, {{ changed.removed }} removed</span></TraceDescription>
     </TraceLine>
   </DefineLine>
   <div class="flex min-w-0 flex-col gap-3" :class="call.permission?.open && 'rounded-lg border border-strong p-3'">

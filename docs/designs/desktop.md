@@ -163,6 +163,12 @@ The app keeps the link and the session's ID in its own data folder, not in the r
 - **The app keeps its own copy of what the chat showed.** Claude Code [deletes sessions after 30 days](https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically) by default. After that the chat can still be read, but continuing it starts a new session.
 - **Moving the project's folder loses its links,** because anfra identifies a repo by its path.
 
+### What the agent did
+
+The chat has a line for each tool call, in words the user knows: the agent's own description of a command, or "Edited orders.model.aml +12 −3". The line opens on the command, the diff and the result. A call that failed opens by itself.
+
+Calls that follow each other become one line. While the agent works, it says what the agent does now. After that, it counts what they did: "Edited 2 files · ran 3 commands · checked the Data App · 1 failed". It opens by itself when a call in it, or in a subagent's, needs the user's permission. A question for permission always shows the whole command, never only its description, because the agent wrote that.
+
 ### Checking its Data App
 
 The agent sees and tries the Data App it builds, in the same view the user looks at. It needs no browser, Node.js or script of its own, because the user may have none.
