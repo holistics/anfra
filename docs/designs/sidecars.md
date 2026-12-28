@@ -4,7 +4,7 @@ anfra is a Go program with three helper processes, its sidecars. anfra owns the 
 
 | Sidecar | What it is | Talks over |
 |---|---|---|
-| anfra-node | anfra's core Node.js functions: today, compiling and validating AML and AQL, showing a repo's objects, and ingesting, searching and tracing lineage through the catalog. Built from `holistics-core/apps/anfra-node`. | A Unix socket (JSON-RPC over HTTP) |
+| anfra-node | anfra's core Node.js functions: today, compiling and validating AML and AQL, listing the names a query reads, showing a repo's objects, and ingesting, searching and tracing lineage through the catalog. Built from `holistics-core/apps/anfra-node`. | A Unix socket (JSON-RPC over HTTP) |
 | canal-query | The query engine: runs SQL against the warehouse, with a connector per database type. Built from `holistics/canal` (`app/query`), and run from anfra-canal. | A Unix socket (HTTP) |
 | canal-lake | The query cache's storage: keeps results as Parquet files, which canal-query writes and reads. Built from `holistics/canal` (`app/lake`), and run from anfra-canal. Only when the query cache is on, and only once a query needs it ([query-cache.md](query-cache.md#canal-lake-as-a-sidecar)). | A Unix socket (gRPC), which only canal-query calls |
 
