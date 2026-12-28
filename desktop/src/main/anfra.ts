@@ -9,6 +9,10 @@ export interface Anfra {
    * keeps every file that is there, and only adds lines to some. Fails with anfra's own message.
    */
   init (dir: string, options?: { sample?: boolean, signal?: AbortSignal }): Promise<void>;
+  /** Adds the file for the project's data sources, from the example the team committed if there is one, and keeps it out of Git. */
+  initDataSources (dir: string): Promise<void>;
+  /** Runs SQL on a data source. Fails with the database's own message. */
+  query (dir: string, query: { dataSource: string, sql: string, signal: AbortSignal }): Promise<void>;
   /** The version of anfra itself. */
   version (): Promise<string>;
   /** The URL of the `anfra serve` running for the project in `dir`, if there is one. */
@@ -21,6 +25,10 @@ export function anfraAt (binary: string): Anfra {
   return {
     async init (dir, { sample, signal } = {}) {
       await run(binary, ['init', sample ? '--example' : '--yes'], { cwd: dir, signal });
+    },
+    async initDataSources (dir) { await run(binary, ['init', '--data-sources', '--yes'], { cwd: dir }); },
+    async query (dir, { dataSource, sql, signal }) {
+      await run(binary, ['query', '--lang=sql', `--data-source=${dataSource}`, sql], { cwd: dir, signal });
     },
     async version () {
       return (JSON.parse(await run(binary, ['version'])) as { version: string }).version;

@@ -80,6 +80,14 @@ The app opens with a small window of its own, 980 by 640 and of a fixed size, wh
 
 Every section is built the same way. A module in the main process does the work, the page asks it through a typed request in `desktop/src/bridge.ts`, and a component shows the answer. The page never touches a file. A new section is one entry in `desktop/src/page/settings/settingsSections.ts`, and its component.
 
+**Data sources** lists the databases in the project's `.anfra/data_sources.yml`, and adds, changes, tests and deletes them.
+
+- **The file stays the user's.** The app changes only the values the user changed. Comments and references such as `${PG_PASSWORD}` stay as written. A data source whose whole connection is one reference can only be changed in the file.
+- **Passwords stay in the file,** which `anfra init` keeps out of Git, until the system's credential store [can hold them](#security). The page is told that a password is saved, never what it is.
+- **A test comes after saving,** because `anfra query` reads the file. One that fails doesn't undo the save.
+- **A DuckDB file has to exist.** anfra creates one that doesn't, so a wrong path would seem to work.
+- **The list of database types** is a copy of anfra Cloud's, plus DuckDB, in `desktop/src/dataSourceTypes.ts`.
+
 ## The server
 
 Each window has one server, shared by its Data App, its agent and the CLI. The app attaches to a compatible server already running for the project. Otherwise it starts one, and stops it when the window closes. It never stops a server it didn't start.
@@ -217,7 +225,7 @@ At first the agent couldn't see what it built. A chart named every month one too
 
 These gaps are left, the ones that matter most first:
 
-- **A new project has no data.** The app makes one from the [start window](#the-start-window), but the user has to ask the agent to connect a CSV file or a database, or edit `data_sources.yml`.
+- **A new project has no data.** The app makes one from the [start window](#the-start-window), and the user connects a database in [Settings](#settings). For a CSV file, they have to ask the agent.
 
   > Open: whether the app asks for a CSV file or a database when it makes the project, before the UI pages and the CSV import exist.
 - **The app depends on the skills the user has.** With older ones, the agent ends its answers by asking the user to run `anfra agent setup` in a terminal. We haven't tried it without any.
