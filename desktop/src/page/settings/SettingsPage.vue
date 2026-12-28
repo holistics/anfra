@@ -14,7 +14,7 @@ const shown = computed(() => sectionWith(props.section));
         <h1 class="text-title">{{ shown.label }}</h1>
         <p class="text-pretty text-weak">{{ shown.summary }}</p>
       </header>
-      <component :is="shown.component" />
+      <component :is="shown.component" v-bind="shown.props" />
     </div>
   </main>
 </template>

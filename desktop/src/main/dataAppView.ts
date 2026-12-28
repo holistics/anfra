@@ -16,6 +16,7 @@ const COMMANDS_TIMEOUT_MS = 300;
 export class DataAppView {
   private open: { path: string, view: WebContentsView, debugger: DataAppDebugger } | undefined;
   private area: Area | undefined;
+  private visible = false;
 
   constructor (private readonly window: BrowserWindow, private readonly serverUrl: string) {}
 
@@ -29,9 +30,10 @@ export class DataAppView {
     this.layOut();
   }
 
-  /** Puts the view at `area` of the page, or hides it when the page has no room for it. */
-  place (area: Area | undefined): void {
+  /** Puts the view at `area` of the page. A hidden one keeps its size, or the agent couldn't take pictures of it. */
+  place (area: Area, visible: boolean): void {
     this.area = area;
+    this.visible = visible;
     this.layOut();
   }
 
@@ -94,7 +96,7 @@ export class DataAppView {
   private layOut (): void {
     if (!this.open || this.window.isDestroyed()) return;
     const { view } = this.open;
-    view.setVisible(this.area !== undefined);
+    view.setVisible(this.visible);
     if (!this.area) return;
     // The page's pixels are the window's, but for the page's zoom.
     const zoom = this.window.webContents.getZoomFactor();

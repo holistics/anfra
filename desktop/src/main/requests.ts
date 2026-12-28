@@ -59,6 +59,11 @@ const projectAnswers = (windows: Windows, anfra: Anfra, agentInstall: AgentInsta
     });
     return canceled ? undefined : filePaths[0];
   },
+  'repoSetting.list': (window) => anfra.settings(window.projectDir),
+  'repoSetting.change': async (window, { key, value }) => {
+    const { needsRestart } = await anfra.changeSetting(window.projectDir, key, value);
+    return { serverIsStale: needsRestart && !await window.restartServer() };
+  },
   'chat.list': (window) => window.listChats(),
   'chat.open': (window, { chat }) => window.showChat(chat),
   'chat.new': (window) => window.startAfresh(),

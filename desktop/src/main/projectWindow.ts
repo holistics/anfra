@@ -28,7 +28,9 @@ import { openProjectServer, ServerStartError, type ProjectServer } from './proje
 interface Session {
   abort: AbortController;
   memory: ProjectMemory;
-  serverUrl?: string;
+  server?: ProjectServer;
+  /** Stops following the server, before the app stops it to start another. */
+  leaveServer?: AbortController;
   view?: DataAppView;
   /** The chat that shows, once it has begun. No other has an agent. */
   chat?: Chat;
@@ -43,8 +45,9 @@ export class ProjectWindow {
   private current: Exclude<WindowState, { view: 'start' }>;
   private session: Session | undefined;
   private readonly palette: PaletteView;
-  /** Where the page leaves room for a Data App. */
+  /** Where the page leaves room for a Data App, or last did. */
   private area: Area | undefined;
+  private hasRoom = false;
   /** Whether a question to the user is open. */
   private asking = false;
 
@@ -203,7 +206,7 @@ export class ProjectWindow {
   }
 
   /** The commands of the Data App that shows. The settings hide it, and there it has none. */
-  async dataAppCommands (): Promise<DataAppCommand[]> { return (this.area && await this.session?.view?.commands()) ?? []; }
+  async dataAppCommands (): Promise<DataAppCommand[]> { return (this.hasRoom && await this.session?.view?.commands()) || []; }
 
   runDataAppCommand (command: string): void { this.session?.view?.run(command); }
 
@@ -252,7 +255,7 @@ export class ProjectWindow {
   private openLink (url: string): void {
     if (!/^https?:/.test(url)) return;
     const { origin, pathname } = new URL(url.replace('//localhost:', '//127.0.0.1:'));
-    const urlPath = origin === this.session?.serverUrl ? pathFromLocation(pathname) : undefined;
+    const urlPath = origin === this.session?.server?.url ? pathFromLocation(pathname) : undefined;
     const dataApp = urlPath && this.current.view === 'project' ? findApp(this.current.dataApps, urlPath) : undefined;
     if (dataApp) void this.openDataApp(dataApp.path);
     else void shell.openExternal(url);
@@ -312,8 +315,9 @@ export class ProjectWindow {
   answerQuestions (id: string, requestId: string, answers: FormAnswers): void { this.chatOf(id)?.answerQuestions(requestId, answers); }
 
   placeDataApp (area: Area | undefined): void {
-    this.area = area;
-    this.session?.view?.place(area);
+    this.area = area ?? this.area;
+    this.hasRoom = area !== undefined;
+    if (this.area) this.session?.view?.place(this.area, this.hasRoom);
   }
 
   /** Shows the project with what changed in it, and remembers the chat that shows. */
@@ -329,12 +333,31 @@ export class ProjectWindow {
 
   private async start (project: Project): Promise<void> {
     this.endSession();
-    const abort = new AbortController();
-    const { signal } = abort;
-    const session: Session = { abort, memory: new ProjectMemory(this.dataDir, project) };
+    const session: Session = { abort: new AbortController(), memory: new ProjectMemory(this.dataDir, project) };
     this.session = session;
     this.projects.opened(project);
     this.show({ view: 'starting', project });
+    await this.connect(project, session, () => session.memory.openChat);
+  }
+
+  /**
+   * Restarts the server, for what it reads only as it starts. The chat and its agent stay. Resolves to false if the
+   * app didn't start the server, and so leaves it alone.
+   */
+  async restartServer (): Promise<boolean> {
+    const { session } = this;
+    if (this.current.view !== 'project' || !session?.server) return true;
+    if (!session.server.startedByApp) return false;
+    const { project } = this.current;
+    session.leaveServer?.abort();
+    await session.server.stop();
+    if (!session.abort.signal.aborted) await this.connect(project, session, () => this.openChat);
+    return true;
+  }
+
+  /** Finds or starts the project's server, and shows the project with `chatToShow`. */
+  private async connect (project: Project, session: Session, chatToShow: () => OpenChat | undefined): Promise<void> {
+    const { signal } = session.abort;
     // The project may have just been closed: its server still answers while it stops.
     const opening = Promise.resolve(ProjectWindow.allStopped())
       .then(() => openProjectServer(this.anfra, project.dir, { signal }));
@@ -345,12 +368,15 @@ export class ProjectWindow {
       signal.throwIfAborted();
       const dataApps = await listDataApps(server.url, signal);
       signal.throwIfAborted();
-      session.serverUrl = server.url;
+      const chat = chatToShow(); // the user may have opened another meanwhile
+      session.server = server;
+      session.leaveServer = new AbortController();
+      session.view?.close();
       session.view = new DataAppView(this.window, server.url);
-      session.view.place(this.area);
+      if (this.area) session.view.place(this.area, this.hasRoom);
       this.current = { view: 'project', project, dataApps };
-      this.showProject({ chat: session.memory.openChat });
-      void this.follow(project, server, signal);
+      this.showProject({ chat });
+      void this.follow(project, server, AbortSignal.any([signal, session.leaveServer.signal]));
     } catch (err) {
       if (signal.aborted) return;
       this.endSession();
