@@ -1,9 +1,4 @@
-## [0.31.0-rc.2](https://github.com/holistics/anfra/compare/v0.31.0-rc.1...v0.31.0-rc.2) (2026-12-28)
-
-### Build
-
-* bump anfra-node to 0.26.0 and anfra-canal to 1.4.0 ([649cbe8](https://github.com/holistics/anfra/commit/649cbe81d89e2f2dea80e83c580b6bb1ccb529bf))
-## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
+## [0.31.0](https://github.com/holistics/anfra/compare/v0.30.0...v0.31.0) (2026-12-28)
 
 ### ⚠ BREAKING CHANGES
 
@@ -29,6 +24,10 @@
 * **engine.validate:** report an app declaration below the script that loads it ([eaaff8b](https://github.com/holistics/anfra/commit/eaaff8b24bbfff490b3c802a3866bd881ea65ade))
 * **sdk.app:** leave the converted text's position out of a JSON error ([0862a22](https://github.com/holistics/anfra/commit/0862a2283ddd091d1eb9a0ab15fd0fc57916ed7f))
 * **skills:** say how long a name in an app declaration can be ([11607e6](https://github.com/holistics/anfra/commit/11607e6208f200dc16484c43e9e33001f202dd6b))
+
+### Build
+
+* bump anfra-node to 0.26.0 and anfra-canal to 1.4.0 ([649cbe8](https://github.com/holistics/anfra/commit/649cbe81d89e2f2dea80e83c580b6bb1ccb529bf))
 
 ### Miscellaneous Chores
 
