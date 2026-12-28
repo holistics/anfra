@@ -4,7 +4,6 @@
  * (shared/repoformat/appdeclaration.go). The two run the same cases
  * (internal/appdeclaration/testdata/text.json), so a change to one is a change to both.
  */
-import { ValidationError } from '../common/errors';
 import { withSuggestion } from '../common/suggest';
 import type { FilterAggregation } from '../common/aggregations';
 import type {
@@ -13,6 +12,9 @@ import type {
 import type { App } from './app';
 import { assertGrain, type Control, type DateDrillControl, type Filter } from './controls';
 import type { CrossFilter, Mapping } from './mapping';
+import {
+  assertStrings, objectAt, objectOf, readDataScript, refuse, valueOf, type DataScript, type Path,
+} from './dataScript';
 import type { Query } from './query';
 import { assertValidFilterAggregation } from './validation';
 
@@ -51,7 +53,14 @@ export type DeclaredApp = Omit<
 Reading the script
 ---------------------------------------------------------------- */
 
-const SCRIPT_TYPE = 'application/anfra-app';
+const APP_DECLARATION: DataScript = {
+  type: 'application/anfra-app',
+  name: 'app declaration',
+  reader: 'Anfra.loadApp()',
+  missingAdvice: 'Declare the app in one, above that script, since a script sees only what comes before it. '
+    + 'To create the app in code, use Anfra.createApp().',
+  fillAdvice: 'Write the value out, or make it a control.',
+};
 
 interface ControlTarget {
   query: string;
@@ -71,153 +80,17 @@ export interface AppDeclarationParts {
 
 /** The app declaration in `doc`, as far as the page is parsed: what is above the running script. */
 export function readAppDeclaration (doc: Document): AppDeclarationParts {
-  const scripts = [...doc.querySelectorAll('script')]
-    .filter((script) => (script.getAttribute('type') ?? '').replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '').toLowerCase() === SCRIPT_TYPE);
-  if (scripts.length === 0) {
-    throw new ValidationError(
-      `Anfra.loadApp() found no <script type="${SCRIPT_TYPE}"> above the script that calls it. Declare the app in one, `
-      + 'above that script, since a script sees only what comes before it. To create the app in code, use Anfra.createApp().',
-    );
-  }
-  if (scripts.length > 1) {
-    throw new ValidationError(`The page has ${scripts.length} <script type="${SCRIPT_TYPE}">, and an app has only one. Put everything in the first.`);
-  }
-  return partsOf(parse(scripts[0].textContent ?? ''));
-}
-
-function parse (text: string): unknown {
-  const json = quoteRawStrings(text);
-  try {
-    return JSON.parse(json) as unknown;
-  } catch (err) {
-    // The parser's position is in the converted text, not in the page.
-    const why = (err as Error).message.replace(/( in JSON)? at (position|line) \d.*$/s, '');
-    throw new ValidationError(
-      `The app declaration isn't valid JSON: ${why}. Only text between backticks may differ from JSON. `
-      + 'Run anfra validate to see which line is wrong.',
-    );
-  }
-}
-
-/**
- * `text`, JSON whose strings may be written between backticks, as JSON. Text between backticks is
- * kept exactly as written: it has no escapes, and no `${}`. Every other mistake is left for the
- * JSON parser to refuse. Go's quoteRawStrings (shared/repoformat) is the same scan.
- */
-function quoteRawStrings (text: string): string {
-  let json = '';
-  let i = 0;
-  while (i < text.length) {
-    if (text[i] === '"') {
-      const end = jsonStringEnd(text, i);
-      if (end < 0) return json + text.slice(i);
-      json += text.slice(i, end);
-      i = end;
-    } else if (text[i] === '`') {
-      const close = text.indexOf('`', i + 1);
-      if (close < 0) {
-        throw new ValidationError('The app declaration has a backtick that is never closed. End the text it starts with another backtick.');
-      }
-      const raw = text.slice(i + 1, close);
-      if (raw.includes('${')) {
-        throw new ValidationError(
-          'The app declaration has a ${ between backticks, but it is read as text, so nothing fills it in. '
-          + 'Write the value out, or make it a control.',
-        );
-      }
-      i = close + 1;
-      if (/^[ \t\n\r]*:/.test(text.slice(i))) {
-        throw new ValidationError(`The app declaration has a key in backticks, which only a value can be in. Write it as ${JSON.stringify(raw)}.`);
-      }
-      json += JSON.stringify(raw);
-    } else {
-      json += text[i];
-      i += 1;
-    }
-  }
-  return json;
-}
-
-/** Where the JSON string that starts at `start` ends, or -1 when it isn't closed on its line, as one must be. */
-function jsonStringEnd (text: string, start: number): number {
-  for (let i = start + 1; i < text.length; i += 1) {
-    if (text[i] === '\\') i += 1;
-    else if (text[i] === '"') return i + 1;
-    else if (text[i] === '\n') return -1;
-  }
-  return -1;
+  return readDataScript(doc, APP_DECLARATION, partsOf);
 }
 
 /* ----------------------------------------------------------------
 Checking what it says
 ---------------------------------------------------------------- */
 
-type Path = readonly string[];
-
-function refuse (path: Path, why: string): never {
-  const place = path.length ? path.join('.') : 'the whole of it';
-  throw new ValidationError(`In the app declaration, ${place} ${why}${/[.?]$/.test(why) ? '' : '.'}`, path[1]);
-}
-
-/** The longest a name can be, in characters. The server's reader has the same limit. */
-const MAX_NAME_LENGTH = 100;
-
-/**
- * Refuses what the server's reader does and `JSON.parse` lets through, at any depth: `null`, a
- * number too large to hold, a broken Unicode escape, and a name that's too long.
- */
-function assertReadable (value: unknown, path: Path): void {
-  if (value === null) refuse(path, 'is null. Give it a value, or leave it out');
-  if (typeof value === 'number' && !Number.isFinite(value)) refuse(path, 'is a number too large to hold');
-  if (typeof value === 'string' && hasLoneSurrogate(value)) refuse(path, 'has a broken Unicode escape');
-  if (typeof value !== 'object') return;
-  Object.entries(value as object).forEach(([key, inner]) => {
-    if (hasLoneSurrogate(key)) refuse(path, 'has a key with a broken Unicode escape');
-    const { length } = [...key];
-    if (length > MAX_NAME_LENGTH) refuse(path, `has a name of ${length} characters, and the longest it can be is ${MAX_NAME_LENGTH}. Shorten it`);
-    assertReadable(inner, [...path, key]);
-  });
-}
-
-const hasLoneSurrogate = (text: string): boolean => /[\ud800-\udfff]/u.test(text);
-
-type JsonObject = Record<string, unknown>;
-
-/** `value` as an object, or an empty one when it is left out. */
-function objectAt (value: unknown, path: Path): JsonObject {
-  if (value === undefined) return {};
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) refuse(path, 'must be an object, { … }');
-  return value as JsonObject;
-}
-
-/** `value` as an object with only `keys`. */
-function objectOf (value: unknown, path: Path, keys: readonly string[]): JsonObject {
-  const object = objectAt(value, path);
-  const unknown = Object.keys(object).find((key) => !keys.includes(key));
-  if (unknown !== undefined) {
-    refuse([...path, unknown], withSuggestion(`isn't a key it takes here. Use ${keys.join(', ')}.`, unknown, [...keys]));
-  }
-  return object;
-}
-
-/** `value` when it is a `type`, or undefined when it is left out. */
-function valueOf (value: unknown, path: Path, type: 'string'): string | undefined;
-function valueOf (value: unknown, path: Path, type: 'number'): number | undefined;
-function valueOf (value: unknown, path: Path, type: 'string' | 'number'): unknown {
-  // eslint-disable-next-line valid-typeof -- `type` is one of typeof's answers, by its own type
-  if (value !== undefined && typeof value !== type) refuse(path, `must be a ${type}`);
-  return value;
-}
-
 function listAt (value: unknown, path: Path): unknown[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) refuse(path, 'must be a list, [ … ]');
   return value as unknown[];
-}
-
-/** Checks each key of `object` that holds a string. */
-function assertStrings (object: JsonObject, path: Path, keys: readonly string[]): void {
-  keys.forEach((key) => valueOf(object[key], [...path, key], 'string'));
 }
 
 function cacheAt (value: unknown, path: Path): void {
@@ -232,7 +105,6 @@ const FILTER_TYPES: readonly FilterValueType[] = ['string', 'number', 'date', 'b
 
 /** What `root` declares, once each part of it is what it has to be. What `App` checks is left to it. */
 function partsOf (root: unknown): AppDeclarationParts {
-  assertReadable(root, []);
   const declared = objectOf(root, [], ['name', 'title', 'timezone', 'weekStartDay', 'query', 'queries', 'filters', 'dateDrills', 'crossFilters', 'guardrails']);
   const { queries, filters, dateDrills, crossFilters, guardrails, ...app } = declared;
 
