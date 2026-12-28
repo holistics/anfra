@@ -87,8 +87,8 @@ var specs = map[Key]Spec{
 	},
 	PluginKey("breakdown"): {
 		Label:       "Breakdown",
-		Description: "Readers can change the dimensions a chart's query groups by, from its menu. Being tried out, so off unless turned on",
-		Default:     false,
+		Description: "Readers can change the field a chart's query groups by, from its menu",
+		Default:     true,
 	},
 	PluginKey("render"): {
 		Label:       "Render",

@@ -291,14 +291,12 @@ func TestGetAndEqual(t *testing.T) {
 	}
 }
 
-// Every SDK plugin but core is on unless a layer turns it off, but breakdown,
-// off unless one turns it on; and the later layer wins: a member's own file
-// turns back on what the repo turned off.
+// Every SDK plugin but core is on unless a layer turns it off, and the later
+// layer wins: a member's own file turns back on what the repo turned off.
 func TestEnabledPlugins(t *testing.T) {
 	all := []string{"inspect", "lineage", "view-underlying-data", "breakdown", "render", "export"}
-	on := []string{"inspect", "lineage", "view-underlying-data", "render", "export"}
-	if got := (Config{}).EnabledPlugins(); strings.Join(got, " ") != strings.Join(on, " ") {
-		t.Errorf("defaults: %v, want %v", got, on)
+	if got := (Config{}).EnabledPlugins(); strings.Join(got, " ") != strings.Join(all, " ") {
+		t.Errorf("defaults: %v, want %v", got, all)
 	}
 	if strings.Join(Plugins, " ") != strings.Join(all, " ") {
 		t.Errorf("Plugins = %v", Plugins)
@@ -307,7 +305,7 @@ func TestEnabledPlugins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := []Setting{{Key: PluginKey("export"), Value: jsontext.Value("true")}, {Key: PluginKey("breakdown"), Value: jsontext.Value("true")}}
+	local := []Setting{{Key: PluginKey("export"), Value: jsontext.Value("true")}}
 	c, broken := Layer(repo, local)
 	if len(broken) > 0 {
 		t.Fatal(broken)

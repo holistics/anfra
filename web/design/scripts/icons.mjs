@@ -30,6 +30,7 @@ const ICONS = {
   plus: 'plus',
   minus: 'minus',
   filter: 'list-filter',
+  breakdown: 'split',
   pick: 'crosshair',
   locate: 'locate-fixed',
   inspect: 'panel-right',

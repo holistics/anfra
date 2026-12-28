@@ -20,7 +20,7 @@ const descriptor: DatasetDescriptor = {
   id: 1,
   name: 'sales',
   data_models: [
-    { id: 1, name: 'orders', label: 'Orders', fields: [field('status', 'text'), field('amount', 'number')] },
+    { id: 1, name: 'orders', label: 'Orders', fields: [field('status', 'text'), field('amount', 'number'), field('weight', 'number')] },
     { id: 2, name: 'users', label: 'Users', fields: [field('country', 'text'), field('city', 'text')] },
   ],
   metrics: [],
@@ -29,8 +29,8 @@ const descriptor: DatasetDescriptor = {
 
 const aql = 'explore {\n  dimensions { place: users.country }\n  measures { total: sum(orders.amount) }\n}';
 
-function setup (attribute?: string) {
-  document.body.innerHTML = `<section data-anfra-block="chart"><div id="chart" data-anfra-query="revenue"${attribute ? ` data-anfra-breakdown="${attribute}"` : ''}>bar</div></section>`;
+function setup (attribute?: string, name = 'revenue') {
+  document.body.innerHTML = `<section data-anfra-block="chart"><div id="chart" data-anfra-query="${name}"${attribute ? ` data-anfra-breakdown="${attribute}"` : ''}>bar</div></section>`;
   const runs: BackendQueryRequest[] = [];
   const frame = testFrame({
     setups: [['breakdown', setupBreakdown]],
@@ -54,7 +54,7 @@ function setup (attribute?: string) {
     },
   });
   const app = frame.anfra.createApp({ title: 'Sales' });
-  const query = app.createQuery('revenue', { dataset: 'sales', aql });
+  const query = app.createQuery(name, { dataset: 'sales', aql });
   return {
     frame, app, query, runs,
   };
@@ -99,6 +99,8 @@ describe('Break down', () => {
     const city = byTestId('breakdown-option').find((el) => el.textContent === 'City' && !el.hasAttribute('disabled'));
     const country = byTestId('breakdown-option').find((el) => el.textContent === 'Country');
     expect(country?.hasAttribute('disabled')).toBe(true);
+    // orders.weight is a number, so the picker says what a swap takes.
+    expect(byTestId('breakdown-rule').map((el) => el.textContent)).toEqual(['Country can only change to a text or true/false field, so the chart can still draw it']);
     city!.click();
     await settle();
 
@@ -181,5 +183,132 @@ describe('Break down', () => {
     expect(query.breakdown!.changes).toEqual([]);
     query.breakdown!.reset();
     expect(query.declaration.aql).toBe(written);
+  });
+
+  const swapToCity = async (query: ReturnType<typeof setup>['query']) => {
+    await openPopover(query);
+    byTestId('breakdown-field')[0].click();
+    byTestId('breakdown-option').find((el) => el.textContent === 'City' && !el.hasAttribute('disabled'))!.click();
+    await settle();
+  };
+  const tagRoot = () => document.querySelector('[data-anfra-layer] [data-part="breakdown"]')?.shadowRoot;
+  const tagNotes = () => [...(tagRoot()?.querySelectorAll('[data-testid="breakdown-tag-note"]') ?? [])].map((el) => el.textContent);
+
+  it('tags a changed chart with what it shows, and Reset on the tag takes both back', async () => {
+    const { app, query } = setup();
+    await app.execute();
+    await swapToCity(query);
+    expect(tagNotes()).toEqual(['By City instead of Country']);
+
+    tagRoot()!.querySelector<HTMLElement>('[data-testid="breakdown-tag-reset"]')!.click();
+    await settle();
+    expect(query.declaration.aql).toBe(aql);
+    expect(tagNotes()).toEqual([]);
+  });
+
+  it('tags the chart again when the page draws its element anew, and drops the tag with the definition\'s own change', async () => {
+    const { app, query } = setup();
+    await app.execute();
+    await swapToCity(query);
+    const first = tagRoot()!.querySelector('[data-testid="breakdown-tag"]');
+    document.getElementById('chart')!.outerHTML = '<div id="chart" data-anfra-query="revenue">bar</div>';
+    await settle();
+    expect(tagNotes()).toEqual(['By City instead of Country']);
+    expect(tagRoot()!.querySelector('[data-testid="breakdown-tag"]')).not.toBe(first);
+
+    query.update({ aql: aql.replace('sum(', 'avg(') });
+    await settle();
+    expect(tagNotes()).toEqual([]);
+  });
+
+  it('clears a selection made in the chart, and reruns the queries it filtered without it', async () => {
+    const { app, query, runs } = setup();
+    const other = app.createQuery('other', { dataset: 'sales', aql: aql.replace('place: users.country', 'state: orders.status') });
+    app.mapCrossFilter(query, other);
+    await app.execute();
+    query.select([query.result!.rows[0]]);
+    await app.execute();
+    const filtered = runs.at(-1)!;
+    expect(filtered.aql).toContain('orders.status');
+
+    runs.length = 0;
+    await swapToCity(query);
+    expect(app.selection).toBeUndefined();
+    const rerun = runs.filter((run) => run.aql.includes('orders.status'));
+    expect(rerun).toHaveLength(1);
+    expect(rerun[0]).not.toEqual(filtered);
+    expect(JSON.stringify(rerun[0])).not.toContain('"x"');
+    expect(JSON.stringify(filtered)).toContain('"x"');
+  });
+
+  it('is left out for a query with no breakdown, such as a KPI', async () => {
+    const { app } = setup();
+    // Its own name: the frames of earlier tests still listen, and know a query named revenue.
+    const kpi = app.createQuery('kpi', { dataset: 'sales', aql: 'explore { measures { total: sum(orders.amount) } }' });
+    document.getElementById('chart')!.setAttribute('data-anfra-query', 'kpi');
+    await app.execute();
+    expect(rightClick(kpi, { total: '10' }).defaultPrevented).toBe(false);
+  });
+
+  describe('the button on the chart under the pointer', () => {
+    // Each test has its own query name: the frames of earlier tests still listen.
+    const buttons = () => [...(tagRoot()?.querySelectorAll<HTMLButtonElement>('[data-testid="breakdown-trigger"]') ?? [])];
+    const sized = (element: Element, width: number, height: number) => { element.getBoundingClientRect = () => new DOMRect(0, 0, width, height); };
+    const point = async (element: Element) => {
+      element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+      await settle();
+    };
+
+    it('comes with the pointer, opens the popover, closes it again, and goes', async () => {
+      const { app } = setup(undefined, 'buttonA');
+      await app.execute();
+      const chart = document.getElementById('chart')!;
+      sized(chart, 400, 300);
+      await point(chart);
+      expect(buttons().map((el) => el.textContent)).toEqual(['Break down']);
+
+      buttons()[0].click();
+      await settle();
+      expect(byTestId('breakdown-field').map((el) => el.textContent)).toEqual(['UsersCountry']);
+      expect(buttons()[0].getAttribute('aria-expanded')).toBe('true');
+
+      // It stays while its popover is open, wherever the pointer goes.
+      await point(document.body);
+      expect(buttons()).toHaveLength(1);
+
+      const button = buttons()[0];
+      button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+      button.click();
+      await settle();
+      expect(byTestId('breakdown-field')).toEqual([]);
+      expect(buttons()).toEqual([]);
+    });
+
+    it('is left out for an element too small to be a chart, and for a chart that turns it off', async () => {
+      const { app } = setup(undefined, 'buttonB');
+      await app.execute();
+      const chart = document.getElementById('chart')!;
+      sized(chart, 400, 20);
+      await point(chart);
+      expect(buttons()).toEqual([]);
+
+      sized(chart, 400, 300);
+      chart.setAttribute('data-anfra-breakdown', 'off');
+      await point(chart);
+      expect(buttons()).toEqual([]);
+    });
+
+    it('leaves the tag in place as it comes and goes', async () => {
+      const { app, query } = setup(undefined, 'buttonC');
+      await app.execute();
+      await swapToCity(query);
+      const chart = document.getElementById('chart')!;
+      sized(chart, 400, 300);
+      await point(chart);
+      expect(tagNotes()).toEqual(['By City instead of Country']);
+      await point(document.body);
+      expect(buttons()).toEqual([]);
+      expect(tagNotes()).toEqual(['By City instead of Country']);
+    });
   });
 });

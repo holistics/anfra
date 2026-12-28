@@ -1,31 +1,52 @@
 /**
- * `breakdown`'s frame half: "Break down" on a point's menu and on a block's, which opens a popover
- * over the query's breakdowns: change one to another field, add one, remove one, and step back and
- * forward through what the reader changed. Each change rewrites the query's `dimensions { }` and runs
- * it again, through `query.update`, so the definition's chart redraws as for any new result. Nothing
- * is saved: a reload shows the query as its definition wrote it. The popover's view is the plugin's
- * body.
+ * `breakdown`'s frame half: "Break down" on the chart under the pointer, on a point's menu and on a
+ * block's, which opens a popover over the query's breakdowns: change one to another field of its kind, and step back and forward
+ * through what the reader changed (and, on a chart marked for it, add and remove some). Each change
+ * is applied to the query (./apply.ts) and runs it again, so the definition's chart redraws as for
+ * any new result, and a tag on the chart says what it shows now. Nothing is saved: a reload shows
+ * the query as its definition wrote it. The popover, the button and the tag are drawn by the
+ * plugin's body.
  */
 import type { FrameKernel } from '../../app/kernel';
 import type { App } from '../../app/app';
 import type { Query } from '../../app/query';
-import { markersFor } from '../../app/structure';
+import { LAYER_ATTRIBUTE } from '../../app/layer';
+import { ATTR, markersFor, parseRef } from '../../app/structure';
 import type { MenuTarget, NodeTarget } from '../../common/menu';
 import type { StructureNode } from '../../common/types';
+import { applyChanges } from './apply';
 import {
-  addOf, allowanceOf, appliedAql, breakdownsOf, DATE_DRILLED, canAdd, canRemove, changeTo, exploreAliases, fieldRefsIn, newHistory, pickerOptions,
-  redone, removalOf, undone, withChange, type Allowance, type Change, type History,
+  addOf, allowanceOf, appliedAql, breakdownsOf, canAdd, canRemove, changeNote, changeTo, DATE_DRILLED, exploreAliases, fieldRefsIn, newHistory,
+  offered, pickerOptions, redone, removalOf, undone, withChange, type Allowance, type Breakdown, type Change, type History,
 } from './model';
+import type { Tag } from './tag';
+import type { Trigger } from './trigger';
 import type { BreakdownPanel, PanelState } from './view';
 
 interface Body {
   view: (root: ShadowRoot, panel: BreakdownPanel) => () => void;
+  tags: (root: ShadowRoot, list: readonly Tag[]) => void;
+  trigger: (root: ShadowRoot, input: Trigger | undefined) => void;
 }
 
 /** The attribute a definition sets on a query's element to say what its chart can draw. */
 export const ALLOWANCE_ATTRIBUTE = 'data-anfra-breakdown';
 
 const LABEL = 'Break down';
+
+/** The popover's width (./view.ts), for opening it with its right edge on the button's. */
+const WIDTH = 320;
+
+/** The least an element is to get the button: a title or a number marked with the query is no chart. */
+const CHART = { width: 160, height: 80 };
+
+interface Kept {
+  history: History;
+  aql?: string;
+  dataset: string;
+  /** The breakdowns as written, read before the first change: a formula's label is its result column's, which a change replaces. */
+  written?: Breakdown[];
+}
 
 /** The query a block draws: the first query node in it. */
 function queryIn (node: StructureNode): { app: number, name: string } | undefined {
@@ -39,18 +60,19 @@ function queryIn (node: StructureNode): { app: number, name: string } | undefine
 
 export default function setup (kernel: FrameKernel): void {
   /**
-   * Each query's history, and the AQL this plugin last gave it: when the query's AQL is anything
-   * else, its definition changed it, and the history starts over from that.
+   * Each query's history, and the AQL and dataset it had once that was applied: when it has any
+   * other, its definition changed it, and the history starts over from that. No AQL while a change
+   * is being applied, as the query tells its listeners before that is done.
    */
-  const histories = new WeakMap<Query, { history: History, aql: string }>();
+  const histories = new WeakMap<Query, Kept>();
   const listeners = new WeakMap<Query, Set<() => void>>();
 
   const historyOf = (query: Query): History => {
     const kept = histories.get(query);
-    const { aql } = query.declaration;
-    if (kept && kept.aql === aql) return kept.history;
+    const { aql, dataset } = query.declaration;
+    if (kept && (kept.aql === undefined || (kept.aql === aql && kept.dataset === dataset))) return kept.history;
     const history = newHistory(aql);
-    histories.set(query, { history, aql });
+    histories.set(query, { history, aql, dataset });
     return history;
   };
 
@@ -72,32 +94,40 @@ export default function setup (kernel: FrameKernel): void {
   const locksOf = (app: App, query: Query): Map<string, string> => new Map(app.mappings
     .flatMap((edge) => (edge.kind === 'control' && edge.to === query && edge.from.kind === 'dateDrill' ? [[edge.field, DATE_DRILLED(edge.from.name)] as const] : [])));
 
-  /** Give the query the history's AQL, and run it. */
-  function commit (query: Query, history: History): void {
-    const before = query.declaration.aql;
-    const aql = appliedAql(history);
-    histories.set(query, { history, aql });
-    if (aql !== before) {
-      // A sort on a breakdown that is gone names a column the result no longer has.
-      const kept = exploreAliases(aql);
-      const gone = new Set([...exploreAliases(before)].filter((name) => !kept.has(name)));
-      query.update({ aql, sort: query.sort.filter((sort) => !gone.has(sort.field)) });
-      void query.execute();
+  /** The query's breakdowns with a history's changes applied, as the reader sees them now. */
+  const breakdownsIn = (app: App, query: Query, aql: string): Breakdown[] => breakdownsOf(aql, query.dataset.descriptor, query.result?.columns, locksOf(app, query)) ?? [];
+
+  /** Apply a history's changes to the query, and run what they change. */
+  function commit (app: App, query: Query, history: History): void {
+    // Applying clears a selection made in this chart, whose values it no longer shows. The queries
+    // that ran with it run again without it, or they would stay filtered by nothing on the page.
+    const filtered = app.appliedSelection?.source === query.name
+      ? app.crossFilters.filter((edge) => edge.from === query && edge.to !== query).map((edge) => edge.to)
+      : [];
+    const written = histories.get(query)?.written ?? breakdownsIn(app, query, history.original);
+    const entry: Kept = { history, dataset: query.declaration.dataset, written };
+    histories.set(query, entry);
+    let changed: boolean;
+    try {
+      changed = applyChanges(query, history);
+    } finally {
+      entry.aql = query.declaration.aql;
     }
+    if (changed) [query, ...filtered].forEach((each) => { void each.execute(); });
     listeners.get(query)?.forEach((listener) => listener());
+    scheduleTags();
   }
 
-  const enabledOn = (appIndex: number, query: Query) => {
-    const allowance = allowanceFor(appIndex, query);
-    return allowance.enabled && breakdownsOf(query.declaration.aql, query.dataset.descriptor) !== undefined;
-  };
+  const enabledOn = (app: App, appIndex: number, query: Query) => offered(allowanceFor(appIndex, query), breakdownsIn(app, query, appliedAql(historyOf(query))));
+
+  const reset = (app: App, query: Query) => commit(app, query, newHistory(historyOf(query).original));
 
   /** The panel the view draws, over one query. */
   function panelOf (app: App, appIndex: number, query: Query): BreakdownPanel {
-    const labels = (): Record<string, string> => Object.fromEntries((query.result?.columns ?? []).map((column) => [column.name, column.label]));
+    const current = () => appliedAql(historyOf(query));
     const state = (): PanelState => {
       const history = historyOf(query);
-      const breakdowns = breakdownsOf(query.declaration.aql, query.dataset.descriptor, labels(), locksOf(app, query)) ?? [];
+      const breakdowns = breakdownsIn(app, query, current());
       const allowance = allowanceFor(appIndex, query);
       return {
         breakdowns,
@@ -109,23 +139,23 @@ export default function setup (kernel: FrameKernel): void {
         error: query.state === 'error' ? query.error?.message : undefined,
       };
     };
-    const apply = (change: Change) => commit(query, withChange(historyOf(query), change));
+    const apply = (change: Change) => commit(app, query, withChange(historyOf(query), change));
     return {
-      title: query.name,
+      dataset: query.dataset.descriptor.label || query.dataset.descriptor.name,
       state,
       options: (purpose) => {
         const { breakdowns } = state();
-        return pickerOptions(purpose, query.declaration.aql, breakdowns, query.dataset.descriptor, relatedFields(app, query));
+        return pickerOptions(purpose, current(), breakdowns, query.dataset.descriptor, relatedFields(app, query));
       },
       change: (breakdown, option) => apply(changeTo(breakdown, option)),
       add: (option) => {
-        const taken = new Set([...exploreAliases(query.declaration.aql), ...(query.result?.columns ?? []).map((column) => column.name)]);
+        const taken = new Set([...exploreAliases(current()), ...(query.result?.columns ?? []).map((column) => column.name)]);
         apply(addOf(option, taken));
       },
       remove: (breakdown) => apply(removalOf(breakdown)),
-      back: (steps) => commit(query, undone(historyOf(query), steps)),
-      forward: (steps) => commit(query, redone(historyOf(query), steps)),
-      reset: () => commit(query, newHistory(historyOf(query).original)),
+      back: (steps) => commit(app, query, undone(historyOf(query), steps)),
+      forward: (steps) => commit(app, query, redone(historyOf(query), steps)),
+      reset: () => reset(app, query),
       subscribe: (listener) => {
         if (!listeners.has(query)) listeners.set(query, new Set());
         listeners.get(query)!.add(listener);
@@ -138,7 +168,7 @@ export default function setup (kernel: FrameKernel): void {
     };
   }
 
-  async function open (appIndex: number, query: Query, anchor: NodeTarget | { x: number, y: number }): Promise<void> {
+  async function open (appIndex: number, query: Query, anchor: NodeTarget | { x: number, y: number }, onClose?: () => void): Promise<void> {
     const app = kernel.sdk.apps[appIndex];
     if (!app) return;
     const body = await kernel.body<Body>();
@@ -146,21 +176,157 @@ export default function setup (kernel: FrameKernel): void {
       anchor,
       side: 'bottom',
       dismiss: 'outside',
+      closeButton: false,
+      onClose,
       // Removing the query closes it: the breakdowns it shows belong to a query that is gone.
       about: { app: appIndex, query: query.name },
       mount: (root) => body.view(root, panelOf(app, appIndex, query)),
     });
   }
 
+  /** The tags on the page now: one on each element of each query the reader changed. */
+  function tagsNow (): Tag[] {
+    return kernel.sdk.apps.flatMap((app, appIndex) => Object.values(app.queries).flatMap((query) => {
+      if (!histories.has(query)) return [];
+      const history = historyOf(query);
+      if (!history.applied.length) return [];
+      const note = changeNote(histories.get(query)?.written ?? [], breakdownsIn(app, query, appliedAql(history)));
+      if (!note) return [];
+      return markersFor(kernel.window.document, 'query', appIndex, query.name).map((element): Tag => ({
+        element, note, onOpen: (at) => { open(appIndex, query, at).catch(failed); }, onReset: () => reset(app, query),
+      }));
+    }));
+  }
+
+  const failed = (err: unknown) => (kernel.window as Window & typeof globalThis).console?.error('anfra: the breakdown plugin failed:', err);
+
+  let tagsScheduled = false;
+  let shown: Tag[] = [];
+  let observer: MutationObserver | undefined;
+
+  async function drawTags (): Promise<void> {
+    tagsScheduled = false;
+    if (!shown.length && !tagsNow().length) return;
+    const body = await kernel.body<Body>();
+    // Read after the wait: the reader may have reset meanwhile.
+    const list = tagsNow();
+    // While a chart has a tag, the page is watched: an element drawn again later gets its tag back.
+    const { MutationObserver: Observer } = kernel.window as Window & typeof globalThis;
+    if (list.length && !observer && typeof Observer === 'function') {
+      observer = new Observer(scheduleTags);
+      observer.observe(kernel.window.document.documentElement, {
+        subtree: true, childList: true, attributes: true, attributeFilter: [ATTR.query],
+      });
+    } else if (!list.length) {
+      observer?.disconnect();
+      observer = undefined;
+    }
+    // The same tags stay as they are, so one a reader is on keeps its focus.
+    if (list.length === shown.length && list.every((tag, i) => tag.element === shown[i].element && tag.note === shown[i].note)) return;
+    shown = list;
+    body.tags(kernel.layer(), list);
+  }
+
+  function scheduleTags (): void {
+    if (tagsScheduled) return;
+    tagsScheduled = true;
+    queueMicrotask(() => { drawTags().catch(failed); });
+  }
+
   const located = (appIndex: number, name: string): Query | undefined => kernel.sdk.apps[appIndex]?.queries[name];
+
+  /** A chart the button can be on. */
+  interface Chart { element: Element, appIndex: number, query: Query }
+
+  /** The chart the pointer is on, the one whose popover the button opened, and the one it is drawn on. */
+  let pointed: Chart | undefined;
+  let opened: Chart | undefined;
+  let buttonOn: { chart: Chart, isOpen: boolean } | undefined;
+  /** The query whose popover was open when the pointer last went down. */
+  let pressedWhileOpen: Query | undefined;
+
+  /** The innermost element around `from` drawing a query the reader can break down, if it is a chart's size. */
+  function chartAround (from: Element | null): Chart | undefined {
+    for (let element = from?.closest(`[${ATTR.query}]`); element; element = element.parentElement?.closest(`[${ATTR.query}]`)) {
+      const { width, height } = element.getBoundingClientRect();
+      if (width < CHART.width || height < CHART.height) continue;
+      for (const token of (element.getAttribute(ATTR.query) ?? '').split(/\s+/)) {
+        const ref = parseRef(token);
+        const app = ref && kernel.sdk.apps[ref.app];
+        const query = ref && located(ref.app, ref.name);
+        if (ref && app && query && enabledOn(app, ref.app, query)) return { element, appIndex: ref.app, query };
+      }
+    }
+    return undefined;
+  }
+
+  async function drawButton (): Promise<void> {
+    if (!pointed && !opened && !buttonOn) return;
+    const body = await kernel.body<Body>();
+    // Read after the wait: the pointer may have moved on.
+    const chart = opened ?? pointed;
+    const isOpen = chart !== undefined && chart === opened;
+    if (chart?.element === buttonOn?.chart.element && chart?.query === buttonOn?.chart.query && isOpen === (buttonOn?.isOpen ?? false)) return;
+    buttonOn = chart && { chart, isOpen };
+    body.trigger(kernel.layer(), chart && {
+      element: chart.element,
+      open: isOpen,
+      badge: chart.query.annotations.length > 0,
+      onPress: ({ right, bottom }) => {
+        // The press was outside the popover, which closed it: it doesn't open it again.
+        if (pressedWhileOpen === chart.query) return;
+        opened = chart;
+        const close = () => {
+          if (opened === chart) opened = undefined;
+          updateButton();
+        };
+        open(chart.appIndex, chart.query, { x: right - WIDTH, y: bottom }, close).then(updateButton, (err: unknown) => {
+          close();
+          failed(err);
+        });
+      },
+    });
+  }
+
+  function updateButton (): void {
+    drawButton().catch(failed);
+  }
+
+  const { document: doc } = kernel.window;
+  // A tap is a pointer too, so on a touch screen the button comes with a tap on the chart.
+  doc.addEventListener('pointerover', (event) => {
+    const target = event.target as Element | null;
+    // On the button, or anything else plugins draw: the chart under it stays the one pointed at.
+    if (typeof target?.closest !== 'function' || target.closest(`[${LAYER_ATTRIBUTE}]`)) return;
+    pointed = chartAround(target);
+    updateButton();
+  });
+  doc.documentElement.addEventListener('pointerleave', (event) => {
+    if (event.pointerType === 'touch') return;
+    pointed = undefined;
+    updateButton();
+  });
+  // Added before the popover's own listener, which it adds as it opens, so this runs before it closes.
+  doc.addEventListener('pointerdown', () => { pressedWhileOpen = opened?.query; }, true);
+
+  // The definition may change or remove a query the reader changed: its tag goes.
+  kernel.onApp((app) => {
+    app.subscribe(scheduleTags);
+    app.onRemoved(() => {
+      scheduleTags();
+      pointed = undefined;
+      updateButton();
+    });
+  });
 
   kernel.menuItem({
     id: 'open',
     target: 'rows',
     entries: (target: MenuTarget) => {
       if (target.kind !== 'rows') return [];
+      const app = kernel.sdk.apps[target.app];
       const query = located(target.app, target.query);
-      if (!query || !enabledOn(target.app, query)) return [];
+      if (!app || !query || !enabledOn(app, target.app, query)) return [];
       return [{ label: LABEL, run: () => open(target.app, query, target.at ?? target.node ?? { x: 16, y: 16 }) }];
     },
   });
@@ -171,8 +337,9 @@ export default function setup (kernel: FrameKernel): void {
     entries: (target: MenuTarget) => {
       if (target.kind !== 'node') return [];
       const ref = queryIn(target.node);
+      const app = ref && kernel.sdk.apps[ref.app];
       const query = ref && located(ref.app, ref.name);
-      if (!ref || !query || !enabledOn(ref.app, query)) return [];
+      if (!ref || !app || !query || !enabledOn(app, ref.app, query)) return [];
       return [{ label: LABEL, run: () => open(ref.app, query, target) }];
     },
   });
@@ -188,7 +355,10 @@ export default function setup (kernel: FrameKernel): void {
       return open(appIndex, query, at ?? (rect ? { x: rect.left, y: rect.bottom } : { x: 16, y: 16 }));
     },
     /** Undoes every change the reader made, back to the query as the definition wrote it. */
-    reset: () => commit(query, newHistory(historyOf(query).original)),
+    reset: () => {
+      const app = kernel.sdk.apps.find((candidate) => candidate.queries[query.name] === query);
+      if (app) reset(app, query);
+    },
     /** The changes applied, oldest first. */
     get changes (): readonly Change[] {
       return historyOf(query).applied;

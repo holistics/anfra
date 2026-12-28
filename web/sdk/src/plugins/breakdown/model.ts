@@ -13,7 +13,7 @@
 import {
   exploreDimensions, withExploreDimensions, type DimensionEntry,
 } from '../../app/aqlText';
-import type { DatasetDescriptor, DatasetRelationship } from '../../common/types';
+import type { ColumnMeta, DatasetDescriptor, DatasetRelationship } from '../../common/types';
 
 type Model = DatasetDescriptor['data_models'][number];
 type Field = Model['fields'][number];
@@ -22,6 +22,16 @@ type Field = Model['fields'][number];
 const FIELD_REF = /^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)$/;
 
 const DATE_TYPES = new Set(['date', 'datetime', 'timestamp']);
+
+/** What a chart can treat alike: a time axis takes any date, a bar's label any text or true/false. */
+export type Kind = 'category' | 'date' | 'number';
+
+const KINDS: Readonly<Record<string, Kind>> = {
+  text: 'category', string: 'category', truefalse: 'category', boolean: 'category', date: 'date', datetime: 'date', timestamp: 'date', number: 'number',
+};
+
+/** A field's kind, by its type; undefined for a type with none (`json`, `unknown`). */
+export const kindOf = (type: string | undefined): Kind | undefined => (type !== undefined && Object.hasOwn(KINDS, type) ? KINDS[type] : undefined);
 
 /** A field of the dataset, as the picker offers it. */
 export interface FieldRef {
@@ -41,6 +51,8 @@ export interface Breakdown {
   label: string;
   /** Its model's label, when it is one field. */
   modelLabel?: string;
+  /** Its field's kind, or its result column's when it isn't one field; undefined when neither says. */
+  kind?: Kind;
   /** Why the reader can't change or remove it, when they can't. */
   locked?: string;
 }
@@ -119,7 +131,7 @@ export function changedAql (aql: string, change: Change): string | undefined {
   return withExploreDimensions(aql, next);
 }
 
-/** The query's AQL with the history's changes applied, in order, each that can't be skipped. */
+/** The query's AQL with the history's changes applied, in order; one that no longer applies is skipped. */
 export function appliedAql (history: History): string {
   return history.applied.reduce((aql, change) => changedAql(aql, change) ?? aql, history.original);
 }
@@ -146,13 +158,13 @@ export const DATE_DRILLED = (control: string) => `The date drill "${control}" se
 
 /**
  * The query's breakdowns, in its `dimensions { }` order; undefined when its AQL has no explore this
- * can read. `labels` are the result's own column labels, for an entry that isn't one field; `locks`,
- * why a `model.field` can't change, for those that can't.
+ * can read. `columns` are the result's, which describe an entry that isn't one field; `locks`, why a
+ * `model.field` can't change, for those that can't.
  */
 export function breakdownsOf (
   aql: string,
   dataset: DatasetDescriptor,
-  labels: Readonly<Record<string, string>> = {},
+  columns: readonly Pick<ColumnMeta, 'name' | 'label' | 'semantic_type'>[] = [],
   locks: ReadonlyMap<string, string> = new Map(),
 ): Breakdown[] | undefined {
   return exploreDimensions(aql)?.map((entry) => {
@@ -161,23 +173,70 @@ export function breakdownsOf (
     const found = ref && fieldOf(dataset, ref);
     if (ref && found) {
       const locked = locks.get(keyOf(ref));
+      const kind = kindOf(found.field.type);
       return {
         name,
         expression: entry.expression,
         field: ref,
         label: found.field.label || found.field.name,
         modelLabel: found.model.label || found.model.name,
+        ...(kind ? { kind } : {}),
         ...(locked ? { locked } : {}),
       };
     }
-    return { name, expression: entry.expression, label: labels[name] || name };
+    const column = columns.find((candidate) => candidate.name === name);
+    const kind = kindOf(column?.semantic_type);
+    return {
+      name, expression: entry.expression, label: column?.label || name, ...(kind ? { kind } : {}),
+    };
   });
+}
+
+/**
+ * The kinds of field a breakdown may be swapped for: its own only, so the chart's axis, formatting
+ * and sorting still fit. The one place that decides it, so a setting that allows more (for a column,
+ * a repo or a host) goes here. None for a breakdown whose kind isn't known.
+ */
+export function acceptedKinds (breakdown: Breakdown): ReadonlySet<Kind> {
+  return new Set(breakdown.kind ? [breakdown.kind] : []);
+}
+
+const KIND_NAMES: Readonly<Record<Kind, string>> = { category: 'text or true/false', date: 'date', number: 'number' };
+
+/** Why a field of a kind the breakdown doesn't accept can't be picked. */
+export function wrongKind (breakdown: Breakdown): string {
+  const accepted = [...acceptedKinds(breakdown)].map((kind) => KIND_NAMES[kind]);
+  return accepted.length
+    ? `${breakdown.label} can only change to a ${accepted.join(' or ')} field, so the chart can still draw it`
+    : `${breakdown.label} can't be changed, because the type of its values isn't known`;
+}
+
+/**
+ * What the reader's changes come to, for the tag on the chart: `By City instead of Country`. It
+ * compares the query's breakdowns as written with those it has now, so going to City and back says
+ * nothing. Undefined when they are the same.
+ */
+export function changeNote (written: readonly Breakdown[], now: readonly Breakdown[]): string | undefined {
+  const parts = written.flatMap((before) => {
+    const after = now.find((candidate) => candidate.name === before.name);
+    if (!after) return [`without ${before.label}`];
+    if (after.expression === before.expression) return [];
+    // Two models' Name fields read the same, so each says its model.
+    const same = after.label === before.label;
+    const read = (breakdown: Breakdown) => (same ? titled(breakdown.modelLabel, breakdown.label) : breakdown.label);
+    return [`by ${read(after)} instead of ${read(before)}`];
+  });
+  now.filter((after) => !written.some((before) => before.name === after.name)).forEach((added) => parts.push(`also by ${added.label}`));
+  if (!parts.length) return undefined;
+  const note = parts.join(', ');
+  return note[0].toUpperCase() + note.slice(1);
 }
 
 /**
  * What a definition lets the reader do to a query's breakdowns, by the `data-anfra-breakdown` of the
  * element marked for it: nothing (`off`); change them only (no attribute), since the chart keeps its
- * columns; or also add and remove them, up to the number of dimensions the chart draws (`2`).
+ * columns; or also add and remove them, up to the number of dimensions the chart draws (`2`). The
+ * number is experimental: how a chart allows adding and removing isn't decided (docs/designs/breakdown.md).
  */
 export interface Allowance {
   enabled: boolean;
@@ -196,6 +255,9 @@ export function allowanceOf (attribute: string | null | undefined): Allowance {
 
 export const canAdd = (allowance: Allowance, breakdowns: readonly Breakdown[]) => allowance.enabled && allowance.max !== undefined && breakdowns.length < allowance.max;
 
+/** Whether the reader can do anything here: a query with no breakdown (a KPI) has none to change. */
+export const offered = (allowance: Allowance, breakdowns: readonly Breakdown[]) => allowance.enabled && (breakdowns.length > 0 || canAdd(allowance, breakdowns));
+
 /** A breakdown can be removed only from a chart that draws a varying number, and never the last. */
 export const canRemove = (allowance: Allowance, breakdowns: readonly Breakdown[]) => allowance.enabled && allowance.max !== undefined && breakdowns.length > 1;
 
@@ -205,8 +267,10 @@ export interface FieldOption {
   label: string;
   modelLabel: string;
   type: string;
-  /** Why it can't be picked: it is in the query already. */
+  /** Why it can't be picked: the query has it already, or it is of another kind. */
   excluded?: string;
+  /** It is in the query already. */
+  used?: boolean;
 }
 
 /** One model's fields in the picker. */
@@ -237,6 +301,9 @@ function typeRank (type: string): number {
 
 /** A model's fields a reader can break down by: its dimensions, not hidden. */
 const isDimension = (field: Field) => !field.is_custom_measure && !field.is_hidden && !field.is_param;
+
+/** A text key, such as `id` or `order_id`: a group for each row, which no chart is read by. */
+const isTextId = (field: Field) => (field.type === 'text' || field.type === 'string') && /(^|_)id$/i.test(field.name);
 
 /** The `model.field` references an AQL text makes: a scan, not a parse, so one in a string counts too. */
 export function fieldRefsIn (aql: string): Set<string> {
@@ -306,26 +373,40 @@ function suggestedFields (options: readonly FieldOption[], base: string | undefi
 
 /**
  * What the picker lists for a purpose. A field the query names already can't be picked, so the
- * reader doesn't group by it twice; but a date can, since it may be wanted at another grain.
+ * reader doesn't group by it twice; but a date can, since it may be wanted at another grain. Nor can
+ * one of a kind the breakdown being changed doesn't accept: it is listed after the rest, and says why.
+ * A text key isn't listed, unless the query groups by it already.
  * `related` are the `model.field`s the app's other queries on the dataset use.
  */
 export function pickerOptions (purpose: PickerPurpose, aql: string, breakdowns: readonly Breakdown[], dataset: DatasetDescriptor, related: ReadonlySet<string> = new Set()): PickerOptions {
   const used = fieldRefsIn(aql);
-  const changing = purpose.kind === 'change' ? purpose.breakdown.field : undefined;
+  const swapped = purpose.kind === 'change' ? purpose.breakdown : undefined;
+  const changing = swapped?.field;
+  const accepted = swapped && acceptedKinds(swapped);
+  const fits = (type: string) => {
+    const kind = kindOf(type);
+    return !accepted || (kind !== undefined && accepted.has(kind));
+  };
   const groups: ModelGroup[] = dataset.data_models.map((model) => ({
     model: model.name,
     label: model.label || model.name,
     fields: model.fields
-      .filter(isDimension)
+      .filter((field) => isDimension(field) && (!isTextId(field) || used.has(keyOf({ model: model.name, field: field.name }))))
       .map((field): FieldOption => {
         const ref = { model: model.name, field: field.name };
         const isChanging = changing !== undefined && keyOf(changing) === keyOf(ref);
-        const excluded = isChanging || (used.has(keyOf(ref)) && !DATE_TYPES.has(field.type));
+        const inQuery = isChanging || (used.has(keyOf(ref)) && !DATE_TYPES.has(field.type));
+        const excluded = (inQuery && EXCLUDED) || (swapped && !fits(field.type) && wrongKind(swapped));
         return {
-          ref, label: field.label || field.name, modelLabel: model.label || model.name, type: field.type, ...(excluded ? { excluded: EXCLUDED } : {}),
+          ref,
+          label: field.label || field.name,
+          modelLabel: model.label || model.name,
+          type: field.type,
+          ...(excluded ? { excluded } : {}),
+          ...(inQuery ? { used: true } : {}),
         };
       })
-      .sort((a, b) => typeRank(a.type) - typeRank(b.type)),
+      .sort((a, b) => Number(fits(b.type)) - Number(fits(a.type)) || typeRank(a.type) - typeRank(b.type)),
   })).filter((group) => group.fields.length);
   const base = purpose.kind === 'change' ? purpose.breakdown.field?.model : breakdowns.find((breakdown) => breakdown.field)?.field?.model;
   return { suggested: suggestedFields(groups.flatMap((group) => group.fields), base, dataset, related), groups };
@@ -339,7 +420,9 @@ export function freeName (wanted: string, taken: ReadonlySet<string>): string {
   return name;
 }
 
-const titled = (modelLabel: string | undefined, label: string) => (modelLabel ? `${modelLabel} ${label}` : label);
+function titled (modelLabel: string | undefined, label: string): string {
+  return modelLabel ? `${modelLabel} ${label}` : label;
+}
 
 /** The change that swaps a breakdown for a field. */
 export function changeTo (breakdown: Breakdown, option: FieldOption): Change {

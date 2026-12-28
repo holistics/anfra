@@ -48,6 +48,7 @@ that plugin:
 | `export` | `query.export(options?)`: a query's whole result as a file | [plugins/export.md](plugins/export.md) |
 | `render` | `Anfra.render(request)`: a PNG or PDF of the app or one of its parts | [plugins/render.md](plugins/render.md) |
 | `lineage` | `Anfra.lineage(targets, options?)`: what fields are built from | [plugins/lineage.md](plugins/lineage.md) |
+| `breakdown` | `query.breakdown`: the reader swapping the field a chart groups by | [plugins/breakdown.md](plugins/breakdown.md) |
 | `inspect` | Nothing for the app: the host's Inspect panel reads the app's [structure](#structure) through it. | |
 
 `anfra serve` installs all four unless the repo turns one off: each plugin but `core` has a setting
@@ -234,6 +235,7 @@ attribute each.
 | `data-anfra-query="<name>"` | any element | This element is drawn by that query. Several names space-separated. On a block's own element it means the block is drawn by it. |
 | `data-anfra-control="<name>"` | any element | The same, for a filter or date drill. A control lives in a block like a query does: its own block when it stands alone, or the block of the chart it belongs to. |
 | `data-anfra-annotations="<kinds>"` | an element marked `data-anfra-query` | The annotation kinds the chart draws (`mark line`), or `off`. The SDK shows a badge for the kinds left out. See [annotations.md](annotations.md). |
+| `data-anfra-breakdown="off"` | an element marked `data-anfra-query` | The reader can't swap the field this chart groups by. See [plugins/breakdown.md](plugins/breakdown.md). |
 | `data-anfra-render="skip"` | any element | Left out of every [picture](plugins/render.md), with what it holds: a download button, a spinner. |
 
 - Names are the ones given to `createQuery`, `createFilter` and `createDateDrill`. In a file that

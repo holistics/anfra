@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DatasetDescriptor } from '../../common/types';
 import {
-  addOf, allowanceOf, appliedAql, breakdownsOf, canAdd, canRemove, changeTo, EXCLUDED, hopsFrom, newHistory, pickerOptions,
-  redone, removalOf, undone, withChange, type FieldOption,
+  acceptedKinds, addOf, allowanceOf, appliedAql, breakdownsOf, canAdd, canRemove, changeNote, changeTo, EXCLUDED, hopsFrom, newHistory, pickerOptions,
+  offered, redone, removalOf, undone, withChange, type FieldOption,
 } from './model';
 import { exploreDimensions } from '../../app/aqlText';
 
@@ -42,15 +42,17 @@ const option = (model: string, name: string, type = 'text', label = name[0].toUp
 
 describe('breakdownsOf', () => {
   it('labels a field from the dataset, and an expression by the result column', () => {
-    const breakdowns = breakdownsOf('explore { dimensions { country: users.country, users.city, m: date_trunc(orders.created_at, "month") } measures { n: count(orders.id) } }', dataset, { m: 'Month' });
+    const breakdowns = breakdownsOf('explore { dimensions { country: users.country, users.city, m: date_trunc(orders.created_at, "month") } measures { n: count(orders.id) } }', dataset, [{ name: 'm', label: 'Month', semantic_type: 'date' }]);
     expect(breakdowns).toEqual([
       {
-        name: 'country', expression: 'users.country', field: { model: 'users', field: 'country' }, label: 'Country', modelLabel: 'Users',
+        name: 'country', expression: 'users.country', field: { model: 'users', field: 'country' }, label: 'Country', modelLabel: 'Users', kind: 'category',
       },
       {
-        name: 'city', expression: 'users.city', field: { model: 'users', field: 'city' }, label: 'City', modelLabel: 'Users',
+        name: 'city', expression: 'users.city', field: { model: 'users', field: 'city' }, label: 'City', modelLabel: 'Users', kind: 'category',
       },
-      { name: 'm', expression: 'date_trunc(orders.created_at, "month")', label: 'Month' },
+      {
+        name: 'm', expression: 'date_trunc(orders.created_at, "month")', label: 'Month', kind: 'date',
+      },
     ]);
   });
 });
@@ -87,6 +89,23 @@ describe('changes and history', () => {
   });
 });
 
+describe('changeNote', () => {
+  const read = (dimensions: string) => breakdownsOf(`explore { dimensions { ${dimensions} } measures { n: count(orders.id) } }`, dataset)!;
+
+  it('says what the changes come to, not each step', () => {
+    const written = read('place: users.country, kind: products.category');
+    expect(changeNote(written, read('place: users.city, kind: products.category'))).toBe('By City instead of Country');
+    expect(changeNote(written, read('place: users.city, kind: orders.status'))).toBe('By City instead of Country, by Status instead of Category');
+    expect(changeNote(written, written)).toBeUndefined();
+  });
+
+  it('names the models of two fields that read the same, and what was added or removed', () => {
+    const [name] = read('n: islands.name');
+    expect(changeNote([name], [{ ...name, expression: 'users.name', modelLabel: 'Users' }])).toBe('By Users Name instead of Islands Name');
+    expect(changeNote(read('a: users.country'), read('b: users.city'))).toBe('Without Country, also by City');
+  });
+});
+
 describe('what a chart allows', () => {
   const two = breakdownsOf('explore { dimensions { a: users.country, b: users.city } measures { n: count(orders.id) } }', dataset)!;
   const one = two.slice(0, 1);
@@ -102,9 +121,24 @@ describe('what a chart allows', () => {
     expect(canRemove(allowanceOf('2'), two)).toBe(true);
     expect(canRemove(allowanceOf('2'), one)).toBe(false);
   });
+
+  it('offers nothing on a query with no breakdown, unless one can be added', () => {
+    expect(offered(allowanceOf(null), [])).toBe(false);
+    expect(offered(allowanceOf(null), one)).toBe(true);
+    expect(offered(allowanceOf('2'), [])).toBe(true);
+    expect(offered(allowanceOf('off'), one)).toBe(false);
+  });
 });
 
 describe('pickerOptions', () => {
+  it('leaves text keys out, unless the query groups by one', () => {
+    const text = (name: string) => ({ name, label: name, type: 'text', is_custom_measure: false });
+    const keyed = { ...dataset, data_models: [{ id: 9, name: 'orders', label: 'Orders', fields: [text('id'), text('order_id'), text('paid')] }] };
+    const names = (query: string) => pickerOptions({ kind: 'add' }, query, [], keyed).groups.flatMap((group) => group.fields.map((option) => option.ref.field));
+    expect(names('explore { dimensions { x: orders.paid } }')).toEqual(['paid']);
+    expect(names('explore { dimensions { x: orders.order_id } }')).toEqual(['order_id', 'paid']);
+  });
+
   const [country] = breakdownsOf(aql, dataset)!;
 
   it('lists each model\'s visible dimensions, text first, greying out those the query has', () => {
@@ -123,10 +157,34 @@ describe('pickerOptions', () => {
     expect(groups[0].fields.find((f) => f.ref.field === 'created_at')?.excluded).toBeUndefined();
   });
 
+  const reasons = (query: string, columns: Parameters<typeof breakdownsOf>[2] = []) => {
+    const breakdowns = breakdownsOf(query, dataset, columns)!;
+    const { groups } = pickerOptions({ kind: 'change', breakdown: breakdowns[0] }, query, breakdowns, dataset);
+    return Object.fromEntries(groups.flatMap((group) => group.fields).map((f) => [f.ref.field, f.excluded]));
+  };
+
+  it('offers only fields of the breakdown\'s kind, text and true/false being one, and says why not', () => {
+    const text = reasons(aql);
+    expect([text.city, text.vip, text.status]).toEqual([undefined, undefined, undefined]);
+    expect(text.created_at).toBe('Country can only change to a text or true/false field, so the chart can still draw it');
+    expect(text.id).toBe(text.created_at);
+    const day = reasons('explore { dimensions { day: orders.created_at } measures { n: count(orders.id) } }');
+    expect(day.status).toBe('Created_at can only change to a date field, so the chart can still draw it');
+  });
+
+  it('takes a formula\'s kind from its result column, and offers nothing while that isn\'t known', () => {
+    const month = 'explore { dimensions { m: date_trunc(orders.created_at, "month") } measures { n: count(orders.id) } }';
+    const known = reasons(month, [{ name: 'm', label: 'Month', semantic_type: 'datetime' }]);
+    expect(known.created_at).toBeUndefined();
+    expect(known.status).toContain('a date field');
+    expect([...acceptedKinds(breakdownsOf(month, dataset)![0])]).toEqual([]);
+    expect([reasons(month).created_at, reasons(month).status]).toEqual(Array(2).fill('m can\'t be changed, because the type of its values isn\'t known'));
+  });
+
   it('suggests the nearest fields, and those the app\'s other queries use above them', () => {
     expect([...hopsFrom('users', dataset.relationships!)]).toEqual([['users', 0], ['orders', 1], ['products', 2]]);
     const { suggested } = pickerOptions({ kind: 'change', breakdown: country }, aql, [country], dataset, new Set(['products.category']));
-    expect(suggested.map((f) => `${f.ref.model}.${f.ref.field}`)).toEqual(['products.category', 'users.city', 'users.vip', 'orders.status', 'orders.created_at']);
+    expect(suggested.map((f) => `${f.ref.model}.${f.ref.field}`)).toEqual(['products.category', 'users.city', 'users.vip', 'orders.status']);
   });
 
   it('suggests nothing when fewer than two fields score', () => {

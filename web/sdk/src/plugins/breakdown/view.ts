@@ -3,7 +3,7 @@
  * field box that opens the picker to change it, with a remove button when the chart can draw fewer,
  * an add button when it can draw more, and Back, Forward and Reset over what the reader changed. The
  * picker lists the dataset's dimensions to pick one: suggested fields first, then every model's,
- * searchable, with those the query has already greyed out. Framework-free DOM in the popover's
+ * searchable, with those that can't be picked greyed out and saying why. Framework-free DOM in the popover's
  * shadow root, on anfra-design's class layer. It changes nothing itself: the panel's methods are the
  * frame half's.
  */
@@ -12,7 +12,7 @@ import {
   h, icon, replace, type IconName,
 } from '../inspect/view';
 import {
-  matchesSearch, type Breakdown, type Change, type FieldOption, type PickerOptions, type PickerPurpose,
+  matchesSearch, wrongKind, type Breakdown, type Change, type FieldOption, type PickerOptions, type PickerPurpose,
 } from './model';
 
 /** What the panel shows of the query now. */
@@ -30,7 +30,8 @@ export interface PanelState {
 
 /** What the view reads and does, over one query. */
 export interface BreakdownPanel {
-  title: string;
+  /** The dataset's label: whose fields the picker lists. */
+  dataset: string;
   state: () => PanelState;
   options: (purpose: PickerPurpose) => PickerOptions;
   change: (breakdown: Breakdown, option: FieldOption) => void;
@@ -43,53 +44,75 @@ export interface BreakdownPanel {
   subscribe: (listener: () => void) => () => void;
 }
 
+const BODY = 'var(--anfra-type-body, 400 0.875rem/1.25rem var(--anfra-font, system-ui, sans-serif))';
+const LABEL = 'var(--anfra-type-label, 500 0.875rem/1.25rem var(--anfra-font, system-ui, sans-serif))';
+const CAPTION = 'var(--anfra-type-caption, 400 0.75rem/1rem var(--anfra-font, system-ui, sans-serif))';
+const MUTED = 'var(--anfra-color-text-placeholder, var(--anfra-color-muted))';
+const HOVER = 'var(--anfra-color-background-hover, var(--anfra-color-hover))';
+const RULE = '1px solid var(--anfra-color-border-default, var(--anfra-color-border))';
+const RADIUS = 'var(--anfra-radius-md, 6px)';
+
+/**
+ * The picker's list, in px: the least it takes (the suggestions, and a model under them, so a reader
+ * sees there is more), the most, and what stays free under it.
+ */
+const LIST = { least: 232, most: 360 };
+const ROOM_BELOW = 24;
+
+/** 320px wide, as ./frame.ts places it. */
 const STYLES = `
-:host { display: block; width: 300px; color: var(--anfra-color-text-default, var(--anfra-color-fg)); font: var(--anfra-type-body, 400 0.875rem/1.25rem var(--anfra-font, system-ui, sans-serif)); }
+:host { display: block; width: 320px; max-width: 100%; color: var(--anfra-color-text-default, var(--anfra-color-fg)); font: ${BODY}; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 .bd { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
-.head { display: flex; align-items: center; gap: 4px; min-height: 24px; }
-.title { flex: 1; font: var(--anfra-type-label, 500 0.875rem/1.25rem var(--anfra-font, system-ui, sans-serif)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.caption { font: var(--anfra-type-caption, 400 0.75rem/1rem var(--anfra-font, system-ui, sans-serif)); color: var(--anfra-color-text-weak, var(--anfra-color-fg-weak)); }
-.muted { color: var(--anfra-color-text-placeholder, var(--anfra-color-muted)); }
+.head { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 4px; }
+.title { flex: 1 0 auto; max-width: 100%; font: ${LABEL}; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dataset { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: ${MUTED}; }
+.dataset span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.caption { font: ${CAPTION}; padding: 0 4px; }
+.muted, .model { color: ${MUTED}; }
+.icon { flex: none; }
+.field .icon, .option .icon, .dataset .icon, .search .icon, summary .icon { color: ${MUTED}; }
 .row { display: flex; align-items: center; gap: 4px; }
-.field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; text-align: left; cursor: pointer;
-  border: 1px solid var(--anfra-color-border-default, var(--anfra-color-border)); border-radius: var(--anfra-radius-lg, var(--anfra-radius, 8px));
+.field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; text-align: left; cursor: pointer;
+  border: 1px solid var(--anfra-color-border-strong); border-radius: var(--anfra-radius-lg, var(--anfra-radius, 10px));
   background: var(--anfra-color-background-default, var(--anfra-color-bg)); color: inherit; font: inherit; }
-.field:disabled { cursor: default; color: var(--anfra-color-text-weak, var(--anfra-color-fg-weak)); }
-.field:hover:not(:disabled) { background: var(--anfra-color-background-hover, var(--anfra-color-hover)); }
-.field .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.field .model { color: var(--anfra-color-text-placeholder, var(--anfra-color-muted)); margin-right: 4px; }
-.status { font: var(--anfra-type-caption, 400 0.75rem/1rem var(--anfra-font, system-ui, sans-serif)); }
+.field:disabled { cursor: default; color: ${MUTED}; }
+.field:hover:not(:disabled) { background: ${HOVER}; }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model { margin-right: 4px; }
 .status.error { color: var(--anfra-color-text-danger-default, var(--anfra-color-danger)); }
 .history { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 140px; overflow: auto; }
-.history button { width: 100%; text-align: left; padding: 2px 6px; border: 0; border-radius: var(--anfra-radius-md, 6px); background: transparent; color: inherit; cursor: pointer;
-  font: var(--anfra-type-caption, 400 0.75rem/1rem var(--anfra-font, system-ui, sans-serif)); }
-.history button:hover { background: var(--anfra-color-background-hover, var(--anfra-color-hover)); }
+.history button { width: 100%; text-align: left; padding: 4px 8px; border: 0; border-radius: ${RADIUS}; background: transparent; color: inherit; cursor: pointer; font: ${CAPTION}; }
+.history button:hover { background: ${HOVER}; }
 .history button[aria-current="step"] { background: var(--anfra-color-background-active, var(--anfra-color-active)); font-weight: 500; }
-.history .undone { color: var(--anfra-color-text-placeholder, var(--anfra-color-muted)); }
-hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--anfra-color-border-default, var(--anfra-color-border)); }
-.list { display: flex; flex-direction: column; max-height: 320px; overflow: auto; }
-.group-label { padding: 6px 6px 2px; font: var(--anfra-type-caption, 400 0.75rem/1rem var(--anfra-font, system-ui, sans-serif)); font-weight: 500; color: var(--anfra-color-text-weak, var(--anfra-color-fg-weak)); }
-details > summary { display: flex; align-items: center; gap: 6px; padding: 4px 6px; cursor: pointer; list-style: none; border-radius: var(--anfra-radius-md, 6px); }
-details > summary::-webkit-details-marker { display: none; }
-details > summary:hover { background: var(--anfra-color-background-hover, var(--anfra-color-hover)); }
-details > summary .icon { transition: transform 120ms; transform: rotate(-90deg); }
-details[open] > summary .icon { transform: none; }
-.option { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px 4px 22px; border: 0; border-radius: var(--anfra-radius-md, 6px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.option.flat { padding-left: 6px; }
-.option:hover:not(:disabled) { background: var(--anfra-color-background-hover, var(--anfra-color-hover)); }
+.history .undone { color: ${MUTED}; }
+hr { width: 100%; margin: 0; border: 0; border-top: ${RULE}; }
+.search { display: flex; align-items: center; gap: 8px; }
+.search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: inherit; font: inherit; }
+.search input::placeholder { color: ${MUTED}; }
+.list { display: flex; flex-direction: column; max-height: 360px; overflow: auto; }
+.list hr { flex: none; margin: 8px 0; }
+.group-label { padding: 4px 4px 4px; font: ${LABEL}; }
+summary { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; cursor: pointer; list-style: none; border-radius: ${RADIUS}; font: ${LABEL}; }
+summary::-webkit-details-marker { display: none; }
+summary:hover { background: ${HOVER}; }
+summary .chevron { display: inline-flex; transition: transform 160ms; }
+details[open] > summary .chevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { summary .chevron { transition: none; } }
+summary:focus-visible, .option:focus-visible, .history button:focus-visible { outline: 2px solid var(--anfra-color-focus-ring-default, var(--anfra-color-accent)); outline-offset: -2px; }
+.option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px 0 32px; border: 0; border-radius: ${RADIUS}; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.option.flat { padding-left: 8px; }
+.option:hover:not(:disabled) { background: ${HOVER}; }
 .option:disabled { cursor: default; color: var(--anfra-color-text-disabled, var(--anfra-color-muted)); }
-.option .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.option .model { color: var(--anfra-color-text-placeholder, var(--anfra-color-muted)); margin-right: 4px; }
-.empty { padding: 12px 6px; text-align: center; }
+.empty { padding: 12px 8px; text-align: center; }
 .danger { color: var(--anfra-color-text-danger-default, var(--anfra-color-danger)); }
 `;
 
 const TYPE_ICONS: Record<string, IconName> = {
   text: 'type-text', string: 'type-text', number: 'type-number', date: 'type-date', datetime: 'type-datetime', timestamp: 'type-datetime', truefalse: 'type-truefalse', boolean: 'type-truefalse',
 };
-const typeIcon = (doc: Document, type: string) => icon(doc, TYPE_ICONS[type] ?? 'dimension', 14);
+const typeIcon = (doc: Document, type: string) => icon(doc, TYPE_ICONS[type] ?? 'dimension', 16);
 
 const button = (variant: string, size: string, attributes: Record<string, string | boolean | ((event: Event) => void) | undefined> = {}) => ({
   type: 'button', class: 'a-button', 'data-variant': variant, 'data-size': size, ...attributes,
@@ -135,7 +158,7 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
             'data-testid': 'breakdown-field',
             onclick: () => { picking = { kind: 'change', breakdown }; search = ''; draw(); },
           },
-          icon(doc, 'dimension', 14),
+          icon(doc, 'dimension', 16),
           h(doc, 'span', { class: 'name' }, breakdown.modelLabel && h(doc, 'span', { class: 'model' }, breakdown.modelLabel), breakdown.label),
           !breakdown.locked && icon(doc, 'chevron', 12),
         ),
@@ -156,7 +179,7 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
       h(doc, 'button', button('outline', 'xs', { disabled: !applied.length, 'data-testid': 'breakdown-back', onclick: () => panel.back() }), 'Back'),
       h(doc, 'button', button('outline', 'xs', { disabled: !undone.length, 'data-testid': 'breakdown-forward', onclick: () => panel.forward() }), 'Forward'),
       h(doc, 'span', { style: 'flex: 1' }),
-      h(doc, 'button', button('ghost', 'xs', { disabled: !applied.length, 'data-testid': 'breakdown-reset', onclick: () => panel.reset() }), icon(doc, 'reload', 12), 'Reset'),
+      h(doc, 'button', button('ghost', 'xs', { disabled: !applied.length, 'data-testid': 'breakdown-reset', onclick: () => panel.reset() }), icon(doc, 'reload', 12), 'Reset breakdown'),
     );
     // Newest first: what can be redone on top, then the current step, then older ones, then the
     // query as written. A click goes to that step.
@@ -197,13 +220,16 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
       },
       typeIcon(doc, option.type),
       h(doc, 'span', { class: 'name' }, flat && h(doc, 'span', { class: 'model' }, option.modelLabel), option.label),
-      option.excluded && icon(doc, 'check', 12),
+      option.used && icon(doc, 'check', 16),
     );
   }
 
   function drawPicker (purpose: PickerPurpose): void {
     const options = panel.options(purpose);
-    const title = purpose.kind === 'change' ? `Change ${purpose.breakdown.label} to` : 'Add breakdown';
+    // With several breakdowns, the title says which one the reader is changing.
+    const several = panel.state().breakdowns.length > 1;
+    const changing = purpose.kind === 'change' && several ? `Change ${purpose.breakdown.label} to` : 'Break down by';
+    const title = purpose.kind === 'change' ? changing : 'Add breakdown';
     const head = h(
       doc,
       'div',
@@ -212,10 +238,14 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
         title: 'Back to the breakdowns', 'aria-label': 'Back to the breakdowns', 'data-testid': 'breakdown-picker-close', onclick: () => { picking = undefined; draw(); },
       }), h(doc, 'span', { style: 'display: inline-flex; transform: rotate(180deg)' }, icon(doc, 'chevron', 12))),
       h(doc, 'span', { class: 'title' }, title),
+      h(doc, 'span', { class: 'dataset', title: panel.dataset, 'data-testid': 'breakdown-dataset' }, icon(doc, 'dataset', 16), h(doc, 'span', {}, panel.dataset)),
     );
     const input = h(doc, 'input', {
-      class: 'a-input', type: 'search', placeholder: 'Search fields', 'aria-label': 'Search fields', 'data-testid': 'breakdown-search', value: search,
+      type: 'search', placeholder: 'Search fields', 'aria-label': 'Search fields', 'data-testid': 'breakdown-search', value: search,
     }) as HTMLInputElement;
+    // Why some fields are greyed out, for a reader who can't hover one to read it.
+    const limited = purpose.kind === 'change' && options.groups.some((group) => group.fields.some((option) => option.excluded && !option.used));
+    const rule = limited && h(doc, 'div', { class: 'caption muted', 'data-testid': 'breakdown-rule' }, wrongKind(purpose.breakdown));
     const list = h(doc, 'div', { class: 'list', role: 'list' });
     const fill = () => {
       const searching = search.trim() !== '';
@@ -223,22 +253,21 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
       const groups = options.groups
         .map((group) => ({ ...group, fields: group.fields.filter((option) => matchesSearch(option, search)) }))
         .filter((group) => group.fields.length);
+      const first = Math.max(0, groups.findIndex((group) => group.fields.some((option) => !option.excluded)));
       replace(
         doc,
         list,
         suggested.length > 0 && [h(doc, 'div', { class: 'group-label' }, 'Suggested fields'), suggested.map((option) => optionButton(option, true)), h(doc, 'hr')],
         groups.length
-          ? [
-            h(doc, 'div', { class: 'group-label' }, 'All fields'),
-            groups.map((group, i) => h(
+          ? groups.map((group, i) => h(
               doc,
               'details',
-              // Every group is open while searching, and the first when nothing is suggested.
-              { open: searching || (i === 0 && !suggested.length) },
-              h(doc, 'summary', {}, icon(doc, 'chevron', 12), icon(doc, 'model', 14), group.label),
+              // Every group is open while searching, and when nothing is suggested, the first with
+              // a field to pick.
+              { open: searching || (i === first && !suggested.length) },
+              h(doc, 'summary', {}, h(doc, 'span', { class: 'chevron' }, icon(doc, 'chevron', 16)), icon(doc, 'model', 16), h(doc, 'span', { class: 'name' }, group.label)),
               group.fields.map((option) => optionButton(option, false)),
-            )),
-          ]
+            ))
           : h(doc, 'div', { class: 'empty caption muted' }, searching ? `No field matches "${search.trim()}".` : 'This dataset has no field to break down by.'),
       );
     };
@@ -252,7 +281,11 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
         onclick: () => { picking = undefined; panel.remove(purpose.breakdown); draw(); },
       }), icon(doc, 'close', 12), 'Remove breakdown'),
     ];
-    replace(doc, shell, head, input, list, footer);
+    replace(doc, shell, head, h(doc, 'label', { class: 'a-input search' }, icon(doc, 'search', 16), input), rule, list, footer);
+    // As tall as fits below it, so opening the picker doesn't move the popover; where even the least
+    // doesn't fit, the popover moves.
+    const room = (doc.defaultView?.innerHeight ?? 0) - list.getBoundingClientRect().top - ROOM_BELOW;
+    list.style.maxHeight = `${Math.max(LIST.least, Math.min(LIST.most, room))}px`;
     input.focus();
   }
 
