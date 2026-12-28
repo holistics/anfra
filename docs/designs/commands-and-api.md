@@ -11,7 +11,7 @@ A command is a `command.Def` (`internal/command/command.go`), checked by `comman
 - **`Out`**, the answer, and **`Valid`**, for a command whose job is to judge something (a validator, a health check). An answer it judges invalid is still an answer, carrying its verdict, and reported as status `invalid`, not as an error. The CLI exits non-zero on it.
 - **`Check`**, for rules between args the schema cannot state; it runs before anything starts.
 - **`Needs`**, the sidecars this input requires, so the one-shot CLI spawns only those. Under `anfra serve` they are all warm anyway.
-- **`Errors`**, the codes `Run` itself fails with. The codes every command can fail with (undecided permissions, invalid args, and `sidecar_unavailable` when it needs one) are added for it. See [errors.md](errors.md).
+- **`Errors`**, the codes `Run` itself fails with. The codes every command can fail with (undecided permissions, invalid args, and `sidecar_unavailable` and `sidecar_exited` when it needs a sidecar) are added for it. See [errors.md](errors.md).
 - **`ReadOnly`**, **`Idempotent`** and **`Timeout`**, published on the op.
 
 `Define` parses the tags at startup and panics on a malformed definition, so a bad command never ships half-described.
