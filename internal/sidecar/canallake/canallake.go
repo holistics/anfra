@@ -94,8 +94,8 @@ func (s *Sidecar) startFirst(ctx context.Context) error {
 }
 
 // procSpec is how to spawn a canal-lake that listens at socketPath.
-func (s *Sidecar) procSpec(socketPath string) (sidecar.ProcSpec, error) {
-	cmd, err := anfracanal.Lake.Command()
+func (s *Sidecar) procSpec(ctx context.Context, socketPath string) (sidecar.ProcSpec, error) {
+	cmd, err := anfracanal.Lake.Command(ctx, s.cfg)
 	if err != nil {
 		return sidecar.ProcSpec{}, fmt.Errorf("resolve canal-lake binary: %w", err)
 	}

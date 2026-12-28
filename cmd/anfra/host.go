@@ -103,20 +103,29 @@ type hostContext struct {
 	queryDefaults command.QueryDefaults
 }
 
+// hostOptions is what differs between the hosts withRepo sets up: anfra serve,
+// and a one-shot command.
+type hostOptions struct {
+	// ShouldLogToStderr is whether the log also goes to stderr when
+	// ANFRA_LOG_STDERR is unset.
+	ShouldLogToStderr bool
+	// ShouldCheckBinary and Restart are the sidecars' (sidecar.Config).
+	ShouldCheckBinary bool
+	Restart           sidecar.RestartPolicy
+}
+
 // withRepo resolves the repo and sets up host-aggregated logging, then runs fn
 // with the caller's (signal-cancelable) context and the host context. Sidecar
 // lifecycle is the command's choice (some need only anfra-node, query execution
-// also needs canal-query). logStderr is whether the log also goes to stderr
-// when ANFRA_LOG_STDERR is unset: a server's does, a command's does not.
-// restart is how its sidecars are restarted: a command's, the zero policy, are not.
-func withRepo(ctx context.Context, logStderr bool, restart sidecar.RestartPolicy, fn func(ctx context.Context, h hostContext) error) error {
+// also needs canal-query).
+func withRepo(ctx context.Context, opts hostOptions, fn func(ctx context.Context, h hostContext) error) error {
 	repoDir, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("resolve repo dir: %w", err)
 	}
 	repo := repo.Resolve(repoDir)
 
-	lg, err := logging.Setup(repo.LogsDir(), repo.ID, envflag.OnOr(envflag.LogStderr, logStderr))
+	lg, err := logging.Setup(repo.LogsDir(), repo.ID, envflag.OnOr(envflag.LogStderr, opts.ShouldLogToStderr))
 	if err != nil {
 		return fmt.Errorf("set up the repo's log in anfra's folder (ANFRA_HOME): %w", err)
 	}
@@ -130,8 +139,10 @@ func withRepo(ctx context.Context, logStderr bool, restart sidecar.RestartPolicy
 		StdoutWriter:  lg.StdoutWriter, // sidecar stdout -> discarded / host stdout
 		Logger:        lg.Logger,
 		TraceEnv:      telemetry.SidecarTraceEnv(telemetry.Installed(), observabilitySettings),
-		Restart:       restart,
 		WrapTransport: traceSidecar,
+
+		ShouldCheckBinary: opts.ShouldCheckBinary,
+		Restart:           opts.Restart,
 	}
 	// Point the CLI at sidecars it does not own. Unset (the normal case)
 	// means spawn them; set means a compose/k8s deployment already runs

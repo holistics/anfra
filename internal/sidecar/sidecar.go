@@ -35,6 +35,12 @@ type Config struct {
 	// one-shot command's, restarts none.
 	Restart RestartPolicy
 
+	// ShouldCheckBinary is whether an embedded binary's unpacked file is compared
+	// with the embedded one, byte by byte, before each start. Otherwise only their
+	// sizes are. A server sets it: it may start a sidecar again weeks after
+	// unpacking it. A one-shot command doesn't, as reading the file takes a while.
+	ShouldCheckBinary bool
+
 	// WrapTransport, if set, wraps each sidecar client's transport once the
 	// sidecar is ready — e.g. with otelhttp, so a host traces the calls and
 	// propagates its trace into the sidecar. It receives the client's own

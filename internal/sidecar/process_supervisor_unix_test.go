@@ -101,7 +101,7 @@ func newFakeSidecar(t *testing.T, policy RestartPolicy) fakeSidecar {
 	var err error
 	f.ProcessSupervisor, err = NewProcessSupervisor(ProcessSupervisorSpec{
 		Name: "fake", Restart: policy, Logger: slog.New(slog.NewTextHandler(f.log, nil)),
-		Proc: func(socket string) (ProcSpec, error) {
+		Proc: func(_ context.Context, socket string) (ProcSpec, error) {
 			return ProcSpec{Name: "fake", Path: os.Args[0], ExtraEnv: []string{fakeSidecarEnv + "=" + socket},
 				Stderr: f.log, Logger: slog.New(slog.NewTextHandler(f.log, nil))}, nil
 		},

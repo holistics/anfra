@@ -5,9 +5,9 @@
 package anfracanal
 
 import (
+	"context"
 	"fmt"
 	"os"
-	"sync"
 
 	"github.com/holistics/anfra/internal/sidecar"
 )
@@ -40,12 +40,16 @@ type Command struct {
 	Args []string
 }
 
-// Command is what runs s. A release runs its embedded anfra-canal. A build from
+// binary is the anfra-canal a release embeds, which every service runs.
+var binary = sidecar.NewEmbeddedBinary(Name, embedded, libs...)
+
+// Command is what runs s. Ask it before each start: a release runs its embedded
+// anfra-canal, whose unpacked file may be gone since the last. A build from
 // source embeds none, and runs s.BinEnv's binary, a service alone, or else
 // ANFRA_CANAL_BIN's anfra-canal, which may run any service.
-func (s Service) Command() (Command, error) {
+func (s Service) Command(ctx context.Context, cfg sidecar.Config) (Command, error) {
 	if len(embedded) > 0 {
-		path, err := unpack()
+		path, err := binary.Unpack(ctx, cfg)
 		if err != nil {
 			return Command{}, err
 		}
@@ -60,9 +64,3 @@ func (s Service) Command() (Command, error) {
 	return Command{}, fmt.Errorf("this build of anfra doesn't include %s. Set %s to the path of %s's binary, or %s to a %s's",
 		Name, BinEnv, Name, s.BinEnv, s.Name)
 }
-
-// unpack writes the embedded binary to anfra's folder once per process, though
-// several services start at once.
-var unpack = sync.OnceValues(func() (string, error) {
-	return sidecar.Unpack(Name, embedded, libs...)
-})

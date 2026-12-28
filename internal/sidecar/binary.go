@@ -1,28 +1,53 @@
 package sidecar
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/holistics/anfra/internal/home"
+	"github.com/holistics/anfra/shared/logkit"
 )
 
-// Binary returns a path to the sidecar name's executable. Release builds embed
-// it (embedded, extracted to a content-addressed cache dir); dev builds embed
-// nothing, and take it from the environment variable env.
-func Binary(name, env string, embedded []byte) (string, error) {
-	if len(embedded) > 0 {
-		return extractRuntime(name, embedded, nil)
+// Unpacking's log events (docs/designs/logs.md). name is the binary's:
+// anfra-canal, for canal-query and canal-lake.
+var (
+	eventBinaryReplaced = logkit.DefineEvent("sidecar.binary_replaced", "A sidecar's unpacked binary wasn't the one anfra embeds, so anfra unpacked it again.", "name", "path")
+	eventFolderWritable = logkit.DefineEvent("sidecar.folder_writable", "Other users may be able to replace the sidecars' binaries: making their folder writable by anfra's user only failed.", "path", "error")
+)
+
+// Binary returns a path to a sidecar's executable, to ask for before each start.
+// A release embeds it, and Unpack writes it to anfra's folder; a build from
+// source embeds nothing, and takes it from the environment variable env.
+func Binary(ctx context.Context, cfg Config, embedded *EmbeddedBinary, env string) (string, error) {
+	if len(embedded.data) > 0 {
+		return embedded.Unpack(ctx, cfg)
 	}
 	if path := os.Getenv(env); path != "" {
 		return path, nil
 	}
-	return "", fmt.Errorf("this build of anfra doesn't include %[1]s. Set %[2]s to the path of %[1]s's binary", name, env)
+	return "", fmt.Errorf("this build of anfra doesn't include %[1]s. Set %[2]s to the path of %[1]s's binary", embedded.name, env)
 }
 
-// Unpack writes the embedded binary name to anfra's folder, as Binary does, and
-// returns its path: for a sidecar whose binary Binary's one variable can't
-// choose. libs are unpacked beside it.
-func Unpack(name string, embedded []byte, libs ...Library) (string, error) {
-	return extractRuntime(name, embedded, libs)
+// EmbeddedBinary is a sidecar's binary that a release embeds, and its file in
+// anfra's folder, which the sidecar runs from
+// (docs/designs/sidecar-restarts.md#keeping-the-sidecars-binary). A process has
+// one for each binary.
+type EmbeddedBinary struct {
+	name string
+	data []byte
+	libs []Library
+
+	mu      sync.Mutex // held to unpack: canal-query and canal-lake share a binary
+	version string     // <name>-<hash>, set by the first Unpack
+	// file is the unpacked binary, held open for its lock, which keeps another
+	// anfra from deleting it. Always nil on Windows, which needs no lock.
+	file *os.File
 }
 
 // Library is a shared library a sidecar's binary loads from its own folder, as
@@ -30,6 +55,78 @@ func Unpack(name string, embedded []byte, libs ...Library) (string, error) {
 type Library struct {
 	Name string // its file name: duckdb.dll
 	Data []byte
+}
+
+// NewEmbeddedBinary is the binary name, whose contents are data: empty, in a
+// build from source. libs are unpacked beside it.
+func NewEmbeddedBinary(name string, data []byte, libs ...Library) *EmbeddedBinary {
+	return &EmbeddedBinary{name: name, data: data, libs: libs}
+}
+
+// Unpack makes sure that the binary is in anfra's folder, and returns its path.
+// Call it before each start: the file may have been deleted, or replaced, since
+// the last (Config.ShouldCheckBinary). It also deletes the versions that other
+// anfras unpacked and no longer use.
+func (b *EmbeddedBinary) Unpack(ctx context.Context, cfg Config) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	home.RemoveLegacy()
+
+	dir := filepath.Join(home.Dir(), "sidecars")
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // G301: other users may run the binaries, but not replace them
+		return "", unpackErr(b.name, err)
+	}
+	if err := denyOthersWrite(dir); err != nil {
+		cfg.Log().WarnContext(ctx, "Sidecars' folder may be writable by other users", logkit.EventKey, eventFolderWritable, "path", dir, "error", err,
+			"hint", "another user who can write to this folder could replace a program that anfra runs; make the folder's owner the user anfra runs as")
+	}
+
+	if b.version == "" {
+		b.version = b.name + "-" + b.hash()
+	}
+	path, replaced, err := b.unpackInto(ctx, dir, cfg.ShouldCheckBinary)
+	if err != nil {
+		return "", unpackErr(b.name, err)
+	}
+	if replaced {
+		cfg.Log().WarnContext(ctx, "Sidecar's binary was replaced", logkit.EventKey, eventBinaryReplaced, "name", b.name, "path", path,
+			"hint", "the file wasn't the one anfra unpacked, so anfra unpacked it again; find out what changed it")
+	}
+	pruneBinaries(dir, b.name, b.version)
+	return path, nil
+}
+
+// hash names the binary's version. It covers libs too, so a new library is a
+// new version.
+func (b *EmbeddedBinary) hash() string {
+	h := sha256.New()
+	h.Write(b.data)
+	for _, lib := range b.libs {
+		h.Write([]byte(lib.Name))
+		h.Write(lib.Data)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// hasContents reports whether f holds data, or, unless shouldRead, whether it
+// has data's size.
+func hasContents(f *os.File, data []byte, shouldRead bool) bool {
+	info, err := f.Stat()
+	if err != nil || info.Size() != int64(len(data)) {
+		return false
+	}
+	if !shouldRead {
+		return true
+	}
+	buf := make([]byte, 1<<20)
+	for off := 0; off < len(data); off += len(buf) {
+		want := data[off:min(off+len(buf), len(data))]
+		got := buf[:len(want)]
+		if _, err := f.ReadAt(got, int64(off)); err != nil || !bytes.Equal(got, want) {
+			return false
+		}
+	}
+	return true
 }
 
 // unpackErr names the step that failed and where anfra's folder comes from,

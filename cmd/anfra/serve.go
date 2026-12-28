@@ -141,7 +141,12 @@ func runServe(ctx context.Context, opts serveOptions) error {
 	if opts.restart, err = restartPolicy(); err != nil {
 		return err
 	}
-	return withRepo(ctx, true, opts.restart, func(ctx context.Context, h hostContext) error {
+	host := hostOptions{
+		ShouldLogToStderr: true,
+		ShouldCheckBinary: true,
+		Restart:           opts.restart,
+	}
+	return withRepo(ctx, host, func(ctx context.Context, h hostContext) error {
 		if f, ok := findServer(ctx, h.repo); ok {
 			return clierr.Precondition("anfra serve is already running for this repo, at %s.", f.URL)
 		}

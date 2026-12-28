@@ -19,6 +19,9 @@ const Name = "anfra-node"
 // its NODE_OPTIONS (sidecar.ProcSpec.EnvPrefix).
 const EnvPrefix = "ANFRA_NODE_ENV_"
 
+// binary is the anfra-node a release embeds.
+var binary = sidecar.NewEmbeddedBinary(Name, embedded)
+
 // Config is what only anfra-node's supervisor takes.
 type Config struct {
 	// URL addresses an anfra-node this process does not own, as in a
@@ -85,8 +88,8 @@ func (a *Sidecar) Start(ctx context.Context) error {
 }
 
 // procSpec is how to spawn an anfra-node that listens at socketPath.
-func (a *Sidecar) procSpec(socketPath string) (sidecar.ProcSpec, error) {
-	binPath, err := sidecar.Binary(Name, "ANFRA_NODE_BIN", embedded)
+func (a *Sidecar) procSpec(ctx context.Context, socketPath string) (sidecar.ProcSpec, error) {
+	binPath, err := sidecar.Binary(ctx, a.shared, binary, "ANFRA_NODE_BIN")
 	if err != nil {
 		return sidecar.ProcSpec{}, fmt.Errorf("resolve anfra-node binary: %w", err)
 	}

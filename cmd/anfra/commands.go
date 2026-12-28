@@ -483,7 +483,12 @@ func invoke(ctx context.Context, c command.Command, args map[string]any) ([]byte
 	}
 
 	var body []byte
-	err = withRepo(ctx, false, sidecar.RestartPolicy{}, func(ctx context.Context, h hostContext) error {
+	host := hostOptions{
+		ShouldLogToStderr: false,
+		ShouldCheckBinary: false,
+		Restart:           sidecar.RestartPolicy{}, // never restarted
+	}
+	err = withRepo(ctx, host, func(ctx context.Context, h hostContext) error {
 		err := func() error {
 			clients, closeSidecars, err := startNeededSidecars(ctx, h, c, input)
 			if err != nil {
