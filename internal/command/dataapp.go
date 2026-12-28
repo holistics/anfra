@@ -112,10 +112,16 @@ type DataAppQuery struct {
 // CompiledDataAppQuery is what a DataAppQuery compiles to, whoever runs it.
 //
 // A host saves it. What it saved before a field was added here lacks that field, so adding one means
-// that hosts have to save it, and compile again what they saved without it.
+// that hosts have to save it, and compile again what they saved without it. Compiler is only for
+// deciding whether to save it.
 type CompiledDataAppQuery struct {
 	// Columns are the query's columns. None when it doesn't compile.
 	Columns []anfranode.ExploreColumn
+	// Compiler is the build of anfra-node that compiled it. During an upgrade it can be another than
+	// the host expects, so a host that saves the query under a version compares the two. Its versions
+	// are "" when that isn't known: an older anfra-node doesn't say, nor does one that finds the query
+	// invalid.
+	Compiler anfranode.Compiler
 }
 
 // readCallingApp reads the Data App that call names.
