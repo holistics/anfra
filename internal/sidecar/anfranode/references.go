@@ -28,7 +28,12 @@ type AQLReferencesResult struct {
 	Names       []NameReference
 	Literals    []LiteralReference
 	Definitions []AQLDefinition
-	// Problems are what the lists may lack.
+	// Problems are what the lists may lack, as far as anfra-node can tell. It
+	// says nothing of these, so no problems doesn't mean the lists are complete:
+	//   - the relationship that with_relationships('a.b > c.d') names isn't listed
+	//   - a string compared with a query function's parameter isn't listed
+	//   - a column of a table passed as a query function's parameter is listed as
+	//     the dataset's
 	Problems []AQLReferencesProblem
 }
 
@@ -45,7 +50,7 @@ type Span struct {
 type NameReference struct {
 	Model string
 	Name  string
-	// Span includes the parentheses around the name, if any.
+	// Span includes the parentheses or brackets around the name, if any.
 	Span Span
 }
 
@@ -54,7 +59,7 @@ type LiteralReference struct {
 	Value string
 	// Field is the compared field, model.field or a bare name.
 	Field string
-	// Span includes the quotes.
+	// Span includes the quotes, and the parentheses around the string, if any.
 	Span Span
 }
 
