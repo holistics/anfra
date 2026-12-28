@@ -69,6 +69,17 @@ The app starts with the project that was opened last, of those still there. With
 - **Opening a project closes the start window,** once the project's window shows. Closing a project brings it back. We chose two windows over one that changes its size, which would jump on the screen. Obsidian does the same.
 - **A folder that has files already** is used only after the user agrees. `anfra init` replaces no file, but its files would land among the user's.
 
+### Settings
+
+**Settings** in the project's menu, or `Cmd/Ctrl+,`, takes the place of the project in its window. The sidebar turns into a list of sections, in two groups:
+
+| Group | What it sets |
+|---|---|
+| **App** | What applies to this computer, in every project: the agent, the theme and the versions |
+| **Project** | What applies to the open project alone |
+
+Every section is built the same way. A module in the main process does the work, the page asks it through a typed request in `desktop/src/bridge.ts`, and a component shows the answer. The page never touches a file. A new section is one entry in `desktop/src/page/settings/settingsSections.ts`, and its component.
+
 ## The server
 
 Each window has one server, shared by its Data App, its agent and the CLI. The app attaches to a compatible server already running for the project. Otherwise it starts one, and stops it when the window closes. It never stops a server it didn't start.
@@ -92,7 +103,7 @@ The app asks the same before the user closes the project or the window, or quits
 
 An agent that waits for the user's answer hasn't finished either, so the app asks then too. When the agent has finished, the app switches without asking, and stops the agent's process. The next message starts it again in the same session. A message the user typed but didn't send is there when they come back, as long as the project stays open.
 
-> Open: whether opening a UI page, such as Settings, stops the agent or lets it work on. We decide this when we build the UI pages.
+Opening [Settings](#settings) doesn't stop the agent. The chat and the Data App are only hidden, the agent can still check the Data App, and the sidebar says when it waits for the user's answer. The command palette leaves out the hidden Data App's commands, and a Data App picked in it closes Settings.
 
 ### The user's own setup
 

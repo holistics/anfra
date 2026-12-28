@@ -9,6 +9,8 @@ export interface Anfra {
    * keeps every file that is there, and only adds lines to some. Fails with anfra's own message.
    */
   init (dir: string, options?: { sample?: boolean, signal?: AbortSignal }): Promise<void>;
+  /** The version of anfra itself. */
+  version (): Promise<string>;
   /** The URL of the `anfra serve` running for the project in `dir`, if there is one. */
   findServer (dir: string): Promise<string | undefined>;
   /** Starts `anfra serve` for the project in `dir`. */
@@ -17,21 +19,30 @@ export interface Anfra {
 
 export function anfraAt (binary: string): Anfra {
   return {
-    init: (dir, { sample, signal } = {}) => new Promise((resolve, reject) => {
-      const args = ['init', sample ? '--example' : '--yes', '--json', '--non-interactive'];
-      execFile(binary, args, { cwd: dir, signal }, (error, _stdout, stderr) => {
-        if (!error) resolve();
-        else if (signal?.aborted) reject(error);
-        else if (error.code === 'ENOENT') reject(notFound(binary));
-        else reject(new Error(errorMessage(stderr) ?? `Couldn't run anfra init: ${stderr.trim() || error.message}`));
-      });
-    }),
+    async init (dir, { sample, signal } = {}) {
+      await run(binary, ['init', sample ? '--example' : '--yes'], { cwd: dir, signal });
+    },
+    async version () {
+      return (JSON.parse(await run(binary, ['version'])) as { version: string }).version;
+    },
     async findServer (dir) {
       const { server } = JSON.parse(await statusOutput(binary, dir)) as { server: { state: string, url?: string } };
       return server.state === 'not_running' ? undefined : server.url;
     },
     serve: (dir) => spawn(binary, ['serve', '--non-interactive'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }),
   };
+}
+
+/** What the command writes to stdout, as JSON. Fails with the message of anfra's own error. */
+function run (binary: string, args: string[], options: { cwd?: string, signal?: AbortSignal } = {}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(binary, [...args, '--json', '--non-interactive'], options, (error, stdout, stderr) => {
+      if (!error) resolve(stdout);
+      else if (options.signal?.aborted) reject(error);
+      else if (error.code === 'ENOENT') reject(notFound(binary));
+      else reject(new Error(errorMessage(stderr) ?? `Couldn't run anfra ${args[0]}: ${stderr.trim() || error.message}`));
+    });
+  });
 }
 
 // `anfra status` exits 1 when no server runs, with its answer on stdout all the same.

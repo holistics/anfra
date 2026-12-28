@@ -16,12 +16,16 @@ import { allApps, folderPaths, type CatalogEntry } from '@/lib/catalog';
 import { startEdgeDrag } from '@/lib/edgeDrag';
 import { useFolders } from '@/lib/folders';
 import { useTheme } from '@/lib/theme';
-import type { AgentInstallState, OpenChat, Project } from '../bridge';
+import type { OpenChat, Project } from '../bridge';
 import AgentSetup from './AgentSetup.vue';
 import ChatHeader from './ChatHeader.vue';
 import ChatPanel from './ChatPanel.vue';
 import { PROJECT_DIR } from './projectFile';
 import ProjectMenu from './ProjectMenu.vue';
+import SettingsNav from './settings/SettingsNav.vue';
+import SettingsPage from './settings/SettingsPage.vue';
+import { DEFAULT_SECTION } from './settings/settingsSections';
+import { useAgentInstall } from './useAgentInstall';
 
 const props = defineProps<{ project: Project, dataApps: CatalogEntry[], chat?: OpenChat }>();
 const { request, on } = window.anfraDesktop;
@@ -34,19 +38,26 @@ const { choice, theme, setTheme } = useTheme();
 const { collapsed, toggle, reveal } = useFolders();
 watch(() => props.chat?.path, (path) => { if (path) reveal(folderPaths(path)); }, { immediate: true });
 
-const agentInstall = ref<AgentInstallState>();
-const stopFollowing = on('agent.state', (next) => { agentInstall.value = next; });
-onMounted(async () => {
-  const now = await request('agent.state');
-  agentInstall.value ??= now;
-});
-onBeforeUnmount(stopFollowing);
+const agentInstall = useAgentInstall();
+
+// The settings take the place of the sidebar, the Data App and the chat, which stay as they are behind them. The
+// agent works on.
+const settingsShow = ref(false);
+const settingsSection = ref(DEFAULT_SECTION);
+onBeforeUnmount(on('settings.show', (show) => { settingsShow.value = show; }));
+/** Whether the agent waits for the user's answer in the chat. */
+const agentAsks = ref(false);
+watch(() => props.chat?.id, () => { agentAsks.value = false; });
+function followAsking (now: boolean) {
+  agentAsks.value = now;
+  if (now) chatOpen.value = true;
+}
 
 // Whether the sidebar and the chat show, kept for the next time. Each window has its own: a new Data App's chat
 // must not go because another window hides its chat.
 const ownToWindow = { listenToStorageChanges: false };
 const sidebarOpen = useStorage('anfra-desktop:sidebar-open', true, undefined, ownToWindow);
-onBeforeUnmount(on('sidebar.toggle', () => { sidebarOpen.value = !sidebarOpen.value; }));
+onBeforeUnmount(on('sidebar.toggle', () => { if (!settingsShow.value) sidebarOpen.value = !sidebarOpen.value; }));
 const chatOpen = useStorage('anfra-desktop:chat-open', true, undefined, ownToWindow);
 watch(isNew, (now) => { if (now) chatOpen.value = true; }, { immediate: true }); // there is nothing else to show
 
@@ -72,7 +83,8 @@ function resizeChat (event: PointerEvent) {
 const room = useTemplateRef('room');
 const placed = new ResizeObserver(() => {
   const { x, y, width, height } = room.value!.getBoundingClientRect();
-  void request('dataApp.place', { area: { x, y, width, height } });
+  // Out of sight, the view keeps its size, or the agent couldn't take pictures of it.
+  void request('dataApp.place', width ? { area: { x, y, width, height } } : {});
 });
 onMounted(() => placed.observe(room.value!));
 onBeforeUnmount(() => {
@@ -86,9 +98,9 @@ onBeforeUnmount(() => {
     <div class="flex h-screen flex-col bg-sidebar text-body text-default">
       <!-- The toggles have a row of their own, because the Data App's view would cover them anywhere over it. -->
       <header class="flex h-12 shrink-0 items-center justify-between px-2">
-        <Button variant="ghost" size="icon" :aria-label="sidebarOpen ? 'Hide sidebar' : 'Show sidebar'" :title="sidebarOpen ? 'Hide sidebar' : 'Show sidebar'" @click="sidebarOpen = !sidebarOpen"><PanelLeft /></Button>
+        <Button v-if="!settingsShow" variant="ghost" size="icon" :aria-label="sidebarOpen ? 'Hide sidebar' : 'Show sidebar'" :title="sidebarOpen ? 'Hide sidebar' : 'Show sidebar'" @click="sidebarOpen = !sidebarOpen"><PanelLeft /></Button>
         <Button
-          v-if="chat?.path && agentInstall"
+          v-if="!settingsShow && chat?.path && agentInstall"
           variant="ghost"
           size="icon"
           :aria-label="chatOpen ? 'Hide chat' : 'Show chat'"
@@ -98,9 +110,10 @@ onBeforeUnmount(() => {
         ><Sparkles /></Button>
       </header>
       <div class="flex min-h-0 flex-1">
-        <nav v-show="sidebarOpen" class="flex w-64 shrink-0 flex-col px-2 pb-2 text-sidebar-foreground" aria-label="Data Apps">
+        <SettingsNav v-if="settingsShow" v-model:section="settingsSection" :agent-asks="agentAsks" @back="settingsShow = false" />
+        <nav v-show="sidebarOpen && !settingsShow" class="flex w-64 shrink-0 flex-col px-2 pb-2 text-sidebar-foreground" aria-label="Data Apps">
           <div class="shrink-0 px-2 pb-2">
-            <ProjectMenu :project="project" />
+            <ProjectMenu :project="project" @settings="settingsShow = true" />
           </div>
           <div class="shrink-0 px-2 pt-2">
             <button type="button" :class="sidebarMenuButton" :data-active="isNew || undefined" :aria-current="isNew ? 'page' : undefined" @click="request('dataApp.new')">
@@ -123,8 +136,9 @@ onBeforeUnmount(() => {
           <SidebarFoot health="up" :theme-choice="choice" :theme="theme" @set-theme="setTheme" />
         </nav>
 
-        <div class="flex min-w-0 flex-1 pr-2 pb-2" :class="!sidebarOpen && 'pl-2'">
-          <div ref="beside" class="flex min-w-0 flex-1">
+        <div class="flex min-w-0 flex-1 pr-2 pb-2" :class="!sidebarOpen && !settingsShow && 'pl-2'">
+          <SettingsPage v-if="settingsShow" :section="settingsSection" />
+          <div v-show="!settingsShow" ref="beside" class="flex min-w-0 flex-1">
             <main v-show="!isNew" ref="room" class="flex min-w-0 flex-1" :class="!chat && 'rounded-xl border border-default bg-background'">
               <EmptyState v-if="!chat">
                 <span class="flex flex-col items-center gap-3">
@@ -159,7 +173,7 @@ onBeforeUnmount(() => {
               <template v-else>
                 <ChatHeader :chat="chat" @new="newChat" />
                 <!-- Hidden, the chat goes on. It comes back when the agent can't go on without the user. -->
-                <ChatPanel ref="chatPanel" :key="chat.id" :chat="chat" :label="label" :drafts="drafts" @ask="chatOpen = true" />
+                <ChatPanel ref="chatPanel" :key="chat.id" :chat="chat" :label="label" :drafts="drafts" @asking="followAsking" />
               </template>
             </aside>
           </div>

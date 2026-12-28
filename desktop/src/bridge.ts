@@ -71,6 +71,9 @@ export type ChatEvent = { time?: number } & (
   | { type: 'turnFailed', problem: string, log: string }
 );
 
+/** What the app is made of, by version. */
+export interface AppVersions { desktop: string, anfra: string, claudeCode: string }
+
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
 
@@ -102,6 +105,7 @@ export interface Requests {
   /** Hides the sidebar of the window's page, or shows it. */
   'sidebar.toggle': { input: void, answer: void };
   'palette.close': { input: void, answer: void };
+  'app.versions': { input: void, answer: AppVersions };
   'agent.state': { input: void, answer: AgentInstallState };
   /** Downloads and installs the agent. `agent.state` events tell how it goes. */
   'agent.install': { input: void, answer: void };
@@ -129,6 +133,8 @@ export interface Events {
   'window.state': WindowState;
   'sidebar.toggle': void;
   'agent.state': AgentInstallState;
+  /** Shows the settings, or the project again, as the user asked from the app's menu. */
+  'settings.show': boolean;
   /** `at` is the event's place in the chat. */
   'chat.event': { chat: string, at: number, event: ChatEvent };
 }

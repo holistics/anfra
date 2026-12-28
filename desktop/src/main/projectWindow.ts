@@ -132,6 +132,7 @@ export class ProjectWindow {
     if (this.current.view !== 'project' || !session || openChat?.path === dataAppPath) return;
     if (!allApps(this.current.dataApps).some((entry) => entry.path === dataAppPath)) return;
     await this.switchTo(session.memory.chats.find((chat) => chat.path === dataAppPath) ?? { id: randomUUID(), path: dataAppPath });
+    this.tell('settings.show', false); // the command palette opens Data Apps from there too
   }
 
   /** The chats about the Data App that shows, the last used first. In a chat without one, those that have none either. */
@@ -161,6 +162,7 @@ export class ProjectWindow {
     const { openChat } = this;
     const isNew = openChat && !openChat.path && !this.chatOf(openChat.id);
     if (!isNew) await this.switchTo({ id: randomUUID() });
+    this.tell('settings.show', false);
     this.window.webContents.focus(); // a Data App may have the keyboard, and the user types in the chat next
   }
 
@@ -199,8 +201,8 @@ export class ProjectWindow {
     }
   }
 
-  /** The commands of the Data App that shows. */
-  async dataAppCommands (): Promise<DataAppCommand[]> { return await this.session?.view?.commands() ?? []; }
+  /** The commands of the Data App that shows. The settings hide it, and there it has none. */
+  async dataAppCommands (): Promise<DataAppCommand[]> { return (this.area && await this.session?.view?.commands()) ?? []; }
 
   runDataAppCommand (command: string): void { this.session?.view?.run(command); }
 
@@ -210,6 +212,14 @@ export class ProjectWindow {
   togglePalette (): void { if (this.current.view === 'project') this.palette.toggle(); }
 
   closePalette (): void { this.palette.close(); }
+
+  /** Shows the settings in place of the project, if one is open. */
+  showSettings (): void {
+    if (this.current.view !== 'project') return;
+    this.palette.close(); // the menu's keys work over it too
+    this.tell('settings.show', true);
+    this.window.webContents.focus(); // a Data App may have the keyboard
+  }
 
   showFile (filePath: string): void {
     if (this.current.view !== 'project') return;
