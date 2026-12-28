@@ -51,7 +51,8 @@ func countingDataAppContext(t *testing.T, apps map[string]string) (cc command.Co
 		case "aql.compile_to_sql":
 			compiled.Add(1)
 			result = anfranode.CompileToSQLResult{SQL: "select 1", AQL: "q", DataSource: anfranode.CompileDataSource{Name: "gone"},
-				Columns: []anfranode.ExploreColumn{{Name: "region", FieldName: "region", ModelID: "users"}}}
+				Compiler: anfranode.Compiler{Versions: anfranode.CompilerVersions{AnfraNode: "1.2.3", AML: "4", AMLStd: "5", AMQL: "6"}},
+				Columns:  []anfranode.ExploreColumn{{Name: "region", FieldName: "region", ModelID: "users"}}}
 		case "catalog.lineage":
 			result = map[string]any{"results": []any{}}
 		default:
@@ -328,8 +329,8 @@ func TestAHostSavesCompiledQueries(t *testing.T) {
 				t.Errorf("ahead %v, call %d: compiled %d queries, want %d", ahead, i+1, got, want)
 			}
 		}
-		if len(saved) != 1 || len(saved[source].Columns) != 1 {
-			t.Errorf("ahead %v: saved %v, want %v", ahead, saved, source)
+		if len(saved) != 1 || len(saved[source].Columns) != 1 || saved[source].Compiler.Versions != (anfranode.CompilerVersions{AnfraNode: "1.2.3", AML: "4", AMLStd: "5", AMQL: "6"}) {
+			t.Errorf("ahead %v: saved %v, want %v with what compiled it", ahead, saved, source)
 		}
 	}
 }

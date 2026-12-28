@@ -70,9 +70,9 @@ type CommandContext struct {
 	// them ahead of the calls.
 	//
 	// It's the same for every caller. It changes with the revision, q's dataset
-	// and AQL, and anfra-node's version, so the host saves it under all of these.
-	// No columns is an answer to save too: the query doesn't compile. An error
-	// from compile isn't: the query couldn't be compiled this time. Nil: each call
+	// and AQL, and anfra-node's version, so the host saves it under all of these,
+	// and only when that anfra-node compiled it (Compiler). An error from
+	// compile isn't to save: the query couldn't be compiled this time. Nil: each call
 	// that needs one compiles it.
 	LoadOrCompileDataAppQuery func(ctx context.Context, q DataAppQuery, compile func(context.Context) (CompiledDataAppQuery, error)) (CompiledDataAppQuery, error)
 	// callingApp is the Data App the call is from, once Define has read it

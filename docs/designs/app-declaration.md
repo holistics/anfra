@@ -144,7 +144,7 @@ When a query cross-filters another, rows a reader picks in the first filter the 
 
 - **What's saved is what the compiler answers.** Which of the columns can cross-filter is decided on each call, so changing that rule makes nothing saved out of date.
 - **They're the same for every caller,** so they're compiled without the caller's data permissions. No caller is shown them, and the query the call runs keeps its permissions.
-- **They change with** the repo's revision, the query's dataset and AQL, and anfra-node's version. If the op starts asking the compiler for something else, that has to be in what the host saves them under too.
+- **They change with** the repo's revision, the query's dataset and AQL, and anfra-node's version. Each answer says which anfra-node compiled it (`Compiler`), so that during an upgrade a host doesn't save one version's answer as another's. If the op starts asking the compiler for something else, that has to be in what the host saves them under too.
 
 A source that doesn't compile makes no filter, and the log says so. A week starts on the call's `weekStartDay`, else the app's. When neither sets one, the repo's applies, which the check doesn't know, so it takes whole weeks from any day.
 

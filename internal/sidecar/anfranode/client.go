@@ -520,6 +520,26 @@ type CompileToSQLResult struct {
 	// compiles a page as LIMIT/OFFSET of pageSize rows.
 	RowPage   *RowPage   `json:"rowPage,omitempty"`
 	PivotPage *PivotPage `json:"pivotPage,omitempty"`
+	// Compiler is what compiled the query. Empty from an anfra-node that doesn't
+	// say.
+	Compiler Compiler `json:"compiler,omitzero"`
+}
+
+// Compiler is the build of anfra-node that compiled a query. Its versions are
+// empty when that isn't known.
+type Compiler struct {
+	Versions CompilerVersions `json:"versions"`
+}
+
+// CompilerVersions are the versions of a build of anfra-node, and of the packages
+// in it that decide what a query compiles to. Each is dev when run from source.
+type CompilerVersions struct {
+	// AnfraNode is the build's own version, such as 0.26.0. It changes with every
+	// release, so it covers the others. They don't cover anfra-node's own code.
+	AnfraNode string `json:"anfraNode"`
+	AML       string `json:"aml"`    // the AML parser and compiler
+	AMLStd    string `json:"amlStd"` // AML's standard library
+	AMQL      string `json:"amql"`   // the AQL compiler
 }
 
 // ExploreColumn is one column of a query's answer: the key its values come back

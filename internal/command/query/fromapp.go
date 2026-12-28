@@ -170,32 +170,33 @@ func compiledQuery(ctx context.Context, cc command.CommandContext, q command.Dat
 // compileDeclared compiles q. One that isn't valid has no columns, and the log says why. Nothing runs
 // on the data source.
 func compileDeclared(ctx context.Context, cc command.CommandContext, q command.DataAppQuery) (command.CompiledDataAppQuery, error) {
-	columns, err := compileColumns(ctx, cc, q)
+	res, err := compileUngoverned(ctx, cc, q)
 	if errors.Is(err, query.QueryInvalid) || errors.Is(err, apperr.ValidationFailed) {
 		cc.Log().WarnContext(ctx, "Cross-filter source query is invalid", logkit.EventKey, eventSourceInvalid,
 			"app", q.DataApp, "query", q.Name, "dataset", q.Dataset, "error", err)
 		return command.CompiledDataAppQuery{}, nil
 	}
-	return command.CompiledDataAppQuery{Columns: columns}, err
+	return command.CompiledDataAppQuery{Columns: res.Columns, Compiler: res.Compiler}, err
 }
 
-func compileColumns(ctx context.Context, cc command.CommandContext, q command.DataAppQuery) ([]anfranode.ExploreColumn, error) {
+// compileUngoverned compiles q without the caller's data permissions.
+func compileUngoverned(ctx context.Context, cc command.CommandContext, q command.DataAppQuery) (anfranode.CompileToSQLResult, error) {
+	var none anfranode.CompileToSQLResult
 	aql, _, err := QueryDefinition{Query: q.AQL, Dataset: q.Dataset}.aql()
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	if err := command.RequireSidecars(cc, command.Sidecars{Node: true}); err != nil {
-		return nil, err
+		return none, err
 	}
 	src, err := sourceOf(cc)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	// The columns may be saved for every caller, so they can't depend on this one's data
 	// permissions. No caller is shown them, and the call's own query keeps its permissions.
 	src.DataPerms = dataperm.Ungoverned()
-	res, err := compileAQL(ctx, cc, src, q.Dataset, aql, query.Run{})
-	return res.Columns, err
+	return compileAQL(ctx, cc, src, q.Dataset, aql, query.Run{})
 }
 
 // refusal says how a query departs from what the Data App declares, to the app's author.

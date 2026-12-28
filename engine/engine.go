@@ -574,6 +574,13 @@ type CompiledDataAppQuery = command.CompiledDataAppQuery
 // CompiledColumn is a column of a CompiledDataAppQuery. A host can save it as JSON.
 type CompiledColumn = anfranode.ExploreColumn
 
+// Compiler is the build of anfra-node that compiled a CompiledDataAppQuery.
+type Compiler = anfranode.Compiler
+
+// CompilerVersions are a Compiler's versions: anfra-node's own, which covers the others, and those of
+// its AML and AMQL packages.
+type CompilerVersions = anfranode.CompilerVersions
+
 // CompileDataAppQueries compiles the declared queries of the Data App id that a call from it may
 // need compiled, for a host that saves them (Invocation.LoadOrCompileDataAppQuery): after a publish, say,
 // so that no reader waits for it. No call depends on it. It runs nothing on a data source. With an
