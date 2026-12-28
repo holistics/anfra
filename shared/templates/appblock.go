@@ -296,14 +296,17 @@ func CheckApp(content []byte) []repoformat.AppIssue {
 	return issues
 }
 
-// appText is an app's text as written, and as it reads once its JSON strings,
-// its HTML, or JSON inside its HTML are unescaped.
-type appText [4]string
+// appText is an app's text as written and with its HTML unescaped, each as it
+// is and with its strings unescaped once and twice. AQL in a JSON or JavaScript
+// string is escaped twice: as AQL, then as the string.
+type appText [6]string
 
 func newAppText(content []byte) appText {
 	text := string(content)
+	once := unescapeJSON(text)
 	unescaped := html.UnescapeString(text)
-	return appText{text, unescapeJSON(text), unescaped, unescapeJSON(unescaped)}
+	unescapedOnce := unescapeJSON(unescaped)
+	return appText{text, once, unescapeJSON(once), unescaped, unescapedOnce, unescapeJSON(unescapedOnce)}
 }
 
 func (t appText) has(s string) bool {
