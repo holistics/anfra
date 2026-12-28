@@ -43,7 +43,7 @@ export async function datasets (path: string): Promise<Record<string, DatasetDes
  * data source the repo doesn't configure. The files that do not compile are left to `problems`.
  */
 export async function datasetProblems (): Promise<AmlProblem[]> {
-  const loaded = await loadDatasets(api);
+  const loaded = await loadDatasets(api, undefined, { dataApp: null });
   return loaded.diagnostics.filter((d) => !d.filePath).map((d) => ({ message: d.message }));
 }
 

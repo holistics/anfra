@@ -59,6 +59,8 @@ Each call is a handler, `(request, call) => answer`, named under the plugin: `li
 
 Set `frame: true` to let the frame make the call, and leave it out for a call only the host or another plugin makes. Whatever the frame may call, any definition may call too, because the frame is the definition's realm.
 
+A plugin that gets its data from anfra takes the page's backend (`coreApiBackend`), as `corePlugin` does, never the API client. The backend says which Data App each call is from, and the server limits the app by that. A call made with the client has no limit but the reader's own access.
+
 Check every request, because the definition makes it up. In the example, `about()` and `text()` throw `invalidRequest(...)` for anything that isn't a short string.
 
 The handler's second argument, `call`, is the call's context:

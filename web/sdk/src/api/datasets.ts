@@ -1,8 +1,8 @@
 import { DataAppError } from '../common/errors';
 import type { DatasetDescriptor } from '../common/types';
 import type { CoreClient } from './client';
+import { postFromApp, type FromDataApp } from './fromApp';
 import type { components } from './schema';
-import { toSdkError, type ApiErrorBody } from './errors';
 
 type ShowDataset = components['schemas']['ShowDataset'];
 type CompileError = components['schemas']['CompileError'];
@@ -58,14 +58,14 @@ export interface LoadedDatasets {
   diagnostics: CompileError[];
 }
 
-/** What `loadDatasets` may say about the page it loads for. */
+/** What `loadDatasets` is told of the page it loads for. */
 export interface LoadDatasetsOptions {
   /**
-   * The Data App whose page asks, by its id, as the backend's `dataApp` names it. It's sent as
-   * `call_origin.data_app`: where the call started. The host then answers only the datasets the Data
-   * App lists (`<meta name="anfra-datasets">`).
+   * The Data App whose page asks, by its id, as the backend's `dataApp` names it. The server then
+   * answers only the datasets the Data App lists (`<meta name="anfra-datasets">`). `null` for every
+   * dataset, on a page that is no Data App's.
    */
-  dataApp?: { id: string };
+  dataApp: FromDataApp;
 }
 
 /**
@@ -75,10 +75,8 @@ export interface LoadDatasetsOptions {
  * dataset a host marks `partial` or `none` is kept even with no models, since the page's queries
  * name it.
  */
-export async function loadDatasets (client: CoreClient, signal?: AbortSignal, options: LoadDatasetsOptions = {}): Promise<LoadedDatasets> {
-  const body = options.dataApp ? { call_origin: { data_app: { id: options.dataApp.id } } } : {};
-  const { data, error, response } = await client.POST('/core.show', { body, signal });
-  if (!data) throw toSdkError(response.status, (error as { error?: ApiErrorBody } | undefined)?.error);
+export async function loadDatasets (client: CoreClient, signal: AbortSignal | undefined, options: LoadDatasetsOptions): Promise<LoadedDatasets> {
+  const data = await postFromApp(client, options.dataApp)('/core.show', {}, signal);
   if (data.object.kind !== 'repo') throw new DataAppError({ code: 'internal_server_error', scope: 'server', message: `core.show answered a ${data.object.kind}, not the repo.` });
   const datasets: Record<string, DatasetDescriptor> = {};
   // A dataset without models is one of two things:

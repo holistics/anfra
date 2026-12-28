@@ -1,7 +1,8 @@
 /**
  * `view-underlying-data`'s frame half: the "View underlying data" entry on a point's menu, and the
  * modal it opens. The entry shows for each measure of the point that resolves to a model, once per
- * model (the one the definition named with `query.menu`'s `measure`, or else each the query has);
+ * model (the one the definition named with `query.menu`'s `measure`, or else each the query has), and
+ * never in an app from `Anfra.loadApp()`, which can run only what it declares;
  * the modal lists that model's rows behind the point, run as `core.submitQuery` and downloaded as
  * `export.query`, through the pipeline like any of the query's calls. The view is the plugin's body.
  */
@@ -68,6 +69,8 @@ export default function setup (kernel: FrameKernel): void {
       const found = located(target);
       if (!found) return [];
       const { app, query } = found;
+      // The rows behind a point are a query of their own, which the app doesn't declare.
+      if (app.isDeclared) return [];
       const offered = candidates(target, query.result?.columns ?? [], query.dataset.descriptor);
       return offered.map((candidate) => ({
         label: entryLabel(candidate, offered),

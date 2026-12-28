@@ -7,6 +7,7 @@ import (
 
 	"github.com/holistics/anfra/internal/dataapp"
 	"github.com/holistics/anfra/internal/errcode"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
 )
 
@@ -100,25 +101,47 @@ type CallingApp struct {
 // it's from none, which holds it to nothing.
 func (cc CommandContext) CallingApp() *CallingApp { return cc.callingApp }
 
-// readCallingApp reads the Data App that call names as the host gives it (CommandContext.DataApp),
-// or from a local repo's file.
+// DataAppQuery is a query that a Data App declares.
+type DataAppQuery struct {
+	DataApp string // the Data App's id
+	Name    string // the query's name in the declaration
+	Dataset string
+	AQL     string
+}
+
+// CompiledDataAppQuery is what a DataAppQuery compiles to, whoever runs it.
+//
+// A host saves it. What it saved before a field was added here lacks that field, so adding one means
+// that hosts have to save it, and compile again what they saved without it.
+type CompiledDataAppQuery struct {
+	// Columns are the query's columns. None when it doesn't compile.
+	Columns []anfranode.ExploreColumn
+}
+
+// readCallingApp reads the Data App that call names.
 func (cc CommandContext) readCallingApp(ctx context.Context, call DataAppCall) (*CallingApp, error) {
-	if cc.DataApp != nil {
-		app, err := cc.DataApp(ctx, call.ID)
-		if err != nil {
-			return nil, err
-		}
-		return &CallingApp{App: app, Call: call}, nil
+	app, err := cc.ReadDataApp(ctx, call.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &CallingApp{App: app, Call: call}, nil
+}
+
+// ReadDataApp reads the Data App named id as the host gives it (CommandContext.LoadDataApp), or from a
+// local repo's file.
+func (cc CommandContext) ReadDataApp(ctx context.Context, id string) (dataapp.App, error) {
+	if cc.LoadDataApp != nil {
+		return cc.LoadDataApp(ctx, id)
 	}
 	local, ok := cc.Repo.Local()
 	if !ok {
-		return nil, fmt.Errorf("a call from the Data App %s in repo %s, whose host doesn't say how to read its Data Apps (Invocation.DataApp)", call.ID, cc.Repo)
+		return dataapp.App{}, fmt.Errorf("a call from the Data App %s in repo %s, whose host doesn't say how to read its Data Apps (Invocation.LoadDataApp)", id, cc.Repo)
 	}
-	app, ok := dataapp.ReadLocal(local.Dir, call.ID)
+	app, ok := dataapp.ReadLocal(local.Dir, id)
 	if !ok {
-		return nil, apperr.New(apperr.NotFound, fmt.Sprintf("There's no Data App at %s.", call.ID))
+		return dataapp.App{}, apperr.New(apperr.NotFound, fmt.Sprintf("There's no Data App at %s.", id))
 	}
-	return &CallingApp{App: app, Call: call}, nil
+	return app, nil
 }
 
 // CheckDataset refuses a dataset that the app doesn't list as one it uses.

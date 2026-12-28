@@ -113,6 +113,27 @@ func TestAppDatasets(t *testing.T) {
 	}
 }
 
+// Only mixed is a mode to write. Anything else does nothing, which is worth a warning.
+func TestAppIsMixed(t *testing.T) {
+	for html, want := range map[string]struct {
+		mixed bool
+		line  int // of the warning, or 0
+	}{
+		`<meta name="anfra-app-mode" content="mixed">`:                    {true, 0},
+		"\n<META NAME='Anfra-App-Mode' CONTENT=' Mixed ' />":              {true, 0},
+		"\n<meta name=\"anfra-app-mode\" content=\"strict\">":             {false, 2},
+		`<meta name="anfra-app-mode">`:                                    {false, 1},
+		`<!-- <meta name="anfra-app-mode" content="mixed"> -->`:           {false, 0},
+		`<script>'<meta name="anfra-app-mode" content="mixed">'</script>`: {false, 0},
+		`<title>mixed</title>`:                                            {false, 0},
+	} {
+		mixed, issues := AppIsMixed([]byte(html))
+		if mixed != want.mixed || (len(issues) > 0) != (want.line > 0) || len(issues) > 0 && issues[0].Line != want.line {
+			t.Errorf("%s: %v, %v, want %+v", html, mixed, issues, want)
+		}
+	}
+}
+
 func TestLoadAppIssue(t *testing.T) {
 	const declared = "<script type=\"application/anfra-app\">{}</script>\n"
 	const load = "<script>\nconst app = Anfra.loadApp();\n</script>\n"

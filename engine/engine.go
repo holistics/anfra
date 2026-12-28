@@ -15,8 +15,9 @@
 // engine knows how to do is reachable through Dispatch, and everything else
 // here exists only to build one call: connect to sidecars, open a repo, state
 // what the caller may see. The exceptions are what reads a Data App's
-// definition: ReadDataApp, for Invocation.DataApp, and ReadDeclaredApp, with
-// the types that check a page's calls against what it answers. Neither is a
+// definition: ReadDataApp, for Invocation.LoadDataApp, CompileDataAppQueries,
+// which compiles ahead what checking its calls may need, and ReadDeclaredApp, with
+// the types that check a page's calls against what it answers. None is a
 // command, and nothing serves them. If a symbol below is not needed for that,
 // it should not be here — and if something in internal/ is needed and is not
 // here, adding it is a deliberate act rather than an import away.
@@ -270,8 +271,17 @@ var (
 	// an Err, or don't pass their Check.
 	RepoSettingsInvalid = errcode.RepoSettingsInvalid
 	// DatasetNotListedInApp: a call from a Data App named a dataset the Data App
-	// doesn't list, or SQL, whoever opened the app (Invocation.DataApp).
+	// doesn't list, or SQL, whoever opened the app (Invocation.LoadDataApp).
 	DatasetNotListedInApp = errcode.DatasetNotListedInApp
+	// NotDeclaredInApp: a query from an app that a Data App declares, which it
+	// doesn't declare, or which changes one in a way the app's controls don't.
+	NotDeclaredInApp = errcode.NotDeclaredInApp
+	// AppDeclarationInvalid: a query from a Data App whose app declaration has
+	// mistakes. None run until they're fixed.
+	AppDeclarationInvalid = errcode.AppDeclarationInvalid
+	// SeedsExpired: a declared query from a Data App, as of a time more than a day
+	// ago.
+	SeedsExpired = errcode.SeedsExpired
 )
 
 // Namespace is the engine's namespace, for its codes and its steps: anfra.
@@ -545,14 +555,34 @@ func Dispatch(ctx context.Context, inv Invocation, req Request) (Response, error
 	return app.Dispatch(ctx, inv, req)
 }
 
-// DataApp is what a Data App may ask of its repo, read from its definition: the datasets it lists.
-// The ops hold every call whose origin names the app to it, whoever opened it, so a host only
+// DataApp is what a Data App may ask of its repo, read from its definition: the datasets it lists,
+// and the app it declares. The ops hold every call whose origin names the app to it, whoever opened it, so a host only
 // decides who may use the app.
 //
-// It can't be changed, so a host may keep it for a definition that hasn't changed.
+// A host may keep it for a definition that hasn't changed, or save it as JSON. The JSON is for the
+// anfra version that wrote it: after an upgrade, read the definition again.
 type DataApp = dataapp.App
 
-// ReadDataApp reads a Data App's definition, its HTML, for Invocation.DataApp. It runs none of it,
+// DataAppQuery is a query that a Data App declares, as Invocation.LoadOrCompileDataAppQuery is asked for
+// what it compiles to.
+type DataAppQuery = command.DataAppQuery
+
+// CompiledDataAppQuery is what a DataAppQuery compiles to, whoever runs it, for a host to save.
+// When a release adds a field to it, what a host saved before lacks it: compile that again.
+type CompiledDataAppQuery = command.CompiledDataAppQuery
+
+// CompiledColumn is a column of a CompiledDataAppQuery. A host can save it as JSON.
+type CompiledColumn = anfranode.ExploreColumn
+
+// CompileDataAppQueries compiles the declared queries of the Data App id that a call from it may
+// need compiled, for a host that saves them (Invocation.LoadOrCompileDataAppQuery): after a publish, say,
+// so that no reader waits for it. No call depends on it. It runs nothing on a data source. With an
+// error, which says that a query couldn't be compiled now, it answers those compiled before it.
+func CompileDataAppQueries(ctx context.Context, inv Invocation, id string) (map[DataAppQuery]CompiledDataAppQuery, error) {
+	return querycmd.CompileDataAppQueries(ctx, inv, id)
+}
+
+// ReadDataApp reads a Data App's definition, its HTML, for Invocation.LoadDataApp. It runs none of it,
 // and needs no repo or anfra-node. It takes time and memory in proportion to the definition, so cap
 // its size. It doesn't check that the datasets exist.
 func ReadDataApp(definition []byte) DataApp { return dataapp.Read(definition) }
@@ -595,16 +625,6 @@ type (
 
 // CrossFilterColumn is a column of a query that picking its rows can filter other queries by.
 type CrossFilterColumn = appdeclaration.CrossFilterColumn
-
-// CrossFilterColumns lists each query's columns that can cross-filter others, by the query's name.
-// DeclaredApp.Check takes those of the app's DeclaredApp.CrossFilterSources.
-type CrossFilterColumns = appdeclaration.CrossFilterColumns
-
-// CrossFilterColumnsOf is which of a compiled query's columns (QueryCompileResult) can cross-filter
-// others.
-func CrossFilterColumnsOf(columns []QueryResultColumn) []CrossFilterColumn {
-	return appdeclaration.CrossFilterColumnsOf(columns)
-}
 
 // AppQueryCall is a query a page sends from one of its apps, checked against the app's declaration.
 type AppQueryCall = appdeclaration.QueryCall

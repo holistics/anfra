@@ -548,6 +548,18 @@ export interface components {
             nodes: components["schemas"]["DiagramNode"][];
             type: string;
         };
+        /** @description The Data App's declaration has mistakes. */
+        ErrorBodyAppDeclarationInvalid: {
+            /** @constant */
+            code: "app_declaration_invalid";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
+        };
         /** @description The query cache is turned off. */
         ErrorBodyCacheDisabled: {
             /** @constant */
@@ -633,6 +645,18 @@ export interface components {
             /** @constant */
             status: 400;
         };
+        /** @description The Data App doesn't declare that query. */
+        ErrorBodyNotDeclaredInApp: {
+            /** @constant */
+            code: "not_declared_in_app";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
+        };
         /** @description The page is larger than this server may return at once. */
         ErrorBodyPageTooLarge: {
             /** @constant */
@@ -693,6 +717,18 @@ export interface components {
             request_id: string;
             /** @constant */
             scope: "user";
+            /** @constant */
+            status: 422;
+        };
+        /** @description The query's results are out of date. Run it again. */
+        ErrorBodySeedsExpired: {
+            /** @constant */
+            code: "seeds_expired";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "client";
             /** @constant */
             status: 422;
         };
@@ -1064,7 +1100,7 @@ export interface components {
         QueryExportRequestParams: {
             /** @description how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
-            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
@@ -1191,7 +1227,7 @@ export interface components {
         QueryRequestParams: {
             /** @description how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
-            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
@@ -2151,25 +2187,25 @@ export interface operations {
                     };
                 };
             };
-            /** @description dataset_not_listed_in_app */
+            /** @description dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
                     };
                 };
             };
-            /** @description validation_failed, query_invalid, query_failed, result_too_large, page_too_large */
+            /** @description validation_failed, query_invalid, query_failed, result_too_large, page_too_large, seeds_expired */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"] | components["schemas"]["ErrorBodyResultTooLarge"] | components["schemas"]["ErrorBodyPageTooLarge"];
+                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"] | components["schemas"]["ErrorBodyResultTooLarge"] | components["schemas"]["ErrorBodyPageTooLarge"] | components["schemas"]["ErrorBodySeedsExpired"];
                     };
                 };
             };
@@ -2298,25 +2334,25 @@ export interface operations {
                     };
                 };
             };
-            /** @description dataset_not_listed_in_app */
+            /** @description dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
                     };
                 };
             };
-            /** @description validation_failed, query_invalid, query_failed */
+            /** @description validation_failed, query_invalid, query_failed, seeds_expired */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"];
+                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"] | components["schemas"]["ErrorBodySeedsExpired"];
                     };
                 };
             };
