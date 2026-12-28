@@ -20,6 +20,8 @@ Three ways a name reads wrong in its context:
 - **It doesn't say its object, where there are several.** In `package query`, which looks up data sources, datasets and cached results, `r.lookUp(…)` doesn't say where it looks; `r.lookUpInCache(…)` does. Likewise `readCacheEntry`, not `readEntry`.
 - **A short name means something else close by.** A one-letter name is fine when nothing near it could be the same letter: `q` for the query run beside `st.query` read as the query itself, so the run became `r`. Judge it in every function it appears in, not only where it's declared.
 
+**A boolean is an adjective for a state, and starts with `should` or `can` for a decision:** `down`, `closed`; `shouldWait`, `canRetry`. A bare verb such as `waits` or `restarts` also reads as a plural noun, so it could be a count.
+
 ## Types: a concept, not baggage
 
 **A type is a concept: its fields mean something together.** `query.DataSourceQuery` is a query in its data source; `CacheResult` is what the cache did for a query. Its name says what it is, and a reader can tell what each field is for from the name alone.

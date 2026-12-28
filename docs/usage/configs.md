@@ -265,7 +265,7 @@ See [designs/query-cache.md](../designs/query-cache.md).
 
 ### Sidecars
 
-See [designs/sidecars.md](../designs/sidecars.md).
+See [designs/sidecars.md](../designs/sidecars.md). How `anfra serve` restarts them is set [below](#anfra-serve-1).
 
 | Variable | Effect |
 |---|---|
@@ -316,6 +316,10 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 | `ANFRA_SITE_URL` | The URL callers reach the server at, when it is not the one their requests name: behind a proxy that terminates TLS or serves it under a path, say `https://data.example.com/anfra`. Links the server makes (an export's) start with it. Default: unset, and a link starts with the scheme and host the caller used. |
 | `TMPDIR` | Where exports' files go until their links expire (`anfra-exports-<uid>/` in it). Default: the system's temp directory, `/tmp` on Linux. Where `/tmp` is held in memory (`tmpfs`), point it at a disk for large exports. |
 | `ANFRA_CONNECTION_POOL_DEFAULT_*`, `ANFRA_CONNECTION_POOL_OVERRIDE_*` | Connection pool settings for every data source ([below](#connection-pools-for-every-data-source)). |
+| `ANFRA_SIDECAR_RESTART_ENABLED` | Whether `anfra serve` restarts a sidecar that exits. With `0`, the sidecar stays down until you restart `anfra serve`, and requests that need it fail at once. Default: `1`. |
+| `ANFRA_SIDECAR_RESTART_MAX_ATTEMPTS` | How many attempts in a row may fail before anfra gives up on the sidecar, which then stays down until you restart `anfra serve`. An attempt has failed if the sidecar doesn't start, or exits within 30 seconds of starting. Default: `10`. |
+| `ANFRA_SIDECAR_RESTART_MAX_DELAY` | The longest delay between two attempts. The delay starts at 100ms and doubles after each failed attempt, up to this. A duration of at least `100ms`, such as `10s` or `1m30s`. Default: `30s`. |
+| `ANFRA_SIDECAR_RESTART_MAX_WAIT` | How long after a sidecar exits requests wait for it to come back, before they fail with `sidecar_unavailable`. `0s` makes them fail at once. A query waits at most 1 second for canal-lake, then runs uncached. A duration, such as `500ms` or `1m`. Default: `10s`. |
 
 #### Connection pools for every data source
 

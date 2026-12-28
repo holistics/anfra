@@ -107,6 +107,7 @@ codes := httpkit.Codes{
 		engine.QueryInvalid.Code():           http.StatusUnprocessableEntity,
 		engine.QueryFailed.Code():            http.StatusUnprocessableEntity,
 		engine.SidecarUnavailable.Code():     http.StatusServiceUnavailable,
+		engine.SidecarExited.Code():          http.StatusBadGateway,
 		engine.UnknownCommand.Code():         http.StatusNotFound,
 		engine.DataPermsMissing.Code():       http.StatusInternalServerError,
 		engine.DataPermsUnenforceable.Code(): http.StatusInternalServerError,
@@ -128,6 +129,8 @@ mux.Handle("/mcp", apikit.MCP[engine.Invocation]{
 }.Handler(rt, ops))
 http.ListenAndServe(addr, httpkit.Wrap(mux, httpkit.Config{Codes: codes}))
 ```
+
+`engine.SidecarExited` is in `engine.ErrorCodes()`, so give it a status, but your platform won't return it: only `anfra serve` and the CLI, which start their own sidecars, can tell that a sidecar exited. If one of your sidecars exits while running a request, the request fails with `engine.SidecarUnavailable`, and the sidecar may have done the work already.
 
 `httpkit.Wrap` adds the request id, the root span, the request log line and panic recovery. The HTTP handler also serves the OpenAPI document and discovery (`/api/ops`) for exactly the ops it mounts.
 
