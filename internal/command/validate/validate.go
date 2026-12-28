@@ -29,6 +29,7 @@ import (
 	"github.com/holistics/anfra/shared/apptracing"
 	"github.com/holistics/anfra/shared/repoformat"
 	"github.com/holistics/anfra/shared/telemetry"
+	"github.com/holistics/anfra/shared/templates"
 )
 
 // Validate checks the AML repo, optionally scoped to file globs.
@@ -59,6 +60,7 @@ var Validate = command.Define(command.Def[ValidateInput, aml.RepoValidation]{
 		if isLocal {
 			apps = dataApps(local.Dir)
 			res.Reports = append(res.Reports, appReports(local.Dir, apps, in.Globs, compiledRepo(ctx, cc))...)
+			res.Reports = append(res.Reports, templateReports(local.Dir, apps, in.Globs)...)
 		}
 		if err := unmatched(in.Globs, res.Unmatched, apps, isLocal); err != nil {
 			return aml.RepoValidation{}, err
@@ -168,11 +170,7 @@ func dataApps(dir string) []string {
 // template params block has that checked (templateParamsIssues).
 func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.ValidationReport {
 	var reports []anfranode.ValidationReport
-	warn := func(rel, msg string) {
-		reports = append(reports, anfranode.ValidationReport{
-			Validator: "data_app", FilePath: rel, Type: "data_app", Severity: "warning", Message: msg,
-		})
-	}
+	warn := func(rel, msg string) { reports = append(reports, appWarning(rel, msg)) }
 	for _, rel := range apps {
 		if !selected(rel, globs) {
 			continue
@@ -215,6 +213,44 @@ func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.V
 			warn(rel, issue.String())
 		}
 	}
+	return reports
+}
+
+func appWarning(rel, msg string) anfranode.ValidationReport {
+	return anfranode.ValidationReport{
+		Validator: "data_app", FilePath: rel, Type: "data_app", Severity: "warning", Message: msg,
+	}
+}
+
+// templateReports are what's wrong with the template blocks of the repo's installed apps, as
+// warnings: what templates.CheckApp finds, and two apps that say they're the same app of one
+// install. Copies are looked for among all the apps, and reported on the first that the globs select.
+func templateReports(dir string, apps, globs []string) []anfranode.ValidationReport {
+	var reports []anfranode.ValidationReport
+	files := map[string][]byte{}
+	for _, rel := range apps {
+		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel))) //nolint:gosec // G304: a Data App under the repo's apps/
+		if err != nil {
+			continue // gone since the walk saw it
+		}
+		files[rel] = content
+		if !selected(rel, globs) {
+			continue
+		}
+		for _, issue := range templates.CheckApp(content) {
+			reports = append(reports, appWarning(rel, issue.String()))
+		}
+	}
+	for app, copies := range templates.InstalledApps(files) {
+		i := slices.IndexFunc(copies, func(rel string) bool { return selected(rel, globs) })
+		if len(copies) < 2 || i < 0 {
+			continue
+		}
+		reports = append(reports, appWarning(copies[i], fmt.Sprintf(`These apps all say they are %s of the same template install, so anfra can't tell which one it installed: %s. Keep the <script type="application/anfra-template"> in that one, and remove it from the others`, app.File, strings.Join(copies, ", "))))
+	}
+	slices.SortStableFunc(reports, func(a, b anfranode.ValidationReport) int {
+		return cmp.Or(cmp.Compare(a.FilePath, b.FilePath), cmp.Compare(a.Message, b.Message))
+	})
 	return reports
 }
 

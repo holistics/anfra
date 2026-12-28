@@ -98,6 +98,13 @@ The app can use only those, whoever opens it. The list narrows what an app can u
 
 **anfra reads the list from the definition's text**, without running it (`repoformat.AppDatasets`), so `anfra serve` and a platform read the same list, and a script can't add to it. `anfra validate` warns about an app with no list, which can't query anything, and about each name on it that isn't a dataset of the repo. An app that queries nothing has an empty list, so that it isn't warned about.
 
+**An app installed from a template says where it came from**, in a `<script type="application/anfra-template">` in its `<head>`. It holds JSON: the install's ID, the template, its version and commit, the app's file there, the hash of the app as installed, and how the template's names were mapped onto the repo's (`shared/templates`).
+
+- **It's in the app, not in a file for the whole repo.** Whoever can't read the app can't read its mapping. The app is found by its block once it's renamed, moved or edited, so nothing has to follow it.
+- **It decides no access.** It's a claim by whoever can edit the app.
+- **Whoever opens the app gets it,** with the rest of the HTML. When it's written, its mapping has only names and values that the app uses. A later edit can take one out of the app and leave it in the block, so `anfra validate` warns about that. The check looks for the text, so it misses one that the app has for another reason.
+- `anfra validate` also warns about a block that can't be read, a second one, and two apps with the same install and file, as a copy has. It says nothing of an app that was moved or edited.
+
 **The server holds each call to it.** The page's host names the Data App in `call_origin.data_app` on every call it makes for the frame: `show`, `query`, `query.export` and `lineage`. App code can't change the name, since it reaches the server only through the host. The ops themselves hold the call to the list (`Def.CheckCallOrigin`, which an op with a `call_origin` can't be defined without), so every platform does. A platform only says how to read a Data App (`Invocation.LoadDataApp`), and one that doesn't gets its Data Apps' calls refused. For a local repo, as in `anfra serve`, the op reads the Data App's file at each call, so an edit applies at once:
 
 | Call | With a dataset the Data App doesn't list |
