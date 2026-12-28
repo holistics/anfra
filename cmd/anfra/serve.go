@@ -397,7 +397,9 @@ const (
 )
 
 // restartPolicy is how the server's sidecars are restarted, as the environment
-// says. What is unset is sidecar.DefaultRestartPolicy's.
+// says. What is unset is sidecar.DefaultRestartPolicy's. It is the zero policy,
+// which restarts none, when envflag.SidecarRestartEnabled is off; the other
+// settings are checked all the same.
 func restartPolicy() (sidecar.RestartPolicy, error) {
 	p := sidecar.DefaultRestartPolicy
 	if err := readSetting(restartMaxAttemptsEnv, sidecar.ParseRestartAttempts, &p.MaxAttempts); err != nil {
@@ -408,6 +410,9 @@ func restartPolicy() (sidecar.RestartPolicy, error) {
 	}
 	if err := readSetting(restartMaxWaitEnv, sidecar.ParseRestartWait, &p.MaxWait); err != nil {
 		return sidecar.RestartPolicy{}, err
+	}
+	if !envflag.OnOr(envflag.SidecarRestartEnabled, true) {
+		return sidecar.RestartPolicy{}, nil
 	}
 	return p, nil
 }
