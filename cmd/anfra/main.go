@@ -228,7 +228,7 @@ func newRootCmd() *cobra.Command {
 
 	root.AddCommand(serve, newOpenAPICmd())
 	root.AddCommand(update, updateCheck)
-	root.AddCommand(agent, skills, initCmd, newExperimentalCmd())
+	root.AddCommand(agent, skills, initCmd, newConfigCmd(), newExperimentalCmd())
 	root.AddCommand(publish, newPullCmd(), newAuthCmd())
 	root.AddCommand(newLogsCmd())
 	core := appCommands(root) // ping, query, … generated from the registry
