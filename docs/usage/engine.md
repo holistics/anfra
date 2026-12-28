@@ -132,16 +132,16 @@ To decide per command who may call it, or to serve only some commands, register 
 
 ## 5. Choose how long idle connections stay open
 
-canal-query keeps warehouse connections open between queries, a pool for each tenant and data source. By default, it closes a connection after an hour unused, and checks for such connections every 15 minutes. If many tenants' idle connections add up, shorten both:
+canal-query keeps warehouse connections open between queries, a pool for each tenant and data source. By default, it closes a connection after an hour unused, and checks for such connections every 15 minutes, or as often as the idle timeout if you set a shorter one. If many tenants' idle connections add up, shorten both:
 
 ```go
 clients, closer, err := engine.Connect(ctx, nodeURL, canalQueryURL,
 	engine.WithPoolEviction(engine.PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 2 * time.Minute}))
 ```
 
-To choose for one data source, set `pool_idle_timeout_s` and `pool_eviction_interval_s` in the `Settings` of the `DataSource` you return ([configs.md](configs.md#a-data-sources-connection-pool)). One it leaves out is the one given to `Connect`. If your users can edit these settings, limit their range, because the connections are held in a canal-query they share.
+To choose for one data source, set `pool_idle_timeout_s` and `pool_eviction_interval_s` in the `Settings` of the `DataSource` you return ([configs.md](configs.md#a-data-sources-connection-pool)). One it leaves out is the one given to `Connect`. How many connections its pool holds is set there too, with `pool_max_total` (10 by default) and `pool_max_idle` (5 by default). The [settings' table](configs.md#a-data-sources-connection-pool) gives each one's allowed range, which `Connect` holds its durations to as well. To keep no connections open for that data source, set `pool_enabled` to `false` there instead. If your users can edit these settings, limit them further, because the connections are held in a canal-query they share.
 
-A pool keeps the durations it was created with, so restart canal-query after changing them.
+A pool keeps the sizes and durations it was created with, so restart canal-query after changing them.
 
 ## 6. Trace the sidecar calls
 

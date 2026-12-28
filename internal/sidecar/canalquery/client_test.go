@@ -92,14 +92,17 @@ func TestPoolOptions(t *testing.T) {
 }
 
 // A pooling client sends its eviction's durations in seconds, the defaults for
-// those not set; one that doesn't pool stays so.
+// those not set: an interval no longer than the idle timeout. One that doesn't
+// pool stays so.
 func TestPoolEviction(t *testing.T) {
 	for _, tc := range []struct {
 		eviction       PoolEviction
 		idle, interval int
 	}{
 		{PoolEviction{}, 60 * 60, 15 * 60},
-		{PoolEviction{IdleTimeout: 10 * time.Minute}, 10 * 60, 15 * 60},
+		{PoolEviction{IdleTimeout: 10 * time.Minute}, 10 * 60, 10 * 60},
+		{PoolEviction{IdleTimeout: 2 * time.Hour}, 2 * 60 * 60, 15 * 60},
+		{PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 20 * time.Minute}, 10 * 60, 20 * 60},
 		{PoolEviction{Interval: 30 * time.Second}, 60 * 60, 30},
 		{PoolEviction{IdleTimeout: 90 * time.Second, Interval: time.Minute}, 90, 60},
 	} {
@@ -116,6 +119,44 @@ func TestPoolEviction(t *testing.T) {
 	unpooled := NewClient("http://canal", false).WithPoolEviction(PoolEviction{IdleTimeout: time.Minute})
 	if got := unpooled.poolFor(Statement{DBType: "postgres"}); got["enabled"] != false {
 		t.Errorf("a client that doesn't pool: pool %v", got)
+	}
+}
+
+func TestPoolEvictionCheck(t *testing.T) {
+	for _, ok := range []PoolEviction{{}, {IdleTimeout: time.Minute, Interval: time.Minute}, {IdleTimeout: 24 * time.Hour, Interval: time.Hour}} {
+		if err := ok.Check(); err != nil {
+			t.Errorf("%+v: %v", ok, err)
+		}
+	}
+	for _, tc := range []struct {
+		eviction PoolEviction
+		want     string
+	}{
+		{PoolEviction{IdleTimeout: 59 * time.Second}, "PoolEviction.IdleTimeout is 59s, but it must be a whole number of seconds, from 1m to 24h"},
+		{PoolEviction{IdleTimeout: 24*time.Hour + time.Second}, "PoolEviction.IdleTimeout"},
+		{PoolEviction{IdleTimeout: 90500 * time.Millisecond}, "PoolEviction.IdleTimeout"},
+		{PoolEviction{Interval: 59 * time.Second}, "PoolEviction.Interval"},
+		{PoolEviction{Interval: 61 * time.Minute}, "from 1m to 1h"},
+	} {
+		if err := tc.eviction.Check(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: error %v, want %q", tc.eviction, err, tc.want)
+		}
+	}
+}
+
+// A pooling client sends a statement's pool size, the defaults for what it
+// doesn't set.
+func TestPoolSize(t *testing.T) {
+	for _, tc := range []struct{ size, want PoolSize }{
+		{PoolSize{}, PoolSize{MaxTotal: 10, MaxIdle: 5}},
+		{PoolSize{MaxTotal: 20}, PoolSize{MaxTotal: 20, MaxIdle: 5}},
+		{PoolSize{MaxIdle: 1}, PoolSize{MaxTotal: 10, MaxIdle: 1}},
+		{PoolSize{MaxTotal: 3, MaxIdle: 2}, PoolSize{MaxTotal: 3, MaxIdle: 2}},
+	} {
+		got := NewClient("http://canal", true).poolFor(Statement{DBType: "postgres", PoolSize: tc.size})
+		if got["max_total"] != tc.want.MaxTotal || got["max_idle"] != tc.want.MaxIdle {
+			t.Errorf("%+v: pool %v, want %+v", tc.size, got, tc.want)
+		}
 	}
 }
 
