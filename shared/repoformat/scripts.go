@@ -8,11 +8,12 @@ import (
 )
 
 // AppScript is a <script> of a Data App definition: its attributes, by lowercase name, what's
-// between its tags as the file has it, and the line that starts on.
+// between its tags as the file has it, and the line and the byte of the file that starts on.
 type AppScript struct {
 	Attrs  map[string]string
 	Source string
 	Line   int
+	Offset int
 }
 
 // AppScripts is a definition's scripts in document order, as a browser's document has them: not
@@ -20,7 +21,7 @@ type AppScript struct {
 func AppScripts(content []byte) []AppScript {
 	var scripts []AppScript
 	z := html.NewTokenizer(bytes.NewReader(content))
-	line, templates, foreign := 1, 0, 0
+	line, offset, templates, foreign := 1, 0, 0, 0
 	var open *AppScript
 	for {
 		tt := z.Next()
@@ -28,8 +29,9 @@ func AppScripts(content []byte) []AppScript {
 			return scripts
 		}
 		raw := z.Raw()
-		at := line
+		at, start := line, offset
 		line += bytes.Count(raw, []byte("\n"))
+		offset += len(raw)
 		if tt == html.SelfClosingTagToken && foreign > 0 {
 			// In an <svg> or a <math>, <title/> is a whole element, and no text follows it.
 			z.NextIsNotRawText()
@@ -47,7 +49,7 @@ func AppScripts(content []byte) []AppScript {
 			case "template":
 				templates++
 			case "script":
-				open = &AppScript{Attrs: map[string]string{}, Line: line}
+				open = &AppScript{Attrs: map[string]string{}, Line: line, Offset: offset}
 				for more {
 					var k, v []byte
 					k, v, more = z.TagAttr()
@@ -58,7 +60,7 @@ func AppScripts(content []byte) []AppScript {
 			}
 		case html.TextToken:
 			if open != nil {
-				open.Source, open.Line = string(raw), at
+				open.Source, open.Line, open.Offset = string(raw), at, start
 			}
 		case html.EndTagToken:
 			switch name, _ := z.TagName(); string(name) {
