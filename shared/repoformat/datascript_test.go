@@ -12,7 +12,7 @@ type writtenString struct {
 	raw        bool
 }
 
-// The page the span test reads: its lines end in CRLF, and there is non-ASCII text, a NUL and a
+// The page both span tests read: its lines end in CRLF, and there is non-ASCII text, a NUL and a
 // lone CR before and inside the strings, so an offset counted in anything but the file's bytes
 // is off.
 const spanPage = "<title>Bán hàng 😀</title>\n" +
@@ -64,6 +64,24 @@ func checkSpans(t *testing.T, content string, want []writtenString, span func(pa
 	}
 }
 
+func TestEachStringOfANamesBlockHasItsSpan(t *testing.T) {
+	b, issues := ReadNamesBlock([]byte(crlf(spanPage)))
+	if b == nil {
+		t.Fatal(issues)
+	}
+	checkSpans(t, crlf(spanPage), []writtenString{
+		{"datasets/cửa hàng", "ecommerce", false},
+		{"models/orders", "đơn_hàng", false},
+		{"fields/revenue", crlf("\n    (sum(orders.amount)\n     - 1)\n  "), true},
+		{"fields/status", "orders.status", false},
+		{"fields/q", `a \"b\" \u00e9`, false},
+		{"values/done/field", "status", false},
+		{"values/done/value", "đã\x00\rxong\r\n", true},
+		{"values/none/field", "q", true},
+		{"values/none/value", "", false},
+	}, b.Span)
+}
+
 func TestEachStringOfAnAppDeclarationHasItsSpan(t *testing.T) {
 	d, issues := ReadAppDeclaration([]byte(crlf(spanPage)))
 	if d == nil {
@@ -87,5 +105,29 @@ func TestEachStringOfAnAppDeclarationHasItsSpan(t *testing.T) {
 		if at, ok := d.Span(path...); ok {
 			t.Errorf("%v has the span %+v, and it isn't a string", path, at)
 		}
+	}
+}
+
+// A name written over a span is the name read next, whatever is around it.
+func TestAStringWrittenInItsSpanIsRead(t *testing.T) {
+	content := crlf(spanPage)
+	for _, path := range [][]string{{"datasets", "cửa hàng"}, {"fields", "revenue"}, {"fields", "status"}, {"values", "done", "value"}, {"values", "none", "value"}} {
+		b, issues := ReadNamesBlock([]byte(content))
+		if b == nil {
+			t.Fatal(issues)
+		}
+		at, _ := b.Span(path...)
+		content = content[:at.Start] + "tên mới" + content[at.End:]
+	}
+	b, issues := ReadNamesBlock([]byte(content))
+	if b == nil {
+		t.Fatal(issues)
+	}
+	if b.Datasets["cửa hàng"] != "tên mới" || b.Fields["revenue"] != "tên mới" || b.Fields["status"] != "tên mới" ||
+		b.Values["done"] != (NamedValue{"status", "tên mới"}) || b.Values["none"] != (NamedValue{"q", "tên mới"}) || b.Models["orders"] != "đơn_hàng" {
+		t.Errorf("read %+v", b)
+	}
+	if d, issues := ReadAppDeclaration([]byte(content)); d == nil {
+		t.Errorf("the app declaration beside it: %v", issues)
 	}
 }

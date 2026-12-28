@@ -89,7 +89,7 @@ func invokeErr(cc command.CommandContext, cmd, input string) error {
 // is held to none.
 func TestACallFromADataApp(t *testing.T) {
 	const list = `<meta name="anfra-datasets" content="sales">`
-	// An app declaration adds nothing to the list, whether it's right or not.
+	// Neither an app declaration, right or not, nor a names block adds to the list.
 	const declares = `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "hr", "aql": "x" } } `
 	cc := dataAppContext(t, map[string]string{
 		"apps/board.html":    list,
@@ -97,6 +97,7 @@ func TestACallFromADataApp(t *testing.T) {
 		"apps/declared.html": list + declares + `}</script>`,
 		"apps/broken.html":   list + declares + `</script>`,
 		"apps/nolist.html":   declares + `}</script>`,
+		"apps/named.html":    list + `<script type="application/anfra-names">{ "datasets": { "d": "hr" } }</script>`,
 	})
 	const sales, hr, sql = `"query": "x", "dataset": "sales"`, `"query": "x", "dataset": "hr"`, `"query": "select 1", "lang": "sql", "data_source": "warehouse"`
 	// passed is a call let through to the op's own work.
@@ -116,12 +117,16 @@ func TestACallFromADataApp(t *testing.T) {
 		{"query", "declared", hr, errcode.DatasetNotListedInApp},
 		{"query", "broken", hr, errcode.DatasetNotListedInApp},
 		{"query", "nolist", hr, errcode.DatasetNotListedInApp},
+		{"query", "named", sales, passed},
+		{"query", "named", hr, errcode.DatasetNotListedInApp},
+		{"query.export", "named", hr, errcode.DatasetNotListedInApp},
 		{"query", "", hr, passed},
 		{"query", "", sql, passed},
 
 		{"show", "board", `"fqn": "sales"`, passed},
 		{"show", "board", `"fqn": "hr"`, errcode.DatasetNotListedInApp},
 		{"show", "declared", `"fqn": "hr"`, errcode.DatasetNotListedInApp},
+		{"show", "named", `"fqn": "hr"`, errcode.DatasetNotListedInApp},
 		{"show", "gone", `"fqn": "sales"`, apperr.NotFound},
 
 		{"lineage", "board", `"targets": [{"parent": " sales "}]`, passed},
