@@ -1,0 +1,592 @@
+[
+  {
+    "name": "no names block",
+    "html": [
+      "<script>const app = Anfra.createApp();</script>"
+    ],
+    "want": "none"
+  },
+  {
+    "name": "another data script",
+    "html": [
+      "<script type=\"application/anfra-app\">{}</script>"
+    ],
+    "want": "none"
+  },
+  {
+    "name": "every section",
+    "script": [
+      "{",
+      "  \"datasets\": { \"shop\": \"ecommerce\" },",
+      "  \"models\": { \"orders\": \"orders\" },",
+      "  \"fields\": { \"revenue\": \"revenue\", \"status\": \"orders.status\" },",
+      "  \"values\": { \"done\": { \"field\": \"status\", \"value\": \"completed\" } }",
+      "}"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {
+        "shop": "ecommerce"
+      },
+      "models": {
+        "orders": "orders"
+      },
+      "fields": {
+        "revenue": "revenue",
+        "status": "orders.status"
+      },
+      "values": {
+        "done": {
+          "field": "status",
+          "value": "completed"
+        }
+      }
+    }
+  },
+  {
+    "name": "an empty object",
+    "script": [
+      "{}"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {},
+      "values": {}
+    }
+  },
+  {
+    "name": "sections left out are empty",
+    "script": [
+      "{ \"fields\": { \"a\": \"x\" } }"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "a": "x"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "backtick strings, kept exactly as written",
+    "script": [
+      "{ \"fields\": { \"net\": `",
+      "  (sum(orders.amount) - \"x\" \\n é 😀)`",
+      " }, \"values\": { \"v\": { \"field\": `net`, \"value\": `a & <b> $x` } } }"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "net": "\n  (sum(orders.amount) - \"x\" \\n é 😀)"
+      },
+      "values": {
+        "v": {
+          "field": "net",
+          "value": "a & <b> $x"
+        }
+      }
+    }
+  },
+  {
+    "name": "CRLF lines",
+    "script": [
+      "{ \"fields\": { \"net\": `a",
+      "b` } }"
+    ],
+    "crlf": true,
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "net": "a\nb"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "CRLF lines, and an error",
+    "script": [
+      "{",
+      "\"fields\": { \"net\": `a",
+      "b`, \"x\": null }",
+      "}"
+    ],
+    "crlf": true,
+    "want": "error",
+    "line": 4
+  },
+  {
+    "name": "a value that is empty",
+    "script": [
+      "{ \"fields\": { \"a\": \"x\" }, \"values\": { \"none\": { \"field\": \"a\", \"value\": \"\" } } }"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "a": "x"
+      },
+      "values": {
+        "none": {
+          "field": "a",
+          "value": ""
+        }
+      }
+    }
+  },
+  {
+    "name": "keys that objects have built in",
+    "script": [
+      "{ \"fields\": { \"__proto__\": \"a\", \"constructor\": \"b\", \"toString\": \"c\" }, \"values\": { \"__proto__\": { \"field\": \"__proto__\", \"value\": \"v\" } } }"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "__proto__": "a",
+        "constructor": "b",
+        "toString": "c"
+      },
+      "values": {
+        "__proto__": {
+          "field": "__proto__",
+          "value": "v"
+        }
+      }
+    }
+  },
+  {
+    "name": "keys of any text, and one key in two sections",
+    "script": [
+      "{ \"datasets\": { \"my shop\": \"a\" }, \"models\": { \"my shop\": \"b\" }, \"fields\": { \"doanh thu é\": \"c\" } }"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {
+        "my shop": "a"
+      },
+      "models": {
+        "my shop": "b"
+      },
+      "fields": {
+        "doanh thu é": "c"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "an unknown section",
+    "script": [
+      "{",
+      "\"metrics\": { \"a\": \"b\" }",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a section in the wrong case",
+    "script": [
+      "{",
+      "\"Fields\": { \"a\": \"b\" }",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an unknown key on a value",
+    "script": [
+      "{ \"fields\": { \"a\": \"x\" }, \"values\": { \"v\": { \"field\": \"a\",",
+      "\"label\": \"A\", \"value\": \"b\" } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a repeated key",
+    "script": [
+      "{ \"fields\": {",
+      "\"a\": \"x\",",
+      "\"a\": \"y\" } }"
+    ],
+    "want": "error",
+    "line": 4,
+    "page": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "a": "y"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "a repeated section",
+    "script": [
+      "{ \"fields\": { \"a\": \"x\" },",
+      "\"fields\": { \"b\": \"y\" } }"
+    ],
+    "want": "error",
+    "line": 3,
+    "page": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "b": "y"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "null as a name",
+    "script": [
+      "{ \"fields\": {",
+      "\"a\": null } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "null as a section",
+    "script": [
+      "{",
+      "\"fields\": null }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "null as a value's value",
+    "script": [
+      "{ \"fields\": { \"a\": \"x\" }, \"values\": {",
+      "\"v\": { \"field\": \"a\", \"value\": null } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a number as a name",
+    "script": [
+      "{ \"fields\": {",
+      "\"a\": 1 } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a list as a section",
+    "script": [
+      "{",
+      "\"fields\": [\"a\"] }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a value written as a string",
+    "script": [
+      "{ \"values\": {",
+      "\"v\": \"completed\" } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a value whose value is a number",
+    "script": [
+      "{ \"fields\": { \"a\": \"x\" }, \"values\": {",
+      "\"v\": { \"field\": \"a\", \"value\": 5 } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a value whose field isn't a key of fields",
+    "script": [
+      "{ \"fields\": { \"status\": \"orders.status\" }, \"values\": {",
+      "\"v\": { \"field\": \"orders.status\", \"value\": \"b\" } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a value whose field is a built-in of objects",
+    "script": [
+      "{ \"values\": {",
+      "\"v\": { \"field\": \"constructor\", \"value\": \"b\" } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a value with no field",
+    "script": [
+      "{ \"fields\": { \"a\": \"x\" }, \"values\": {",
+      "\"v\": { \"value\": \"b\" } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a value with no value",
+    "script": [
+      "{ \"fields\": { \"a\": \"x\" }, \"values\": {",
+      "\"v\": { \"field\": \"a\" } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an empty name in datasets",
+    "script": [
+      "{ \"datasets\": {",
+      "\"a\": \"\" } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an empty name in models",
+    "script": [
+      "{ \"models\": {",
+      "\"a\": \"\" } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an empty name in fields",
+    "script": [
+      "{ \"fields\": {",
+      "\"a\": \"\" } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a key of 100 characters",
+    "script": [
+      "{ \"fields\": { \"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\": \"x\" } }"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé": "x"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "a key of 101 characters",
+    "script": [
+      "{ \"fields\": {",
+      "\"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\": \"x\" } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "${ between backticks",
+    "script": [
+      "{ \"fields\": { \"a\": `",
+      "x ${y}` } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "${ in a normal string",
+    "script": [
+      "{ \"fields\": { \"a\": \"${y}\" } }"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "a": "${y}"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "an unclosed backtick",
+    "script": [
+      "{ \"fields\": {",
+      "\"a\": `x } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a key in backticks",
+    "script": [
+      "{ \"fields\": {",
+      "`a`: \"x\" } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a comma after the last item",
+    "script": [
+      "{ \"fields\": { \"a\": \"x\"",
+      ", } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a broken Unicode escape",
+    "script": [
+      "{ \"fields\": {",
+      "\"a\": \"\\ud800\" } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an empty script",
+    "script": [
+      ""
+    ],
+    "want": "error",
+    "line": 1
+  },
+  {
+    "name": "not an object",
+    "script": [
+      "[]"
+    ],
+    "want": "error",
+    "line": 2
+  },
+  {
+    "name": "a second block",
+    "html": [
+      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>",
+      "<script type=\"application/anfra-names\">{}</script>"
+    ],
+    "want": "error",
+    "line": 2
+  },
+  {
+    "name": "a second block that is empty",
+    "html": [
+      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>",
+      "<script type=\"application/anfra-names\"></script>"
+    ],
+    "want": "error",
+    "line": 2
+  },
+  {
+    "name": "one in a comment",
+    "html": [
+      "<!-- <script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script> -->"
+    ],
+    "want": "none"
+  },
+  {
+    "name": "one in a template",
+    "html": [
+      "<template><script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script></template>"
+    ],
+    "want": "none"
+  },
+  {
+    "name": "one in a comment and one in a template beside the real one",
+    "html": [
+      "<!-- <script type=\"application/anfra-names\">{}</script> -->",
+      "<template><script type=\"application/anfra-names\">{}</script></template>",
+      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "a": "x"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "a type in another case, with white space",
+    "html": [
+      "<script type=\" Application/ANFRA-names \">{ \"fields\": { \"a\": \"x\" } }</script>"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "a": "x"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "beside an app declaration",
+    "html": [
+      "<script type=\"application/anfra-app\">{ \"title\": \"A\" }</script>",
+      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "a": "x"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "beside a broken app declaration",
+    "html": [
+      "<script type=\"application/anfra-app\">{ x }</script>",
+      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>"
+    ],
+    "want": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "a": "x"
+      },
+      "values": {}
+    }
+  },
+  {
+    "name": "one in an svg",
+    "html": [
+      "<svg>",
+      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script></svg>"
+    ],
+    "want": "error",
+    "line": 2,
+    "page": "names",
+    "names": {
+      "datasets": {},
+      "models": {},
+      "fields": {
+        "a": "x"
+      },
+      "values": {}
+    }
+  }
+]

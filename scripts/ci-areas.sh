@@ -88,7 +88,8 @@ in_area() {
     ;;
   web) # the SDK, the design package and the frontend: typecheck, build, tests
     case "$file" in
-    # The SDK's types come from the contract.
+    # The SDK's types come from the contract, and its tests run the Go readers' cases.
+    internal/appdeclaration/testdata/* | shared/repoformat/testdata/*) return 0 ;;
     web/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .nvmrc | api/openapi.yaml) return 0 ;;
     esac
     ;;
