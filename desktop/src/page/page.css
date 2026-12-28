@@ -9,6 +9,38 @@
   outline: none;
 }
 
+/* The light that moves over the title of a running step (components/ui/trace), from shadcn-vue's tailwind.css. */
+@theme inline {
+  @keyframes tw-shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
+  }
+}
+
+@utility shimmer {
+  --_spread: calc(3ch + 40px);
+  --_highlight: oklch(from currentColor l c h / calc(alpha * 0.2));
+
+  background-image: var(
+    --shimmer-image,
+    linear-gradient(110deg, currentColor calc(50% - var(--_spread)), var(--_highlight) 50%, currentColor calc(50% + var(--_spread)))
+  );
+  background-repeat: no-repeat;
+  background-size: calc(200% + var(--_spread) * 2) 100%;
+  background-clip: text;
+  -webkit-text-fill-color: var(--shimmer-text-fill, transparent);
+  animation: tw-shimmer 2s linear infinite;
+}
+
+@utility shimmer-none {
+  --shimmer-image: none;
+  --shimmer-text-fill: currentColor;
+}
+
 /* What the agent writes, in the page's own type roles (MarkdownText.vue). */
 @layer components {
   .markdown-text {

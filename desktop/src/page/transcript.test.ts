@@ -40,6 +40,17 @@ describe('addEvent', () => {
     ]).entries).toMatchObject([{ title: 'Edit a.html', action: 'edit', status: 'done', content: [diff] }]);
   });
 
+  it('knows the command, what the agent says it does, and the files a call is about', () => {
+    expect(transcriptOf([
+      calls('1'),
+      update({ sessionUpdate: 'tool_call_update', toolCallId: '1', title: 'ls', rawInput: { command: 'ls', description: 'List the files' } }),
+      update({ sessionUpdate: 'tool_call_update', toolCallId: '1', status: 'completed' }),
+      update({
+        sessionUpdate: 'tool_call', toolCallId: '2', title: 'Edit a.html', kind: 'edit', locations: [{ path: '/a.html', line: 1 }, { path: '/a.html', line: 9 }],
+      }),
+    ]).entries).toMatchObject([{ command: 'ls', description: 'List the files' }, { paths: ['/a.html'] }]);
+  });
+
   it("says in the user's words what a CDP command does, and keeps its code", () => {
     const _meta = { claudeCode: { toolName: 'mcp__data-app__cdp' } };
     const call = (rawInput: object) => [

@@ -15,6 +15,11 @@ export interface ToolCall {
   title: string;
   /** What it runs in the Data App, when it does. */
   code?: string;
+  /** The command it runs, when it does, and what that does, in the agent's words. */
+  command?: string;
+  description?: string;
+  /** The files it is about. */
+  paths: string[];
   /** What it does, in ACP's words: read, edit, execute. */
   action: ToolKind;
   status: 'running' | 'done' | 'failed' | 'stopped';
@@ -152,7 +157,7 @@ function changeCall (entries: TranscriptEntry[], update: ToolCallUpdate): ToolCa
     return known;
   }
   const call: ToolCall = {
-    kind: 'tool', id: update.toolCallId, title: 'Use a tool', action: 'other', status: 'running', content: [], calls: [],
+    kind: 'tool', id: update.toolCallId, title: 'Use a tool', action: 'other', status: 'running', paths: [], content: [], calls: [],
   };
   change(call, update);
   const parent = findCall(entries, ({ id }) => id === parentOf(update));
@@ -161,13 +166,17 @@ function changeCall (entries: TranscriptEntry[], update: ToolCallUpdate): ToolCa
 }
 
 function change (call: ToolCall, update: ToolCallUpdate): void {
-  const { kind, status, content } = update;
+  const { kind, status, content, locations } = update;
+  const { command, description } = (update.rawInput ?? {}) as Record<string, unknown>;
   const { title = update.title, code } = cdpCallOf(update) ?? {};
   if (title) call.title = title;
   if (code) call.code = code;
   if (kind) call.action = kind;
   if (status) call.status = STATUSES[status] ?? call.status;
   if (content) call.content = content;
+  if (typeof command === 'string') call.command = command;
+  if (typeof description === 'string') call.description = description;
+  if (locations?.length) call.paths = [...new Set(locations.map(({ path }) => path))];
 }
 
 /** The call whose subagent made this one, which only Claude Code's agent tells. */

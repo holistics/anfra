@@ -16,3 +16,12 @@ export function fileDiff (oldText: string, newText: string): DiffLine[][] | unde
     .filter((line) => line[0] in CHANGES) // not the note on a missing last newline
     .map((line) => ({ change: CHANGES[line[0]], text: line.slice(1) })));
 }
+
+/** How many lines the changes add and take out, or undefined when that takes too long to find. */
+export function linesChanged (changes: { oldText?: string | null, newText: string }[]): { added: number, removed: number } | undefined {
+  const parts = changes.map(({ oldText, newText }) => fileDiff(oldText ?? '', newText));
+  if (parts.includes(undefined)) return undefined;
+  const lines = parts.flat(2) as DiffLine[];
+  const count = (wanted: DiffLine['change']) => lines.filter(({ change }) => change === wanted).length;
+  return { added: count('added'), removed: count('removed') };
+}
