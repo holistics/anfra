@@ -32,7 +32,14 @@ onMounted(() => {
   handleContentChange();
 
   if (typeof MutationObserver !== 'undefined') {
-    mutationObserver = new MutationObserver(() => handleContentChange());
+    mutationObserver = new MutationObserver((changes) => {
+      // A new item is first as tall as its placeholder. While the chat is shorter than the viewport, only the
+      // item's own size tells when it has its real one.
+      for (const { addedNodes } of changes) {
+        for (const node of addedNodes) if (node instanceof HTMLElement) resizeObserver?.observe(node);
+      }
+      handleContentChange();
+    });
     mutationObserver.observe(content, { childList: true });
   }
 
