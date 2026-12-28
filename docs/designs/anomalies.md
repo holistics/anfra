@@ -12,6 +12,8 @@ A **bucket** is one point of the series: a day, week, month, quarter or year.
 
 A query whose result is one series over time: one date dimension and at least one number measure. The date must be a dataset field, not one worked out in the query, and grouped by day, week, month, quarter or year. A chart split by a second dimension can't be checked.
 
+**Not in a declared app.** The server runs only the queries that an app loaded with `Anfra.loadApp()` declares ([checking a call](app-declaration.md#checking-a-call)). The check and the breakdown are queries of the plugin's own, so it isn't offered there: `available` is `false`. It doesn't make them as [exploratory queries](app-declaration.md#exploratory-queries) yet, which an app's declaration can allow. It works in an app made with `Anfra.createApp()`, on a page with no app declaration or a mixed one.
+
 ## How a bucket is judged
 
 The method is the detect-anomaly skill's. It judges the **change** from the bucket before, not the value:

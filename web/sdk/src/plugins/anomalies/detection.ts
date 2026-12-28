@@ -173,7 +173,7 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
     watch.status = 'checking';
     notify(query);
     hooks.statusChanged(query);
-    const stamp = { app: app.index, query: query.name, variant: VARIANT };
+    const stamp = { app: app.name, query: query.name, variant: VARIANT };
     const current = () => !controller.signal.aborted && records.watchOf(query) === watch && watch.checked === result;
     const request = combinedDetectionRequest(planned.map(({ plan }) => plan));
     kernel.call<BackendQueryResult>('core.submitQuery', request, controller.signal, stamp).then(

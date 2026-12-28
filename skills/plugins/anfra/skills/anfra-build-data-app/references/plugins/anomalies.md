@@ -14,6 +14,10 @@ A query can be checked when its result is **one series over time**: one date dim
 one number measure. A line, column, bar, area or combination chart over time draws such a query. A
 chart split by a second dimension, or one by category, can't be checked.
 
+**It needs an app made with `Anfra.createApp()`.** The check is a query of its own, and the server
+runs only what an app from `Anfra.loadApp()` declares, so `available` is always `false` there. To
+use both on one page, make it mixed: see [Both in one page](../api.md#both-in-one-page).
+
 - `query.anomalies.available`: whether the query's current result can be checked. Offer Detect
   anomalies only when it is `true`. It is `false` until the query has a result.
 - `query.anomalies.measures`: the measures that can be checked, as their column names.

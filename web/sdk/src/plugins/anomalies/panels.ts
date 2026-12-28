@@ -89,7 +89,7 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     const structure = kernel.structure();
     const find = (nodes: readonly StructureNode[], ancestors: StructureNode[]): { node: StructureNode, ancestors: StructureNode[] } | undefined => {
       for (const node of nodes) {
-        if (node.kind === 'query' && node.app === app.index && node.name === query.name && node.problems.length === 0) return { node, ancestors };
+        if (node.kind === 'query' && node.app === app.name && node.name === query.name && node.problems.length === 0) return { node, ancestors };
         const found = find(node.children, [...ancestors, node]);
         if (found) return found;
       }
@@ -130,7 +130,7 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     const entry: ShownPanel = { target, close: () => {}, replacing: false };
     shown = entry;
     const opened = await kernel.popover({
-      about: { app: app.index, query: query.name },
+      about: { app: app.name, query: query.name },
       anchor: anchorOf(app, query),
       grip: true,
       ...(dropped?.query === query ? { dropped: dropped.place } : {}),

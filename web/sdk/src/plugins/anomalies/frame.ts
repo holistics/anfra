@@ -36,12 +36,15 @@ export default function setup (kernel: FrameKernel): void {
 
   const appOf = (query: Query) => kernel.sdk.apps.find((candidate) => candidate.queries[query.name] === query);
 
+  /** The query's series when it can be checked. A declared app's can't: the check is a query the app doesn't declare, which the server refuses. */
+  const checkable = (query: Query) => (appOf(query)?.isDeclared ? undefined : timeSeriesOf(query.result));
+
   kernel.provideOnQuery((query: Query): QueryAnomalies => ({
     get available () {
-      return timeSeriesOf(query.result) !== undefined;
+      return checkable(query) !== undefined;
     },
     get measures () {
-      return timeSeriesOf(query.result)?.measures.map((column) => column.name) ?? [];
+      return checkable(query)?.measures.map((column) => column.name) ?? [];
     },
     get status () {
       return records.watchOf(query)?.status ?? 'off';
@@ -58,6 +61,9 @@ export default function setup (kernel: FrameKernel): void {
     detect (options = {}) {
       const app = appOf(query);
       if (!app) return Promise.reject(invalidRequest(`Query '${query.name}' belongs to no app.`, query.name));
+      if (app.isDeclared) {
+        return Promise.reject(invalidRequest(`Query '${query.name}' can't be checked for anomalies, because its app is loaded with Anfra.loadApp(). The server runs only the queries such an app declares, and the check is a query of its own. Create the app with Anfra.createApp() to check it.`, query.name));
+      }
       return detections.detect(app, query, options.measures);
     },
     clear () {

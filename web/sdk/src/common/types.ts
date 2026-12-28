@@ -1077,7 +1077,11 @@ export type AnomalyStatus = 'off' | 'checking' | 'ready' | 'failed';
 
 /** `query.anomalies`, from the `anomalies` plugin: unusual values in a query that is one series over time. */
 export interface QueryAnomalies {
-  /** Whether the query's current result is one series over time (one date dimension, number measures), which can be checked. */
+  /**
+   * Whether the query's current result is one series over time (one date dimension, number measures),
+   * which can be checked. Always false in an app from `Anfra.loadApp()`: the check is a query the
+   * app doesn't declare, which the server refuses.
+   */
   readonly available: boolean;
   /** The measures that can be checked: their columns in the result. */
   readonly measures: readonly string[];

@@ -147,6 +147,15 @@ describe('query.anomalies', () => {
     await expect(by.anomalies().detect()).rejects.toMatchObject({ code: 'invalid_request', entity: by.query.name });
   });
 
+  it('offers no check in a declared app, whose server runs only the queries it declares', async () => {
+    const { app, query, anomalies, checkRequests } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)]);
+    app.markDeclared();
+    await app.execute();
+    expect(anomalies()).toMatchObject({ available: false, measures: [] });
+    await expect(anomalies().detect()).rejects.toMatchObject({ code: 'invalid_request', entity: query.name });
+    expect(checkRequests).toEqual([]);
+  });
+
   it('checks with the skill\'s query over the whole series, as a variant of the chart\'s query', async () => {
     const {
       f, app, anomalies, checkRequests,
