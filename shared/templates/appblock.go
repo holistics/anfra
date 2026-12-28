@@ -161,8 +161,12 @@ func WithAppBlock(content []byte, b AppBlock) ([]byte, error) {
 
 var (
 	templateRe = regexp.MustCompile(`^[\w.-]+(/[\w.-]+)+$`)
+	wordRe     = regexp.MustCompile(`^[\w.+-]*$`)
 	hashRe     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
+
+// parts are what a template can ship, as AppBlock.Parts names them.
+var parts = []string{"apps", "modeling", "data"}
 
 // check refuses a block that would hold a path on the installer's machine, or
 // that couldn't be found or compared later.
@@ -170,12 +174,16 @@ func (b AppBlock) check() error {
 	switch {
 	case b.Install == "":
 		return errors.New("it has no install ID")
+	case !wordRe.MatchString(b.Install) || !wordRe.MatchString(b.Version) || !wordRe.MatchString(b.Commit):
+		return errors.New("its install ID, version and commit can have only letters, digits and _.+-")
+	case slices.ContainsFunc(b.Parts, func(p string) bool { return !slices.Contains(parts, p) }):
+		return fmt.Errorf("its parts are %q, and a template's parts are %q", b.Parts, parts)
 	case b.Template == "" && (b.Version != "" || b.Commit != ""):
 		return errors.New("it has a version or a commit, but no template")
 	case b.Template != "" && (!templateRe.MatchString(b.Template) || !fs.ValidPath(b.Template)):
 		return fmt.Errorf("%q isn't a template's ID, owner/repo[/path]. Leave it out for a template installed from a folder", b.Template)
-	case b.File == "" || !fs.ValidPath(b.File):
-		return fmt.Errorf("%q isn't a file's path in a template", b.File)
+	case !repoformat.DataApp(b.File) || !fs.ValidPath(b.File):
+		return fmt.Errorf("%q isn't an app's path in a template, such as apps/overview.html", b.File)
 	case !hashRe.MatchString(b.Hash):
 		return fmt.Errorf("%q isn't the hash of a file", b.Hash)
 	}
