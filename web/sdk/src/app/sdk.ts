@@ -2,6 +2,7 @@ import { App } from './app';
 import type { Query } from './query';
 import type { Control } from './controls';
 import { buildDeclaredApp, readAppDeclaration, type DeclaredApp } from './loadApp';
+import { readNames, type DeclaredNames } from './names';
 import type { EntityExtensions } from './extensions';
 import { DatasetIndex } from './validation';
 import { ValidationError } from '../common/errors';
@@ -227,6 +228,17 @@ export class Sdk {
   }
 
   private loaded = false;
+
+  /**
+   * The names of datasets, models, fields and values that the page lists in its
+   * `<script type="application/anfra-names">`, for its code to use in place of writing them itself.
+   * The script is optional: it lets a tool that never runs the page find and change the names. It has
+   * to be above the one that calls this. Throws a `ValidationError` when it isn't there or isn't
+   * right, and so does reading a key that it lacks.
+   */
+  names (): DeclaredNames {
+    return readNames(globalThis.document);
+  }
 
   /** @internal Told of each app as it joins `apps`: the bootstrap's, for the plugins. */
   onApp?: (app: App) => void;
