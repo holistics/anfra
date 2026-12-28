@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -163,7 +164,8 @@ func dataApps(dir string) []string {
 // hold only part of the repo, so a dataset it lacks is a warning too. Only the apps the globs
 // select, when there are any: a glob matching the app's path, or a folder holding it.
 //
-// An app that writes its declaration out has it checked too (declarationIssues).
+// An app that writes its declaration out has it checked too (declarationIssues), and one with a names
+// block has that checked (namesIssues).
 func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.ValidationReport {
 	var reports []anfranode.ValidationReport
 	warn := func(rel, msg string) {
@@ -205,7 +207,11 @@ func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.V
 		if unloaded := repoformat.LoadAppIssue(content); unloaded != nil {
 			issues = append(issues, *unloaded)
 		}
-		for _, issue := range issues {
+		names, nameIssues := repoformat.ReadNamesBlock(content)
+		if names != nil {
+			nameIssues = namesIssues(names, listed, ok, repo)
+		}
+		for _, issue := range slices.Concat(issues, nameIssues) {
 			warn(rel, issue.String())
 		}
 	}
@@ -217,28 +223,32 @@ type repoReader struct {
 	// datasets is the repo's datasets, by fqn, or nil when they can't be read, as when the repo
 	// doesn't compile, which validate already says.
 	datasets func() map[string]bool
-	// fields is what a filter can name in a dataset: its fields, as model.field, and its metrics.
-	fields func(dataset string) (map[string]bool, error)
+	// names is what an app can name in a dataset.
+	names func(dataset string) (datasetNames, error)
 	// checkAQL is the diagnostics of a query on a dataset, as query validate answers them.
 	checkAQL func(dataset, aql string) ([]anfranode.AQLDiagnostic, error)
 }
 
+// datasetNames is what an app can name in a dataset: its models, by fqn, and what a filter can take,
+// its fields, as model.field, and its metrics.
+type datasetNames struct{ models, fields map[string]bool }
+
 // compiledRepo reads the invocation's repo, each part of it once.
 func compiledRepo(ctx context.Context, cc command.CommandContext) repoReader {
 	type read struct {
-		fields map[string]bool
-		err    error
+		names datasetNames
+		err   error
 	}
-	fields := map[string]read{}
+	names := map[string]read{}
 	return repoReader{
 		datasets: sync.OnceValue(func() map[string]bool { return repoDatasets(ctx, cc) }),
-		fields: func(dataset string) (map[string]bool, error) {
-			got, ok := fields[dataset]
+		names: func(dataset string) (datasetNames, error) {
+			got, ok := names[dataset]
 			if !ok {
-				got.fields, got.err = datasetFields(ctx, cc, dataset)
-				fields[dataset] = got
+				got.names, got.err = readDatasetNames(ctx, cc, dataset)
+				names[dataset] = got
 			}
-			return got.fields, got.err
+			return got.names, got.err
 		},
 		checkAQL: func(dataset, aql string) ([]anfranode.AQLDiagnostic, error) {
 			res, err := querycmd.CheckAQL(ctx, cc, dataset, aql)
@@ -252,30 +262,19 @@ func compiledRepo(ctx context.Context, cc command.CommandContext) repoReader {
 // check. hasList is false for an app with no list, which is one problem, said once. What needs the
 // repo is left out when it doesn't compile.
 func declarationIssues(d *repoformat.AppDeclaration, listed []string, hasList bool, repo repoReader) []repoformat.AppIssue {
-	var issues []repoformat.AppIssue
-	add := func(line int, format string, args ...any) {
-		// One mistake in AQL can come as the same diagnostic many times.
-		if issue := (repoformat.AppIssue{Line: line, Message: fmt.Sprintf(format, args...)}); !slices.Contains(issues, issue) {
-			issues = append(issues, issue)
-		}
-	}
+	var issues issueList
+	add := issues.add
 	known := repo.datasets()
 	// usable is whether what's on a dataset can be checked further.
 	usable := func(dataset string, path ...string) bool {
-		line := d.Line(append(path, "dataset")...)
-		if hasList && !slices.Contains(listed, dataset) {
-			add(line, `%s uses dataset %q, which the app doesn't list, so it can't. Add it to <meta name="anfra-datasets">`, strings.Join(path, "."), dataset)
-		}
-		if known != nil && !known[dataset] {
-			add(line, "%s uses dataset %q, which isn't a dataset in this folder. Fix the name", strings.Join(path, "."), dataset)
-		}
+		issues.addDataset(d.Line(append(path, "dataset")...), strings.Join(path, ".")+" uses", dataset, listed, hasList, known)
 		return known[dataset]
 	}
 	checkField := func(dataset, field string, path ...string) {
-		fields, err := repo.fields(dataset)
+		names, err := repo.names(dataset)
 		if err != nil {
 			add(d.Line(path...), "%s couldn't be checked: %v", strings.Join(path, "."), err)
-		} else if !fields[field] {
+		} else if !names.fields[field] {
 			add(d.Line(path...), "%s names %q, which isn't a field or metric of dataset %q. Run anfra show %s to see what it has", strings.Join(path, "."), field, dataset, dataset)
 		}
 	}
@@ -319,31 +318,119 @@ func declarationIssues(d *repoformat.AppDeclaration, listed []string, hasList bo
 	for _, name := range slices.Sorted(maps.Keys(d.DateDrills)) {
 		checkMappings(d.DateDrills[name].AppliesTo, "dateDrills", name)
 	}
-	slices.SortStableFunc(issues, func(a, b repoformat.AppIssue) int { return cmp.Compare(a.Line, b.Line) })
-	return issues
+	return issues.byLine()
 }
 
-// datasetFields is what a filter can name in the repo's dataset fqn.
-func datasetFields(ctx context.Context, cc command.CommandContext, fqn string) (map[string]bool, error) {
+// bareNameRe is a name alone, such as revenue or orders.status, which an AQL expression isn't.
+var bareNameRe = regexp.MustCompile(`^[\p{L}_][\p{L}\p{N}_]*(\.[\p{L}_][\p{L}\p{N}_]*)*$`)
+
+// namesIssues is what in a names block won't work, though it's written right: a dataset the app
+// doesn't list, or the repo doesn't have, and a model or a field that none of its datasets has. An
+// expression isn't checked. Models and fields are checked only when each of its datasets can be
+// read, since a name can be from the one that can't.
+func namesIssues(b *repoformat.NamesBlock, listed []string, hasList bool, repo repoReader) []repoformat.AppIssue {
+	var issues issueList
+	known := repo.datasets()
+	models, fields := map[string]bool{}, map[string]bool{}
+	checkable := known != nil
+	for _, key := range slices.Sorted(maps.Keys(b.Datasets)) {
+		dataset, line := b.Datasets[key], b.Line("datasets", key)
+		issues.addDataset(line, "datasets."+key+" names", dataset, listed, hasList, known)
+		if !known[dataset] {
+			checkable = false
+			continue
+		}
+		names, err := repo.names(dataset)
+		if err != nil {
+			issues.add(line, "The names of dataset %q couldn't be checked: %v", dataset, err)
+			checkable = false
+			continue
+		}
+		maps.Copy(models, names.models)
+		maps.Copy(fields, names.fields)
+	}
+	switch {
+	case !checkable:
+		return issues.byLine()
+	case len(b.Datasets) == 0:
+		if len(b.Models)+len(b.Fields) > 0 {
+			section := "models"
+			if len(b.Models) == 0 {
+				section = "fields"
+			}
+			issues.add(b.Line(section), "The names block names models or fields but no dataset, so they can't be checked. Add the datasets they're from to it")
+		}
+		return issues.byLine()
+	}
+
+	var quoted []string
+	for _, dataset := range slices.Compact(slices.Sorted(maps.Values(b.Datasets))) {
+		quoted = append(quoted, strconv.Quote(dataset))
+	}
+	datasets := strings.Join(quoted, " or ")
+	for _, key := range slices.Sorted(maps.Keys(b.Models)) {
+		if model := b.Models[key]; !models[model] {
+			issues.add(b.Line("models", key), "models.%s names %q, which isn't a model of dataset %s. Run anfra show <dataset> to see what one has", key, model, datasets)
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(b.Fields)) {
+		if field := b.Fields[key]; bareNameRe.MatchString(field) && !fields[field] {
+			issues.add(b.Line("fields", key), "fields.%s names %q, which isn't a field or metric of dataset %s. Run anfra show <dataset> to see what one has", key, field, datasets)
+		}
+	}
+	return issues.byLine()
+}
+
+// issueList is what won't work in one script of an app, each issue once.
+type issueList []repoformat.AppIssue
+
+func (l *issueList) add(line int, format string, args ...any) {
+	// One mistake in AQL can come as the same diagnostic many times.
+	if issue := (repoformat.AppIssue{Line: line, Message: fmt.Sprintf(format, args...)}); !slices.Contains(*l, issue) {
+		*l = append(*l, issue)
+	}
+}
+
+// addDataset adds what keeps the app from using dataset: it isn't one the app lists, or one of known,
+// the repo's. what says where it's named: "queries.trend uses". An app with no list has that said
+// once, elsewhere, and known is nil when the repo's datasets can't be read.
+func (l *issueList) addDataset(line int, what, dataset string, listed []string, hasList bool, known map[string]bool) {
+	if hasList && !slices.Contains(listed, dataset) {
+		l.add(line, `%s dataset %q, which the app doesn't list, so it can't use it. Add it to <meta name="anfra-datasets">`, what, dataset)
+	}
+	if known != nil && !known[dataset] {
+		l.add(line, "%s dataset %q, which isn't a dataset in this folder. Fix the name", what, dataset)
+	}
+}
+
+// byLine is l in the order of the lines.
+func (l issueList) byLine() []repoformat.AppIssue {
+	slices.SortStableFunc(l, func(a, b repoformat.AppIssue) int { return cmp.Compare(a.Line, b.Line) })
+	return l
+}
+
+// readDatasetNames is what an app can name in the repo's dataset fqn.
+func readDatasetNames(ctx context.Context, cc command.CommandContext, fqn string) (datasetNames, error) {
 	sources, err := cc.ResolveDataSources()
 	if err != nil {
-		return nil, err
+		return datasetNames{}, err
 	}
 	res, err := aml.Show(ctx, cc.Clients.Node, cc.Repo, sources, anfranode.ShowRequest{Type: "aml.dataset", Fqn: fqn})
 	if err != nil {
-		return nil, err
+		return datasetNames{}, err
 	}
 	if res.Object.Dataset == nil || res.Object.Dataset.Models == nil {
-		return nil, fmt.Errorf("dataset %q can't be shown in full", fqn)
+		return datasetNames{}, fmt.Errorf("dataset %q can't be shown in full", fqn)
 	}
-	out := map[string]bool{}
+	out := datasetNames{models: map[string]bool{}, fields: map[string]bool{}}
 	for _, m := range res.Object.Dataset.Models {
+		out.models[m.Fqn] = true
 		for _, f := range m.Fields {
-			out[m.Fqn+"."+f.Name] = true
+			out.fields[m.Fqn+"."+f.Name] = true
 		}
 	}
 	for _, metric := range res.Object.Dataset.Metrics {
-		out[metric.Name] = true
+		out.fields[metric.Name] = true
 	}
 	return out, nil
 }

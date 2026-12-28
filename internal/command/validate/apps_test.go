@@ -184,15 +184,19 @@ func declaring(lines ...string) string {
 	return `<meta name="anfra-datasets" content="sales">` + "\n" + `<script type="application/anfra-app">` + "\n" + strings.Join(lines, "\n") + "\n</script>\n"
 }
 
+// testNames is what the tests' datasets hold.
+var testNames = map[string]datasetNames{
+	"sales": {models: map[string]bool{"orders": true}, fields: map[string]bool{"orders.status": true, "aov": true}},
+	"hr":    {models: map[string]bool{"staff": true}, fields: map[string]bool{"staff.team": true}},
+}
+
 // What in an app declaration won't work is a warning with its line in the file: what the reader
 // refuses, and what only the repo can tell.
 func TestAppDeclarationReports(t *testing.T) {
 	line := 2
 	repo := repoReader{
 		datasets: func() map[string]bool { return map[string]bool{"sales": true, "hr": true} },
-		fields: func(dataset string) (map[string]bool, error) {
-			return map[string]bool{"orders.status": dataset == "sales", "staff.team": dataset == "hr", "aov": dataset == "sales"}, nil
-		},
+		names:    func(dataset string) (datasetNames, error) { return testNames[dataset], nil },
 		checkAQL: func(_, aql string) ([]anfranode.AQLDiagnostic, error) {
 			if strings.Contains(aql, "nope") {
 				return []anfranode.AQLDiagnostic{{Severity: "warning", Message: "ignored"}, {Severity: "error", Message: "Unknown field nope", Line: &line}}, nil
@@ -229,24 +233,77 @@ func TestAppDeclarationReports(t *testing.T) {
 		{"no list, said once", `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": "x" } } }</script>`, repo,
 			[]string{"It doesn't list the datasets it uses"}},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := os.Mkdir(filepath.Join(dir, "apps"), 0o750); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "apps", "a.html"), []byte(c.html), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			var got []string
-			for _, r := range appReports(dir, dataApps(dir), nil, c.repo) {
-				if r.Severity != "warning" || r.Validator != "data_app" || r.FilePath != "apps/a.html" {
-					t.Errorf("report %+v: want a data_app warning on the app", r)
-				}
-				got = append(got, r.Message)
-			}
-			if !slices.EqualFunc(got, c.want, strings.HasPrefix) {
-				t.Errorf("got %q\nwant reports starting %q", got, c.want)
-			}
-		})
+		t.Run(c.name, func(t *testing.T) { checkReports(t, c.html, c.repo, c.want) })
+	}
+}
+
+// naming is an app that lists sales and hr, and writes its names block from line 2.
+func naming(lines ...string) string {
+	return `<meta name="anfra-datasets" content="sales hr">` + "\n" + `<script type="application/anfra-names">` + "\n" + strings.Join(lines, "\n") + "\n</script>\n"
+}
+
+// What in a names block won't work is a warning with its line in the file, and an app without one
+// gets none.
+func TestNamesBlockReports(t *testing.T) {
+	repo := repoReader{
+		datasets: func() map[string]bool { return map[string]bool{"sales": true, "hr": true} },
+		names:    func(dataset string) (datasetNames, error) { return testNames[dataset], nil },
+	}
+	unread := repoReader{datasets: func() map[string]bool { return nil }}
+	unshown := repoReader{datasets: repo.datasets, names: func(string) (datasetNames, error) { return datasetNames{}, errors.New("no node") }}
+	const list = `<meta name="anfra-datasets" content="sales">` + "\n"
+	for _, c := range []struct {
+		name, html string
+		repo       repoReader
+		want       []string
+	}{
+		{"no block", list + `<script>Anfra.createApp()</script>`, repo, nil},
+		{"a good one, its names from two datasets", naming(`{ "datasets": { "a": "sales", "b": "hr" }, "models": { "o": "orders", "s": "staff" },`,
+			`  "fields": { "aov": "aov", "status": "orders.status", "team": "staff.team" }, "values": { "v": { "field": "status", "value": "done" } } }`), repo, nil},
+		{"a broken one", naming(`{`, `  "metrics": {}`, `}`), repo, []string{"line 4: In the names block, metrics isn't a key"}},
+		{"a broken one, in a repo that doesn't compile", naming(`{`, `  "fields": { "a": null }`, `}`), unread, []string{"line 4: "}},
+		{"a dataset the app doesn't list", list + `<script type="application/anfra-names">{ "datasets": {` + "\n" + `"b": "hr" } }</script>`, repo,
+			[]string{`line 3: datasets.b names dataset "hr", which the app doesn't list`}},
+		{"a dataset the repo doesn't have", naming(`{ "datasets": { "a": "sales",`, `"b": "slaes" },`, `"fields": { "x": "gone" } }`), repo,
+			[]string{`line 4: datasets.b names dataset "slaes", which the app doesn't list`, `line 4: datasets.b names dataset "slaes", which isn't a dataset in this folder`}},
+		{"a model and fields that none of its datasets has", naming(`{ "datasets": { "a": "sales" },`, `"models": {`, `"s": "staff" },`, `"fields": {`, `"t": "staff.team",`, `"r": "revenue",`, `"o": "aov" } }`), repo,
+			[]string{`line 5: models.s names "staff", which isn't a model of dataset "sales"`, `line 7: fields.t names "staff.team", which isn't a field or metric of dataset "sales"`, `line 8: fields.r names "revenue"`}},
+		{"a field that neither of its datasets has", naming(`{ "datasets": { "a": "sales", "b": "hr" },`, `"fields": { "x": "gone" } }`), repo,
+			[]string{`line 4: fields.x names "gone", which isn't a field or metric of dataset "hr" or "sales"`}},
+		{"expressions, which aren't checked", naming(`{ "datasets": { "a": "sales" }, "fields": { "x": "(sum(orders.gone))", "y": "gone + 1", "z": `+"`", `  gone | month()`, "` } }"), repo, nil},
+		{"names with no dataset to check them in", naming(`{`, `"models": { "o": "orders" },`, `"fields": { "x": "aov" } }`), repo,
+			[]string{`line 4: The names block names models or fields but no dataset`}},
+		{"a repo that doesn't compile", naming(`{ "datasets": { "a": "sales" }, "fields": { "x": "gone" } }`), unread, nil},
+		{"a dataset that can't be shown", naming(`{ "datasets": {`, `"a": "sales" }, "fields": { "x": "gone" } }`), unshown,
+			[]string{`line 4: The names of dataset "sales" couldn't be checked: no node`}},
+		{"an app with no list, said once", `<script type="application/anfra-names">{ "datasets": { "a": "sales" } }</script>`, repo,
+			[]string{"It doesn't list the datasets it uses"}},
+		{"beside an app declaration, each with its own", naming(`{ "fields": 1 }`) + `<script type="application/anfra-app">{ "title": 1 }</script>`, repo,
+			[]string{"line 5: In the app declaration, ", "line 3: In the names block, "}},
+	} {
+		t.Run(c.name, func(t *testing.T) { checkReports(t, c.html, c.repo, c.want) })
+	}
+}
+
+// checkReports requires the reports of an app whose definition is html to be warnings that start
+// with each of want.
+func checkReports(t *testing.T, html string, repo repoReader, want []string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "apps"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "apps", "a.html"), []byte(html), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range appReports(dir, dataApps(dir), nil, repo) {
+		if r.Severity != "warning" || r.Validator != "data_app" || r.FilePath != "apps/a.html" {
+			t.Errorf("report %+v: want a data_app warning on the app", r)
+		}
+		got = append(got, r.Message)
+	}
+	if !slices.EqualFunc(got, want, strings.HasPrefix) {
+		t.Errorf("got %q\nwant reports starting %q", got, want)
 	}
 }
