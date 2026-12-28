@@ -8,12 +8,14 @@ import (
 )
 
 // AppScript is a <script> of a Data App definition: its attributes, by lowercase name, what's
-// between its tags as the file has it, and the line and the byte of the file that starts on.
+// between its tags as the file has it, and the line and the byte of the file that starts on. The
+// whole element, tags included, is the definition's bytes from Start to End.
 type AppScript struct {
-	Attrs  map[string]string
-	Source string
-	Line   int
-	Offset int
+	Attrs      map[string]string
+	Source     string
+	Line       int
+	Offset     int
+	Start, End int
 }
 
 // AppScripts is a definition's scripts in document order, as a browser's document has them: not
@@ -49,7 +51,7 @@ func AppScripts(content []byte) []AppScript {
 			case "template":
 				templates++
 			case "script":
-				open = &AppScript{Attrs: map[string]string{}, Line: line, Offset: offset}
+				open = &AppScript{Attrs: map[string]string{}, Line: line, Offset: offset, Start: start}
 				for more {
 					var k, v []byte
 					k, v, more = z.TagAttr()
@@ -70,6 +72,7 @@ func AppScripts(content []byte) []AppScript {
 				templates = max(0, templates-1)
 			case "script":
 				if open != nil && templates == 0 {
+					open.End = offset
 					scripts = append(scripts, *open)
 				}
 				open = nil
