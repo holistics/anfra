@@ -167,7 +167,7 @@ func TestLoginServerAndExplicitLogout(t *testing.T) {
 		t.Fatalf("runtime cloud URL: %q %q %v", origin, hint, err)
 	}
 	dir := t.TempDir()
-	if err := repoconfig.SetString(repoconfig.Path(dir), "org", "url", "https://bi.example.com/o/repo"); err != nil {
+	if err := repoconfig.Set(repoconfig.Path(dir), "org.url", "https://bi.example.com/o/repo"); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)

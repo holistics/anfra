@@ -156,7 +156,7 @@ With `--example`, init writes this file after the sample's files, and the sample
 
 The values init writes are the values anfra uses without the file, so a repo set up before this change and one set up after it behave the same.
 
-`anfra publish` sets `org.url` in the same file, through `repoconfig.SetString`, which changes only that value and keeps init's comments.
+`anfra publish` sets `org.url` in the same file, through `repoconfig.Set`, which changes only that value and keeps init's comments. `anfra config set` and `anfra config unset` change any setting the same way, after checking that the settings still go together (`repoconfig.CheckChange`). An edit is read back before it replaces the file, and refused unless that setting is all that changed. It's a CLI-only command, as `anfra init` is, because it writes a file on the machine it runs on.
 
 ## Where a host gets them
 
