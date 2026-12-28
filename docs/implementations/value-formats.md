@@ -10,7 +10,7 @@ It's written as a handoff: what exists, what is missing, the order to build it i
 
 ## Why
 
-- **The anomalies panel shows money as bare numbers.** Its testers' expected screenshots show `$178,540`, `± $52,311` and `$0 … $300,000` on chart axes. The plugin shows `178,540.37`, because all it has is the number. The gap is logged in [the plugin's notes](../../web/sdk/src/plugins/anomalies/NOTES.md), under "Not taken from the expected screenshots".
+- **The anomalies panel shows money as bare numbers.** Its testers' expected screenshots show `$178,540`, `± $52,311` and `$0 … $300,000` on chart axes. The plugin shows `178,540.37`, because all it has is the number. The gap is listed in [the plugin's design](../designs/anomalies.md#not-built-yet).
 - **The modeler already said how the value reads.** A currency, the decimals, a percentage, a `K`/`M` scale: AML declares these once per field, and every surface should follow them rather than guess.
 - **Any app could use it.** A KPI tile or a chart's axis has the same need. The SDK change below is general. The anomalies plugin is its first user.
 
