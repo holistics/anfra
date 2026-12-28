@@ -317,3 +317,22 @@ func TestCheckAppFindsEscapedTargets(t *testing.T) {
 		t.Errorf("an app without it: %v", got)
 	}
 }
+
+func TestCheckAppFindsTargetsInQuotedAQL(t *testing.T) {
+	for name, tt := range map[string]struct{ target, body string }{
+		"JSON":          {`Men's`, `{"aql": "where(orders.dept == 'Men\\'s')"}`},
+		"HTML":          {`Men's`, `<p data-x="{&quot;aql&quot;: &quot;where(orders.dept == 'Men\\&#39;s')&quot;}">`},
+		"script":        {`Men's`, "<script>const q = `where(orders.dept == 'Men\\\\'s')`</script>"},
+		"double quotes": {`5" pipe`, `{"aql": "where(orders.item == \"5\\\" pipe\")"}`},
+		"backslash":     {`C\D`, `{"aql": "where(orders.path == 'C\\\\D')"}`},
+	} {
+		b := block()
+		b.Mapping = Mapping{Values: map[string]map[string]string{"dept.name": {"x": tt.target}}}
+		if got := CheckApp([]byte(written(t, tt.body, b))); len(got) != 0 {
+			t.Errorf("%s: %v, want nothing", name, got)
+		}
+		if got := CheckApp([]byte(written(t, "<p>Men, 5 pipe, CD</p>", b))); len(got) != 1 {
+			t.Errorf("%s, an app without it: %v, want one warning", name, got)
+		}
+	}
+}
