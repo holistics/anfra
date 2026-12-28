@@ -74,6 +74,17 @@ describe('the names Anfra.names() gives', () => {
     expect(() => models.orders).toThrow("no 'orders' in models");
   });
 
+  it('can be serialized and awaited, which look up keys of their own', async () => {
+    const names = pageOf(BLOCK).sdk.names();
+    expect(JSON.parse(JSON.stringify(names))).toEqual({
+      datasets: { shop: 'sales' }, models: { people: 'users' },
+      fields: { region: 'users.region', ordered: 'orders.created_at' }, values: { home: 'APAC' },
+    });
+    expect(await Promise.resolve(names.fields)).toBe(names.fields);
+    const { fields } = pageOf(`${SCRIPT}{ "fields": { "then": "orders.then", "toJSON": "orders.json" } }</script>`).sdk.names();
+    expect([fields.then, fields.toJSON]).toEqual(['orders.then', 'orders.json']);
+  });
+
   it("can't be changed", () => {
     const names = pageOf(BLOCK).sdk.names();
     expect(() => { (names.fields as Record<string, string>).region = 'other'; }).toThrow(TypeError);

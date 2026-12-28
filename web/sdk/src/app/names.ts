@@ -76,8 +76,8 @@ function sectionOf (section: string, entries: [key: string, name: string][]): Re
   entries.forEach(([key, name]) => { names[key] = name; });
   return new Proxy(Object.freeze(names), {
     get (target, key) {
-      // JavaScript itself looks symbols up, as when it prints the object.
-      if (typeof key === 'symbol' || key in target) return Reflect.get(target, key) as unknown;
+      // JavaScript itself looks up symbols, toJSON to serialize the object, and then to await it.
+      if (typeof key === 'symbol' || key === 'toJSON' || key === 'then' || key in target) return Reflect.get(target, key) as unknown;
       throw new ValidationError(withSuggestion(`The names block has no '${key}' in ${section}.`, key, Object.keys(target)), key);
     },
   });
