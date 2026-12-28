@@ -233,8 +233,9 @@ func nodeValue(n *yaml.Node) any {
 // inside the engine that platforms embed, where there's no `anfra status` or
 // repo log, so the sidecar's own error can't point to them.
 var codeHelp = map[string]string{
-	errcode.SidecarUnavailable.String(): "Run `anfra logs` to see what the sidecar wrote before it failed.",
-	"shares_removed":                    "If you renamed or moved any of them, share them again under the new name. Only someone who manages their access can do that, and the org's audit log shows them which shares were removed.",
+	errcode.SidecarUnavailable.String():   "Run `anfra logs` to see what the sidecar wrote before it failed.",
+	errcode.SidecarExited.Code().String(): "Run `anfra logs` to see what the sidecar wrote before it exited. The sidecar may have finished the work before it exited, so run the command again only if doing the work twice does no harm.",
+	"shares_removed":                      "If you renamed or moved any of them, share them again under the new name. Only someone who manages their access can do that, and the org's audit log shows them which shares were removed.",
 }
 
 // failureHint records a failure the caller could fix, off a terminal and

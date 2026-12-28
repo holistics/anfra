@@ -40,6 +40,9 @@ func Check(ctx context.Context, node *anfranode.Client, src Source, dataset, aql
 		return QueryValidation{}, err
 	}
 	res, err := node.ValidateAQL(ctx, req)
+	if _, formal := err.(*apperr.Error); formal {
+		return QueryValidation{}, err // such as sidecar_exited: wrapping it would hide its code
+	}
 	if err != nil {
 		return QueryValidation{}, fmt.Errorf("validate AQL for dataset %q: %w", dataset, err)
 	}

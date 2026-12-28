@@ -90,7 +90,7 @@ func TestDescribeIsDerivedAndTheAPIView(t *testing.T) {
 	if got, want := byName["version"].ErrorCodes, []apperr.Code{errcode.DataPermsMissing, apperr.ValidationFailed.Code()}; !reflect.DeepEqual(got, want) {
 		t.Errorf("version can fail with %v, want %v", got, want)
 	}
-	for _, c := range []apperr.Code{errcode.SidecarUnavailable, query.QueryInvalid.Code()} {
+	for _, c := range []apperr.Code{errcode.SidecarUnavailable, errcode.SidecarExited.Code(), query.QueryInvalid.Code()} {
 		if !slices.Contains(byName["query"].ErrorCodes, c) {
 			t.Errorf("query cannot fail with %s", c)
 		}

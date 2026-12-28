@@ -3,14 +3,18 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/errcode"
+	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/shared/apperr"
 )
 
 func TestIngestDeclaresRequiredSidecars(t *testing.T) {
@@ -100,6 +104,26 @@ func TestIngestContinuesWithoutDataSourcesItCannotList(t *testing.T) {
 		}
 		if len(node.calls) != 1 || node.calls[0] != "catalog.ingest" || node.params[0]["dataSources"] != nil {
 			t.Errorf("%s: calls = %v, params = %+v", name, node.calls, node.params)
+		}
+	}
+}
+
+// A sidecar's own code is what a command that needs it fails with, not hidden
+// under a wrap, which would answer internal_server_error.
+func TestCommandsKeepASidecarsCode(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // nothing listens there now
+	cc := command.CommandContext{DataPerms: dataperm.Ungoverned(), Repo: repo.Resolve(t.TempDir()).Repo(), AllowLocalRepo: true,
+		Clients: command.Clients{Node: anfranode.NewClientHTTP(srv.URL)}, DataSources: datasource.Set{}}
+	for cmd, input := range map[string]string{
+		"validate":       `{}`,
+		"query.compile":  `{"query":"q","dataset":"d"}`,
+		"query.validate": `{"query":"q","dataset":"d"}`,
+		"show":           `{"fqn":"ecommerce"}`,
+	} {
+		_, err := Invoke(context.Background(), cc, cmd, []byte(input))
+		if e := apperr.From(err); e == nil || e.Code != errcode.SidecarUnavailable {
+			t.Errorf("%s: got %v, want sidecar_unavailable outermost", cmd, err)
 		}
 	}
 }

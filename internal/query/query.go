@@ -242,6 +242,9 @@ func Compile(ctx context.Context, node *anfranode.Client, src Source, dataset, a
 	if err == nil {
 		return res, nil
 	}
+	if _, formal := err.(*apperr.Error); formal {
+		return anfranode.CompileToSQLResult{}, err // such as sidecar_exited: wrapping it would hide its code
+	}
 	err = fmt.Errorf("compile AQL for dataset %q: %w", dataset, err)
 	if d, ok := anfranode.DetailsOf[anfranode.QueryDiagnostics](err, anfranode.QueryInvalid); ok {
 		return anfranode.CompileToSQLResult{}, apperr.EncapsulateWith(err, QueryInvalid, "", QueryValidation{Valid: false, Diagnostics: d.Diagnostics})

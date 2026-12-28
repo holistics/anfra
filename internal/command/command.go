@@ -64,8 +64,8 @@ type Def[In, Out any] struct {
 	// answer is valid.
 	Valid func(out Out) bool
 	// Errors are the codes Run itself fails with, beyond those every command can
-	// (undecided permissions, invalid args) and sidecar_unavailable, implied by
-	// Needs.
+	// (undecided permissions, invalid args), and sidecar_unavailable and
+	// sidecar_exited, implied by Needs.
 	Errors []apperr.AnyCode
 	// ReadOnly: the command changes nothing. Idempotent: running it again with
 	// the same input has no further effect. NonDestructive: it changes things,
@@ -98,7 +98,7 @@ type Command interface {
 	CanBeInvalid() bool
 	// Errors are the codes the command can fail with: those every command can be
 	// refused with before it runs (undecided permissions, invalid args),
-	// sidecar_unavailable when it needs a sidecar, and its own.
+	// sidecar_unavailable and sidecar_exited when it needs a sidecar, and its own.
 	Errors() []apperr.Code
 	// Needs is the sidecars the command needs for this input, as the op's JSON;
 	// none when it does not decode or Check refuses it, since the op will refuse it.
@@ -154,7 +154,7 @@ func (c *command[In, Out]) CanBeInvalid() bool   { return c.def.Valid != nil }
 func (c *command[In, Out]) Errors() []apperr.Code {
 	codes := []apperr.Code{errcode.DataPermsMissing, apperr.ValidationFailed.Code()}
 	if c.def.Needs != nil {
-		codes = append(codes, errcode.SidecarUnavailable)
+		codes = append(codes, errcode.SidecarUnavailable, errcode.SidecarExited.Code())
 	}
 	if c.origin != nil {
 		codes = append(codes, errcode.DatasetNotListedInApp)

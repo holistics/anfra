@@ -567,6 +567,9 @@ var codes = httpkit.Codes{
 		// the user's to fix (canal-query's own failures are internal errors).
 		errcode.QueryFailed:        http.StatusUnprocessableEntity,
 		errcode.SidecarUnavailable: http.StatusServiceUnavailable,
+		// Not 503, which invites sending the request again: the sidecar may have
+		// run it.
+		errcode.SidecarExited.Code(): http.StatusBadGateway,
 		// Unreachable here, since this server states its own context; kept so
 		// every code has a status.
 		errcode.UnknownCommand:         http.StatusNotFound,
