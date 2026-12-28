@@ -36,6 +36,11 @@ var admission = apikit.Admission[CommandContext, CommandContext]{
 	},
 }
 
+// Admit refuses what every command refuses, for work a host asks for that isn't a command.
+func Admit(ctx context.Context, cc CommandContext) (CommandContext, error) {
+	return admission.Admit(ctx, cc)
+}
+
 // ErrDataPermsMissing is the refusal of an invocation whose data permissions
 // nobody decided.
 func ErrDataPermsMissing() error {

@@ -104,6 +104,15 @@ describe('the View underlying data entry', () => {
     expect(entries().map((entry) => entry.textContent)).toEqual(['View underlying data']);
   });
 
+  it('isn\'t offered in an app from Anfra.loadApp(), which can run only what it declares', async () => {
+    const { app, query } = setup();
+    await app.execute();
+    app.markDeclared();
+    rightClick(query, { region: 'APAC', total: '1500', n: '3' });
+    await settle();
+    expect(entries()).toEqual([]);
+  });
+
   it('can\'t be picked on a point with no value, and says why', async () => {
     const { app, query } = setup();
     await app.execute();

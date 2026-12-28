@@ -52,6 +52,7 @@ func (h hostContext) commandContext(clients command.Clients) command.CommandCont
 		// anfra core serves the directory it was pointed at: the local repo is the
 		// point, not a mistake.
 		AllowLocalRepo: true,
+		Logger:         h.logger,
 		Observers:      command.Observers{Queries: telemetry.QueryRecorder{}},
 		TraceData:      observabilitySettings.Settings,
 		Observability:  observabilityInfo,
@@ -91,6 +92,8 @@ type hostContext struct {
 	// exportFiles are this process's exports' files: the one-shot CLI's, or the
 	// server's, which closes them when it stops.
 	exportFiles *exports.Files
+	// logger is the repo's log, anfra.log.
+	logger *slog.Logger
 	// appLogger is where the repo's Data Apps' reports from the browser go: anfra.log, as
 	// "service":"app".
 	appLogger *slog.Logger
@@ -151,6 +154,7 @@ func withRepo(ctx context.Context, logStderr bool, fn func(ctx context.Context, 
 	return fn(ctx, hostContext{
 		repo:          repo,
 		exportFiles:   exports.New(exportLinkLife),
+		logger:        lg.Logger,
 		appLogger:     lg.App,
 		queryCache:    queryCache.Cache,
 		queryDefaults: queryDefaults(settings, settingsErr),

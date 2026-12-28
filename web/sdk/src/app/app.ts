@@ -263,8 +263,15 @@ export class App extends Observable implements AppContext {
     return this._crossFilters;
   }
 
-  /** Whether it was loaded from its app declaration (`Anfra.loadApp()`), which code can't change. */
   private declared = false;
+
+  /**
+   * @internal Whether it was loaded from its app declaration (`Anfra.loadApp()`): code can't change
+   * it, and the server runs only what it declares.
+   */
+  get isDeclared (): boolean {
+    return this.declared;
+  }
 
   /** @internal `Anfra.loadApp()`'s, once it has built everything the app declaration declares. */
   markDeclared (): void {
@@ -277,7 +284,8 @@ export class App extends Observable implements AppContext {
     throw new ValidationError(
       `${call} can't be used on an app from Anfra.loadApp(), whose queries, controls and mappings are only those its `
       + '<script type="application/anfra-app"> declares. Change them there. For queries that the page has to build '
-      + 'itself, create a second app beside it with Anfra.createApp().',
+      + 'itself, create a second app beside it with Anfra.createApp(), and add <meta name="anfra-app-mode" '
+      + 'content="mixed"> to the <head>.',
       entity,
     );
   }

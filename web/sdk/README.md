@@ -134,7 +134,7 @@ import {
 } from '@holistics/anfra-sdk/plugins';
 
 const client = coreClient('/api');                       // the core API, on whichever server serves it
-const dataApp = { id: 'apps/sales/overview.html' };      // its path in the repo: the server holds its calls to the datasets it lists
+const dataApp = { id: 'apps/sales/overview.html' };      // its path in the repo: the server holds its calls to the datasets it lists, and to what it declares
 const { datasets } = await loadDatasets(client, undefined, { dataApp }); // those datasets, through core.show
 const backend = coreApiBackend(client, { datasets, dataApp }); // queries, suggestions, exports and lineage, as core ops
 

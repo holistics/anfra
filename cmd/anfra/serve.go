@@ -520,6 +520,10 @@ var codes = httpkit.Codes{
 		errcode.ExportsUnavailable:    http.StatusNotImplemented,
 		clierr.DatasetNotServed:       http.StatusForbidden,
 		errcode.DatasetNotListedInApp: http.StatusForbidden,
+		errcode.NotDeclaredInApp:      http.StatusForbidden,
+		errcode.AppDeclarationInvalid: http.StatusForbidden,
+		// The page runs the query again as of now.
+		errcode.SeedsExpired: http.StatusUnprocessableEntity,
 	},
 }
 

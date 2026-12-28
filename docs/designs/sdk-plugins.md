@@ -82,7 +82,7 @@ Every call that crosses the bridge is a plugin's, including running a query. anf
 | `inspect` | none: the panel's Overview, Data, Queries, Structure and Declaration tabs, and the Inspect command (`Alt+Shift+I`); a middleware logs each mount's frame calls for them | | nothing |
 | `view-underlying-data` | none of its own (frame-only, requires `core`): "View underlying data" on a point's menu, a modal of the rows behind it, run as `core.submitQuery` and downloaded as `export.query` when `export` is installed. The modal is its body. | | nothing |
 
-`core` is required, and the host always names it: `corePlugin(coreApiBackend(api, { datasets }))`. The app model runs its queries by calling `core.submitQuery` through the pipeline like any other caller, so a host swaps or wraps queries the way it would any plugin's calls, with another `core` or with middleware. The SDK has no default `core` because it can't know where a host's core API is.
+`core` is required, and the host always names it: `corePlugin(coreApiBackend(api, { datasets, dataApp }))`. The app model runs its queries by calling `core.submitQuery` through the pipeline like any other caller, so a host swaps or wraps queries the way it would any plugin's calls, with another `core` or with middleware. The SDK has no default `core` because it can't know where a host's core API is.
 
 ## How the pieces talk
 

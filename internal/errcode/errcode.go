@@ -62,4 +62,15 @@ var (
 	// App doesn't list as one it uses (<meta name="anfra-datasets">), or SQL,
 	// which names none.
 	DatasetNotListedInApp = apperr.DefinePublicCode(NS, "dataset_not_listed_in_app", apperr.User, "The Data App doesn't list that dataset.")
+	// NotDeclaredInApp: a query from a Data App that declares its queries, which it
+	// doesn't declare, or which changes one in a way its controls don't. No one may
+	// run it from the app, whatever they may query elsewhere.
+	NotDeclaredInApp = apperr.DefinePublicCode(NS, "not_declared_in_app", apperr.User, "The Data App doesn't declare that query.")
+	// AppDeclarationInvalid: a query from a Data App whose declaration has
+	// mistakes. None of its queries run until its author fixes them.
+	AppDeclarationInvalid = apperr.DefinePublicCode(NS, "app_declaration_invalid", apperr.User, "The Data App's declaration has mistakes.")
+	// SeedsExpired: a declared query from a Data App, as of a time too long ago for
+	// a page to be continuing a result. The page runs the query again, without
+	// seeds.
+	SeedsExpired = apperr.DefinePublicCode(NS, "seeds_expired", apperr.Client, "The query's results are out of date. Run it again.")
 )

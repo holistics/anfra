@@ -89,6 +89,8 @@ Pick the app's **mode** from the plan. Don't ask the user about it, and say in t
   checks line by line, and `Anfra.loadApp()` loads it.
 - **Imperative**, when readers build their own charts, or a query's AQL depends on what they pick or
   on an earlier result: code makes the app with `Anfra.createApp()`.
+- **Mixed**, when one page has a fixed dashboard and a builder beside it: it declares the dashboard,
+  makes the builder in code, and says so in a `<meta>` ([references/api.md](references/api.md#both-in-one-page)).
 - Ask only when the choice changes what the user gets, in their terms: "Should readers be able to
   build their own charts, or only filter these?"
 - An existing app keeps its mode, unless the user asks to convert it.
@@ -322,7 +324,7 @@ First run `anfra validate` and fix every `data_app` warning it reports: a file r
 app (every `src`, `href` and CSS `url()` must be `https://`, `data:` or a `#` fragment), a CDN
 script or stylesheet without `integrity`, or a mistake in the app declaration, with its line: its
 format, a dataset that isn't listed, a field that doesn't exist, or AQL that fails its check. It
-doesn't read an imperative app's queries.
+doesn't read the queries that code makes.
 
 ```sh
 anfra status               # is a server already running for this repo, and where?

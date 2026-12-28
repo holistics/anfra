@@ -1,10 +1,10 @@
 package appdeclaration
 
 import (
+	"slices"
 	"strings"
 	"time"
 
-	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
 
@@ -16,31 +16,27 @@ type CrossFilterColumn struct {
 	Transform *anfranode.ColumnTransform `json:"transform,omitempty"`
 }
 
-// CrossFilterColumns lists each query's columns that can cross-filter others, by the query's name.
-type CrossFilterColumns map[string][]CrossFilterColumn
+// ColumnsOfQuery is the columns of the declared query that name names that can cross-filter others:
+// those of its compiled columns that CrossFilterColumnOf takes.
+type ColumnsOfQuery func(name string) ([]CrossFilterColumn, error)
 
-// CrossFilterColumnsOf is which of a compiled query's columns can cross-filter others. A measure
-// can't, nor an adhoc column, which no other query has a field for. The SDK leaves both out too.
-func CrossFilterColumnsOf(columns []querycmd.QueryResultColumn) []CrossFilterColumn {
-	var out []CrossFilterColumn
-	for _, c := range columns {
-		// Only a measure or an adhoc column has no model.
-		if c.IsMeasure || c.Adhoc || c.ModelID == "" {
-			continue
-		}
-		out = append(out, CrossFilterColumn{Field: c.ModelID + "." + c.FieldName, Transform: c.Transform})
+// CrossFilterColumnOf is the column of a compiled query as others can be cross-filtered by it. ok is
+// false for a measure and for an adhoc column, which no other query has a field for. The SDK leaves
+// both out too.
+func CrossFilterColumnOf(c anfranode.ExploreColumn) (column CrossFilterColumn, ok bool) {
+	// Only a measure or an adhoc column has no model.
+	if c.IsMeasure || c.Adhoc || c.ModelID == "" {
+		return CrossFilterColumn{}, false
 	}
-	return out
+	return CrossFilterColumn{Field: c.ModelID + "." + c.FieldName, Transform: c.Transform}, true
 }
 
 // CrossFilterSources is the names of the queries that cross-filter another, each once: the ones
-// Check needs the CrossFilterColumns of.
+// Check may ask the columns of.
 func (a App) CrossFilterSources() []string {
 	var out []string
-	seen := map[string]bool{}
 	for _, m := range a.Mappings {
-		if m.Kind == CrossFilterMapping && m.From.Kind == QueryEndpoint && !seen[m.From.Name] {
-			seen[m.From.Name] = true
+		if m.Kind == CrossFilterMapping && m.From.Kind == QueryEndpoint && !slices.Contains(out, m.From.Name) {
 			out = append(out, m.From.Name)
 		}
 	}
@@ -49,22 +45,26 @@ func (a App) CrossFilterSources() []string {
 
 // picks reports whether picking rows of a query that cross-filters query could make f.
 // weekStartDay is the day the call's weeks start on, or empty when the call leaves it to the repo.
-func (a App) picks(query string, columns CrossFilterColumns, f *anfranode.QueryFieldFilter, weekStartDay string) bool {
+func (a App) picks(query string, columns ColumnsOfQuery, f *anfranode.QueryFieldFilter, weekStartDay string) (bool, error) {
 	if f.Aggregation != "" || f.Modifier != "" {
-		return false
+		return false, nil
 	}
 	for _, m := range a.Mappings {
 		if m.Kind != CrossFilterMapping || m.To.Kind != QueryEndpoint || m.To.Name != query {
 			continue
 		}
 		drilled := a.maps(DateDrillEndpoint, m.From.Name, f.Field, "")
-		for _, c := range columns[m.From.Name] {
+		shown, err := columns(m.From.Name)
+		if err != nil {
+			return false, err
+		}
+		for _, c := range shown {
 			if c.Field == f.Field && c.picks(f, drilled, weekStartDay) {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 // picks reports whether picking values of c could make f, a filter on c's field. drilled says a

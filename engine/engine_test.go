@@ -165,10 +165,10 @@ func TestReadDeclaredApp(t *testing.T) {
 	if app == nil || issues != nil {
 		t.Fatalf("a good one: %+v, %+v", app, issues)
 	}
-	if got := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "x"}, nil); len(got) != 0 {
+	if got, err := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "x"}, nil); len(got) != 0 || err != nil {
 		t.Errorf("its own query departs: %+v", got)
 	}
-	if got := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "y"}, nil); len(got) == 0 {
+	if got, _ := app.Check(engine.AppQueryCall{Query: "q", Dataset: "sales", AQL: "y"}, nil); len(got) == 0 {
 		t.Error("another AQL conforms")
 	}
 }

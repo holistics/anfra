@@ -1,7 +1,7 @@
 package appdeclaration
 
-// App is one app of a declaration, as App.toJSON() writes it, read back for the parts a host
-// checks calls against. Keys it doesn't name are ignored, so a declaration from a newer SDK still
+// App is one app of a declaration, as App.toJSON() writes it, read back for the parts calls
+// are checked against. Keys it doesn't name are ignored, so a declaration from a newer SDK still
 // reads; what such a key adds is then allowed nowhere, since the check knows nothing of it.
 type App struct {
 	Name         string               `json:"name,omitempty"`

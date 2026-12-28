@@ -425,6 +425,34 @@ components:
         - type
         - nodes
       type: object
+    ErrorBodyAppDeclarationInvalid:
+      additionalProperties: false
+      description: The Data App's declaration has mistakes.
+      properties:
+        code:
+          const: app_declaration_invalid
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: user
+          type: string
+        status:
+          const: 403
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
     ErrorBodyCacheDisabled:
       additionalProperties: false
       description: The query cache is turned off.
@@ -623,6 +651,34 @@ components:
         - message
         - request_id
       type: object
+    ErrorBodyNotDeclaredInApp:
+      additionalProperties: false
+      description: The Data App doesn't declare that query.
+      properties:
+        code:
+          const: not_declared_in_app
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: user
+          type: string
+        status:
+          const: 403
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
     ErrorBodyPageTooLarge:
       additionalProperties: false
       description: The page is larger than this server may return at once.
@@ -758,6 +814,34 @@ components:
           type: string
         scope:
           const: user
+          type: string
+        status:
+          const: 422
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
+    ErrorBodySeedsExpired:
+      additionalProperties: false
+      description: The query's results are out of date. Run it again.
+      properties:
+        code:
+          const: seeds_expired
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: client
           type: string
         status:
           const: 422
@@ -1375,7 +1459,7 @@ components:
           description: "how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."
         call_origin:
           $ref: "#/components/schemas/CallOrigin"
-          description: where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. anfra logs it with the request.
+          description: where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request.
         data_source:
           description: the data source a SQL query runs against
           type: string
@@ -1601,7 +1685,7 @@ components:
           description: how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached.
         call_origin:
           $ref: "#/components/schemas/CallOrigin"
-          description: where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. anfra logs it with the request.
+          description: where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request.
         data_source:
           description: the data source a SQL query runs against
           type: string
@@ -3096,11 +3180,14 @@ paths:
               schema:
                 properties:
                   error:
-                    $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
+                      - $ref: "#/components/schemas/ErrorBodyNotDeclaredInApp"
+                      - $ref: "#/components/schemas/ErrorBodyAppDeclarationInvalid"
                 required:
                   - error
                 type: object
-          description: dataset_not_listed_in_app
+          description: dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid
         "422":
           content:
             application/json:
@@ -3113,10 +3200,11 @@ paths:
                       - $ref: "#/components/schemas/ErrorBodyQueryFailed"
                       - $ref: "#/components/schemas/ErrorBodyResultTooLarge"
                       - $ref: "#/components/schemas/ErrorBodyPageTooLarge"
+                      - $ref: "#/components/schemas/ErrorBodySeedsExpired"
                 required:
                   - error
                 type: object
-          description: validation_failed, query_invalid, query_failed, result_too_large, page_too_large
+          description: validation_failed, query_invalid, query_failed, result_too_large, page_too_large, seeds_expired
         "500":
           content:
             application/json:
@@ -3250,11 +3338,14 @@ paths:
               schema:
                 properties:
                   error:
-                    $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
+                      - $ref: "#/components/schemas/ErrorBodyNotDeclaredInApp"
+                      - $ref: "#/components/schemas/ErrorBodyAppDeclarationInvalid"
                 required:
                   - error
                 type: object
-          description: dataset_not_listed_in_app
+          description: dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid
         "422":
           content:
             application/json:
@@ -3265,10 +3356,11 @@ paths:
                       - $ref: "#/components/schemas/ErrorBodyValidationFailed"
                       - $ref: "#/components/schemas/ErrorBodyQueryInvalid"
                       - $ref: "#/components/schemas/ErrorBodyQueryFailed"
+                      - $ref: "#/components/schemas/ErrorBodySeedsExpired"
                 required:
                   - error
                 type: object
-          description: validation_failed, query_invalid, query_failed
+          description: validation_failed, query_invalid, query_failed, seeds_expired
         "500":
           content:
             application/json:

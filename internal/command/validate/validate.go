@@ -182,6 +182,10 @@ func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.V
 		for _, issue := range repoformat.CheckApp(content) {
 			warn(rel, issue.String())
 		}
+		_, modeIssues := repoformat.AppIsMixed(content)
+		for _, issue := range modeIssues {
+			warn(rel, issue.String())
+		}
 		listed, ok := repoformat.AppDatasetList(content)
 		if !ok {
 			warn(rel, `It doesn't list the datasets it uses, so it can't query any. List them in its <head>, by their full names: <meta name="anfra-datasets" content="sales finance">. If it queries none, leave the content empty`)

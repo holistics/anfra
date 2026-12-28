@@ -74,8 +74,9 @@ An app is made in one of two ways, and one app never mixes them:
 - **Imperative**: code creates them, with `Anfra.createApp()`. For an app whose readers build their
   own charts, or whose AQL depends on what they pick or on an earlier result.
 
-Both run, filter, page and render the same. Both need the `anfra-datasets` list
-([readers.md](readers.md)).
+Both filter, page and render the same. Both need the `anfra-datasets` list
+([readers.md](readers.md)). They differ in what the server lets them run, for everyone, Admins
+included: a declared app runs only the queries it declares, as its controls change them.
 
 ### Declarative: `Anfra.loadApp()`
 
@@ -139,9 +140,21 @@ the page can't: there the last one wins.
 `remove()` throw a `ValidationError`. What the reader does isn't part of the declaration, so
 `setCondition`, `setGrain`, `setSort`, `setPageSize`, `select` and `fetchMore` work as in any app. A
 value known only at runtime goes in through a control, with `setCondition`. For chart variants ("by
-region", "by product"), declare a query for each and show one: `app.execute()` runs them all. A page
-with a fixed dashboard and a builder loads one app and makes a second with `createApp({ name: 'builder' })`; a control
-reaches only its own app's queries. Not mixing the two in one app is a limit for now.
+region", "by product"), declare a query for each and show one: `app.execute()` runs them all. "View
+underlying data" isn't offered in a declared app, since those rows are a query it doesn't declare.
+
+### Both in one page
+
+A page with a fixed dashboard and a builder loads one app and makes a second with
+`createApp({ name: 'builder' })`. The server refuses the second one's queries unless the page's
+`<head>` says that it has both:
+
+```html
+<meta name="anfra-app-mode" content="mixed">
+```
+
+`mixed` is the only value, and a page with one kind of app doesn't need the tag. A control reaches
+only its own app's queries. Not mixing the two in one app is a limit for now.
 
 ### Imperative: `Anfra.createApp()`
 
@@ -546,6 +559,9 @@ Every error is the API's error document: branch on `err.scope` (who must act) an
 | `result_too_large`, `page_too_large` | user | Too many rows or bytes: `details` holds the limit. | Aggregate, filter, or page (`pageSize`). |
 | `forbidden` / `unauthenticated` | user | This reader may not see it / their session is gone. Not raised by a local `anfra serve`, whose reader sees everything, but a host that serves other people may. | Render "no access" or "sign in again", not a failure. |
 | `dataset_not_listed_in_app` | user | The app used a dataset its `<meta name="anfra-datasets">` doesn't list. | Add the dataset to the tag. |
+| `not_declared_in_app` | user | A declared app ran something its app declaration doesn't have, or code made a second app on a page that isn't [mixed](#both-in-one-page). | Declare the query, or map the control it names, or make the page mixed. |
+| `app_declaration_invalid` | user | The app declaration has a mistake, so none of the page's queries run. | Fix the line it names. `anfra validate` lists every mistake. |
+| `seeds_expired` | client | A declared app asked for more of a result from over a day ago. | Run it again, with `app.execute()`. |
 | `invalid_request` | client | A call the app made wrong, which a plugin refused (`Anfra.lineage` with an empty list, `Anfra.render` of a missing block). | Fix the call it names. |
 | `connection_failed`, `internal_server_error`, `call_failed` | server | The server could not be reached or failed, or the host failed the call (`call_failed`: its cause is in `anfra serve`'s log, as a `host.internal` line). | Show "couldn't load" with a Retry that calls `app.execute()`. |
 

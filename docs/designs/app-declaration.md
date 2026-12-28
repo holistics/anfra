@@ -1,11 +1,25 @@
 # A Data App's declaration
 
-> Status: built. `engine.ReadDeclaredApp` reads an app that writes its declaration out, in `shared/repoformat` and `internal/appdeclaration`.
+> Status: built. `shared/repoformat` and `internal/appdeclaration` read an app declaration, and the `query` and `query.export` ops hold the app's calls to it (`internal/command/query/fromapp.go`).
 
-A Data App's **declaration** is what it declares: its title and settings, its queries, controls and mappings. It is what `App.toJSON()` returns in a running page, as plain data, with no state and no results. A platform uses it to check the calls an app's page sends. An app is made in one of two ways, its **mode**:
+A Data App's **declaration** is what it declares: its title and settings, its queries, controls and mappings. It is what `App.toJSON()` returns in a running page, as plain data, with no state and no results. An app is made in one of two ways:
 
 - **Declarative.** The page has its declaration as data, in one `<script type="application/anfra-app">`, the **app declaration**, and `Anfra.loadApp()` loads it. anfra reads it from the text and runs nothing ([Written as data](#written-as-data)). `anfra validate` checks it.
 - **Imperative.** The page's code creates it, with `Anfra.createApp()` and the calls on what it returns. anfra doesn't read what such an app declares. Its code could declare one thing where it's checked and another in a reader's page, so no permission can rest on that.
+
+What a page's queries may run depends on the page's **mode**, which the server reads from the file, never from the call:
+
+| Mode | The file has | Its queries may run |
+|---|---|---|
+| **Imperative** | No app declaration | Any AQL |
+| **Declarative** | An app declaration | Only what it declares ([Checking a call](#checking-a-call)) |
+| **Mixed** | An app declaration, and `<meta name="anfra-app-mode" content="mixed">` | From the declared app, only what it declares. From an app its code makes, any AQL |
+
+This holds for everyone who opens the app, whatever they may query elsewhere, and only on the datasets the app lists.
+
+- **`mixed` is the only value to write.** The other two modes follow from whether there's an app declaration. Any other value does nothing, and `anfra validate` warns about it.
+- **In a mixed page, which app a query is from is the page's word** (`call_origin.data_app.app`). So a platform that lets someone use an app without access to its datasets must still ask for that access on a query that isn't held to the declaration. Then a page that lies about it gains nothing. A declarative page isn't asked: all its queries are held to the declaration.
+- **A mistake in the app declaration stops all of the page's queries,** in a mixed page too, with `app_declaration_invalid`, until it's fixed.
 
 The datasets an app may use don't come from its declaration: the app's HTML lists them ([data-apps.md](data-apps.md#the-datasets-an-app-uses)).
 
@@ -51,9 +65,9 @@ Listing apps doesn't need the declaration. `Catalog` keeps reading a definition'
 
 `loadApp()` returns a `DeclaredApp`: an `App` whose type has no `create…`, `map…`, `update` or `remove`, and which throws `declaration_invalid` when one is called. What a reader does (`setCondition`, `setGrain`, `setSort`, `setPageSize`, `select`, `fetchMore`) works as in any app.
 
-This is a current limit, and no security rests on it: a server grants only what the app declaration says, whatever the page's code adds. It's there because an author can query everything, and so never sees the query made in code that fails for a reader who can't. Allowing code to add queries later breaks no app, while forbidding it later would. So the refusal is one guard (`App.assertChangeable`) and the returned type, and the format says nothing of the mode.
+This is a current limit, and no security rests on it: the server refuses what the app declaration doesn't say, whatever the page's code adds. It's there to tell the author at once, at the line that did it. Allowing code to add queries later breaks no app, while forbidding it later would. So the refusal is one guard (`App.assertChangeable`) and the returned type, and the format says nothing of the mode.
 
-A page that needs both creates two apps: `loadApp()` for the shared dashboard, and `createApp()` for the builder beside it. One of them needs a [name](data-apps.md). A control can't reach across them.
+A page that needs both creates two apps: `loadApp()` for the shared dashboard, and `createApp()` for the builder beside it. One of them needs a [name](data-apps.md), and the page has to be mixed. A control can't reach across them.
 
 A chart with variants declares a query for each, and `app.execute()` runs them all, the hidden ones included.
 
@@ -71,25 +85,17 @@ A key repeated in one object is refused by the Go reader only: `JSON.parse` keep
 
 `internal/appdeclaration/testdata/text.json` has a case for each rule, and the tests of both readers run it. If they ever disagree, the server's reading decides, and the page's query is refused.
 
-`engine.ReadDeclaredApp(definition)` needs no datasets, repo or anfra-node, and has three answers:
+`engine.ReadDataApp(definition)` reads all that a call is held to: the listed datasets, the app declaration or its mistakes, and the mode. It needs no datasets, repo or anfra-node. A host can save what it answers as JSON, for the anfra version that wrote it.
 
-| Answer | What a host does with it |
-|---|---|
-| No app and no issues: there is no app declaration | The app is imperative, or queries nothing |
-| Issues, each with its line, and no app | Fails closed, as if there were none. It never gets part of one |
-| The app, as `engine.DeclaredApp` | Checks each call ([Checking a call](#checking-a-call)) |
-
-A page may have an app from `createApp()` beside the one it loads, which this answer doesn't have. Nothing more is needed for it: `Check` compares what a call runs, so that app's calls depart.
-
-**The app declaration never adds a dataset.** The app may use those on its `anfra-datasets` list and no other, in both modes ([data-apps.md](data-apps.md#the-datasets-an-app-uses)), so a declarative app names its datasets twice. The list is what a publish checks. Text that is broken or unknown to today's reader can become a good declaration after an upgrade, with no publish in between, and it must not bring a dataset with it.
+**The app declaration never adds a dataset.** The app may use those on its `anfra-datasets` list and no other, in both modes ([data-apps.md](data-apps.md#the-datasets-an-app-uses)), so a page with an app declaration names its datasets twice. The list is what a publish checks. Text that is broken or unknown to today's reader can become a good declaration after an upgrade, with no publish in between, and it must not bring a dataset with it.
 
 ### What validate checks
 
-`anfra validate`, and `anfra publish` before it publishes, report what's wrong with an app declaration as `data_app` warnings, each with its line in the file: what the reader refuses, a dataset the list or the repo lacks, a field its dataset lacks, AQL that fails the check `anfra query validate` makes, and a script that calls `Anfra.loadApp()` above it, or with none on the page. They are warnings, as all of an app's are, since a copy may hold only part of the repo. What needs the repo is checked only when it compiles. The app's own JavaScript isn't checked, such as a chart that reads a column its query lacks.
+`anfra validate`, and `anfra publish` before it publishes, report what's wrong with an app declaration as `data_app` warnings, each with its line in the file: what the reader refuses, a dataset the list or the repo lacks, a field its dataset lacks, AQL that fails the check `anfra query validate` makes, an unknown mode, and a script that calls `Anfra.loadApp()` above it, or with none on the page. They are warnings, as all of an app's are, since a copy may hold only part of the repo. What needs the repo is checked only when it compiles. The app's own JavaScript isn't checked, such as a chart that reads a column its query lacks.
 
 ## Checking a call
 
-A host that lets a reader run an app's queries without running any query they like needs to know whether a call is one the page's own controls could have made. `DeclaredApp.Check` answers that. A host has the `engine.DeclaredApp` from `ReadDeclaredApp`, and passes each query the page sends: its name, as its stamp says, the dataset, the AQL and the Query Input. The name only finds the declared query to compare against, and what the call runs is what's checked. A stamp's variant isn't taken, since it's the page's word and a page can leave it out. Check returns how the call departs from what the declaration makes the page send, each named for the part of the call and what the call does to it:
+A query held to an app declaration has to be one that the declared app's own controls could have made. The op checks it before it runs, with `App.Check`: the query's name, as the call's origin says, the dataset, the AQL and the Query Input. The name only finds the declared query to compare against, and what the call runs is what's checked. A call departs in one of these ways:
 
 | Departure | When |
 |---|---|
@@ -99,27 +105,33 @@ A host that lets a reader run an app's queries without running any query they li
 | `filter_not_mapped` | A filter that neither a filter control nor picked rows make. A control makes one on a field it's mapped to in the query, with its aggregation or without one, and takes any operator, values and modifier. Picked rows make the ones [below](#filters-from-picked-rows). Each filter in an `or` filter is checked on its own, as a picked row's |
 | `date_drill_not_mapped` | A date drill whose field matches no mapping from a date drill control into the query. Any grain |
 | `timezone_differs`, `week_start_day_differs` | One other than the app's (`query.default.input`'s, else its own), or one where the app sets none |
-| `seeds_given` | Any seed. A page sends seeds only to continue a result, with what the server answered |
+| `seeds_given` | Any seed |
 
-Sorts and pages are never departures: a page sorts by any result column and turns any page.
+Sorts and pages are never departures: a page sorts by any result column and turns any page. Nor is how the query uses the cache.
 
-**The check reports, and the host decides.** The engine knows nothing of who may call, so it doesn't refuse. A host may let some departures through, such as a time zone an app lets the reader pick, or seeds from a recent result.
+**The check reports, and the query op decides** (`allows`, in `internal/command/query/fromapp.go`). It allows these, and refuses any other:
 
-**It's kept in step with what the SDK sends.** The SDK's test `web/sdk/src/app/execution/conformance.test.ts` records the calls a page with one control of each kind makes, with its declaration, in `internal/appdeclaration/testdata/conformance.json`, and fails when what it sends changes until the file is written again (`UPDATE_CONFORMANCE=1`). The Go test requires every recorded call to conform. Another Go test lists each part of the Query Input, a filter, a date drill and the seeds, and fails when anfra adds one, so the check decides about it before a host lets it through.
+- **Another time zone or week start,** since an app may let its reader pick them.
+- **A reference time (`seeds`) within the last day.** A page sends one back only to continue a result. Any other would show data of a period the app doesn't, so it's refused with `seeds_expired`.
+
+The rest are refused with `not_declared_in_app`, whose message names the query and the field. A query that names an app other than the declared one, on a declarative page, is told how to make the page mixed.
+
+**"View underlying data" isn't offered in a declared app,** since the rows behind a point are a query the app doesn't declare.
+
+**It's kept in step with what the SDK sends.** The SDK's test `web/sdk/src/app/execution/conformance.test.ts` records the calls a page with one control of each kind makes, with its declaration, in `internal/appdeclaration/testdata/conformance.json`, and fails when what it sends changes until the file is written again (`UPDATE_CONFORMANCE=1`). The Go test requires every recorded call to conform. Another Go test lists each part of the Query Input, a filter, a date drill and the seeds, and fails when anfra adds one, so the check decides about it before a call can use it.
 
 ### What a call that conforms can still ask
 
-A host that lets a reader run an app's queries without querying the dataset gives them more than the page shows:
+A platform that lets someone use an app without access to its datasets gives them more than the page shows:
 
 - **On a mapped field, any operator and value, and any date grain,** the ones the page doesn't offer included. A filter's `suggestedOptions` limit nothing.
 - **Through a cross-filter, any value of the source's dimension,** one the source never showed included, such as a row its `limit` cut off.
 - **From a filter's suggestions, every value of its field.** A filter on employees' names lists all of them.
-- **A call in SQL isn't the check's to refuse.** A `QueryCall` has no `lang`, so the host refuses SQL itself.
 - **AQL can call a database function by name,** which on some warehouses can read past the dataset. A declared query's AQL is fixed, so a reader can't add one, but its author can write one.
 
 ### Filters from picked rows
 
-When a query cross-filters another, rows a reader picks in the first filter the second. The app's declaration says which queries are joined so, but not which fields a pick filters on: that depends on the columns of the source query. So a host compiles each source query (`CrossFilterSources`), keeps the columns that can cross-filter (`CrossFilterColumnsOf`), and passes them to Check. Compiling runs nothing in the warehouse. A filter on a column's field is then allowed by what the column shows:
+When a query cross-filters another, rows a reader picks in the first filter the second. The app's declaration says which queries are joined so, but not which fields a pick filters on: that depends on the columns of the source query. So the op looks at the columns the source query compiles to that can cross-filter. It does so only for a filter that no control makes, and compiling runs nothing in the warehouse. A filter on a column's field is then allowed by what the column shows:
 
 | The source's column shows | Filters allowed |
 |---|---|
@@ -128,7 +140,13 @@ When a query cross-filters another, rows a reader picks in the first filter the 
 | Either, with a date drill mapped to the field in the source | Also a range between any two minutes, since the drill can show any grain |
 | A measure, an expression of the query's own, or a function of the field the check doesn't know | None |
 
-A source the host has no columns for, such as one that doesn't compile, makes no filter. A week starts on the call's `weekStartDay`, else the app's. When neither sets one, the repo's applies, which the check doesn't know, so it takes whole weeks from any day.
+**A host can save the compiled columns,** since a compile can take a reader a second. The op asks it for the compiled query (`Invocation.LoadOrCompileDataAppQuery`), and compiles only when it has none. `engine.CompileDataAppQueries` compiles them ahead, for the host to save, such as after a publish. Without a host that saves them, as in `anfra serve`, each call that needs them compiles.
+
+- **What's saved is what the compiler answers.** Which of the columns can cross-filter is decided on each call, so changing that rule makes nothing saved out of date.
+- **They're the same for every caller,** so they're compiled without the caller's data permissions. No caller is shown them, and the query the call runs keeps its permissions.
+- **They change with** the repo's revision, the query's dataset and AQL, and anfra-node's version. If the op starts asking the compiler for something else, that has to be in what the host saves them under too.
+
+A source that doesn't compile makes no filter, and the log says so. A week starts on the call's `weekStartDay`, else the app's. When neither sets one, the repo's applies, which the check doesn't know, so it takes whole weeks from any day.
 
 **A filter's suggestions** are checked the same way (`CheckSuggestion`). The page sends them as a
 query on the filter's dataset, whose AQL is the field's distinct values (`SuggestionAQL`), with at
@@ -147,8 +165,10 @@ a dataset without models and without the mark is one shown only in outline, whic
 ## Where it lives
 
 ```txt
-engine/                       ReadDeclaredApp, the public entry, and the aliases of its types.
+engine/                       ReadDataApp, for a platform's Invocation.LoadDataApp, and CompileDataAppQueries.
 shared/repoformat/            ReadAppDeclaration: an app declaration's text, read and checked, with the line of each value.
 internal/appdeclaration/      ReadText: the App a definition writes out. App and Check: a call checked against an app.
+internal/dataapp/             App: the listed datasets, the declared app, and which queries are held to it.
+internal/command/query/       fromapp.go: the query ops' refusals.
 web/sdk/src/app/loadApp.ts    The page's reader of an app declaration, behind Anfra.loadApp().
 ```
