@@ -74,6 +74,29 @@ export type ChatEvent = { time?: number } & (
 /** What the app is made of, by version. */
 export interface AppVersions { desktop: string, anfra: string, claudeCode: string }
 
+/** A database the project's models query, as data_sources.yml has it: a value can refer to a variable, as in `${PG_USER}`. */
+export interface DataSource {
+  name: string;
+  type: string;
+  /** What its connection says for the type's fields, but for the secret ones. */
+  connection: Record<string, string>;
+  /** The secret fields that have a value, which only the main process reads. */
+  secrets: string[];
+  settings: Record<string, string>;
+  /** Why the app can't change it, if it can't. */
+  readOnly?: string;
+}
+
+/** What to write in a data source. A key that is left out stays as it is, and an empty value removes it. */
+export interface DataSourceChange {
+  name: string;
+  type: string;
+  /** Adds the data source, instead of changing the one with the name. */
+  isNew: boolean;
+  connection: Record<string, string>;
+  settings: Record<string, string>;
+}
+
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
 
@@ -124,6 +147,15 @@ export interface Requests {
   'chat.answerPermission': { input: { chat: string, id: string, optionId: string }, answer: void };
   /** Answers the agent's questions `id`. One that is left out is skipped. */
   'chat.answerQuestions': { input: { chat: string, id: string, answers: FormAnswers }, answer: void };
+  /** The project's data sources, in the order of data_sources.yml. */
+  'dataSource.list': { input: void, answer: DataSource[] };
+  'dataSource.save': { input: DataSourceChange, answer: void };
+  /** Connects to the database, and answers what went wrong, if anything did. */
+  'dataSource.test': { input: { name: string }, answer: { problem?: string } };
+  /** Asks the user first. */
+  'dataSource.delete': { input: { name: string }, answer: void };
+  /** Asks the user for a DuckDB file. Without an answer, they chose none. */
+  'dataSource.chooseFile': { input: void, answer: string | undefined };
   /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }

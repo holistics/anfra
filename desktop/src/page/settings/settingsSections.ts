@@ -1,6 +1,7 @@
 // The settings' sections, in the order the sidebar lists them. A new one is an entry here, and its component.
-import { SlidersHorizontal } from '@lucide/vue';
+import { Database, SlidersHorizontal } from '@lucide/vue';
 import { markRaw, type Component } from 'vue';
+import DataSourcesSection from './DataSourcesSection.vue';
 import PreferencesSection from './PreferencesSection.vue';
 
 export interface SettingsSection {
@@ -19,6 +20,14 @@ export const SETTINGS_GROUPS: { label: string, sections: SettingsSection[] }[] =
     sections: [
       {
         id: 'preferences', label: 'Preferences', summary: 'How anfra Desktop works on this computer, in every project.', icon: markRaw(SlidersHorizontal), component: markRaw(PreferencesSection),
+      },
+    ],
+  },
+  {
+    label: 'Project',
+    sections: [
+      {
+        id: 'data-sources', label: 'Data sources', summary: "The databases this project's models query.", icon: markRaw(Database), component: markRaw(DataSourcesSection),
       },
     ],
   },

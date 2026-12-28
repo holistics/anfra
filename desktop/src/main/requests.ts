@@ -1,11 +1,14 @@
 // Answers the page's requests (src/bridge.ts).
 import {
-  app, ipcMain, nativeTheme, type WebContents,
+  app, dialog, ipcMain, nativeTheme, type WebContents,
 } from 'electron';
 import { channelOf, type RequestName, type Requests } from '../bridge';
 import type { AgentInstall } from './agentInstall';
 import type { Anfra } from './anfra';
 import { isAppPage } from './appPage';
+import {
+  ensureDataSourcesFile, readDataSources, saveDataSource, testDataSource,
+} from './dataSources';
 import { ProjectWindow } from './projectWindow';
 import type { StartWindow } from './startWindow';
 import type { Windows } from './windows';
@@ -41,6 +44,21 @@ const projectAnswers = (windows: Windows, anfra: Anfra, agentInstall: AgentInsta
   'app.versions': async () => ({ desktop: app.getVersion(), anfra: await anfra.version(), claudeCode: agentInstall.version }),
   'agent.state': () => agentInstall.state,
   'agent.install': () => { void agentInstall.install(); },
+  'dataSource.list': (window) => readDataSources(window.projectDir),
+  'dataSource.save': async (window, change) => {
+    const { projectDir } = window;
+    await ensureDataSourcesFile(anfra, projectDir);
+    saveDataSource(projectDir, change);
+  },
+  'dataSource.test': (window, { name }) => testDataSource(anfra, window.projectDir, name),
+  'dataSource.delete': (window, { name }) => window.deleteDataSource(name),
+  'dataSource.chooseFile': async ({ window }) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+      title: 'Choose a DuckDB file', message: 'Choose a DuckDB file', properties: ['openFile'],
+      filters: [{ name: 'DuckDB', extensions: ['duckdb', 'db', 'ddb'] }, { name: 'All files', extensions: ['*'] }],
+    });
+    return canceled ? undefined : filePaths[0];
+  },
   'chat.list': (window) => window.listChats(),
   'chat.open': (window, { chat }) => window.showChat(chat),
   'chat.new': (window) => window.startAfresh(),

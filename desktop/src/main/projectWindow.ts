@@ -17,6 +17,7 @@ import { Chat, type EarlierChat } from './chat';
 import { CdpError } from './dataAppDebugger';
 import { followDataApps, listDataApps } from './dataApps';
 import { DataAppView } from './dataAppView';
+import { deleteDataSource } from './dataSources';
 import { withNewDataApp } from './linking';
 import { PaletteView } from './paletteView';
 import { ProjectMemory } from './projectMemory';
@@ -212,6 +213,22 @@ export class ProjectWindow {
   togglePalette (): void { if (this.current.view === 'project') this.palette.toggle(); }
 
   closePalette (): void { this.palette.close(); }
+
+  /** The folder of the project that is open. */
+  get projectDir (): string {
+    if (this.current.view !== 'project') throw new Error('No project is open in this window.');
+    return this.current.project.dir;
+  }
+
+  async deleteDataSource (name: string): Promise<void> {
+    const { projectDir } = this;
+    const agreed = await this.confirm({
+      message: `Delete the data source ${name}?`,
+      detail: 'Models that use it stop working until a data source with that name is added again. Its password is deleted with it. The database itself stays as it is.',
+      buttons: ['Delete', 'Cancel'],
+    });
+    if (agreed) deleteDataSource(projectDir, name);
+  }
 
   /** Shows the settings in place of the project, if one is open. */
   showSettings (): void {
