@@ -40,6 +40,7 @@ func TestPublishable(t *testing.T) {
 		".anfra/config.yml":                 true,
 		".anfra/config.local.yml":           false,
 		".anfra/config.yml.lock":            false,
+		".anfra/templates.yml":              false,
 		"sub/.anfra/config.yml":             false,
 		".anfra/data_sources.yml":           false,
 		".anfra/context_sources.yml":        false,
