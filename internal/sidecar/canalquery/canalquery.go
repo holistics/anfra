@@ -125,6 +125,9 @@ func (c *Sidecar) procSpec(ctx context.Context, socketPath string) (sidecar.Proc
 // Client returns the query client for the spawned canal-query.
 func (c *Sidecar) Client() *Client { return c.client }
 
+// Status is how the canal-query that anfra runs has fared (sidecar.Supervised).
+func (c *Sidecar) Status() (sidecar.Status, bool) { return c.processSupervisor.Status() }
+
 // Close stops canal-query and removes its socket, which one killed before it
 // could leaves. A no-op for an external one, which this process never owned.
 //

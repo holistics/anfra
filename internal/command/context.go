@@ -15,6 +15,7 @@ import (
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/querycache"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/telemetry"
@@ -216,6 +217,11 @@ type ServerInfo struct {
 	URL        string `json:"url"`
 	InstanceID string `json:"instance_id"`
 	Version    string `json:"version"`
+	// StartedAt is when the server started, just before its sidecars.
+	StartedAt time.Time `json:"started_at"`
+	// Sidecars are the server's sidecars by name, for status to say how the ones
+	// that anfra runs have fared.
+	Sidecars map[string]sidecar.Supervised `json:"-"`
 }
 
 // ObservabilityInfo is where the host records what its commands do: the user's own

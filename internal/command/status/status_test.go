@@ -14,7 +14,9 @@ import (
 
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/querycache"
+	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/internal/sidecar/canallake"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/jsonkit"
 	"github.com/holistics/anfra/shared/telemetry"
@@ -44,7 +46,7 @@ func TestStatusState(t *testing.T) {
 		}, StateDegraded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := checkStatus(context.Background(), tc.clients)
+			got := checkStatus(context.Background(), tc.clients, nil)
 			if got.State != tc.want {
 				t.Errorf("state = %s, want %s (%+v)", got.State, tc.want, got.Sidecars)
 			}
@@ -62,13 +64,75 @@ func TestStatusState(t *testing.T) {
 // verb.
 func TestFailingSidecars(t *testing.T) {
 	for s, want := range map[SidecarsStatus]string{
-		{Node: NodeStatus{Health: "down"}, CanalQuery: SidecarStatus{Health: "ok"}}:          "anfra-node isn't",
-		{Node: NodeStatus{Health: "ok"}, CanalQuery: SidecarStatus{Health: "unavailable"}}:   "canal-query isn't",
-		{Node: NodeStatus{Health: "down"}, CanalQuery: SidecarStatus{Health: "unavailable"}}: "anfra-node and canal-query aren't",
+		{Node: NodeStatus{SidecarStatus: SidecarStatus{Health: "down"}}, CanalQuery: SidecarStatus{Health: "ok"}}:          "anfra-node isn't",
+		{Node: NodeStatus{SidecarStatus: SidecarStatus{Health: "ok"}}, CanalQuery: SidecarStatus{Health: "unavailable"}}:   "canal-query isn't",
+		{Node: NodeStatus{SidecarStatus: SidecarStatus{Health: "down"}}, CanalQuery: SidecarStatus{Health: "unavailable"}}: "anfra-node and canal-query aren't",
 	} {
 		if got := s.failing(); got != want {
 			t.Errorf("%+v: %q, want %q", s, got, want)
 		}
+	}
+}
+
+// supervised is a sidecar whose status is fixed; nil is one not started.
+type supervised struct{ status *sidecar.Status }
+
+func (s supervised) Status() (sidecar.Status, bool) {
+	if s.status == nil {
+		return sidecar.Status{}, false
+	}
+	return *s.status, true
+}
+
+// A sidecar's restarts show whether it is down or back, and a sidecar that is
+// down says so rather than why its health check failed. canal-lake shows once
+// started, and never degrades the server.
+func TestSidecarRestarts(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"jsonrpc":"2.0","id":1,"result":{"pong":true}}`)
+	}))
+	defer up.Close()
+	at := time.Date(2026, 12, 24, 17, 37, 12, 345, time.FixedZone("", 7*3600))
+	exit := &sidecar.Exit{At: at, Code: 137}
+	exited := &SidecarLastExit{At: time.Date(2026, 12, 24, 10, 37, 12, 0, time.UTC), ExitCode: 137}
+	ok := sidecar.Status{Health: sidecar.HealthOK}
+	for _, tc := range []struct {
+		name        string
+		canal, lake *sidecar.Status
+		want        SidecarStatus
+		wantLake    *SidecarStatus
+		state       State
+		hint        string // the stopped hint's start; "" for none
+	}{
+		{"never exited", &ok, nil, SidecarStatus{Health: "ok"}, nil, StateHealthy, ""},
+		{"one at a URL", nil, nil, SidecarStatus{Health: "ok"}, nil, StateHealthy, ""},
+		{
+			"back", &sidecar.Status{Health: sidecar.HealthOK, Restarts: 1, LastExit: exit}, &ok,
+			SidecarStatus{Health: "ok", SidecarRestarts: SidecarRestarts{Restarts: 1, LastExit: exited}},
+			&SidecarStatus{Health: "ok"}, StateHealthy, "",
+		},
+		{
+			"restarting", &sidecar.Status{Health: sidecar.HealthRestarting, Restarts: 3, LastExit: exit}, nil,
+			SidecarStatus{Health: "restarting", SidecarRestarts: SidecarRestarts{Restarts: 3, LastExit: exited}},
+			nil, StateDegraded, "",
+		},
+		{"stopped", &sidecar.Status{Health: sidecar.HealthStopped}, nil, SidecarStatus{Health: "stopped"}, nil, StateDegraded, "canal-query stays down"},
+		{"canal-lake stopped", &ok, &sidecar.Status{Health: sidecar.HealthStopped}, SidecarStatus{Health: "ok"}, &SidecarStatus{Health: "stopped"}, StateHealthy, "canal-lake stays down"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := checkStatus(t.Context(), command.Clients{Node: anfranode.NewClientHTTP(up.URL), CanalQuery: canalquery.NewClient(up.URL, false)},
+				map[string]sidecar.Supervised{canalquery.Name: supervised{tc.canal}, canallake.Name: supervised{tc.lake}})
+			if got.State != tc.state || !reflect.DeepEqual(got.Sidecars.CanalQuery, tc.want) || !reflect.DeepEqual(got.Sidecars.CanalLake, tc.wantLake) {
+				t.Errorf("%s, canal-query %+v, canal-lake %+v", got.State, got.Sidecars.CanalQuery, got.Sidecars.CanalLake)
+			}
+			if raw, err := jsonkit.Marshal(got.Sidecars.CanalQuery); err != nil || strings.Contains(string(raw), "restarts") != (tc.want.Restarts > 0) {
+				t.Errorf("canal-query as JSON: %s, %v, want restarts only if there were any", raw, err)
+			}
+			hints := got.Sidecars.stoppedHints()
+			if (tc.hint == "") != (len(hints) == 0) || (tc.hint != "" && !strings.HasPrefix(hints[0], tc.hint)) {
+				t.Errorf("hints %q, want %q", hints, tc.hint)
+			}
+		})
 	}
 }
 
@@ -103,7 +167,7 @@ func TestNodePool(t *testing.T) {
 			got := checkStatus(context.Background(), command.Clients{
 				Node:       anfranode.NewClientHTTP(node.URL),
 				CanalQuery: canalquery.NewClient(canal.URL, false),
-			})
+			}, nil)
 			if got.State != StateHealthy {
 				t.Fatalf("state = %s (%+v)", got.State, got.Sidecars)
 			}

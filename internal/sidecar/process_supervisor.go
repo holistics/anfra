@@ -69,7 +69,14 @@ type state struct {
 	downAt time.Time // when it went down, while proc is nil
 	// stopped is why the sidecar won't be started again; nil while it may be. It
 	// may be set while proc still runs: proc then takes requests until it exits.
-	stopped error
+	stopped      error
+	restartStats restartStats
+}
+
+// restartStats are the sidecar's restarts since its first start, for Status.
+type restartStats struct {
+	restarts int   // attempts to start it again
+	lastExit *Exit // nil if it never exited
 }
 
 // status is what a request finds the sidecar to be.
@@ -260,6 +267,7 @@ func (s *ProcessSupervisor) restartProcessWheneverItExits(ctx context.Context, p
 	down := false // proc runs at first
 	var downAt time.Time
 	var lastErr error // why the last attempt failed
+	var stats restartStats
 	for attempts.count < maxAttempts {
 		if down {
 			// No delay, unless the attempt before this one failed.
@@ -269,6 +277,8 @@ func (s *ProcessSupervisor) restartProcessWheneverItExits(ctx context.Context, p
 			case <-time.After(attempts.delay):
 			}
 			attempts.add()
+			stats.restarts++
+			s.setState(state{downAt: downAt, restartStats: stats})
 
 			started, err := s.start(ctx)
 			if err != nil {
@@ -287,7 +297,7 @@ func (s *ProcessSupervisor) restartProcessWheneverItExits(ctx context.Context, p
 			// The waiting requests go on.
 			proc, readyAt = started, time.Now()
 			down = false //nolint:ineffassign,wastedassign // not read until the next exit sets it, but it must not say a running proc is down
-			s.setState(state{proc: proc})
+			s.setState(state{proc: proc, restartStats: stats})
 			log.InfoContext(ctx, "Sidecar ready", logkit.EventKey, EventReady, "name", s.spec.Name, "socket", s.socket,
 				"down_for", rounded(readyAt.Sub(downAt)), "attempt", attempts.count)
 		}
@@ -304,7 +314,8 @@ func (s *ProcessSupervisor) restartProcessWheneverItExits(ctx context.Context, p
 
 		// From here on, requests wait.
 		down, downAt = true, time.Now()
-		s.setState(state{downAt: downAt})
+		stats.lastExit = proc.exit()
+		s.setState(state{downAt: downAt, restartStats: stats})
 
 		// Kill the child processes it left running, such as anfra-node's workers.
 		// Right away, as its process group's id may be given to another once the
@@ -325,7 +336,10 @@ func (s *ProcessSupervisor) restartProcessWheneverItExits(ctx context.Context, p
 	// Give up: from here on, requests fail at once.
 	log.ErrorContext(ctx, "Gave up on a sidecar", logkit.EventKey, eventStopped, "name", s.spec.Name, "attempts", attempts.count, "error", lastErr,
 		"hint", "the sidecar stays down until anfra serve is restarted")
-	s.setState(state{stopped: fmt.Errorf("%s is down, and anfra gave up after %d failed attempts to restart it: %w", s.spec.Name, attempts.count, lastErr)})
+	s.setState(state{
+		stopped:      fmt.Errorf("%s is down, and anfra gave up after %d failed attempts to restart it: %w", s.spec.Name, attempts.count, lastErr),
+		restartStats: stats,
+	})
 }
 
 // restartAttempts counts the attempts to restart a sidecar since it last ran

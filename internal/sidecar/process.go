@@ -34,6 +34,8 @@ type Process struct {
 	done   chan struct{} // closed once the process has exited
 	stdin  *os.File      // held open; closing on host exit trips a stdin-EOF watchdog if the child has one
 	logger *slog.Logger
+
+	exitedAt time.Time // set before done closes
 }
 
 // ProcSpec is how to spawn a sidecar.
@@ -119,6 +121,7 @@ func StartProcess(ctx context.Context, spec ProcSpec) (*Process, error) {
 		if stdin != nil {
 			stdin.Close() // nobody reads it anymore
 		}
+		p.exitedAt = time.Now()
 		close(p.done)
 	}()
 	return p, nil
@@ -155,6 +158,9 @@ func (p *Process) ExitCode() int {
 	}
 	return p.cmd.ProcessState.ExitCode()
 }
+
+// exit is when and how the sidecar exited. Only once Done is closed.
+func (p *Process) exit() *Exit { return &Exit{At: p.exitedAt, Code: p.ExitCode()} }
 
 // waitForExit waits for the exit of a process whose connection just broke or was
 // refused, and reports whether it exited. The exit is known a little later than
