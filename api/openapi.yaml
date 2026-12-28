@@ -1109,7 +1109,7 @@ components:
       additionalProperties: false
       properties:
         health:
-          description: "\"ok\" when the sidecar works. \"restarting\": it exited, and anfra is starting it again. \"stopped\": anfra gave up on starting it again, so it stays down until anfra serve is restarted. \"unavailable\": the server has no connection to it. Otherwise, the error it gave."
+          description: "\"ok\" when the sidecar works. \"restarting\": it exited, and anfra is starting it again. \"stopped\": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. \"unavailable\": the server has no connection to it. Otherwise, the error it gave."
           type: string
         last_exit:
           $ref: "#/components/schemas/SidecarLastExit"
@@ -2588,7 +2588,7 @@ components:
       additionalProperties: false
       properties:
         health:
-          description: "\"ok\" when the sidecar works. \"restarting\": it exited, and anfra is starting it again. \"stopped\": anfra gave up on starting it again, so it stays down until anfra serve is restarted. \"unavailable\": the server has no connection to it. Otherwise, the error it gave."
+          description: "\"ok\" when the sidecar works. \"restarting\": it exited, and anfra is starting it again. \"stopped\": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. \"unavailable\": the server has no connection to it. Otherwise, the error it gave."
           type: string
         last_exit:
           $ref: "#/components/schemas/SidecarLastExit"
@@ -3933,6 +3933,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_write_failed
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -4003,6 +4014,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_write_failed
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:

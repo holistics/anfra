@@ -165,9 +165,6 @@ func (s *ProcessSupervisor) startAndKeepRestarting(ctx, serveCtx context.Context
 	}
 	s.setState(st)
 	s.spec.Logger.InfoContext(ctx, "Sidecar ready", logkit.EventKey, EventReady, "name", s.spec.Name, "socket", s.socket)
-	if !shouldRestart {
-		return nil
-	}
 
 	s.routines.Loop("sidecar.restart", func(loopCtx context.Context) error {
 		// loopCtx ends at Close. Restarts end sooner if serveCtx ends first: anfra
@@ -177,8 +174,12 @@ func (s *ProcessSupervisor) startAndKeepRestarting(ctx, serveCtx context.Context
 		undo := context.AfterFunc(serveCtx, cancel)
 		defer undo()
 
-		// Blocks until restartCtx ends, or it gives up.
-		s.restartProcessWheneverItExits(restartCtx, proc)
+		// Blocks until restartCtx ends, or no restart is coming.
+		if shouldRestart {
+			s.restartProcessWheneverItExits(restartCtx, proc)
+		} else if waitForCrash(restartCtx, proc) {
+			s.cleanUpCrash(restartCtx, proc)
+		}
 
 		// No restart will come, so a request fails at once if the sidecar is down,
 		// or goes down before Close. If it was given up on, that error says more.
@@ -302,27 +303,15 @@ func (s *ProcessSupervisor) restartProcessWheneverItExits(ctx context.Context, p
 				"down_for", rounded(readyAt.Sub(downAt)), "attempt", attempts.count)
 		}
 
-		// Wait for the sidecar to exit.
-		select {
-		case <-ctx.Done():
+		if !waitForCrash(ctx, proc) {
 			return
-		case <-proc.Done():
-		}
-		if ctx.Err() != nil {
-			return // both ended: anfra is stopping, so this is no crash
 		}
 
 		// From here on, requests wait.
 		down, downAt = true, time.Now()
 		stats.lastExit = proc.exit()
 		s.setState(state{downAt: downAt, restartStats: stats})
-
-		// Kill the child processes it left running, such as anfra-node's workers.
-		// Right away, as its process group's id may be given to another once the
-		// group is empty.
-		proc.kill()
-		log.ErrorContext(ctx, "Sidecar exited", logkit.EventKey, eventExited, "name", s.spec.Name, "child_pid", proc.cmd.Process.Pid,
-			"exit_status", proc.ExitStatus(), "uptime", rounded(downAt.Sub(proc.start)))
+		s.cleanUpCrash(ctx, proc)
 
 		// An exit after a long run is a new problem. One soon after a restart
 		// means that the restart failed, and its attempt stays counted.
@@ -340,6 +329,25 @@ func (s *ProcessSupervisor) restartProcessWheneverItExits(ctx context.Context, p
 		stopped:      fmt.Errorf("%s is down, and anfra gave up after %d failed attempts to restart it: %w", s.spec.Name, attempts.count, lastErr),
 		restartStats: stats,
 	})
+}
+
+// waitForCrash waits for proc to exit. It reports false once ctx ends: anfra is
+// then stopping, and an exit is no crash.
+func waitForCrash(ctx context.Context, proc *Process) bool {
+	select {
+	case <-ctx.Done():
+	case <-proc.Done():
+	}
+	return ctx.Err() == nil
+}
+
+// cleanUpCrash kills the child processes that proc, which crashed, left running,
+// such as anfra-node's workers, and logs the crash. Call it right away, as proc's
+// process group's id may be given to another once the group is empty.
+func (s *ProcessSupervisor) cleanUpCrash(ctx context.Context, proc *Process) {
+	proc.kill()
+	s.spec.Logger.ErrorContext(ctx, "Sidecar exited", logkit.EventKey, eventExited, "name", s.spec.Name, "child_pid", proc.cmd.Process.Pid,
+		"exit_status", proc.ExitStatus(), "uptime", rounded(proc.exitedAt.Sub(proc.start)))
 }
 
 // restartAttempts counts the attempts to restart a sidecar since it last ran

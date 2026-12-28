@@ -471,6 +471,18 @@ func TestProcessSupervisorWithoutAPolicy(t *testing.T) {
 	if f.log.count("sidecar.spawned") != 1 {
 		t.Error("the sidecar was restarted")
 	}
+	f.eventually(t, "the crash is logged", func() bool { return f.log.count("sidecar.exited") == 1 })
+	if f.log.count("sidecar.stopped") != 0 {
+		t.Error("the log says that anfra gave up on the sidecar, which it never tried to restart")
+	}
+}
+
+func TestProcessSupervisorCloseWithoutAPolicyIsNoCrash(t *testing.T) {
+	f := startFakeSidecar(t.Context(), t, RestartPolicy{})
+	f.Close(t.Context())
+	if f.log.count("sidecar.exited") != 0 {
+		t.Error("Close was logged as a crash")
+	}
 }
 
 // What a killed sidecar left running is ended before the sidecar starts again,

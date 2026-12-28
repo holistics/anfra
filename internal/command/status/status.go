@@ -244,7 +244,7 @@ type SidecarsStatus struct {
 
 // SidecarStatus is a sidecar's health, and its restarts.
 type SidecarStatus struct {
-	Health string `json:"health" doc:"\"ok\" when the sidecar works. \"restarting\": it exited, and anfra is starting it again. \"stopped\": anfra gave up on starting it again, so it stays down until anfra serve is restarted. \"unavailable\": the server has no connection to it. Otherwise, the error it gave."`
+	Health string `json:"health" doc:"\"ok\" when the sidecar works. \"restarting\": it exited, and anfra is starting it again. \"stopped\": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. \"unavailable\": the server has no connection to it. Otherwise, the error it gave."`
 	SidecarRestarts
 }
 
@@ -327,7 +327,7 @@ func (s *SidecarsStatus) failing() string {
 	return strings.Join(names, "") + " isn't"
 }
 
-// stoppedHints say what to do about each sidecar that anfra gave up on.
+// stoppedHints say what to do about each sidecar that anfra won't start again.
 func (s *SidecarsStatus) stoppedHints() []string {
 	if s == nil {
 		return nil

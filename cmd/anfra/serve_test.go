@@ -22,6 +22,7 @@ import (
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/command/status"
 	"github.com/holistics/anfra/internal/dataperm"
+	"github.com/holistics/anfra/internal/envflag"
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/meta"
@@ -731,7 +732,7 @@ func TestWarnsOfRemovedPoolEnvs(t *testing.T) {
 
 func TestRestartPolicyFromEnv(t *testing.T) {
 	envs := []string{restartMaxAttemptsEnv, restartMaxDelayEnv, restartMaxWaitEnv}
-	for _, env := range envs {
+	for _, env := range append(envs, envflag.SidecarRestartEnabled) {
 		t.Setenv(env, "")
 	}
 	if got, err := restartPolicy(); err != nil || got != sidecar.DefaultRestartPolicy {
@@ -742,6 +743,11 @@ func TestRestartPolicyFromEnv(t *testing.T) {
 	want := sidecar.RestartPolicy{MaxDelay: sidecar.DefaultRestartPolicy.MaxDelay}
 	if got, err := restartPolicy(); err != nil || got != want {
 		t.Errorf("got %+v %v, want %+v", got, err, want)
+	}
+	t.Setenv(restartMaxAttemptsEnv, "5")
+	t.Setenv(envflag.SidecarRestartEnabled, "0")
+	if got, err := restartPolicy(); err != nil || got != (sidecar.RestartPolicy{}) {
+		t.Errorf("turned off: %+v %v, want no restarts", got, err)
 	}
 	for _, env := range envs {
 		t.Run(env, func(t *testing.T) {

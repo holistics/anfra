@@ -915,7 +915,7 @@ export interface components {
             workers: number;
         };
         NodeStatus: {
-            /** @description "ok" when the sidecar works. "restarting": it exited, and anfra is starting it again. "stopped": anfra gave up on starting it again, so it stays down until anfra serve is restarted. "unavailable": the server has no connection to it. Otherwise, the error it gave. */
+            /** @description "ok" when the sidecar works. "restarting": it exited, and anfra is starting it again. "stopped": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. "unavailable": the server has no connection to it. Otherwise, the error it gave. */
             health: string;
             /** @description the last time the sidecar exited unexpectedly since the server started. Absent if it never did. */
             last_exit?: components["schemas"]["SidecarLastExit"];
@@ -1738,7 +1738,7 @@ export interface components {
             exit_code: number;
         };
         SidecarStatus: {
-            /** @description "ok" when the sidecar works. "restarting": it exited, and anfra is starting it again. "stopped": anfra gave up on starting it again, so it stays down until anfra serve is restarted. "unavailable": the server has no connection to it. Otherwise, the error it gave. */
+            /** @description "ok" when the sidecar works. "restarting": it exited, and anfra is starting it again. "stopped": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. "unavailable": the server has no connection to it. Otherwise, the error it gave. */
             health: string;
             /** @description the last time the sidecar exited unexpectedly since the server started. Absent if it never did. */
             last_exit?: components["schemas"]["SidecarLastExit"];
@@ -2896,6 +2896,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
             /** @description sidecar_unavailable */
             503: {
                 headers: {
@@ -2961,6 +2972,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoWriteFailed"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
