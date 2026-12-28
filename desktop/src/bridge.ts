@@ -68,6 +68,9 @@ export type ChatEvent =
   /** `log` is the end of what the agent wrote, if it stopped. */
   | { type: 'turnFailed', problem: string, log: string };
 
+/** What the app is made of, by version. */
+export interface AppVersions { desktop: string, anfra: string, claudeCode: string }
+
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
 
@@ -95,6 +98,7 @@ export interface Requests {
   'dataApp.place': { input: { area?: Area }, answer: void };
   /** Shows only a new chat, for a new Data App. Asks the user first, as `dataApp.open` does. */
   'dataApp.new': { input: void, answer: void };
+  'app.versions': { input: void, answer: AppVersions };
   'agent.state': { input: void, answer: AgentInstallState };
   /** Downloads and installs the agent. `agent.state` events tell how it goes. */
   'agent.install': { input: void, answer: void };
@@ -121,6 +125,8 @@ export interface Requests {
 export interface Events {
   'window.state': WindowState;
   'agent.state': AgentInstallState;
+  /** Shows the settings, or the project again, as the user asked from the app's menu. */
+  'settings.show': boolean;
   /** `at` is the event's place in the chat. */
   'chat.event': { chat: string, at: number, event: ChatEvent };
 }

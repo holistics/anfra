@@ -24,7 +24,7 @@ const props = defineProps<{
   drafts: Map<string, string>;
 }>();
 /** The agent began to wait for the user. */
-const emit = defineEmits<{ ask: [] }>();
+const emit = defineEmits<{ asking: [now: boolean] }>();
 const { request, on } = window.anfraDesktop;
 
 const transcript = reactive(emptyTranscript());
@@ -48,7 +48,7 @@ onBeforeUnmount(stopFollowing);
 
 /** Whether the agent waits for the user, who then has something to answer in the chat. */
 const asking = computed(() => transcript.entries.some((entry) => (entry.kind === 'questions' ? entry.open : entry.kind === 'tool' && asksPermission(entry))));
-watch(asking, (now) => { if (now) emit('ask'); });
+watch(asking, (now) => emit('asking', now));
 
 const input = useTemplateRef('input');
 const focus = () => input.value?.focus();

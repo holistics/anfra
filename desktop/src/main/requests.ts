@@ -1,7 +1,10 @@
 // Answers the page's requests (src/bridge.ts).
-import { BrowserWindow, ipcMain, nativeTheme } from 'electron';
+import {
+  app, BrowserWindow, ipcMain, nativeTheme,
+} from 'electron';
 import { channelOf, type RequestName, type Requests } from '../bridge';
 import type { AgentInstall } from './agentInstall';
+import type { Anfra } from './anfra';
 import { isAppPage } from './appPage';
 import { ProjectWindow } from './projectWindow';
 import type { StartWindow } from './startWindow';
@@ -23,7 +26,7 @@ const sharedAnswers = (windows: Windows): Answers<StartWindow | ProjectWindow, S
   'theme.set': (_window, { choice }) => { nativeTheme.themeSource = choice; },
 });
 
-const projectAnswers = (windows: Windows, agentInstall: AgentInstall): Answers<ProjectWindow, Exclude<RequestName, SharedName>> => ({
+const projectAnswers = (windows: Windows, anfra: Anfra, agentInstall: AgentInstall): Answers<ProjectWindow, Exclude<RequestName, SharedName>> => ({
   'project.others': (window) => window.otherProjects(),
   'project.trust': (window) => window.trustProject(),
   'project.retry': (window) => window.retry(),
@@ -32,6 +35,7 @@ const projectAnswers = (windows: Windows, agentInstall: AgentInstall): Answers<P
   'file.show': (window, input) => window.showFile(input.path),
   'dataApp.place': (window, { area }) => window.placeDataApp(area),
   'dataApp.new': (window) => window.newDataApp(),
+  'app.versions': async () => ({ desktop: app.getVersion(), anfra: await anfra.version(), claudeCode: agentInstall.version }),
   'agent.state': () => agentInstall.state,
   'agent.install': () => { void agentInstall.install(); },
   'chat.list': (window) => window.listChats(),
@@ -45,7 +49,7 @@ const projectAnswers = (windows: Windows, agentInstall: AgentInstall): Answers<P
 });
 
 /** Answers every request. Only a window's own page is answered: any other frame is refused. */
-export function answerRequests (windows: Windows, agentInstall: AgentInstall): void {
+export function answerRequests (windows: Windows, anfra: Anfra, agentInstall: AgentInstall): void {
   const answerIn = <Window extends StartWindow | ProjectWindow>(
     answers: Record<string, (window: Window, input: never) => unknown>,
     windowOf: (window: BrowserWindow | null) => Window | undefined,
@@ -60,5 +64,5 @@ export function answerRequests (windows: Windows, agentInstall: AgentInstall): v
     }
   };
   answerIn(sharedAnswers(windows), (window) => windows.of(window));
-  answerIn(projectAnswers(windows, agentInstall), (window) => ProjectWindow.of(window));
+  answerIn(projectAnswers(windows, anfra, agentInstall), (window) => ProjectWindow.of(window));
 }

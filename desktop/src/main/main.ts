@@ -49,7 +49,7 @@ function start (): void {
     (project) => new ProjectWindow(project, projects, anfra, claudeCodeIn, app.getPath('userData')),
   );
 
-  answerRequests(windows, claudeCode);
+  answerRequests(windows, anfra, claudeCode);
   setMenu(windows);
   windows.showStart();
   app.on('second-instance', () => { windows.showStart(); });

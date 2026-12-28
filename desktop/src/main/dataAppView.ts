@@ -50,6 +50,8 @@ export class DataAppView {
     const view = new WebContentsView({
       webPreferences: {
         session: dataAppSession(), contextIsolation: true, sandbox: true, nodeIntegration: false,
+        // The agent goes on checking the Data App while the settings hide it. A throttled page would draw nothing.
+        backgroundThrottling: false,
       },
     });
     view.setBackgroundColor('#00000000'); // the page's own colour shows until the Data App's page paints

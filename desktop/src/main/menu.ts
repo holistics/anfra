@@ -20,6 +20,8 @@ export function setMenu (windows: Windows): void {
     { label: 'Close project', click: closeProject },
     { type: 'separator' },
     { label: 'New Data App', accelerator: 'CmdOrCtrl+N', click: () => { void ProjectWindow.of(focused())?.newDataApp(); } },
+    { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => { ProjectWindow.of(focused())?.showSettings(); } },
+    { type: 'separator' },
     // Elsewhere, the Window menu has it.
     isMac ? { role: 'close' } : { role: 'quit' },
   ];

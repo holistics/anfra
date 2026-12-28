@@ -45,6 +45,8 @@ export class AgentInstall {
 
   get state (): AgentInstallState { return this.current; }
 
+  get version (): string { return this.release.version; }
+
   get program (): string { return path.join(this.dir, this.release.program); }
 
   /** Installs the agent, unless it is installed or being installed. A failure is in the state. */

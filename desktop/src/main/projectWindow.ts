@@ -156,6 +156,7 @@ export class ProjectWindow {
     const { openChat } = this;
     const isNew = openChat && !openChat.path && !this.chatOf(openChat.id);
     if (!isNew) await this.switchTo({ id: randomUUID() });
+    this.tell('settings.show', false);
     this.window.webContents.focus(); // a Data App may have the keyboard, and the user types in the chat next
   }
 
@@ -192,6 +193,13 @@ export class ProjectWindow {
     } finally {
       this.asking = false;
     }
+  }
+
+  /** Shows the settings in place of the project, if one is open. */
+  showSettings (): void {
+    if (this.current.view !== 'project') return;
+    this.tell('settings.show', true);
+    this.window.webContents.focus(); // a Data App may have the keyboard
   }
 
   showFile (filePath: string): void {
