@@ -2,6 +2,7 @@ package templates
 
 import (
 	"bytes"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -216,8 +217,13 @@ func TestWithAppBlockRefuses(t *testing.T) {
 		"a path as a commit":  func(b *AppBlock) { b.Commit = `C:\templates` },
 		"a path as an ID":     func(b *AppBlock) { b.Install = "/home/ana/templates" },
 		"no hash":             func(b *AppBlock) { b.Hash = "" },
-		"a version, no repo":  func(b *AppBlock) { b.Template, b.Commit = "", "" },
-		"a commit, no repo":   func(b *AppBlock) { b.Template, b.Version = "", "" },
+		"no template":         func(b *AppBlock) { b.Template, b.Version, b.Commit = "", "", "" },
+		"a local version":     func(b *AppBlock) { b.Template, b.Commit = "local:revenue", "" },
+		"a local commit":      func(b *AppBlock) { b.Template, b.Version = "local:revenue", "" },
+		"a local path":        func(b *AppBlock) { b.Template, b.Version, b.Commit = "local:ana/revenue", "", "" },
+		"a local root":        func(b *AppBlock) { b.Template, b.Version, b.Commit = "local:/", "", "" },
+		"a local Windows one": func(b *AppBlock) { b.Template, b.Version, b.Commit = `local:C:\revenue`, "", "" },
+		"a local with none":   func(b *AppBlock) { b.Template, b.Version, b.Commit = "local:", "", "" },
 		"a one-part template": func(b *AppBlock) { b.Template = "revenue" },
 	} {
 		b := block()
@@ -235,17 +241,25 @@ func TestWithAppBlockRefuses(t *testing.T) {
 	}
 }
 
-func TestLocalInstallHasNoTemplate(t *testing.T) {
-	b := block()
-	b.Template, b.Version, b.Commit = "", "", ""
-	out := written(t, app, b)
-	for _, key := range []string{`"template"`, `"version"`, `"commit"`} {
-		if strings.Contains(out, key) {
-			t.Errorf("%s is written:\n%s", key, out)
+func TestLocalInstallKeepsOnlyTheFolderName(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+	for _, dir := range []string{filepath.Join(home, "clients", "my templates"), "clients/my templates", "./clients/my templates/"} {
+		b := block()
+		b.Version, b.Commit = "", ""
+		var err error
+		if b.Template, err = LocalTemplate(dir); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if got := read(t, out); !reflect.DeepEqual(got, b) {
-		t.Errorf("got %+v, want %+v", got, b)
+		out := written(t, app, b)
+		if got := read(t, out); got.Template != "local:my templates" || !reflect.DeepEqual(got, b) {
+			t.Errorf("%s: got %+v", dir, got)
+		}
+		for _, leak := range []string{"clients", home, `"version"`, `"commit"`} {
+			if strings.Contains(out, leak) {
+				t.Errorf("%s: %s is written:\n%s", dir, leak, out)
+			}
+		}
 	}
 }
 
