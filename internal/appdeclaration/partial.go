@@ -6,41 +6,39 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
 
-// PartialDataset is d as apps name it, for a reader who may run the apps' queries without querying d
-// themselves: its name and label, and of its models and metrics only the fields and metrics the
-// apps' filters and control mappings name, each with its label, role, type and format. Nothing
-// else is kept: no description, definition, tag or relationship. It's marked partial, and not for
-// queries of the reader's own. ok is false when none of the apps' queries or filters uses d, so the
-// reader gets none of it, or when d failed to compile.
+// PartialDataset is d as the app names it, for a reader who may run the app's queries without querying d
+// themselves: its name and label, and of its models and metrics only the fields and metrics the app's
+// filters and control mappings name, each with its label, role, type and format. Nothing else is kept:
+// no description, definition, tag or relationship. It's marked partial, and not for queries of the
+// reader's own. ok is false when none of the app's queries or filters uses d, so the reader gets none
+// of it, or when d failed to compile.
 //
 // A page looks up each filter's field in its dataset's descriptor as it declares the filter, to
 // check the field exists and to infer the filter's type, and again to ask for its suggestions; so
-// those are kept. A field the apps use only in a query's AQL isn't kept: the page sends the AQL as
+// those are kept. A field the app uses only in a query's AQL isn't kept: the page sends the AQL as
 // written, and the result's columns carry their own labels and types.
-func PartialDataset(apps []App, d anfranode.ShowDataset) (cut anfranode.ShowDataset, ok bool) {
+func (a App) PartialDataset(d anfranode.ShowDataset) (cut anfranode.ShowDataset, ok bool) {
 	// A dataset without models means it failed to compile. Don't mark it partial, so the SDK can
 	// tell missing models from a failed compile apart from missing models in a partial dataset.
 	if d.Models == nil {
 		return anfranode.ShowDataset{}, false
 	}
 	named := map[string]bool{}
-	for _, a := range apps {
-		for _, q := range a.Queries {
-			ok = ok || q.Dataset == d.Fqn
+	for _, q := range a.Queries {
+		ok = ok || q.Dataset == d.Fqn
+	}
+	for _, f := range a.Filters {
+		if f.Dataset == d.Fqn && f.Field != "" {
+			ok = true
+			named[f.Field] = true
 		}
-		for _, f := range a.Filters {
-			if f.Dataset == d.Fqn && f.Field != "" {
-				ok = true
-				named[f.Field] = true
-			}
+	}
+	for _, m := range a.Mappings {
+		if m.Kind != ControlMapping || m.To.Kind != QueryEndpoint || m.Field == "" {
+			continue
 		}
-		for _, m := range a.Mappings {
-			if m.Kind != ControlMapping || m.To.Kind != QueryEndpoint || m.Field == "" {
-				continue
-			}
-			if q, found := a.Queries[m.To.Name]; found && q.Dataset == d.Fqn {
-				named[m.Field] = true
-			}
+		if q, found := a.Queries[m.To.Name]; found && q.Dataset == d.Fqn {
+			named[m.Field] = true
 		}
 	}
 	if !ok {

@@ -8,9 +8,9 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 )
 
-// A dataset cut down for a reader of the apps keeps only what their filters and control mappings
+// A dataset cut down for a reader of an app keeps only what its filters and control mappings
 // name, with nothing of how it's defined, and is marked so.
-func TestAPartialDatasetKeepsWhatTheAppsName(t *testing.T) {
+func TestAPartialDatasetKeepsWhatTheAppNames(t *testing.T) {
 	sales := anfranode.ShowDataset{
 		Kind: "dataset", Fqn: "sales", Name: "sales", Label: "Sales", Description: "the org's sales",
 		Models: []anfranode.ShowModel{
@@ -36,7 +36,7 @@ func TestAPartialDatasetKeepsWhatTheAppsName(t *testing.T) {
 		},
 	}
 
-	cut, ok := appdeclaration.PartialDataset([]appdeclaration.App{app}, sales)
+	cut, ok := app.PartialDataset(sales)
 	if !ok {
 		t.Fatal("not shown, though the app's query uses it")
 	}
@@ -69,10 +69,10 @@ func TestAPartialDatasetKeepsWhatTheAppsName(t *testing.T) {
 	}
 
 	failed := anfranode.ShowDataset{Kind: "dataset", Fqn: "sales", Name: "sales", Label: "Sales"}
-	if _, ok := appdeclaration.PartialDataset([]appdeclaration.App{app}, failed); ok {
+	if _, ok := app.PartialDataset(failed); ok {
 		t.Error("shown a dataset that failed to compile, which core answers without models")
 	}
-	if _, ok := appdeclaration.PartialDataset([]appdeclaration.App{app}, anfranode.ShowDataset{Fqn: "hr", Models: sales.Models}); ok {
+	if _, ok := app.PartialDataset(anfranode.ShowDataset{Fqn: "hr", Models: sales.Models}); ok {
 		t.Error("shown a dataset no query or filter of the app uses")
 	}
 }

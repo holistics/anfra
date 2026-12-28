@@ -21,7 +21,7 @@ The public packages are `engine` and `shared/*` (`apperr`, `appstep`, `apptracin
 | `Describe()`, `Commands()`, `ErrorCodes()` | what there is, for a platform to publish and to test against |
 | `ReadDataApp(definition)` | the datasets a Data App lists and the app it declares, read from its definition's text, for `Invocation.LoadDataApp` ([data-apps.md](data-apps.md#the-datasets-an-app-uses)) |
 | `CompileDataAppQueries(ctx, inv, id)` | compiles ahead the queries that checking a call from a Data App may need, for a platform that saves them (`Invocation.LoadOrCompileDataAppQuery`, [app-declaration.md](app-declaration.md#filters-from-picked-rows)) |
-| `ReadDeclaredApp(definition)` | the app a Data App's definition writes out as data, read from its text ([app-declaration.md](app-declaration.md#written-as-data)) |
+| `DataApp.PartialDataset(dataset)` | a dataset cut down to what the app that a Data App declares names, for a reader who may use the app without querying the dataset ([app-declaration.md](app-declaration.md)) |
 
 The types (`Request`, `Response`, `Invocation`, `Repo`, `DataPerms`, …) are aliases of the internal ones, not wrappers: nothing converts between them, so nothing can drift.
 
