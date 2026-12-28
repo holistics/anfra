@@ -161,6 +161,44 @@ A key repeated in one object is refused by the Go reader only: `JSON.parse` keep
 
 `anfra validate`, and `anfra publish` before it publishes, report what's wrong with an app declaration as `data_app` warnings, each with its line in the file: what the reader refuses, a dataset the list or the repo lacks, a field its dataset lacks, AQL that fails the check `anfra query validate` makes, an unknown mode, and a script that calls `Anfra.loadApp()` above it, or with none on the page. They are warnings, as all of an app's are, since a copy may hold only part of the repo. What needs the repo is checked only when it compiles. The app's own JavaScript isn't checked, such as a chart that reads a column its query lacks.
 
+**A tool can edit the strings in place.** The Go reader also gives the bytes of the file each string takes up, and whether it's between backticks (`AppDeclaration.Span`). A tool can replace a name and leave the rest of the file as it was.
+
+## The names block
+
+An imperative app has its names in its code, which anfra doesn't read. Its page can list them as data instead, in one `<script type="application/anfra-names">`, and use them through `Anfra.names()`:
+
+```html
+<script type="application/anfra-names">
+{
+  "datasets": { "shop": "ecommerce" },
+  "models": { "orders": "orders" },
+  "fields": { "revenue": "revenue", "status": "orders.status" },
+  "values": { "done": { "field": "status", "value": "completed" } }
+}
+</script>
+<script>
+  const { datasets: D, models: M, fields: F, values: V } = Anfra.names();
+  const app = Anfra.createApp();
+  app.createQuery('orders', { dataset: D.shop, aql: `explore { measures { n: count(${M.orders}.id), revenue: ${F.revenue} } }` });
+  app.createFilter('status', { dataset: D.shop, field: F.status, default: { operator: 'is', values: [V.done] } });
+</script>
+```
+
+**It's optional, and an ordinary app doesn't need one.** It's for an app whose names a tool has to find or change without reading its code, such as to point the app at another dataset. It works beside an app declaration. As on any such page, the page has to be mixed for an app its code makes to run queries.
+
+- **The keys are the author's, and the strings are the repo's names.** A tool changes only the strings, so the code that reads the keys goes on working. A value's `field` is a key of `fields`: it says which field the value is stored in.
+- **A field can be an AQL expression,** since the code decides where it goes. A filter or a date drill takes only a real field.
+- **It gives the app access to nothing.** `anfra-datasets` alone says which datasets the app may use, and a dataset that only the block names is refused.
+- **Nothing makes the code use it.** A name the code writes itself is one no tool finds.
+
+It follows the app declaration's rules for text: JSON whose strings may be between backticks, no `null`, no unknown or repeated key, one per page, above the script that uses it, and keys of up to 100 characters. An empty dataset, model or field is an error too. An empty value isn't, since a field can hold one. The two readers share the app declaration's scan, and run the cases in `shared/repoformat/testdata/names.json`.
+
+`Anfra.names()` answers read-only maps of strings, with a value's `value` alone. It throws a `ValidationError` for a block that's missing or broken, and so does reading a key the block lacks, which would otherwise put `undefined` in a query. As with an app declaration, a repeated key is reported by the Go reader only.
+
+`anfra validate` warns, with the line, about a block that's broken, a dataset the app doesn't list or the repo lacks, and a model or field that none of the block's datasets has. **It doesn't check an expression in `fields`,** only a name alone, such as `revenue` or `orders.status`. When one of the block's datasets can't be read, or it names none, its models and fields aren't checked.
+
+A broken block doesn't stop the page's queries on the server, as a broken app declaration does, since no query is held to it.
+
 ## Checking a call
 
 A query held to an app declaration has to be one that the declared app's own controls could have made. The op checks it before it runs, with `App.Check`: the query's name, as the call's origin says, the dataset, the AQL and the Query Input. The name only finds the declared query to compare against, and what the call runs is what's checked. A call departs in one of these ways:
@@ -234,9 +272,10 @@ a dataset without models and without the mark is one shown only in outline, whic
 
 ```txt
 engine/                       ReadDataApp, for a platform's Invocation.LoadDataApp, and CompileDataAppQueries.
-shared/repoformat/            ReadAppDeclaration: an app declaration's text, read and checked, with the line of each value.
+shared/repoformat/            ReadAppDeclaration and ReadNamesBlock: each script's text, read and checked, with the place of each value.
 internal/appdeclaration/      ReadText: the App a definition writes out. App and Check: a call checked against an app.
 internal/dataapp/             App: the listed datasets, the declared app, and which queries are held to it.
 internal/command/query/       fromapp.go: the query ops' refusals.
 web/sdk/src/app/loadApp.ts    The page's reader of an app declaration, behind Anfra.loadApp().
+web/sdk/src/app/names.ts      The page's reader of a names block, behind Anfra.names().
 ```
