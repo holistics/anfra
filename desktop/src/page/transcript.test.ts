@@ -120,6 +120,24 @@ describe('addEvent', () => {
   });
 });
 
+describe('the time a turn takes', () => {
+  const at = (seconds: number, event: ChatEvent): ChatEvent => ({ ...event, time: 1_000_000 + seconds * 1000 });
+  const asked: ChatEvent = { type: 'permissionAsked', id: 'p', toolCall: { toolCallId: '1' }, options: [] };
+
+  it('is said once the turn ends', () => {
+    expect(transcriptOf([at(0, message), says('Hi'), at(192, ended)]).entries.at(-1)).toEqual({ kind: 'note', text: 'Worked for 3m 12s' });
+    expect(transcriptOf([at(0, message), at(64, { type: 'turnEnded', stopReason: 'cancelled' })]).entries.at(-1)).toEqual({ kind: 'note', text: 'Stopped after 1m 04s' });
+  });
+
+  it("leaves out the wait for the user's answers", () => {
+    const { entries } = transcriptOf([
+      at(0, message), at(10, asked), at(20, { ...asked, id: 'q', toolCall: { toolCallId: '2' } }),
+      at(30, { type: 'permissionAnswered', id: 'p' }), at(3610, { type: 'permissionAnswered', id: 'q' }), at(3615, ended),
+    ]);
+    expect(entries.at(-1)).toEqual({ kind: 'note', text: 'Worked for 15s' });
+  });
+});
+
 describe('rowsOf', () => {
   it('puts calls that follow each other in one row, which keeps its place as more join it', () => {
     const rows = (events: ChatEvent[]) => rowsOf(transcriptOf(events).entries).map(({ at, entry }) => [at, entry.kind === 'calls' ? entry.calls.map(({ id }) => id) : entry.kind]);

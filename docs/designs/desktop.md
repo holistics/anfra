@@ -169,6 +169,8 @@ The chat has a line for each tool call, in words the user knows: the agent's own
 
 Calls that follow each other become one line. While the agent works, it says what the agent does now. After that, it counts what they did: "Edited 2 files · ran 3 commands · checked the Data App · 1 failed". It opens by itself when a call in it, or in a subagent's, needs the user's permission. A question for permission always shows the whole command, never only its description, because the agent wrote that.
 
+What the agent thinks shows while it thinks, a few lines high, and then closes. The last line says that the agent works, and after 30 seconds for how long. A finished turn says "Worked for 3m 12s". That time leaves out the wait for the user's answers. A chat from before the app kept the time shows none.
+
 ### Checking its Data App
 
 The agent sees and tries the Data App it builds, in the same view the user looks at. It needs no browser, Node.js or script of its own, because the user may have none.

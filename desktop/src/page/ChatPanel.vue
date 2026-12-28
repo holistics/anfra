@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The chat with the agent. The main process keeps what happened in it, and tells what happens next.
-import { ArrowUp, LoaderCircle, Square } from '@lucide/vue';
+import { ArrowUp, Square } from '@lucide/vue';
 import {
   computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch,
 } from 'vue';
@@ -14,7 +14,8 @@ import PlanProgress from './PlanProgress.vue';
 import QuestionCard from './QuestionCard.vue';
 import ThinkingRow from './ThinkingRow.vue';
 import ToolCallGroup from './ToolCallGroup.vue';
-import { addEvent, asksPermission, emptyTranscript, rowsOf } from './transcript';
+import { addEvent, asksUser, emptyTranscript, rowsOf } from './transcript';
+import WorkingLine from './WorkingLine.vue';
 
 const props = defineProps<{
   chat: OpenChat;
@@ -49,9 +50,14 @@ onBeforeUnmount(stopFollowing);
 const rows = computed(() => rowsOf(transcript.entries));
 /** The row the agent may still add to. */
 const ongoing = computed(() => (transcript.working ? rows.value.at(-1) : undefined));
+/** Whether that row moves by itself, as the agent writes, thinks or uses a tool. */
+const ongoingMoves = computed(() => {
+  const entry = ongoing.value?.entry;
+  if (entry?.kind === 'calls') return entry.calls.length > 1 || entry.calls[0].status === 'running';
+  return entry?.kind === 'agent' || entry?.kind === 'thinking';
+});
 
-/** Whether the agent waits for the user, who then has something to answer in the chat. */
-const asking = computed(() => transcript.entries.some((entry) => (entry.kind === 'questions' ? entry.open : entry.kind === 'tool' && asksPermission(entry))));
+const asking = computed(() => asksUser(transcript));
 watch(asking, (now) => emit('asking', now));
 
 const input = useTemplateRef('input');
@@ -99,10 +105,8 @@ const answerPermission = (id: string, optionId: string) => request('chat.answerP
                 <pre v-if="entry.log" tabindex="0" class="max-h-40 overflow-y-auto rounded-lg bg-secondary-default p-3 font-mono text-caption break-all whitespace-pre-wrap" aria-label="The end of the agent's log">{{ entry.log.trim() }}</pre>
               </div>
             </MessageScrollerItem>
-            <p v-if="transcript.working" class="flex items-center gap-2 text-caption text-weak" role="status">
-              <template v-if="asking">Waiting for your answer</template>
-              <template v-else><LoaderCircle class="size-4 animate-spin" aria-hidden="true" />Working…</template>
-            </p>
+            <p v-if="asking" class="text-weak" role="status">Waiting for your answer</p>
+            <WorkingLine v-else-if="transcript.working" :since="transcript.workingSince" :still="ongoingMoves" />
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />

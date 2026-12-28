@@ -161,8 +161,9 @@ export class Chat {
 
   private add (event: ChatEvent): void {
     if (this.closed) return;
-    this.events.push(event);
-    this.listener.onEvent(event, this.events.length - 1);
+    const timed = event.type === 'update' ? event : { ...event, time: Date.now() };
+    this.events.push(timed);
+    this.listener.onEvent(timed, this.events.length - 1);
   }
 }
 

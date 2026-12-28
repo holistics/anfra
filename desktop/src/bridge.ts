@@ -47,8 +47,11 @@ export type AgentInstallState =
 /** The user's answers to the agent's questions, by the name of the form's field. */
 export type FormAnswers = Record<string, ElicitationContentValue>;
 
-/** Something that happened in a chat. A chat is the list of them, and is only ever added to. */
-export type ChatEvent =
+/**
+ * Something that happened in a chat. A chat is the list of them, and is only ever added to. `time` is when, in
+ * milliseconds since 1970: an update doesn't say, nor does a chat from before the app kept it.
+ */
+export type ChatEvent = { time?: number } & (
   /** The user sent a message, and the agent's turn began. */
   | { type: 'message', text: string }
   /** The agent no longer has the chat's session. It began a new one, which knows nothing of what came before. */
@@ -66,7 +69,8 @@ export type ChatEvent =
   | { type: 'questionsAnswered', id: string, answers?: FormAnswers }
   | { type: 'turnEnded', stopReason: StopReason }
   /** `log` is the end of what the agent wrote, if it stopped. */
-  | { type: 'turnFailed', problem: string, log: string };
+  | { type: 'turnFailed', problem: string, log: string }
+);
 
 /** What the app is made of, by version. */
 export interface AppVersions { desktop: string, anfra: string, claudeCode: string }

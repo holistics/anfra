@@ -4,6 +4,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import type { ChatEvent, FormAnswers } from '../bridge';
 import { cdpCallOf } from './cdpCall';
+import { formatDuration } from './formatDuration';
 import { questionsOf, type Question } from './questions';
 
 /** The agent's request to use a tool. One that is no longer `open` can't be answered. `answer` is the option the user chose. */
@@ -54,11 +55,15 @@ export interface Transcript {
   model?: string;
   /** Whether the agent is working on the last message. */
   working: boolean;
+  /** When it began to, moved on by the time it has waited for the user's answers since. */
+  workingSince?: number;
+  /** Since when it waits for the user's answer. */
+  askingSince?: number;
 }
 
 export const emptyTranscript = (): Transcript => ({ entries: [], plan: [], working: false });
 
-// An `end_turn` needs no words: the answer above it says it.
+// An `end_turn` needs no words but its time: the answer above it says the rest.
 const STOP_NOTES: Partial<Record<StopReason, string>> = {
   cancelled: 'Stopped',
   max_tokens: 'Stopped, because the answer reached its length limit',
@@ -88,6 +93,8 @@ export function addEvent (transcript: Transcript, event: ChatEvent): void {
     case 'message':
       entries.push({ kind: 'user', text: event.text });
       transcript.working = true;
+      transcript.workingSince = event.time;
+      transcript.askingSince = undefined;
       break;
     case 'sessionLost':
       entries.push({ kind: 'note', text: "Claude Code no longer has the earlier messages, so it doesn't remember them" });
@@ -100,12 +107,14 @@ export function addEvent (transcript: Transcript, event: ChatEvent): void {
       break;
     case 'permissionAsked':
       changeCall(entries, event.toolCall).permission = { id: event.id, options: event.options, open: true };
+      transcript.askingSince ??= event.time;
       break;
     case 'permissionAnswered': {
       const permission = findCall(entries, (call) => call.permission?.id === event.id)?.permission;
       if (!permission) break;
       permission.open = false;
       permission.answer = permission.options.find(({ optionId }) => optionId === event.optionId);
+      goOnWorking(transcript, event.time);
       break;
     }
     case 'questionsAsked': {
@@ -115,6 +124,7 @@ export function addEvent (transcript: Transcript, event: ChatEvent): void {
       entries.push({
         kind: 'questions', id: event.id, message: event.message, questions: questionsOf(event.form, event.message), open: true,
       });
+      transcript.askingSince ??= event.time;
       break;
     }
     case 'questionsAnswered': {
@@ -122,11 +132,12 @@ export function addEvent (transcript: Transcript, event: ChatEvent): void {
       if (asked?.kind !== 'questions') break;
       asked.open = false;
       asked.answers = event.answers;
+      goOnWorking(transcript, event.time);
       break;
     }
     case 'turnEnded': {
       endTurn(transcript);
-      const note = STOP_NOTES[event.stopReason];
+      const note = turnNote(event.stopReason, transcript.workingSince && event.time && event.time - transcript.workingSince);
       if (note) entries.push({ kind: 'note', text: note });
       break;
     }
@@ -215,6 +226,25 @@ function findCall (entries: TranscriptEntry[], matches: (call: ToolCall) => bool
 /** Whether the call, or one its subagent made, waits for the user's permission. */
 export function asksPermission (call: ToolCall): boolean {
   return Boolean(call.permission?.open) || call.calls.some(asksPermission);
+}
+
+/** Whether the agent waits for the user, who then has something to answer in the chat. */
+export function asksUser ({ entries }: Transcript): boolean {
+  return entries.some((entry) => (entry.kind === 'questions' ? entry.open : entry.kind === 'tool' && asksPermission(entry)));
+}
+
+/** Leaves the wait for the user's answers out of the agent's time, once it has them all. */
+function goOnWorking (transcript: Transcript, time?: number): void {
+  if (asksUser(transcript)) return;
+  const { workingSince, askingSince } = transcript;
+  if (time && workingSince && askingSince) transcript.workingSince = workingSince + time - askingSince;
+  transcript.askingSince = undefined;
+}
+
+function turnNote (reason: StopReason, ms?: number): string | undefined {
+  if (ms === undefined) return STOP_NOTES[reason];
+  if (reason === 'end_turn') return `Worked for ${formatDuration(ms)}`;
+  return reason === 'cancelled' ? `Stopped after ${formatDuration(ms)}` : STOP_NOTES[reason];
 }
 
 function endTurn (transcript: Transcript): void {

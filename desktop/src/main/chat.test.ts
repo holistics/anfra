@@ -45,6 +45,14 @@ describe('Chat', () => {
     expect(await lines('starts')).toBe(1);
   });
 
+  it('keeps when a turn began and ended', async () => {
+    const before = Date.now();
+    await chat.send('hello');
+    const [began, , ended] = chat.events;
+    expect(began.time).toBeGreaterThanOrEqual(before);
+    expect(ended.time).toBeGreaterThanOrEqual(began.time!);
+  });
+
   it("gives the agent the user's answer to a permission request", async () => {
     const asked = until('permissionAsked');
     const turn = chat.send('ask');
@@ -109,21 +117,21 @@ describe('Chat', () => {
     await asked;
     await chat.stop();
     await turn;
-    expect(chat.events.slice(-2)).toEqual([expect.objectContaining({ type: 'permissionAnswered', optionId: undefined }), { type: 'turnEnded', stopReason: 'cancelled' }]);
+    expect(chat.events.slice(-2)).toEqual([expect.objectContaining({ type: 'permissionAnswered', optionId: undefined }), expect.objectContaining({ type: 'turnEnded', stopReason: 'cancelled' })]);
 
     const questions = until('questionsAsked');
     const second = chat.send('question');
     await questions;
     await chat.stop();
     await second;
-    expect(chat.events.slice(-2)).toEqual([expect.objectContaining({ type: 'questionsAnswered', answers: undefined }), { type: 'turnEnded', stopReason: 'cancelled' }]);
+    expect(chat.events.slice(-2)).toEqual([expect.objectContaining({ type: 'questionsAnswered', answers: undefined }), expect.objectContaining({ type: 'turnEnded', stopReason: 'cancelled' })]);
 
     const working = until('update');
     const third = chat.send('work');
     await working;
     await chat.stop();
     await third;
-    expect(chat.events.at(-1)).toEqual({ type: 'turnEnded', stopReason: 'cancelled' });
+    expect(chat.events.at(-1)).toMatchObject({ type: 'turnEnded', stopReason: 'cancelled' });
   });
 
   it('stops a turn before the agent has started', async () => {
@@ -131,7 +139,7 @@ describe('Chat', () => {
     await chat.stop();
     await turn;
     expect(said()).toEqual([]);
-    expect(chat.events.at(-1)).toEqual({ type: 'turnEnded', stopReason: 'cancelled' });
+    expect(chat.events.at(-1)).toMatchObject({ type: 'turnEnded', stopReason: 'cancelled' });
   });
 
   it('keeps the session when the agent refuses a message', async () => {
@@ -156,7 +164,7 @@ describe('Chat', () => {
     expect(chat.events.at(-1)).toMatchObject({ type: 'turnFailed', problem: expect.stringContaining("isn't signed in") });
     delete env.FAKE_AGENT;
     await chat.send('hello');
-    expect(chat.events.at(-1)).toEqual({ type: 'turnEnded', stopReason: 'end_turn' });
+    expect(chat.events.at(-1)).toMatchObject({ type: 'turnEnded', stopReason: 'end_turn' });
   });
 
   it('goes on with an earlier chat in the same session, and says so when the agent no longer has it', async () => {
@@ -165,21 +173,21 @@ describe('Chat', () => {
     chat = chatWith({ events: chat.events, sessionId: sessions[0] });
     await chat.send('again');
     expect(said()).toEqual(['session-1: hello', 'session-1: again']);
-    expect(chat.events).not.toContainEqual({ type: 'sessionLost' });
+    expect(chat.events.map(({ type }) => type)).not.toContain('sessionLost');
 
     await chat.close();
     env.FAKE_AGENT = 'forgetful';
     chat = chatWith({ events: chat.events, sessionId: sessions[0] });
     await chat.send('hi');
     expect(said().at(-1)).toBe('new-session: hi');
-    expect(chat.events).toContainEqual({ type: 'sessionLost' });
+    expect(chat.events.map(({ type }) => type)).toContain('sessionLost');
     expect(sessions).toEqual(['session-1', 'session-1', 'new-session']);
   });
 
   it('ends a turn that it was closed in the middle of', () => {
     const cut: ChatEvent[] = [{ type: 'message', text: 'ask' }, { type: 'permissionAsked', id: '1', toolCall: { toolCallId: 'call-1' }, options: [] }];
     chat = chatWith({ events: [...cut] });
-    expect(chat.events.slice(2)).toEqual([{ type: 'permissionAnswered', id: '1' }, expect.objectContaining({ type: 'turnFailed' })]);
+    expect(chat.events.slice(2)).toMatchObject([{ type: 'permissionAnswered', id: '1' }, { type: 'turnFailed' }]);
     expect(chatWith({ events: [...chat.events] }).events).toEqual(chat.events);
   });
 
