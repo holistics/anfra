@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stands in for the anfra binary in tests: `init`, `status` and `serve`, for the folder it runs in. The files
+// Stands in for the anfra binary in tests: `init`, `auth logout`, `status` and `serve`, for the folder it runs in. The files
 // there say how it behaves: server.json is the running server, and `behaviour` holds one word.
 import {
   appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
@@ -18,6 +18,13 @@ if (process.argv[2] === 'init') {
   mkdirSync('.anfra', { recursive: true });
   if (process.argv.includes('--example')) writeFileSync('sample', '');
   process.exit(0);
+}
+
+if (process.argv[2] === 'auth') {
+  console.error(JSON.stringify({
+    error: { code: 'command_failed', message: "Couldn't revoke the login.", details: { hints: ['Revoke it at https://bi.example.com.'] } },
+  }));
+  process.exit(1);
 }
 
 if (process.argv[2] === 'status') {

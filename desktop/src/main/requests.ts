@@ -61,6 +61,10 @@ const projectAnswers = (windows: Windows, anfra: Anfra, agentInstall: AgentInsta
     const { needsRestart } = await anfra.changeSetting(window.projectDir, key, value);
     return { serverIsStale: needsRestart && !await window.restartServer() };
   },
+  'cloud.orgs': (window) => anfra.orgs(window.projectDir),
+  'cloud.signIn': async (window, { address }) => ({ url: await window.signIn(address) }),
+  'cloud.cancelSignIn': (window) => window.cancelSignIn(),
+  'cloud.signOut': (window, { url }) => window.signOut(url),
   'chat.list': (window) => window.listChats(),
   'chat.open': (window, { chat }) => window.showChat(chat),
   'chat.new': (window) => window.startAfresh(),

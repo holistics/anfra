@@ -1,8 +1,9 @@
 // The settings' sections, in the order the sidebar lists them. A new one is an entry here, and its component.
 import {
-  Database, FileCog, SlidersHorizontal, SquareMousePointer,
+  Cloud, Database, FileCog, SlidersHorizontal, SquareMousePointer,
 } from '@lucide/vue';
 import { markRaw, type Component } from 'vue';
+import CloudSection from './CloudSection.vue';
 import DataSourcesSection from './DataSourcesSection.vue';
 import PreferencesSection from './PreferencesSection.vue';
 import RepoSettingsSection from './RepoSettingsSection.vue';
@@ -39,6 +40,9 @@ export const SETTINGS_GROUPS: { label: string, sections: SettingsSection[] }[] =
       },
       {
         id: 'data-apps', label: 'Data Apps', summary: "What this project's Data Apps may reach, and the tools they have.", icon: markRaw(SquareMousePointer), component: markRaw(RepoSettingsSection), props: { parts: ['apps'] },
+      },
+      {
+        id: 'cloud', label: 'anfra Cloud', summary: 'The organization this project publishes to, and your sign-in to it.', icon: markRaw(Cloud), component: markRaw(CloudSection),
       },
     ],
   },

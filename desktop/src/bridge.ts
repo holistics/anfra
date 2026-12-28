@@ -113,6 +113,17 @@ export interface RepoSetting {
   options?: string[];
 }
 
+/** An organization on anfra Cloud: one the user has signed in to on this computer, or the project's own. */
+export interface CloudOrg {
+  url: string;
+  /** Without one, no sign-in is saved to know it from. */
+  name?: string;
+  /** Whether the saved sign-in can be used, as far as this computer knows. */
+  signIn: 'valid' | 'invalid' | 'missing';
+  /** Whether the project publishes to it. */
+  isProjects: boolean;
+}
+
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
 
@@ -174,6 +185,15 @@ export interface Requests {
    * it, the app restarts the one it started. `serverIsStale` is whether the user has to restart theirs.
    */
   'repoSetting.change': { input: { key: string, value?: SettingValue }, answer: { serverIsStale: boolean } };
+  'cloud.orgs': { input: void, answer: CloudOrg[] };
+  /**
+   * Signs in on this computer, once the user approves it in their browser. The answer is the organization they chose
+   * there, which can be another than the address names. Without one, the sign-in was cancelled.
+   */
+  'cloud.signIn': { input: { address: string }, answer: { url?: string } };
+  'cloud.cancelSignIn': { input: void, answer: void };
+  /** Signs out of an organization in every project, once the user agrees. */
+  'cloud.signOut': { input: { url: string }, answer: void };
   /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }

@@ -25,3 +25,9 @@ describe('init', () => {
     await expect(anfra.init(dir)).rejects.toThrow(/^GitHub didn't answer\.$/);
   });
 });
+
+describe('signOut', () => {
+  it('says what is left to do when the server did not answer', async () => {
+    await expect(anfra.signOut('https://bi.example.com/o/acme')).rejects.toThrow("Couldn't revoke the login. Revoke it at https://bi.example.com.");
+  });
+});
