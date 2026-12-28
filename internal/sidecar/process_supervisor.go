@@ -34,7 +34,7 @@ type ProcessSupervisorSpec struct {
 	Name string
 	// Proc is how to spawn a sidecar that listens at socket. It is asked before
 	// each start.
-	Proc func(socket string) (ProcSpec, error)
+	Proc func(ctx context.Context, socket string) (ProcSpec, error)
 	// Ready waits until the sidecar just spawned takes requests at socket. Its
 	// context ends if the sidecar exits first. It must not connect through
 	// Transport, whose requests wait for what Ready decides.
@@ -212,7 +212,7 @@ func (s *ProcessSupervisor) Close(ctx context.Context) {
 // start spawns the sidecar and waits until it's ready. When it fails, nothing
 // is left running.
 func (s *ProcessSupervisor) start(ctx context.Context) (*Process, error) {
-	spec, err := s.spec.Proc(s.socket)
+	spec, err := s.spec.Proc(ctx, s.socket)
 	if err != nil {
 		return nil, err
 	}

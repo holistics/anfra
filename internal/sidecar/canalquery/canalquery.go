@@ -93,8 +93,8 @@ func (c *Sidecar) Start(ctx context.Context) error {
 }
 
 // procSpec is how to spawn a canal-query that listens at socketPath.
-func (c *Sidecar) procSpec(socketPath string) (sidecar.ProcSpec, error) {
-	cmd, err := anfracanal.Query.Command()
+func (c *Sidecar) procSpec(ctx context.Context, socketPath string) (sidecar.ProcSpec, error) {
+	cmd, err := anfracanal.Query.Command(ctx, c.shared)
 	if err != nil {
 		return sidecar.ProcSpec{}, fmt.Errorf("resolve canal-query binary: %w", err)
 	}
