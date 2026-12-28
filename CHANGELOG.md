@@ -1,3 +1,8 @@
+## [0.31.0-rc.2](https://github.com/holistics/anfra/compare/v0.31.0-rc.1...v0.31.0-rc.2) (2026-12-28)
+
+### Build
+
+* bump anfra-node to 0.26.0 and anfra-canal to 1.4.0 ([649cbe8](https://github.com/holistics/anfra/commit/649cbe81d89e2f2dea80e83c580b6bb1ccb529bf))
 ## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
 
 ### ⚠ BREAKING CHANGES
