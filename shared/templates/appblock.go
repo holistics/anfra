@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -41,9 +42,9 @@ type AppBlock struct {
 
 // Provenance is where a file installed from a template came from.
 type Provenance struct {
-	// Template is the template's ID, owner/repo[/path]. It's empty for an install
-	// from a folder on disk, as Version and Commit are then.
-	Template string `json:"template,omitempty"`
+	// Template is the template's ID, owner/repo[/path], or a LocalTemplate, which
+	// has no Version or Commit.
+	Template string `json:"template"`
 	Version  string `json:"version,omitempty"`
 	Commit   string `json:"commit,omitempty"`
 	// File is the file's path in the template, such as apps/overview.html.
@@ -161,9 +162,21 @@ func WithAppBlock(content []byte, b AppBlock) ([]byte, error) {
 
 var (
 	templateRe = regexp.MustCompile(`^[\w.-]+(/[\w.-]+)+$`)
+	localRe    = regexp.MustCompile(`^local:[^/\\:]+$`)
 	wordRe     = regexp.MustCompile(`^[\w.+-]*$`)
 	hashRe     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
+
+// LocalTemplate is the Provenance.Template of an install from dir, a folder on
+// disk: local: and the folder's own name. Whoever opens the app can read it, so
+// it leaves out where the folder is.
+func LocalTemplate(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	return "local:" + filepath.Base(dir), nil
+}
 
 // parts are what a template can ship, as AppBlock.Parts names them.
 var parts = []string{"apps", "modeling", "data"}
@@ -171,6 +184,7 @@ var parts = []string{"apps", "modeling", "data"}
 // check refuses a block that would hold a path on the installer's machine, or
 // that couldn't be found or compared later.
 func (b AppBlock) check() error {
+	local := localRe.MatchString(b.Template)
 	switch {
 	case b.Install == "":
 		return errors.New("it has no install ID")
@@ -178,10 +192,10 @@ func (b AppBlock) check() error {
 		return errors.New("its install ID, version and commit can have only letters, digits and _.+-")
 	case slices.ContainsFunc(b.Parts, func(p string) bool { return !slices.Contains(parts, p) }):
 		return fmt.Errorf("its parts are %q, and a template's parts are %q", b.Parts, parts)
-	case b.Template == "" && (b.Version != "" || b.Commit != ""):
-		return errors.New("it has a version or a commit, but no template")
-	case b.Template != "" && (!templateRe.MatchString(b.Template) || !fs.ValidPath(b.Template)):
-		return fmt.Errorf("%q isn't a template's ID, owner/repo[/path]. Leave it out for a template installed from a folder", b.Template)
+	case local && (b.Version != "" || b.Commit != ""):
+		return errors.New("it has a version or a commit, which a template installed from a folder doesn't")
+	case !local && (!templateRe.MatchString(b.Template) || !fs.ValidPath(b.Template)):
+		return fmt.Errorf("%q isn't a template: write its ID, owner/repo[/path], or local: and the folder's name for one installed from a folder", b.Template)
 	case !repoformat.DataApp(b.File) || !fs.ValidPath(b.File):
 		return fmt.Errorf("%q isn't an app's path in a template, such as apps/overview.html", b.File)
 	case !hashRe.MatchString(b.Hash):
