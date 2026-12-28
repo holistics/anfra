@@ -34,6 +34,8 @@ interface Session {
   view?: DataAppView;
   /** The chat that shows, once it has begun. No other has an agent. */
   chat?: Chat;
+  /** Gives up the sign-in that waits for the user's browser. */
+  signingIn?: AbortController;
 }
 
 export class ProjectWindow {
@@ -231,6 +233,32 @@ export class ProjectWindow {
       buttons: ['Delete', 'Cancel'],
     });
     if (agreed) deleteDataSource(projectDir, name);
+  }
+
+  /** Signs in to an organization through the user's browser. Resolves to the one they chose there, or undefined once cancelled. */
+  async signIn (address: string): Promise<string | undefined> {
+    const { session } = this;
+    if (!session) return undefined;
+    this.cancelSignIn();
+    session.signingIn = new AbortController();
+    const signal = AbortSignal.any([session.signingIn.signal, session.abort.signal]);
+    try {
+      return await this.anfra.signIn(address, { signal });
+    } catch (err) {
+      if (signal.aborted) return undefined;
+      throw err;
+    }
+  }
+
+  cancelSignIn (): void { this.session?.signingIn?.abort(); }
+
+  async signOut (org: string): Promise<void> {
+    const agreed = await this.confirm({
+      message: `Sign out of ${org}?`,
+      detail: 'The sign-in is for this whole computer, so every project that publishes to this organization is signed out, and so is the anfra command line. What is published stays.',
+      buttons: ['Sign out', 'Cancel'],
+    });
+    if (agreed) await this.anfra.signOut(org);
   }
 
   /** Shows the settings in place of the project, if one is open. */

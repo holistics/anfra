@@ -2,7 +2,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import type { RepoSetting, SettingValue } from '../bridge';
+import type { CloudOrg, RepoSetting, SettingValue } from '../bridge';
 import { settingsFrom, type ShownConfig } from './repoSettings';
 
 export interface Anfra {
@@ -19,6 +19,11 @@ export interface Anfra {
   settings (dir: string): Promise<RepoSetting[]>;
   /** Changes a setting in the project's file, or takes it out without a value. `needsRestart` is whether a server that runs uses it only once it restarts. */
   changeSetting (dir: string, key: string, value?: SettingValue): Promise<{ needsRestart: boolean }>;
+  /** The organizations this computer has a sign-in for, and the project's own. It asks no server. */
+  orgs (dir: string): Promise<CloudOrg[]>;
+  /** Signs in through the user's browser, and resolves to the organization they chose there. */
+  signIn (address: string, options: { signal: AbortSignal }): Promise<string>;
+  signOut (org: string): Promise<void>;
   /** The version of anfra itself. */
   version (): Promise<string>;
   /** The URL of the `anfra serve` running for the project in `dir`, if there is one. */
@@ -45,6 +50,16 @@ export function anfraAt (binary: string): Anfra {
       const { needs_restart: needsRestart } = JSON.parse(await run(binary, args, { cwd: dir })) as { needs_restart: boolean };
       return { needsRestart };
     },
+    async orgs (dir) {
+      const { orgs } = JSON.parse(await run(binary, ['auth', 'status'], { cwd: dir })) as {
+        orgs: { url: string, name?: string, saved_login: CloudOrg['signIn'], current_repo: boolean }[],
+      };
+      return orgs.map(({ url, name, saved_login: signIn, current_repo: isProjects }) => ({ url, name, signIn, isProjects }));
+    },
+    async signIn (address, { signal }) {
+      return (JSON.parse(await run(binary, ['auth', 'login', address], { signal })) as { org_url: string }).org_url;
+    },
+    async signOut (org) { await run(binary, ['auth', 'logout', org]); },
     async version () {
       return (JSON.parse(await run(binary, ['version'])) as { version: string }).version;
     },
@@ -81,10 +96,11 @@ function statusOutput (binary: string, dir: string): Promise<string> {
 
 const notFound = (binary: string) => new Error(`Couldn't find the anfra program (${binary})`);
 
-/** The message of the error that a command with --json wrote, if it wrote one. */
+/** The message of the error that a command with --json wrote, if it wrote one, and what anfra says to do about it. */
 function errorMessage (stderr: string): string | undefined {
   try {
-    return (JSON.parse(stderr) as { error?: { message?: string } }).error?.message;
+    const { error } = JSON.parse(stderr) as { error?: { message?: string, details?: { hints?: string[] } } };
+    return error?.message && [error.message, ...error.details?.hints ?? []].join(' ');
   } catch {
     return undefined;
   }

@@ -95,6 +95,13 @@ Every section is built the same way. A module in the main process does the work,
 - **`config.local.yml` wins,** so a setting it holds is read-only, and the page says where to change it.
 - **The server restarts when a change needs it.** The chat, its agent and the Data App stay. The app doesn't restart a server it didn't start, so it asks the user to.
 
+**anfra Cloud** links the project to the organization it publishes to, and signs the user in.
+
+- **The organization is the project's:** `org.url` in `.anfra/config.yml`, so everyone who has the project publishes to the same one. **Unlink** takes it out.
+- **The sign-in is the computer's.** The app uses `anfra auth login`, `status` and `logout`, so it shares the sign-in with the CLI and with every project of that organization. Signing out says so first.
+- **The browser decides.** The user approves the sign-in there, and can choose another organization than the one they typed. An unlinked project takes the one they chose. A linked one keeps its own, and the page says that they differ.
+- **Publishing isn't in the app yet.** `anfra publish` does it, in a terminal or by the agent.
+
 ## The server
 
 Each window has one server, shared by its Data App, its agent and the CLI. The app attaches to a compatible server already running for the project. Otherwise it starts one, and stops it when the window closes. It never stops a server it didn't start.
