@@ -32,7 +32,7 @@ const changed = computed(() => {
   const changes = props.call.content.filter((part) => part.type === 'diff');
   return changes.length ? linesChanged(changes) : undefined;
 });
-const hasMore = computed(() => Boolean(command.value || props.call.content.length || props.call.calls.length));
+const hasMore = computed(() => Boolean(command.value || props.call.code || props.call.content.length || props.call.calls.length));
 
 const chosen = ref<boolean>();
 // The user sees what they are asked to allow, here or in a subagent's call, and why a call failed.
@@ -60,6 +60,7 @@ const [DefineLine, ReuseLine] = createReusableTemplate();
       <TraceCollapsibleContent class="flex flex-col gap-2">
         <!-- All of it in sight, since the user may have to allow it. -->
         <CodeText v-if="command" :code="command" language="bash" wrap />
+        <CodeText v-if="call.code" :code="call.code" language="javascript" wrap />
         <template v-for="(part, at) in call.content" :key="at">
           <FileDiff v-if="part.type === 'diff'" :diff="part" />
           <MarkdownText v-else-if="part.type === 'content' && part.content.type === 'text'" :text="part.content.text" />

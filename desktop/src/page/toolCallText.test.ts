@@ -38,8 +38,9 @@ describe('callsText', () => {
       call({ action: 'read', paths: ['/a.html'] }),
       call({ action: 'execute' }), call({ action: 'execute', status: 'failed' }),
       call({ action: 'edit', paths: ['/a.html'] }), call({ action: 'edit', paths: ['/a.html'] }), call({ action: 'delete', paths: ['/b.html'] }),
+      call({ code: '' }), call({ code: 'document.title' }),
       call({ action: 'search' }), call({ action: 'fetch' }), call({ action: 'think' }), call({}),
-    ])).toBe('Edited 2 files · ran 2 commands · read 1 file · searched once · used 3 tools · 1 failed');
+    ])).toBe('Edited 2 files · ran 2 commands · checked the Data App · read 1 file · searched once · used 3 tools · 1 failed');
   });
 
   it("doesn't count a call the user denied as failed", () => {

@@ -14,6 +14,7 @@ import type { AgentCommand } from './agentSession';
 import type { Anfra } from './anfra';
 import { openAppWindow } from './appWindow';
 import { Chat, type EarlierChat } from './chat';
+import { CdpError } from './dataAppDebugger';
 import { followDataApps, listDataApps } from './dataApps';
 import { DataAppView } from './dataAppView';
 import { withNewDataApp } from './linking';
@@ -263,9 +264,15 @@ export class ProjectWindow {
       onEvent: (event, at) => {
         session.memory.addEvent(id, event);
         this.tell('chat.event', { chat: id, at, event });
+        if (event.type === 'turnEnded' || event.type === 'turnFailed') session.view?.endDebugging();
       },
       onSession: (sessionId) => session.memory.keepChat({ ...this.openChat, id, sessionId }),
       onTitle: (title) => this.showProject({ chat: { ...this.openChat, id, title } }),
+      onCdpCommand: async (command) => {
+        // An agent that is stopping must not reach the Data App that shows next.
+        if (session.chat !== chat || !session.view) throw new CdpError('This chat is closed.');
+        return session.view.debug(command);
+      },
     }, earlier);
     session.chat = chat;
     return chat;

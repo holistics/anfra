@@ -49,9 +49,10 @@ export function callsText (calls: ToolCall[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-type Kind = 'edit' | 'execute' | 'read' | 'search' | 'other';
+type Kind = 'edit' | 'execute' | 'dataApp' | 'read' | 'search' | 'other';
 
-function kindOf ({ action }: ToolCall): Kind {
+function kindOf ({ action, code }: ToolCall): Kind {
+  if (code !== undefined) return 'dataApp';
   if (action === 'delete' || action === 'move') return 'edit';
   return action === 'edit' || action === 'execute' || action === 'read' || action === 'search' ? action : 'other';
 }
@@ -59,6 +60,7 @@ function kindOf ({ action }: ToolCall): Kind {
 const KINDS: [Kind, (calls: ToolCall[]) => string][] = [
   ['edit', (calls) => `edited ${countText(filesOf(calls), 'file')}`],
   ['execute', (calls) => `ran ${countText(calls.length, 'command')}`],
+  ['dataApp', () => 'checked the Data App'],
   ['read', (calls) => `read ${countText(filesOf(calls), 'file')}`],
   ['search', (calls) => (calls.length === 1 ? 'searched once' : `searched ${calls.length} times`)],
   ['other', (calls) => `used ${countText(calls.length, 'tool')}`],

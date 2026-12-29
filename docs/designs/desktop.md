@@ -138,6 +138,19 @@ Calls that follow each other become one line. While the agent works, it says wha
 
 What the agent thinks shows while it thinks, a few lines high, and then closes. The last line says that the agent works, and after 30 seconds for how long. A finished turn says "Worked for 3m 12s". That time leaves out the wait for the user's answers. A chat from before the app kept the time shows none.
 
+### Checking its Data App
+
+The agent sees and tries the Data App it builds, in the same view the user looks at. It needs no browser, Node.js or script of its own, because the user may have none.
+
+The app offers it one tool, `cdp`, which runs a command of the [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/) (CDP) and answers its result. CDP is what browser tools are built on, so the agent already knows it. It takes pictures, runs scripts, clicks, and changes the size, theme or time zone.
+
+- **The tool comes over ACP.** The app is an MCP server for its own chats, on the connection it already has with the agent. Nothing is added to the user's setup. An agent that can't take a server this way doesn't get the tool.
+- **It reaches only that chat's Data App.** [Security](#security) says how.
+- **The user sees it happen.** The page moves while the agent tries it. When the turn ends, the app undoes the size, theme and time zone. The agent has to put back the filters it changed.
+- **The chat shows each step** in plain words, with the script or command inside. It doesn't keep the pictures, which took 2.6 MB in one turn.
+
+We [compared this](../research/desktop-data-app-view.md#letting-an-agent-debug-a-data-app) with opening a debugging port, a second copy of the Data App, and an address for the agent's own scripts.
+
 ### Installing the agent
 
 The user installs only the app. When they pick an agent, the app downloads it, checks its checksum and unpacks it.
@@ -157,6 +170,7 @@ ACP requires the app to show a terminal for this, so the sign-in dialog holds a 
 ## Security
 
 - **A Data App gets no access to the machine.** Its web view has no bridge to the app. Only the app's own pages do.
+- **The agent's debugging stays inside one Data App.** A web view's own debugging connection can reach the app's page and its bridge, so a separate view isn't enough. The app runs only the commands on a short list, and picks the page or the Data App's frame for each by itself. Commands that could open another page, read a file or paste what the user copied are refused. It never opens Electron's remote debugging port, which exposes every page to every program on the machine.
 - **The agent follows the user's own Claude Code rules.** The app shows every permission request that Claude Code makes. It doesn't limit the agent to the project, and an action that the user's settings or mode already allow runs without a request.
 - **Opening a project doesn't ask whether the user trusts it.** A project's settings can hold hooks, which run commands, and rules that allow actions. Claude Code asks about this itself in a terminal, but not through the adapter. So in the app they apply from the first message to the agent, without a question.
 - **Before external users,** two changes in core: `anfra serve` authenticates its callers, and a data source's credentials can live in the system's credential store instead of `data_sources.yml`. On macOS the second also needs signed binaries, because the system ties a saved secret to the program's signature.
@@ -188,7 +202,7 @@ The app is part of anfra's release, at anfra's version. `install.sh` and `anfra 
 ## Order
 
 1. **Foundation:** the host support in core, `desktop/`, opening a project, starting and stopping its server, showing a Data App, and the release job for all three systems.
-2. **Chat:** Claude Code's download and sign-in, and a Data App with its chat.
+2. **Chat:** Claude Code's download and sign-in, and a Data App with its chat, whose agent [checks what it builds](#checking-its-data-app).
 3. **Internal alpha:** the UI pages, CSV import, a form to connect a database, and errors shown on screen.
 4. **External beta:** signing, auto-update on macOS, authentication and the credential store, export, publish to anfra Cloud, and usage tracking.
 
@@ -196,4 +210,5 @@ The app is part of anfra's release, at anfra's version. `install.sh` and `anfra 
 
 - **Unsigned apps:** testers must approve the first open on macOS, and may see a warning on Windows.
 - **DuckDB locks:** while a project is open, its server can hold its DuckDB file, and other programs can't open it ([why](motherduck-copy.md)).
+- **MCP over ACP is new:** the ACP library still marks it unstable. The app pins the versions of the library and of the agent, so a change can only come with an update of ours.
 - **Not tested yet:** Electron on macOS and Windows, a completed sign-in, and any installer or update.

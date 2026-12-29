@@ -3,6 +3,7 @@ import type {
   PermissionOption, PlanEntry, SessionUpdate, StopReason, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolKind,
 } from '@agentclientprotocol/sdk';
 import type { ChatEvent, FormAnswers } from '../bridge';
+import { cdpCallOf } from './cdpCall';
 import { formatDuration } from './formatDuration';
 import { questionsOf, type Question } from './questions';
 
@@ -13,6 +14,8 @@ export interface ToolCall {
   kind: 'tool';
   id: string;
   title: string;
+  /** What it runs in the Data App, when it does. Empty until the agent says it. */
+  code?: string;
   /** The command it runs, when it does, and what that does, in the agent's words. */
   command?: string;
   description?: string;
@@ -191,9 +194,11 @@ function changeCall (entries: TranscriptEntry[], update: ToolCallUpdate): ToolCa
 }
 
 function change (call: ToolCall, update: ToolCallUpdate): void {
-  const { title, kind, status, content, locations } = update;
+  const { kind, status, content, locations } = update;
   const { command, description } = (update.rawInput ?? {}) as Record<string, unknown>;
+  const { title = update.title, code } = cdpCallOf(update) ?? {};
   if (title) call.title = title;
+  if (code !== undefined) call.code = code || (call.code ?? '');
   if (kind) call.action = kind;
   if (status) call.status = STATUSES[status] ?? call.status;
   if (content) call.content = content;
