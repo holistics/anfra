@@ -94,7 +94,7 @@ func (m Mapper) Removal(ctx context.Context, t Template, repo Repo, apps map[str
 		return Removal{}, fmt.Errorf("the template's %s: %w", DataSourcesFile, err)
 	}
 	for _, p := range data {
-		if why := dataInUse(left, sources, p); why != "" {
+		if why := dataInUse(left, existing, sources, p); why != "" {
 			r.Kept = append(r.Kept, Resolved{Name: p, Status: Clash, Reason: why})
 		} else {
 			r.Files = append(r.Files, p)
@@ -156,10 +156,16 @@ func modelingInUse(b, d compiled, files []string, apps map[string][]byte) string
 	return ""
 }
 
-// dataInUse says why the data file p can't go, or "" when it can: a dataset
-// of left queries a data source of sources that reads it.
-func dataInUse(left compiled, sources []DataSource, p string) string {
-	for _, ds := range sources {
+// dataInUse says why the data file p can't go, or "" when it can: a data
+// source of the repo's that reads it isn't one of the template's, or a dataset
+// of left queries a data source that reads it.
+func dataInUse(left compiled, existing, sources []DataSource, p string) string {
+	for _, ds := range existing {
+		if dataSourcePath(ds) == p && !slices.ContainsFunc(sources, func(t DataSource) bool { return t.Name == ds.Name }) {
+			return fmt.Sprintf("your data source %s reads it", ds.Name)
+		}
+	}
+	for _, ds := range slices.Concat(existing, sources) {
 		if dataSourcePath(ds) != p {
 			continue
 		}

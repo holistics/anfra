@@ -2,6 +2,7 @@ package templates_test
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -93,4 +94,19 @@ func TestRemovalKeepsDataYourModelingQueries(t *testing.T) {
 
 func kept(r templates.Removal, p string) bool {
 	return slices.ContainsFunc(r.Kept, func(k templates.Resolved) bool { return k.Name == p && k.Reason != "" })
+}
+
+func TestRemovalKeepsDataYourOwnDataSourceReads(t *testing.T) {
+	files := installedStack(t, nil)
+	files[templates.DataSourcesFile] += "  mine:\n    type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb\n"
+	for _, extra := range []map[string]string{nil, {
+		"models/mine.model.aml":     "Model my_orders {\n  type: 'table'\n  label: 'M'\n  data_source_name: 'mine'\n  table_name: 'main.orders'\n  dimension id { label: 'I' type: 'number' }\n}\n",
+		"datasets/mine.dataset.aml": "Dataset mine {\n  data_source_name: 'mine'\n  models: [my_orders]\n  relationships: []\n}\n",
+	}} {
+		repo := maps.Clone(files)
+		maps.Copy(repo, extra)
+		if r := removal(t, repo, nil); slices.Contains(r.Files, "example-data/ecommerce.duckdb") || !kept(r, "example-data/ecommerce.duckdb") {
+			t.Errorf("with %d files of yours, removal %+v", len(extra), r)
+		}
+	}
 }
