@@ -10,6 +10,8 @@ reference has its API. The rest of the SDK is in [api.md](api.md).
 
 - **At most one download control per block**, in its header. Every format the design agreed for
   that block is an item of it, never a button of its own.
+- **None on a block with the kit's "…" menu.** In a kit look, that menu already downloads the
+  block's CSV and PNG, so don't add a download control beside it.
 - **A picture of the whole app** is one control in the page's header, never repeated per block.
 - **Pictures are the host's first.** `anfra serve` already downloads a PNG or PDF of any block, and
   of the whole page, from its toolbar and Inspect panel. Add a picture item in the app only when
