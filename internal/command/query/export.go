@@ -49,13 +49,14 @@ var Export = command.Define(command.Def[QueryExportRequestParams, QueryExportRes
 // file's format.
 type QueryExportRequestParams struct {
 	QueryDefinition
-	Input         QueryInput          `json:"input,omitempty" doc:"the query's input, for AQL only: the Query Input (filters, conditions, sorts and date drills applied to the AQL before it compiles), a page of rows, the time zone, and the seeds. With input.pagination, the file holds that page; without, every row."`
-	Timezone      string              `json:"timezone,omitempty" deprecated:"true" doc:"deprecated: use input.timezone. Ignored when input.timezone is set."`
-	Format        string              `json:"format,omitempty" enum:"csv" default:"csv" doc:"the file's format"`
-	FormatOptions ExportFormatOptions `json:"format_options,omitempty" doc:"the format's options"`
-	Filename      string              `json:"filename,omitempty" doc:"the file's name, as a download saves it, with the format's extension added when it has none; when unset or blank, the dataset's or data source's name"`
-	CallOrigin    *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request."`
-	Cache         CacheOptions        `json:"cache,omitempty" doc:"how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."`
+	Input            QueryInput                `json:"input,omitempty" doc:"the query's input, for AQL only: the Query Input (filters, conditions, sorts and date drills applied to the AQL before it compiles), a page of rows, the time zone, and the seeds. With input.pagination, the file holds that page; without, every row."`
+	Timezone         string                    `json:"timezone,omitempty" deprecated:"true" doc:"deprecated: use input.timezone. Ignored when input.timezone is set."`
+	Format           string                    `json:"format,omitempty" enum:"csv" default:"csv" doc:"the file's format"`
+	FormatOptions    ExportFormatOptions       `json:"format_options,omitempty" doc:"the format's options"`
+	Filename         string                    `json:"filename,omitempty" doc:"the file's name, as a download saves it, with the format's extension added when it has none; when unset or blank, the dataset's or data source's name"`
+	CallOrigin       *command.CallOrigin       `json:"call_origin,omitempty" doc:"where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request."`
+	ParentCallOrigin *command.ParentCallOrigin `json:"parent_call_origin,omitempty" doc:"where the call was opened from, when it isn't one of the Data App's own queries, such as one for the rows behind a chart's point. Use it instead of call_origin. The query isn't held to the queries the Data App declares, but is refused when its declaration doesn't allow such queries, when it queries a dataset the Data App doesn't list, or is in SQL. It never gives access: the caller needs the same access as without it. anfra logs it with the request."`
+	Cache            CacheOptions              `json:"cache,omitempty" doc:"how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."`
 }
 
 // QueryExportResult is query.export's answer: its file's link, and what the
@@ -107,14 +108,16 @@ func (in QueryExportRequestParams) filename(exported, ext string) string {
 
 // runInput is the export's query as query takes it: no page.
 func (in QueryExportRequestParams) runInput() QueryRequestParams {
-	return QueryRequestParams{QueryDefinition: in.QueryDefinition, Input: in.Input, Timezone: in.Timezone, CallOrigin: in.CallOrigin, Cache: in.Cache}.normalize()
+	return QueryRequestParams{QueryDefinition: in.QueryDefinition, Input: in.Input, Timezone: in.Timezone, CallOrigin: in.CallOrigin, ParentCallOrigin: in.ParentCallOrigin, Cache: in.Cache}.normalize()
 }
 
 func (in QueryExportRequestParams) options() ExportFormatOptions { return in.FormatOptions }
 
 // RequestLogAttrs are what the request's log record says of where the call
 // started (apikit.RequestLogged).
-func (in QueryExportRequestParams) RequestLogAttrs() []slog.Attr { return in.CallOrigin.LogAttrs() }
+func (in QueryExportRequestParams) RequestLogAttrs() []slog.Attr {
+	return append(in.CallOrigin.LogAttrs(), in.ParentCallOrigin.LogAttrs()...)
+}
 
 // streamFunc runs the query, handing its result to h as it arrives: its header,
 // then each row.

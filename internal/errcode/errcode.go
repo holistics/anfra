@@ -72,6 +72,10 @@ var (
 	// doesn't declare, or which changes one in a way its controls don't. No one may
 	// run it from the app, whatever they may query elsewhere.
 	NotDeclaredInApp = apperr.DefinePublicCode(NS, "not_declared_in_app", apperr.User, "The Data App doesn't declare that query.")
+	// ExploratoryQueriesNotAllowed: a query opened from an app that a Data
+	// App declares (parent_call_origin), whose declaration doesn't allow such
+	// queries.
+	ExploratoryQueriesNotAllowed = apperr.DefinePublicCode(NS, "exploratory_queries_not_allowed", apperr.User, "This app doesn't allow exploratory queries.")
 	// AppDeclarationInvalid: a query from a Data App whose declaration has
 	// mistakes. None of its queries run until its author fixes them.
 	AppDeclarationInvalid = apperr.DefinePublicCode(NS, "app_declaration_invalid", apperr.User, "The Data App's declaration has mistakes.")

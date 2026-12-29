@@ -652,6 +652,18 @@ export interface components {
             /** @constant */
             status: 403;
         };
+        /** @description This app doesn't allow exploratory queries. */
+        ErrorBodyExploratoryQueriesNotAllowed: {
+            /** @constant */
+            code: "exploratory_queries_not_allowed";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
+        };
         /** @description This server cannot make exports. */
         ErrorBodyExportsUnavailable: {
             /** @constant */
@@ -1015,6 +1027,10 @@ export interface components {
              */
             pageSize: number;
         };
+        ParentCallOrigin: {
+            /** @description the Data App the call was opened from, and which of its queries it was opened on */
+            data_app?: components["schemas"]["DataAppCall"];
+        };
         PivotPage: {
             /**
              * Format: int64
@@ -1200,6 +1216,8 @@ export interface components {
              * @enum {string}
              */
             lang?: "aql" | "sql";
+            /** @description where the call was opened from, when it isn't one of the Data App's own queries, such as one for the rows behind a chart's point. Use it instead of call_origin. The query isn't held to the queries the Data App declares, but is refused when its declaration doesn't allow such queries, when it queries a dataset the Data App doesn't list, or is in SQL. It never gives access: the caller needs the same access as without it. anfra logs it with the request. */
+            parent_call_origin?: components["schemas"]["ParentCallOrigin"];
             /** @description the query */
             query: string;
             /**
@@ -1329,6 +1347,8 @@ export interface components {
              * @description deprecated: use input.pagination.pageSize. Ignored when input.pagination is set.
              */
             page_size?: number;
+            /** @description where the call was opened from, when it isn't one of the Data App's own queries, such as one for the rows behind a chart's point. Use it instead of call_origin. The query isn't held to the queries the Data App declares, but is refused when its declaration doesn't allow such queries, when it queries a dataset the Data App doesn't list, or is in SQL. It never gives access: the caller needs the same access as without it. anfra logs it with the request. */
+            parent_call_origin?: components["schemas"]["ParentCallOrigin"];
             /** @description the query */
             query: string;
             /**
@@ -2354,14 +2374,14 @@ export interface operations {
                     };
                 };
             };
-            /** @description dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid */
+            /** @description dataset_not_listed_in_app, not_declared_in_app, exploratory_queries_not_allowed, app_declaration_invalid */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyExploratoryQueriesNotAllowed"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
                     };
                 };
             };
@@ -2523,14 +2543,14 @@ export interface operations {
                     };
                 };
             };
-            /** @description dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid */
+            /** @description dataset_not_listed_in_app, not_declared_in_app, exploratory_queries_not_allowed, app_declaration_invalid */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyExploratoryQueriesNotAllowed"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
                     };
                 };
             };

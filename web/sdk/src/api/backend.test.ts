@@ -359,6 +359,19 @@ describe('coreApiBackend', () => {
       ]);
     });
 
+    it('says an exploratory query was opened from the Data App, not that it is the app\'s', async () => {
+      const { client, sent } = api(asStream(answered), link);
+      const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
+      const stamp = { app: '', query: 'byStatus', variant: 'underlying' };
+      await backend.submitQuery(request, signal, stamp, true);
+      await backend.exportQuery!(exportRequest, signal, stamp, true);
+      for (const { body } of sent) {
+        expect(body).toMatchObject({ parent_call_origin: { data_app: { id: 'apps/sales.html', query: 'byStatus' } } });
+        expect(body).not.toHaveProperty('call_origin');
+      }
+      expect(sent).toHaveLength(2);
+    });
+
     it('names the Data App even for a call nothing stamps, and is left out only without one', async () => {
       const { client, sent } = api(asStream(answered), asStream(answered), asStream({ ...answered, result: { fields: ['value'], records: [] } }), link, ok({ results: [] }));
       await coreApiBackend(client, { datasets, dataApp: null }).submitQuery(request, signal, { app: '', query: 'byStatus' });

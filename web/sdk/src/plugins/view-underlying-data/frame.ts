@@ -1,10 +1,10 @@
 /**
  * `view-underlying-data`'s frame half: the "View underlying data" entry on a point's menu, and the
  * modal it opens. The entry shows for each measure of the point that resolves to a model, once per
- * model (the one the definition named with `query.menu`'s `measure`, or else each the query has), and
- * never in an app from `Anfra.loadApp()`, which can run only what it declares;
- * the modal lists that model's rows behind the point, run as `core.submitQuery` and downloaded as
- * `export.query`, through the pipeline like any of the query's calls. The view is the plugin's body.
+ * model (the one the definition named with `query.menu`'s `measure`, or else each the query has).
+ * An app whose declaration doesn't allow exploratory queries shows one entry, disabled, saying so.
+ * The modal lists that model's rows behind the point, run and downloaded by the plugin's host half.
+ * The view is the plugin's body.
  */
 import type { FrameKernel } from '../../app/kernel';
 import type { App } from '../../app/app';
@@ -13,7 +13,7 @@ import { defaultExportFilename } from '../../app/execution/submitQuery';
 import type { MenuTarget, RowsTarget } from '../../common/menu';
 import type { BackendExportRequest, BackendQueryResult, ExportResult } from '../../common/types';
 import {
-  candidates, entryLabel, PAGE_SIZE, plan, type Candidate,
+  candidates, entryLabel, LABEL, NOT_ALLOWED, PAGE_SIZE, plan, type Candidate,
 } from './model';
 import type { ViewDeps } from './view';
 import { findApp } from '../../common/names';
@@ -46,14 +46,14 @@ export default function setup (kernel: FrameKernel): void {
       about,
       mount: (root) => body.view(root, {
         plan: planned,
-        fetchPage: (page, signal) => kernel.call<BackendQueryResult>('core.submitQuery', { ...planned.request, input: { ...planned.request.input, pagination: { page, pageSize: PAGE_SIZE } } }, signal, stamp),
+        fetchPage: (page, signal) => kernel.call<BackendQueryResult>('view-underlying-data.fetchRows', { ...planned.request, input: { ...planned.request.input, pagination: { page, pageSize: PAGE_SIZE } } }, signal, stamp),
         ...(canExport
           ? {
             download: (signal: AbortSignal) => {
               const request: BackendExportRequest = {
                 ...planned.request, format: 'csv', formatOptions: { bom: true }, filename,
               };
-              return kernel.call<ExportResult>('export.query', request, signal, stamp);
+              return kernel.call<ExportResult>('view-underlying-data.download', request, signal, stamp);
             },
           }
           : {}),
@@ -69,9 +69,9 @@ export default function setup (kernel: FrameKernel): void {
       const found = located(target);
       if (!found) return [];
       const { app, query } = found;
-      // The rows behind a point are a query of their own, which the app doesn't declare.
-      if (app.isDeclared) return [];
       const offered = candidates(target, query.result?.columns ?? [], query.dataset.descriptor);
+      // One entry, not one per measure: the reason is the same for each.
+      if (offered.length > 0 && !app.allowsPluginExploratoryQueries) return [{ label: LABEL, disabled: NOT_ALLOWED }];
       return offered.map((candidate) => ({
         label: entryLabel(candidate, offered),
         ...(candidate.disabled

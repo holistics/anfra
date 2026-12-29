@@ -13,6 +13,17 @@ type App struct {
 	Filters      map[string]Filter    `json:"filters"`
 	DateDrills   map[string]DateDrill `json:"dateDrills"`
 	Mappings     []Mapping            `json:"mappings"`
+	Guardrails   *AppGuardrails       `json:"guardrails,omitempty"`
+}
+
+// AppGuardrails is what an app lets a page do beyond what it declares. None of it is access control.
+type AppGuardrails struct {
+	AllowPluginExploratoryQueries bool `json:"allowPluginExploratoryQueries,omitempty"`
+}
+
+// AllowsExploratoryQueries reports whether queries that the app doesn't declare may be opened from it.
+func (a App) AllowsExploratoryQueries() bool {
+	return a.Guardrails != nil && a.Guardrails.AllowPluginExploratoryQueries
 }
 
 // AppQuerySettings is what an app's queries get when they set none.

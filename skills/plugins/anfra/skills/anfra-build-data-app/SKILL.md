@@ -94,6 +94,12 @@ Pick the app's **mode** from the plan. Don't ask the user about it, and say in t
 - Ask only when the choice changes what the user gets, in their terms: "Should readers be able to
   build their own charts, or only filter these?"
 - An existing app keeps its mode, unless the user asks to convert it.
+- **"View underlying data" is off in a declared app** until its declaration allows it. When the user
+  wants readers to see the rows behind a chart's point, add
+  `"guardrails": { "allowPluginExploratoryQueries": true }`, and say so in the list. Otherwise leave
+  it out ([references/api.md](references/api.md#view-underlying-data-in-a-declared-app)). An
+  imperative app always has it, so when you convert one to a declared app, ask the user whether to
+  keep it.
 
 Then write the declaration list: the mode, the datasets the app uses, every query (dataset,
 dimensions, measures), filter and date drill, the queries each control applies to and every
@@ -258,6 +264,9 @@ for it:
   [Convert]::ToBase64String([Security.Cryptography.SHA384]::Create().ComputeHash([IO.File]::ReadAllBytes($f)))`.
   Load fonts from `@fontsource` on jsDelivr, as the example does, rather than Google Fonts' CSS,
   which differs per browser and so cannot be hashed.
+- **Show data as text, never as HTML.** Set it with `textContent`, and escape a value before it goes
+  into an HTML string, such as `innerHTML` or a chart's tooltip formatter. A value can hold a
+  script, such as a customer's name typed into a form, and it would run with the reader's access.
 - **A library may load after the SDK's first notification.** Load any library a render function
   calls with a plain `<script>` (no `defer`, `async` or `type="module"`), and still guard the
   call: when the library is missing (`typeof echarts === 'undefined'`), the render function

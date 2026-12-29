@@ -19,7 +19,7 @@ import (
 
 // appErrors are the codes a query from a Data App is refused with, beside dataset_not_listed_in_app,
 // which every op with a call origin has.
-var appErrors = []apperr.AnyCode{errcode.NotDeclaredInApp, errcode.AppDeclarationInvalid, errcode.SeedsExpired}
+var appErrors = []apperr.AnyCode{errcode.NotDeclaredInApp, errcode.ExploratoryQueriesNotAllowed, errcode.AppDeclarationInvalid, errcode.SeedsExpired}
 
 var eventSourceInvalid = logkit.DefineEvent("app.cross_filter_source_invalid",
 	"A query that a Data App declares to cross-filter others doesn't compile, so picking its rows filters nothing.",
@@ -36,7 +36,8 @@ const (
 // checkDataApp refuses a query from the Data App app that it may not run, whoever its reader is: one
 // on a dataset it doesn't list, or in SQL, which reaches past datasets; any, when its declaration has
 // a mistake; and one that departs from the declaration it's held to (dataapp.App.DeclarationFor) in
-// a way it doesn't allow (allows).
+// a way it doesn't allow (allows). An exploratory query isn't held to the declaration, which
+// only has to allow such queries.
 // exports says the query is for a file.
 func (in QueryRequestParams) checkDataApp(ctx context.Context, cc command.CommandContext, app *command.CallingApp, exports bool) error {
 	if in.Lang == "sql" {
@@ -50,6 +51,13 @@ func (in QueryRequestParams) checkDataApp(ctx context.Context, cc command.Comman
 	}
 	declared := app.DeclarationFor(app.Call.App)
 	if declared == nil {
+		return nil
+	}
+	if app.Exploratory {
+		if !declared.AllowsExploratoryQueries() {
+			return apperr.New(errcode.ExploratoryQueriesNotAllowed, "This app doesn't allow exploratory queries. "+
+				`Someone who can edit the app can allow them, with "guardrails": { "allowPluginExploratoryQueries": true } in its app declaration.`)
+		}
 		return nil
 	}
 	departures, err := in.departures(ctx, cc, *declared, app.Call, exports)

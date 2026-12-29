@@ -565,6 +565,34 @@ components:
         - message
         - request_id
       type: object
+    ErrorBodyExploratoryQueriesNotAllowed:
+      additionalProperties: false
+      description: This app doesn't allow exploratory queries.
+      properties:
+        code:
+          const: exploratory_queries_not_allowed
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: user
+          type: string
+        status:
+          const: 403
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
     ErrorBodyExportsUnavailable:
       additionalProperties: false
       description: This server cannot make exports.
@@ -1289,6 +1317,13 @@ components:
       required:
         - pageSize
       type: object
+    ParentCallOrigin:
+      additionalProperties: false
+      properties:
+        data_app:
+          $ref: "#/components/schemas/DataAppCall"
+          description: the Data App the call was opened from, and which of its queries it was opened on
+      type: object
     PivotPage:
       additionalProperties: false
       properties:
@@ -1553,6 +1588,9 @@ components:
             - aql
             - sql
           type: string
+        parent_call_origin:
+          $ref: "#/components/schemas/ParentCallOrigin"
+          description: "where the call was opened from, when it isn't one of the Data App's own queries, such as one for the rows behind a chart's point. Use it instead of call_origin. The query isn't held to the queries the Data App declares, but is refused when its declaration doesn't allow such queries, when it queries a dataset the Data App doesn't list, or is in SQL. It never gives access: the caller needs the same access as without it. anfra logs it with the request."
         query:
           description: the query
           minLength: 1
@@ -1780,6 +1818,9 @@ components:
           maximum: 10000
           minimum: 1
           type: integer
+        parent_call_origin:
+          $ref: "#/components/schemas/ParentCallOrigin"
+          description: "where the call was opened from, when it isn't one of the Data App's own queries, such as one for the rows behind a chart's point. Use it instead of call_origin. The query isn't held to the queries the Data App declares, but is refused when its declaration doesn't allow such queries, when it queries a dataset the Data App doesn't list, or is in SQL. It never gives access: the caller needs the same access as without it. anfra logs it with the request."
         query:
           description: the query
           minLength: 1
@@ -3385,11 +3426,12 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
                       - $ref: "#/components/schemas/ErrorBodyNotDeclaredInApp"
+                      - $ref: "#/components/schemas/ErrorBodyExploratoryQueriesNotAllowed"
                       - $ref: "#/components/schemas/ErrorBodyAppDeclarationInvalid"
                 required:
                   - error
                 type: object
-          description: dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid
+          description: dataset_not_listed_in_app, not_declared_in_app, exploratory_queries_not_allowed, app_declaration_invalid
         "422":
           content:
             application/json:
@@ -3565,11 +3607,12 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
                       - $ref: "#/components/schemas/ErrorBodyNotDeclaredInApp"
+                      - $ref: "#/components/schemas/ErrorBodyExploratoryQueriesNotAllowed"
                       - $ref: "#/components/schemas/ErrorBodyAppDeclarationInvalid"
                 required:
                   - error
                 type: object
-          description: dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid
+          description: dataset_not_listed_in_app, not_declared_in_app, exploratory_queries_not_allowed, app_declaration_invalid
         "422":
           content:
             application/json:

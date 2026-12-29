@@ -56,15 +56,18 @@ function setup ({ plugins = ['core', 'view-underlying-data', 'export'], pages = 
     bodies: { anfra: ui, 'view-underlying-data': body },
     plugins: plugins.map((name) => ({ name, version: 'test' })),
     answers: {
-      'core.submitQuery': (request: BackendQueryRequest, signal: AbortSignal) => {
-        if (request.aql === aql) return { columns: [region, total, count], values: [['APAC', '1500', '3'], ['EMEA', null, '0']] };
+      'core.submitQuery': (request: BackendQueryRequest) => {
+        expect(request.aql).toBe(aql);
+        return { columns: [region, total, count], values: [['APAC', '1500', '3'], ['EMEA', null, '0']] };
+      },
+      'view-underlying-data.fetchRows': (request: BackendQueryRequest, signal: AbortSignal) => {
         underlying.push(request);
         const next = pages.shift();
         if (next instanceof Error) throw next;
         if (typeof next === 'function') return next(request, signal);
         return next ?? page(0, false);
       },
-      'export.query': (request: unknown) => {
+      'view-underlying-data.download': (request: unknown) => {
         exports.push(request);
         return { url: 'http://host.test/x.csv', filename: 'x.csv', format: 'csv', rowCount: 3, expiresAt: new Date().toISOString() };
       },
@@ -104,13 +107,25 @@ describe('the View underlying data entry', () => {
     expect(entries().map((entry) => entry.textContent)).toEqual(['View underlying data']);
   });
 
-  it('isn\'t offered in an app from Anfra.loadApp(), which can run only what it declares', async () => {
+  it('can\'t be picked in a declared app that doesn\'t allow exploratory queries, and says why once', async () => {
     const { app, query } = setup();
     await app.execute();
     app.markDeclared();
     rightClick(query, { region: 'APAC', total: '1500', n: '3' });
     await settle();
-    expect(entries()).toEqual([]);
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0].getAttribute('aria-disabled')).toBe('true');
+    expect(entries()[0].textContent).toContain('View underlying data');
+    expect(entries()[0].textContent).toContain("This app doesn't allow exploratory queries");
+  });
+
+  it('is offered in a declared app that allows them', async () => {
+    const { app, query } = setup();
+    await app.execute();
+    app.markDeclared({ allowPluginExploratoryQueries: true });
+    rightClick(query, { region: 'APAC', total: '1500', n: '3' }, 'total');
+    await settle();
+    expect(entries().map((entry) => [entry.textContent, entry.getAttribute('aria-disabled')])).toEqual([['View underlying data', null]]);
   });
 
   it('can\'t be picked on a point with no value, and says why', async () => {
@@ -131,7 +146,7 @@ describe('the View underlying data entry', () => {
 });
 
 describe('the modal', () => {
-  it('lists the rows behind the point a page at a time, through core.submitQuery', async () => {
+  it('lists the rows behind the point a page at a time, through the plugin\'s host half', async () => {
     const { app, query, underlying } = setup();
     await app.execute();
     rightClick(query, { region: 'APAC', total: '1500', n: '3' }, 'total');
@@ -182,8 +197,8 @@ describe('the modal', () => {
     const stamped = frame.calls.filter((call) => call.name !== 'anfra.body').map((call) => [call.name, call.stamp]);
     expect(stamped).toEqual([
       ['core.submitQuery', { app: '', query: 'revenue', id: 1 }],
-      ['core.submitQuery', { app: '', query: 'revenue', id: 1, variant: 'underlying' }],
-      ['export.query', { app: '', query: 'revenue', id: 1, variant: 'underlying' }],
+      ['view-underlying-data.fetchRows', { app: '', query: 'revenue', id: 1, variant: 'underlying' }],
+      ['view-underlying-data.download', { app: '', query: 'revenue', id: 1, variant: 'underlying' }],
     ]);
   });
 
@@ -202,7 +217,7 @@ describe('the modal', () => {
     expect(cells.map((cell) => cell.classList.contains('empty'))).toEqual([false, false, true, true, false]);
   });
 
-  it('downloads every row as a CSV through export.query', async () => {
+  it('downloads every row as a CSV through the plugin\'s host half', async () => {
     const { app, query, exports } = setup();
     await app.execute();
     rightClick(query, { region: 'APAC', total: '1500', n: '3' }, 'total');

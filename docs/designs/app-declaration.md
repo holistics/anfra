@@ -15,7 +15,7 @@ What a page's queries may run depends on the page's **mode**, which the server r
 | **Declarative** | An app declaration | Only what it declares ([Checking a call](#checking-a-call)) |
 | **Mixed** | An app declaration, and `<meta name="anfra-app-mode" content="mixed">` | From the declared app, only what it declares. From an app its code makes, any AQL |
 
-This holds for everyone who opens the app, whatever they may query elsewhere, and only on the datasets the app lists.
+Core holds a query to this when its call says it's from the app (`call_origin.data_app`), whoever opened the app, and only on the datasets the app lists. That is a guardrail, not access control ([Who is responsible for what](#who-is-responsible-for-what)).
 
 - **`mixed` is the only value to write.** The other two modes follow from whether there's an app declaration. Any other value does nothing, and `anfra validate` warns about it.
 - **In a mixed page, which app a query is from is the page's word** (`call_origin.data_app.app`). So a platform that lets someone use an app without access to its datasets must still ask for that access on a query that isn't held to the declaration. Then a page that lies about it gains nothing. A declarative page isn't asked: all its queries are held to the declaration.
@@ -24,6 +24,74 @@ This holds for everyone who opens the app, whatever they may query elsewhere, an
 The datasets an app may use don't come from its declaration: the app's HTML lists them ([data-apps.md](data-apps.md#the-datasets-an-app-uses)).
 
 Listing apps doesn't need the declaration. `Catalog` keeps reading a definition's path and `<title>` only, and a caller asks for the declaration when it needs one.
+
+## Who is responsible for what
+
+**Core checks that a call conforms to what the app declares. That's a guardrail, not access control by itself.** A platform (such as anfra cloud) turns it into access control, by letting someone without access to a dataset run only the calls that core holds to the declaration. **Separately, an app's code can never reach a dataset that the app doesn't list, in any mode.**
+
+- **A guardrail** keeps an app to what its author wrote: the datasets it lists, and the queries it declares. It doesn't ask whether anyone may have the data:
+  - **It catches mistakes,** such as an app that uses a dataset its author didn't mean to, or a query they forgot to declare.
+  - **It keeps the app consistent.** Its calls are held to the same rules whoever opens it, and on every platform. So an author sees a call refused for breaking them before their readers do.
+- **Access control** decides whether a person may have the data. It protects the data, from mistakes and from people who mean harm.
+
+The list of datasets is a guardrail that [also protects](#the-list-of-datasets), since the app's code can't get around it.
+
+| Layer | Responsibility | Freedom | Restriction kind |
+|---|---|---|---|
+| **The app's author,** through the app's declaration and code | Lists the datasets the app uses, and declares its queries | Chooses the mode: declare every query, some, or none | None |
+| **The frame runtime:** the SDK and the plugins' frame halves, which the app's code runs beside | Runs what the app declares, and offers the reader only what will work | Chooses what to offer the reader, including what the app doesn't declare, such as "View underlying data" | None |
+| **The host runtime:** the SDK and the plugins' host halves, in the page around the frame | Says which app each call is from, and keeps the frame to the listed datasets | Can run a plugin's query [outside the declaration](#exploratory-queries) | **Guardrail** on the **frame** |
+| **Core** | Checks each call that names an app against the app's datasets and declaration | Takes the caller's word for which app a call is from, if any | **Guardrail** on the **call** |
+| **A platform** (such as anfra cloud) | Decides what each person may run, whatever the call says about its origin | Everything about people, which core leaves out: who they are, how apps are shared with them, and what access to an app gives them | **Access control** on the **person** |
+
+`anfra serve` is a platform with one user, who may query everything. So there, a declaration is only a guardrail.
+
+**Hiding something in the frame protects nothing.** The app's code runs in the same frame as the SDK, so it can send the host runtime the same requests, such as the query behind a menu entry that the SDK hides. The host runtime and the server have to refuse what isn't allowed.
+
+**Why core's check isn't access control by itself:**
+
+- **A person can call the API without `call_origin`.** Core then holds the call to nothing, and can't tell who built the query. A platform doesn't need to know: it checks what the person may query.
+- **An author can choose another mode.** An imperative or mixed app runs any AQL on the datasets it lists.
+
+**Why it's enough for a platform to build on:** someone without access to the dataset gains nothing by leaving the origin out, since the platform then asks for that access. With the origin, core holds them to the declaration.
+
+### The list of datasets
+
+**The list is a guardrail too, since the author writes it.** But the app's code can't get around it, as it reaches the server only through the host page. So it does two things that matter because the code runs with the access of whoever opens the app:
+
+- **It contains code the author didn't write,** such as an injected script or a tampered library.
+- **A platform can build access control on it,** by checking that whoever publishes the app may query every dataset it lists. Otherwise, an author who can't query `hr` could list it, and read it when an Admin opens the app.
+
+### Exploratory queries
+
+A plugin may offer the reader something that the app doesn't declare, such as the rows behind a point. That is an **exploratory query**. The plugin's host half **ejects** it from the app: the call goes out with `parent_call_origin` in place of `call_origin`, and core doesn't check it against the declared queries.
+
+**`parent_call_origin` can only limit a call, never widen it.** Anyone who calls the API can write any parent, so:
+
+- **The person needs the same access to the dataset as if the call named no app.** Someone who may only use the app is refused.
+- **Core refuses more because of it:** a dataset the parent app doesn't list, SQL, any query while its declaration has a mistake, and every exploratory query, unless the app allows them.
+
+**Only a plugin's host half can eject a query.** The runtime takes no such request from the frame, where the app's code could make it too. The host's page writes the parent, so the frame can't leave it out. [SDK plugins](sdk-plugins.md#exploratory-queries) says how a plugin makes one. A call with both `call_origin` and `parent_call_origin` is refused.
+
+**A declared app doesn't allow them unless its app declaration says so:**
+
+```json
+"guardrails": { "allowPluginExploratoryQueries": true }
+```
+
+- **It's a guardrail, not access control.** It says what the app is meant to do. What a person may query is still the platform's to decide.
+- **It's `false` by default,** since allowing them [gives something up](#what-exploratory-queries-give-up).
+- **An injected script can't change it,** since core reads it from the file's text.
+- **It isn't for the app's own queries,** such as a query builder's. Those need a mixed page, and `createQuery()` is still refused without one.
+- **In a mixed page it protects nothing when it's `false`,** as the page's code can run other queries anyway. It still decides whether plugins offer them in the declared app.
+- **An imperative app always allows them,** since it has no declaration to go outside of.
+- **A repo or an org can turn off a plugin,** for all its apps (`apps.plugins.<name>.enabled`).
+
+**The reader is told when the app doesn't allow them.** "View underlying data" shows greyed out, once for the point, with the reason "This app doesn't allow exploratory queries". Core's refusal, `exploratory_queries_not_allowed`, says the same, and names the setting for the author. For someone who can't query the dataset, the entry is hidden instead, whatever the app allows. Otherwise, everyone who may only use the app would see it greyed out on every chart.
+
+#### What exploratory queries give up
+
+In a declarative app, code in the page can run only the declared queries. Once the app allows exploratory queries, that code can use the plugin's call too, and read anything in the listed datasets that the reader can query. That includes an injected script, such as one in a customer's name that the app shows as HTML. It could send the rows out in an image's address. Imperative and mixed apps have always been open to this.
 
 ## Written as data
 
@@ -116,7 +184,7 @@ Sorts and pages are never departures: a page sorts by any result column and turn
 
 The rest are refused with `not_declared_in_app`, whose message names the query and the field. A query that names an app other than the declared one, on a declarative page, is told how to make the page mixed.
 
-**"View underlying data" isn't offered in a declared app,** since the rows behind a point are a query the app doesn't declare.
+**An [exploratory query](#exploratory-queries) isn't checked this way,** such as "View underlying data" makes. Core checks only that the app allows such queries.
 
 **It's kept in step with what the SDK sends.** The SDK's test `web/sdk/src/app/execution/conformance.test.ts` records the calls a page with one control of each kind makes, with its declaration, in `internal/appdeclaration/testdata/conformance.json`, and fails when what it sends changes until the file is written again (`UPDATE_CONFORMANCE=1`). The Go test requires every recorded call to conform. Another Go test lists each part of the Query Input, a filter, a date drill and the seeds, and fails when anfra adds one, so the check decides about it before a call can use it.
 
