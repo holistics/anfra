@@ -2,6 +2,7 @@ package templates
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -75,10 +76,29 @@ func AddDataSources(content []byte, sources []DataSource) ([]byte, error) {
 		lines = slices.Insert(lines, end, added...)
 	}
 	out := []byte(strings.Join(lines, ""))
-	if _, err := ParseDataSources(out); err != nil {
+	before, err := ParseDataSources(content)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkEdited(out, slices.Concat(before, sources)); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// checkEdited fails unless content, an edited data_sources.yml, holds exactly
+// want: an edit by lines can lose what a file writes in flow style, as
+// data_sources: {warehouse: {...}}.
+func checkEdited(content []byte, want []DataSource) error {
+	got, err := ParseDataSources(content)
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(want, func(a, b DataSource) int { return strings.Compare(a.Name, b.Name) })
+	if !slices.EqualFunc(got, want, func(a, b DataSource) bool { return a.Name == b.Name && bytes.Equal(a.Entry, b.Entry) }) {
+		return errors.New("its data sources can't be changed line by line without changing others: write each data source on lines of its own, under data_sources:")
+	}
+	return nil
 }
 
 // RemoveDataSourcesOf is content, a data_sources.yml or its .example,
@@ -113,7 +133,12 @@ func RemoveDataSourcesOf(content []byte, files []string) ([]byte, []string, erro
 		}
 	}
 	kept = append(kept, lines[end:]...)
-	return []byte(strings.Join(kept, "")), names, nil
+	out := []byte(strings.Join(kept, ""))
+	left := slices.DeleteFunc(sources, func(ds DataSource) bool { return slices.Contains(names, ds.Name) })
+	if err := checkEdited(out, left); err != nil {
+		return nil, nil, err
+	}
+	return out, names, nil
 }
 
 // dataSourcePath is the file ds's connection.path names, before its ?, and

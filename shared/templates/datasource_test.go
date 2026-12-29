@@ -48,6 +48,25 @@ func TestAddedDataSourcesKeepWhatTheFileHas(t *testing.T) {
 	}
 }
 
+func TestDataSourcesAreChangedOnlyWhenTheRestStaysAsItWas(t *testing.T) {
+	ecommerce, err := templates.ParseDataSources([]byte("data_sources:\n  ecommerce:\n    type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, content := range []string{
+		"data_sources: {warehouse: {type: postgresql}}\n",
+		"data_sources: # the warehouse\n  {warehouse: {type: postgresql}}\n",
+	} {
+		if got, err := templates.AddDataSources([]byte(content), ecommerce); err == nil {
+			t.Errorf("added to %q:\n%s", content, got)
+		}
+		withShop := strings.Replace(content, "{type: postgresql}", "{type: postgresql}, shop: {type: duckdb, connection: {path: example-data/ecommerce.duckdb}}", 1)
+		if got, _, err := templates.RemoveDataSourcesOf([]byte(withShop), []string{"example-data/ecommerce.duckdb"}); err == nil {
+			t.Errorf("removed from %q:\n%s", withShop, got)
+		}
+	}
+}
+
 func TestRemovedDataSourcesAreThoseOfTheFiles(t *testing.T) {
 	content := initDataSources + `  ecommerce:
     type: duckdb

@@ -44,6 +44,9 @@ type Unmapped struct {
 	Name
 	App  string `json:"app"`
 	Line int    `json:"line"`
+	// Control is whether a filter or a date drill names it there: the app
+	// doesn't open until it's fixed.
+	Control bool `json:"control,omitempty"`
 }
 
 // CodeName is a model.field, or a dataset in `dataset: '…'`, of the
@@ -189,7 +192,8 @@ type installedApp struct {
 
 type leftName struct {
 	Name
-	at int
+	at      int
+	control bool
 }
 
 // unmapped are app's left names, on their lines of content, app with its
@@ -198,7 +202,7 @@ func (a installedApp) unmapped(app string, content []byte) []Unmapped {
 	added := bytes.Count(content, []byte("\n")) - bytes.Count(a.content, []byte("\n"))
 	var out []Unmapped
 	for _, l := range a.left {
-		u := Unmapped{Name: l.Name, App: app, Line: 1 + added + bytes.Count(a.content[:l.at], []byte("\n"))}
+		u := Unmapped{Name: l.Name, App: app, Line: 1 + added + bytes.Count(a.content[:l.at], []byte("\n")), Control: l.control}
 		if !slices.Contains(out, u) {
 			out = append(out, u)
 		}
@@ -269,7 +273,7 @@ func (m Mapper) mapApp(ctx context.Context, t Template, app []byte, mapping Mapp
 	slices.SortFunc(values, func(a, b Name) int { return cmp.Or(cmp.Compare(a.Field, b.Field), cmp.Compare(a.Name, b.Name)) })
 	a := installedApp{mapped: true, mapping: used, values: values}
 	for _, u := range left {
-		a.left = append(a.left, leftName{Name: u.Name, at: shifted(edits, u.start)})
+		a.left = append(a.left, leftName{Name: u.Name, at: shifted(edits, u.start), control: u.control})
 	}
 	slices.Sort(targets)
 	listing := listingEdits(content, slices.Compact(targets))
