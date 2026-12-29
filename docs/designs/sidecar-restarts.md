@@ -84,7 +84,7 @@ canal-lake first starts when a cached query needs it. From then on, it is restar
 
 1. **The operating system tells anfra that the sidecar exited,** and how: an exit code, or the signal that killed it.
 2. **anfra makes new requests wait.**
-3. **anfra kills the processes that the sidecar left behind,** such as anfra-node's workers, so they don't hold memory that the new process needs. On Windows, anfra can't do this ([backlog](../todos/backlog.md#windows-end-anfra-nodes-leftover-workers-after-a-crash)).
+3. **anfra kills the processes that the sidecar left behind,** such as anfra-node's workers, so they don't hold memory that the new process needs. On Linux and macOS it kills the process group, and on Windows it ends the [Job Object](sidecars.md) of the sidecar.
 4. **anfra checks the sidecar's binary on disk,** and unpacks it again if it is [missing](#keeping-the-sidecars-binary) or [was replaced](#a-replaced-program).
 5. **anfra starts the new process at the same socket,** so everything that connects to the sidecar keeps the same address. anfra first removes the old socket file, which a killed sidecar leaves behind.
 6. **Once the sidecar is ready, the waiting requests run.**

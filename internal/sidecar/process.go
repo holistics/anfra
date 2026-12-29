@@ -18,6 +18,7 @@ var (
 	eventSpawned = logkit.DefineEvent("sidecar.spawned", "A sidecar process was started.", "name", "child_pid")
 	eventClosing = logkit.DefineEvent("sidecar.closing", "A sidecar process is being stopped.", "name", "child_pid")
 	eventUntied  = logkit.DefineEvent("sidecar.untied", "A sidecar may outlive anfra if anfra is killed: tying it to anfra failed (Windows: its Job Object).", "name", "child_pid", "error")
+	eventNoGroup = logkit.DefineEvent("sidecar.no_group", "Windows: giving a sidecar a Job Object of its own failed, so processes that it starts may keep running after it exits.", "name", "child_pid", "error")
 	// EventReady is a sidecar answering, started here (socket) or already
 	// running at a URL (owned false).
 	// down_for and attempt are a restart's (ProcessSupervisor).
@@ -30,6 +31,7 @@ var (
 type Process struct {
 	name   string
 	cmd    *exec.Cmd
+	group  *osProcessGroup // it, and the processes it starts
 	start  time.Time
 	done   chan struct{} // closed once the process has exited
 	stdin  *os.File      // held open; closing on host exit trips a stdin-EOF watchdog if the child has one
@@ -115,7 +117,11 @@ func StartProcess(ctx context.Context, spec ProcSpec) (*Process, error) {
 	if err := tieToHost(cmd); err != nil {
 		logger.WarnContext(ctx, "Sidecar may outlive anfra", logkit.EventKey, eventUntied, "name", spec.Name, "child_pid", cmd.Process.Pid, "error", err)
 	}
-	p := &Process{name: spec.Name, cmd: cmd, start: time.Now(), done: make(chan struct{}), stdin: stdin, logger: logger}
+	group, err := newOSProcessGroup(cmd)
+	if err != nil {
+		logger.WarnContext(ctx, "Sidecar may leave processes running", logkit.EventKey, eventNoGroup, "name", spec.Name, "child_pid", cmd.Process.Pid, "error", err)
+	}
+	p := &Process{name: spec.Name, cmd: cmd, group: group, start: time.Now(), done: make(chan struct{}), stdin: stdin, logger: logger}
 	go func() {
 		_ = cmd.Wait()
 		if stdin != nil {
@@ -206,7 +212,7 @@ func (p *Process) stop(wait time.Duration) {
 		select {
 		case <-p.done:
 		case <-time.After(wait):
-			p.kill()
+			p.group.kill()
 		}
 	}
 	if p.stdin != nil {

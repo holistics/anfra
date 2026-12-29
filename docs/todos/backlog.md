@@ -46,11 +46,3 @@ Found while making login, publish and pull work on Windows. On Windows, pull ref
 ## A flaky test: `TestLiveReloadWatchesOnlyWhileAStreamIsOpen`
 
 `internal/appserve`'s test gives the file watcher 2 seconds to stop after the last stream closes. Under `-race` in CI it can take longer: it failed once on holistics/anfra#172 ("Close ended the streams, and the repo is still watched", `appserve_test.go:486`) with no change to `appserve`, and passed when run again. Wait for the watcher to stop, rather than for a fixed time, or give it longer under `-race`.
-
-## Windows: end anfra-node's leftover workers after a crash
-
-anfra-node compiles in worker processes of its own. If anfra-node crashes, an idle worker exits by itself, but a worker in the middle of a compile may keep running for a while, and hold memory that the restarted anfra-node needs (up to about 1 GB for a large repo). So before anfra [restarts a sidecar](../designs/sidecar-restarts.md), anfra ends the processes that the old sidecar left behind. On Linux and macOS, killing the sidecar's process group does that. Windows has no such call, and `kill` (`internal/sidecar/stop_windows.go`) ends only the sidecar itself.
-
-This comes from reading the code, not from a test: first kill a busy anfra-node on Windows, and see whether its workers stay.
-
-Where to start: give each sidecar a Job Object of its own (a group of processes that Windows can end together), beside the one all sidecars share (`tieToHost`, `internal/sidecar/proc_windows.go`), which ends the sidecars when anfra ends. `TerminateJobObject` on the sidecar's own job then ends the sidecar and its workers.
