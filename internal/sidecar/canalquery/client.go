@@ -28,8 +28,9 @@ type Client struct {
 	socketPath string
 	http       *http.Client
 	pooling    bool // whether queries run on canal-query's pooled connections
-	// poolEviction is for the statements that don't set their own.
-	poolEviction PoolEviction
+	// defaultPoolSettings are for what a statement doesn't set, and
+	// overridePoolSettings win over what it does.
+	defaultPoolSettings, overridePoolSettings PoolSettings
 	// tenant is whom the queries run for (ForTenant): canal-query's tenant_id.
 	tenant string
 }
@@ -38,8 +39,8 @@ type Client struct {
 // enablePooling, canal-query reuses DB connections across requests from its
 // process-global pool — which only pays off when canal-query is long-lived
 // (under `anfra serve`); one-shot callers pass false.
-// Idle connections are evicted at PoolEviction's defaults, unless
-// WithPoolEviction says otherwise.
+// The pools are as PoolSettings's defaults say, unless WithPoolSettings or a
+// statement says otherwise.
 func NewClient(baseURL string, enablePooling bool) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
@@ -66,24 +67,12 @@ func NewClientUnix(socketPath string, enablePooling bool) *Client {
 	}
 }
 
-func pooledOptions(size PoolSize, eviction PoolEviction) map[string]any {
-	size = size.WithDefaults(DefaultPoolSize)
-	eviction = eviction.withDefaults()
-	return map[string]any{
-		"enabled":   true,
-		"max_total": size.MaxTotal, "max_idle": size.MaxIdle,
-		"min_evictable_idle_s": int(eviction.IdleTimeout / time.Second),
-		"evict_interval_s":     int(eviction.Interval / time.Second),
-	}
-}
-
-// WithPoolEviction is the client with its pools' idle connections evicted as
-// eviction says, unless a statement says otherwise. canal-query applies it to
-// the pools it creates from then on, not to those it already has.
-func (c *Client) WithPoolEviction(eviction PoolEviction) *Client {
-	e := *c
-	e.poolEviction = eviction
-	return &e
+// WithPoolSettings is the client with defaults for what a statement's own Pool
+// doesn't set, and overrides for what it does.
+func (c *Client) WithPoolSettings(defaults, overrides PoolSettings) *Client {
+	p := *c
+	p.defaultPoolSettings, p.overridePoolSettings = defaults, overrides
+	return &p
 }
 
 // BaseURL is where canal-query is, for runtimes that own their own query
@@ -169,12 +158,9 @@ type Statement struct {
 	// Unpooled runs st on a connection of its own, closed after it, whatever
 	// the client's pooling.
 	Unpooled bool
-	// PoolSize is how many connections st's pool holds; what it doesn't set is
-	// the default.
-	PoolSize PoolSize
-	// PoolEviction is when st's pool closes idle connections; what it doesn't
-	// set is the client's (WithPoolEviction).
-	PoolEviction PoolEviction
+	// Pool is what the data source says of its pool; what it doesn't set is the
+	// client's to say (WithPoolSettings).
+	Pool PoolSettings
 	// LakeKey, when set, also writes the result to canal-lake under this key,
 	// as it streams: its file is <key>.parquet in canal-lake's storage. A key
 	// is written once: canal-lake can't write one twice safely.
@@ -427,16 +413,17 @@ func (c *Client) Execute(ctx context.Context, st Statement) (*Result, error) {
 	return result, nil
 }
 
-// poolFor is the pool_options st is sent with: pooled if the client pools, with
-// st's size, and its eviction, or the client's where st sets none. The exceptions: an
-// unpooled statement, or one on an in-memory DuckDB, is never pooled. Each of
-// an in-memory DuckDB's connections is a database of its own, so a pooled one
-// would carry one query's tables into another's, and canal-query refuses it.
+// poolFor is the pool_options st is sent with, if the client pools: each setting
+// from the client's overrides, else st's own, else the client's defaults, else
+// anfra's. The exceptions: an unpooled statement, or one on an in-memory DuckDB,
+// is never pooled. Each of an in-memory DuckDB's connections is a database of
+// its own, so a pooled one would carry one query's tables into another's, and
+// canal-query refuses it.
 func (c *Client) poolFor(st Statement) map[string]any {
 	if !c.pooling || st.Unpooled || st.DBType == "duckdb" && duckdbInMemory(st.DBConfig) {
 		return map[string]any{"enabled": false}
 	}
-	return pooledOptions(st.PoolSize, st.PoolEviction.Or(c.poolEviction))
+	return c.overridePoolSettings.Or(st.Pool).Or(c.defaultPoolSettings).options()
 }
 
 // duckdbInMemory reports whether a DuckDB dbconfig opens an in-memory database,

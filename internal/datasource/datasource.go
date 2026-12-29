@@ -25,7 +25,7 @@ const FileName = "data_sources.yml"
 // (passed to canal-query as dbconfig) and is never serialized to the sidecar.
 // Settings are how canal-query connects and queries (timeouts, SSL, the
 // type's own options), passed to it as dbsetting, but for those of its pool,
-// which anfra reads (query's splitPoolSettings); none leaves each at its
+// which anfra reads (canalquery.SplitPoolSettings); none leaves each at its
 // default. Unpooled has canal-query open a connection for each statement and
 // close it after, rather than keep it in a pool: for a data source used once,
 // such as a connection being checked, which a pool would outlive by hours. The

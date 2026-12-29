@@ -703,27 +703,28 @@ func TestSiteURL(t *testing.T) {
 	}
 }
 
-func TestPoolEvictionFromEnv(t *testing.T) {
-	t.Setenv(poolIdleTimeoutEnv, "")
-	t.Setenv(poolEvictionIntervalEnv, "")
-	if got, err := poolEviction(); err != nil || got != (canalquery.PoolEviction{}) {
-		t.Errorf("unset: %+v %v, want the defaults", got, err)
+func TestPoolSettingsFromEnv(t *testing.T) {
+	t.Setenv(overridePoolEnvPrefix+"MAX_IDLE", " 2 ")
+	if got, err := poolSettingsFromEnv(defaultPoolEnvPrefix); err != nil || got != (canalquery.PoolSettings{}) {
+		t.Errorf("defaults: %+v %v, want none: only an override is set", got, err)
 	}
-	t.Setenv(poolIdleTimeoutEnv, " 10m ")
-	t.Setenv(poolEvictionIntervalEnv, "90s")
-	want := canalquery.PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 90 * time.Second}
-	if got, err := poolEviction(); err != nil || got != want {
-		t.Errorf("got %+v %v, want %+v", got, err, want)
+	if got, err := poolSettingsFromEnv(overridePoolEnvPrefix); err != nil || got != (canalquery.PoolSettings{MaxIdle: 2}) {
+		t.Errorf("overrides: %+v %v, want max idle 2", got, err)
 	}
-	for _, env := range []string{poolIdleTimeoutEnv, poolEvictionIntervalEnv} {
-		for _, bad := range []string{"600", "0", "0s", "-1m", "500ms", "90.5s", "59s", "25h", "soon"} {
-			t.Run(env+"="+bad, func(t *testing.T) {
-				t.Setenv(env, bad)
-				if _, err := poolEviction(); err == nil || !strings.Contains(err.Error(), env) {
-					t.Errorf("error %v, want one naming %s", err, env)
-				}
-			})
-		}
+	t.Setenv(overridePoolEnvPrefix+"MAX_IDLE", "many")
+	if _, err := poolSettingsFromEnv(overridePoolEnvPrefix); err == nil || !strings.Contains(err.Error(), overridePoolEnvPrefix+"MAX_IDLE must be") {
+		t.Errorf("error %v, want one naming the variable", err)
+	}
+}
+
+// A variable only 0.30.0 read is warned of, with what replaces it.
+func TestWarnsOfRemovedPoolEnvs(t *testing.T) {
+	t.Setenv("ANFRA_CONNECTION_POOL_IDLE_TIMEOUT", "10m")
+	t.Setenv("ANFRA_CONNECTION_POOL_EVICTION_INTERVAL", "")
+	var log strings.Builder
+	warnRemovedPoolEnvs(slog.New(slog.NewTextHandler(&log, nil)))
+	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "ANFRA_CONNECTION_POOL_DEFAULT_IDLE_TIMEOUT_S") {
+		t.Errorf("log %q, want one warning, naming the replacement", got)
 	}
 }
 

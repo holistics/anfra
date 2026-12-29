@@ -9,7 +9,7 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 )
 
-// The pool settings become the statement's eviction, from YAML's integers or
+// The pool settings become the statement's pool, from YAML's integers or
 // JSON's floats, and aren't sent as dbsetting; the data source keeps them.
 func TestPoolSettings(t *testing.T) {
 	ds := datasource.DataSource{Name: "w", Connection: map[string]any{}, Settings: map[string]any{
@@ -18,8 +18,8 @@ func TestPoolSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (canalquery.PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 90 * time.Second}); st.PoolEviction != want {
-		t.Errorf("eviction %+v, want %+v", st.PoolEviction, want)
+	if want := (canalquery.PoolSettings{IdleTimeout: 10 * time.Minute, EvictionInterval: 90 * time.Second}); st.Pool != want {
+		t.Errorf("pool %+v, want %+v", st.Pool, want)
 	}
 	if len(st.DBSetting) != 1 || st.DBSetting["require_ssl"] != true {
 		t.Errorf("dbsetting %v, want require_ssl alone", st.DBSetting)
@@ -40,31 +40,17 @@ func TestPoolSettingsRefused(t *testing.T) {
 	}
 }
 
-// pool_enabled: false has the data source's queries run unpooled; true, the
-// default, leaves a data source the host marks Unpooled so. Neither is sent as
-// dbsetting.
+// pool_enabled is the statement's to carry, and isn't sent as dbsetting; a data
+// source the host marks Unpooled stays so, whatever it says.
 func TestPoolEnabled(t *testing.T) {
-	for _, tc := range []struct {
-		settings     map[string]any
-		hostUnpooled bool
-		want         bool
-	}{
-		{nil, false, false},
-		{map[string]any{"pool_enabled": true}, false, false},
-		{map[string]any{"pool_enabled": false}, false, true},
-		{map[string]any{"pool_enabled": false, "pool_idle_timeout_s": 600}, false, true},
-		{map[string]any{"pool_enabled": true}, true, true},
-	} {
-		ds := datasource.DataSource{Name: "w", Connection: map[string]any{}, Settings: tc.settings, Unpooled: tc.hostUnpooled}
+	for _, enabled := range []bool{true, false} {
+		ds := datasource.DataSource{Name: "w", Connection: map[string]any{}, Settings: map[string]any{"pool_enabled": enabled}, Unpooled: true}
 		st, err := on(ds, canalquery.Statement{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st.Unpooled != tc.want {
-			t.Errorf("%v, unpooled by the host %v: unpooled %v, want %v", tc.settings, tc.hostUnpooled, st.Unpooled, tc.want)
-		}
-		if len(st.DBSetting) != 0 {
-			t.Errorf("%v: dbsetting %v, want none", tc.settings, st.DBSetting)
+		if st.Pool.Enabled == nil || *st.Pool.Enabled != enabled || !st.Unpooled || len(st.DBSetting) != 0 {
+			t.Errorf("%v: pool %+v, unpooled %v, dbsetting %v", enabled, st.Pool, st.Unpooled, st.DBSetting)
 		}
 	}
 }
@@ -79,24 +65,24 @@ func TestPoolEnabledRefused(t *testing.T) {
 }
 
 // The pool's sizes become the statement's, and aren't sent as dbsetting. A
-// max_total under the default max_idle is taken: nobody set that max_idle.
+// max_idle over max_total is taken: canal-query's pool keeps to max_total.
 func TestPoolSizeSettings(t *testing.T) {
 	for _, tc := range []struct {
 		settings map[string]any
-		want     canalquery.PoolSize
+		want     canalquery.PoolSettings
 	}{
-		{map[string]any{"pool_max_total": 20, "pool_max_idle": float64(15)}, canalquery.PoolSize{MaxTotal: 20, MaxIdle: 15}},
-		{map[string]any{"pool_max_total": 2}, canalquery.PoolSize{MaxTotal: 2}},
-		{map[string]any{"pool_max_idle": 10}, canalquery.PoolSize{MaxIdle: 10}},
-		{map[string]any{"pool_max_total": 3, "pool_max_idle": 3}, canalquery.PoolSize{MaxTotal: 3, MaxIdle: 3}},
+		{map[string]any{"pool_max_total": 20, "pool_max_idle": float64(15)}, canalquery.PoolSettings{MaxTotal: 20, MaxIdle: 15}},
+		{map[string]any{"pool_max_total": 2}, canalquery.PoolSettings{MaxTotal: 2}},
+		{map[string]any{"pool_max_idle": 10}, canalquery.PoolSettings{MaxIdle: 10}},
+		{map[string]any{"pool_max_total": 3, "pool_max_idle": 5}, canalquery.PoolSettings{MaxTotal: 3, MaxIdle: 5}},
 	} {
 		ds := datasource.DataSource{Name: "w", Connection: map[string]any{}, Settings: tc.settings}
 		st, err := on(ds, canalquery.Statement{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st.PoolSize != tc.want || len(st.DBSetting) != 0 {
-			t.Errorf("%v: size %+v, dbsetting %v, want %+v and none", tc.settings, st.PoolSize, st.DBSetting, tc.want)
+		if st.Pool != tc.want || len(st.DBSetting) != 0 {
+			t.Errorf("%v: size %+v, dbsetting %v, want %+v and none", tc.settings, st.Pool, st.DBSetting, tc.want)
 		}
 	}
 }
@@ -117,12 +103,6 @@ func TestPoolSizeSettingsRefused(t *testing.T) {
 	most.Settings["pool_max_idle"] = 51
 	if _, err := on(most, canalquery.Statement{}); err == nil || !strings.Contains(err.Error(), "from 1 to 50, not 51") {
 		t.Errorf("51 idle: error %v, want it refused", err)
-	}
-	for _, over := range []map[string]any{{"pool_max_idle": 11}, {"pool_max_total": 2, "pool_max_idle": 3}} {
-		ds := datasource.DataSource{Name: "w", Connection: map[string]any{}, Settings: over}
-		if _, err := on(ds, canalquery.Statement{}); err == nil || !strings.Contains(err.Error(), "can't be more than pool_max_total") {
-			t.Errorf("%v: error %v, want max_idle over max_total refused", over, err)
-		}
 	}
 }
 

@@ -29,9 +29,10 @@ type Config struct {
 	// EnablePooling turns on connection pooling. Only useful when canal-query is
 	// long-lived: the pool is reused across requests under `anfra serve`.
 	EnablePooling bool
-	// PoolEviction is when a pooled connection left idle is closed, for the data
-	// sources that don't set it themselves. Only used with EnablePooling.
-	PoolEviction PoolEviction
+	// DefaultPoolSettings are for what a data source's settings don't say of its
+	// pool, and OverridePoolSettings win over what they do. Only used with
+	// EnablePooling.
+	DefaultPoolSettings, OverridePoolSettings PoolSettings
 	// CanalLakeSocket is where canal-lake listens, for a spawned canal-query to
 	// reach it (CANAL_LAKE_SOCKET); empty, when the query cache is off. canal-lake
 	// may start later: canal-query connects for each query.
@@ -61,7 +62,7 @@ func (c *Sidecar) Start(ctx context.Context) error {
 	// Before binary resolution: a build with no embedded sidecar must still be
 	// able to use a remote one.
 	if c.cfg.URL != "" {
-		c.client = NewClient(c.cfg.URL, c.cfg.EnablePooling).WithPoolEviction(c.cfg.PoolEviction)
+		c.client = NewClient(c.cfg.URL, c.cfg.EnablePooling).WithPoolSettings(c.cfg.DefaultPoolSettings, c.cfg.OverridePoolSettings)
 		if err := c.client.WaitReady(ctx); err != nil {
 			return err
 		}
@@ -105,7 +106,7 @@ func (c *Sidecar) Start(ctx context.Context) error {
 		return err
 	}
 	c.proc = proc
-	c.client = NewClientUnix(c.socketPath, c.cfg.EnablePooling).WithPoolEviction(c.cfg.PoolEviction)
+	c.client = NewClientUnix(c.socketPath, c.cfg.EnablePooling).WithPoolSettings(c.cfg.DefaultPoolSettings, c.cfg.OverridePoolSettings)
 
 	if err := c.client.WaitReady(ctx); err != nil {
 		c.Close(ctx)
