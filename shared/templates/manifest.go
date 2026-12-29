@@ -45,13 +45,18 @@ type Meaning struct {
 
 // ReadLocalTemplate reads the template in dir, a folder on disk, as an install
 // from a folder takes it: its ID is a LocalTemplate, which leaves out where
-// the folder is.
+// the folder is. Nothing outside dir is read.
 func ReadLocalTemplate(dir string) (Template, error) {
 	id, err := LocalTemplate(dir)
 	if err != nil {
 		return Template{}, err
 	}
-	t, err := ReadTemplate(os.DirFS(dir), ".")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return Template{}, err
+	}
+	defer root.Close()
+	t, err := ReadTemplate(root.FS(), ".")
 	if err != nil {
 		return Template{}, err
 	}
@@ -59,8 +64,9 @@ func ReadLocalTemplate(dir string) (Template, error) {
 	return t, nil
 }
 
-// ReadTemplate reads the template in dir of fsys: every file under it, but
-// those of a template nested in it.
+// ReadTemplate reads the template in dir of fsys: every regular file under
+// it, but those of a template nested in it. A symlink is left out, as a
+// release's tarball leaves it out, so nothing outside dir is read.
 func ReadTemplate(fsys fs.FS, dir string) (Template, error) {
 	t := Template{Files: map[string][]byte{}}
 	err := fs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
@@ -71,6 +77,9 @@ func ReadTemplate(fsys fs.FS, dir string) (Template, error) {
 			if p != dir && (d.Name() == ".git" || isTemplate(fsys, p)) {
 				return fs.SkipDir
 			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
 			return nil
 		}
 		content, err := fs.ReadFile(fsys, p)

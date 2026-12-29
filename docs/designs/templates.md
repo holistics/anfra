@@ -7,7 +7,7 @@
 A template is a folder with a `manifest.json`: apps under `apps/`, and optionally modeling (`models/`, `datasets/`) and data (`example-data/*.duckdb` with `.anfra/data_sources.yml`). A templates repo is public on GitHub, with an `index.json` at its root that lists its templates, their releases and what their apps use.
 
 - **`IndexFetcher.Fetch`** reads the repo's index, at its default branch or at the commit asked for, and gets the release's tarball, which must match the index's SHA-256, or the commit's archive. The index is cached for a day, and the cached copy is used when GitHub can't be reached.
-- **`ReadLocalTemplate`** reads a folder on disk. Its ID is `local:` and the folder's name, so the path never gets into an installed app.
+- **`ReadLocalTemplate`** reads a folder on disk. Its ID is `local:` and the folder's name, so the path never gets into an installed app. It reads regular files only, through an `os.Root`: a symlink is left out, as a release's tarball leaves it out, so a planted link can't copy a file from outside the folder into the repo.
 - **Parts.** Phase 1 installs apps alone, apps with modeling and data, or modeling and data (`Parts.Check`).
 - **A data source** is added only when it has a plain name and nothing but `type: duckdb` and a `connection.path` to a `.duckdb` file of the template, directly under `example-data/`, ending in exactly `?access_mode=read_only&enable_external_access=false`. No other option, setting or `${VAR}`: DuckDB reads its options' names in any case, and the last one set wins, so any other query could turn access back on.
 - **`Resolve`** sets an install's modeling, data and data sources against the repo: new, reused (the same bytes at the same path) or a clash.

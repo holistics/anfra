@@ -441,6 +441,40 @@ func TestApplyFromALocalFolderWritesNoPath(t *testing.T) {
 	}
 }
 
+func TestALocalTemplateLeavesOutWhatItsSymlinksPointAt(t *testing.T) {
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("the installer's secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "ecommerce")
+	if err := os.CopyFS(dir, os.DirFS("testdata/ecommerce")); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{
+		"apps/leak.html":            secret,
+		"models/leak.model.aml":     "../../" + filepath.Base(outside) + "/secret.txt",
+		"example-data/outside":      outside,
+		"datasets/leak.dataset.aml": "/etc/hostname",
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tpl, err := templates.ReadLocalTemplate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, content := range tpl.Files {
+		if strings.Contains(p, "leak") || strings.Contains(p, "outside") || strings.Contains(string(content), "secret") {
+			t.Errorf("the template holds %s: %q", p, content)
+		}
+	}
+	if tpl.Files["apps/overview.html"] == nil {
+		t.Errorf("the template's own files were left out: %v", slices.Sorted(maps.Keys(tpl.Files)))
+	}
+}
+
 func TestApplyListsThePickedDatasetsInAnExplorer(t *testing.T) {
 	explorer := templates.Template{ID: "acme/t/explorer", Version: "1.0.0", Commit: "abc1234", Files: map[string][]byte{
 		"manifest.json": []byte("{}"), "apps/explore.html": []byte(`<!doctype html><html><head><meta name="anfra-datasets" content=""></head><body></body></html>`),
