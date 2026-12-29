@@ -226,6 +226,26 @@ func TestWaitReadyNamesTheLastFailure(t *testing.T) {
 	}
 }
 
+// One that takes the health check and never answers it fails at the deadline
+// too, so that a restart of it counts as failed and is tried again.
+func TestWaitReadyEndsACheckThatHangs(t *testing.T) {
+	defer func(w time.Duration) { readyWait = w }(readyWait)
+	readyWait = 50 * time.Millisecond
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := NewClientHTTP(srv.URL).WaitReady(ctx)
+	want := "anfra-node at " + srv.URL + " didn't respond within 50ms: the health check got no answer"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
+	}
+}
+
 // anfra-node stops a request after 2 minutes unless told otherwise, so each
 // request carries its caller's deadline, with a margin.
 func TestCallSendsItsDeadline(t *testing.T) {
