@@ -51,6 +51,9 @@ importers:
       '@lucide/vue':
         specifier: ^1.56.0
         version: 1.66.0(vue@3.5.43(typescript@5.9.3))
+      '@vueuse/core':
+        specifier: ^15.0.0
+        version: 15.0.0(vue@3.5.43(typescript@5.9.3))
       vue:
         specifier: ^3.5.43
         version: 3.5.43(typescript@5.9.3)

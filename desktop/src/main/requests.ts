@@ -25,6 +25,8 @@ const sharedAnswers = (windows: Windows): Answers<StartWindow | ProjectWindow, S
 const projectAnswers = (windows: Windows): Answers<ProjectWindow, Exclude<RequestName, SharedName>> => ({
   'project.retry': (window) => window.retry(),
   'project.close': (window) => windows.closeProject(window),
+  'dataApp.open': (window, input) => window.openDataApp(input.path),
+  'dataApp.place': (window, { area }) => window.placeDataApp(area),
 });
 
 /** Answers every request. Only a window's own page is answered: any other frame is refused. */

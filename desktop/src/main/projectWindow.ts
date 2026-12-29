@@ -1,15 +1,18 @@
 // The window of a project: what it shows, and the project's server while it is open.
 import { type BrowserWindow, shell } from 'electron';
+import { allApps, type CatalogEntry } from '@/lib/catalog';
 import {
-  channelOf, type EventName, type Events, type Project, type WindowState,
+  channelOf, type Area, type EventName, type Events, type Project, type WindowState,
 } from '../bridge';
 import type { Anfra } from './anfra';
 import { openAppWindow } from './appWindow';
+import { followDataApps, listDataApps } from './dataApps';
+import { DataAppView } from './dataAppView';
 import type { Projects } from './projects';
 import { openProjectServer, ServerStartError, type ProjectServer } from './projectServer';
 
 /** A project's time open in the window, from its opening on. Closing it aborts it. */
-interface Session { abort: AbortController }
+interface Session { abort: AbortController, view?: DataAppView }
 
 export class ProjectWindow {
   private static readonly all = new Set<ProjectWindow>();
@@ -19,6 +22,8 @@ export class ProjectWindow {
   readonly window: BrowserWindow;
   private current: Exclude<WindowState, { view: 'start' }>;
   private session: Session | undefined;
+  /** Where the page leaves room for a Data App. */
+  private area: Area | undefined;
 
   /** Opens the project. */
   constructor (
@@ -58,6 +63,25 @@ export class ProjectWindow {
     if (this.current.view === 'failed') void this.start(this.current.project);
   }
 
+  /** Shows the Data App instead of the one that shows. */
+  openDataApp (dataAppPath: string): void {
+    if (this.current.view !== 'project') return;
+    if (allApps(this.current.dataApps).some((entry) => entry.path === dataAppPath)) this.showProject({ openDataApp: dataAppPath });
+  }
+
+  placeDataApp (area: Area | undefined): void {
+    this.area = area;
+    this.session?.view?.place(area);
+  }
+
+  /** Shows the project with what changed in it. */
+  private showProject (changed: { dataApps?: CatalogEntry[], openDataApp?: string }): void {
+    if (this.current.view !== 'project') return;
+    const next = { ...this.current, ...changed };
+    this.session?.view?.show(next.openDataApp);
+    this.show(next);
+  }
+
   private get project (): Project { return this.current.project; }
 
   private async start (project: Project): Promise<void> {
@@ -76,7 +100,11 @@ export class ProjectWindow {
     try {
       const server = await opening;
       signal.throwIfAborted();
-      this.show({ view: 'project', project });
+      const dataApps = await listDataApps(server.url, signal);
+      signal.throwIfAborted();
+      session.view = new DataAppView(this.window, server.url);
+      session.view.place(this.area);
+      this.show({ view: 'project', project, dataApps });
       void this.follow(project, server, signal);
     } catch (err) {
       if (signal.aborted) return;
@@ -91,15 +119,21 @@ export class ProjectWindow {
     }
   }
 
-  /** Waits until the project's server stops by itself, which the window then says. */
+  /** Keeps the project's Data Apps up to date, until its server stops, which the window then says. */
   private async follow (project: Project, server: ProjectServer, signal: AbortSignal): Promise<void> {
-    const log = await server.crashed;
+    const gone = followDataApps(server.url, {
+      signal,
+      onChange: (dataApps) => { if (!signal.aborted) this.showProject({ dataApps }); },
+    });
+    // One the app started tells its log as it stops, just after it stops answering.
+    const log = await Promise.race([server.crashed, gone.then(() => (server.startedByApp ? server.crashed : ''))]);
     if (signal.aborted) return;
     this.endSession();
     this.show({ view: 'failed', project, title: `The server of ${project.name} stopped`, log });
   }
 
   private endSession (): void {
+    this.session?.view?.close();
     this.session?.abort.abort();
     this.session = undefined;
   }

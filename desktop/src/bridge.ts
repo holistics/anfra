@@ -1,5 +1,6 @@
 // What the app's page may ask the main process, and what the main process tells it: the page has no
 // Node. Both sides and the preload between them import these types.
+import type { CatalogEntry } from '@/lib/catalog';
 import type { ThemeChoice } from '@/lib/theme';
 
 /** A folder with an anfra project in it. */
@@ -18,7 +19,11 @@ export type WindowState =
   | { view: 'starting', project: Project }
   /** The project's server didn't start, for the reason `problem`, or stopped. `log` is the end of what it wrote. */
   | { view: 'failed', project: Project, title: string, problem?: string, log: string }
-  | { view: 'project', project: Project };
+  /** `openDataApp` is the path of the Data App that shows, under the project's apps/. Without one, the user hasn't picked one yet. */
+  | { view: 'project', project: Project, dataApps: CatalogEntry[], openDataApp?: string };
+
+/** An area of the page, in CSS pixels. */
+export interface Area { x: number, y: number, width: number, height: number }
 
 /** Each request the page can make: what it sends, and what it gets back. */
 export interface Requests {
@@ -32,7 +37,11 @@ export interface Requests {
   'project.retry': { input: void, answer: void };
   /** Closes the project's window, and goes back to the start window. */
   'project.close': { input: void, answer: void };
-  /** The theme of the whole app. */
+  /** Shows the Data App instead of the one that shows. */
+  'dataApp.open': { input: { path: string }, answer: void };
+  /** Where the page leaves room for the Data App, which the main process draws over it. */
+  'dataApp.place': { input: { area?: Area }, answer: void };
+  /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }
 
