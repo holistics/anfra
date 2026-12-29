@@ -77,7 +77,7 @@ func fixture(t *testing.T, name string) templates.Template {
 
 func TestShippedDetectsThePartsFromTheFiles(t *testing.T) {
 	got := fixture(t, "ecommerce").Shipped()
-	want := templates.Parts{Apps: []string{"overview.html", "refunds.html"}, Modeling: true, Data: true}
+	want := templates.Parts{Apps: []string{"mixed.html", "overview.html", "refunds.html", "returns.html"}, Modeling: true, Data: true}
 	if !slices.Equal(got.Apps, want.Apps) || got.Modeling != want.Modeling || got.Data != want.Data {
 		t.Errorf("Shipped() = %+v, want %+v", got, want)
 	}

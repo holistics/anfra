@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><meta name="anfra-datasets" content="sales"><title>E-commerce – Overview</title>
+<script type="application/anfra-app">
+{
+  "title": "Overview",
+  "queries": {
+    "byMonth": {
+      "dataset": "sales",
+      "aql": `explore {
+        dimensions { month: orders_fact.placed_at | month() }
+        measures { revenue: net_revenue, orders: (count(orders_fact.order_id)) }
+        filters { orders_fact.order_status == 'Complete' }
+      }`
+    },
+    "orderCount": { "dataset": "sales", "aql": `orders_fact | count(order_lines.order_id)` }
+  },
+  "filters": {
+    "status": {
+      "dataset": "sales", "field": "orders_fact.order_status", "label": "Status",
+      "default": { "operator": "is", "values": ["Complete"] },
+      "suggestedOptions": [{ "value": "Complete" }, { "value": "Pending" }],
+      "appliesTo": { "byMonth": "orders_fact.order_status", "orderCount": { "field": "orders_fact.order_status" } }
+    }
+  },
+  "dateDrills": {
+    "grain": { "default": "month", "label": "Grain", "appliesTo": { "byMonth": "orders_fact.placed_at" } }
+  }
+}
+</script>
+</head>
+<body>
+<h1>Overview</h1>
+<div id="by-month"></div>
+<script>
+  // Revenue by month, net of refunds.
+  const app = Anfra.loadApp();
+</script>
+</body>
+</html>

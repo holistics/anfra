@@ -95,6 +95,20 @@ type Parts struct {
 	Data     bool     `json:"data"`
 }
 
+// names are p as an AppBlock lists them.
+func (p Parts) names() []string {
+	var names []string
+	for _, part := range []struct {
+		name  string
+		taken bool
+	}{{"apps", len(p.Apps) > 0}, {"modeling", p.Modeling}, {"data", p.Data}} {
+		if part.taken {
+			names = append(names, part.name)
+		}
+	}
+	return names
+}
+
 // Shipped is every part t ships, detected from its files: its apps by name,
 // whether it has modeling and whether it has data.
 func (t Template) Shipped() Parts {

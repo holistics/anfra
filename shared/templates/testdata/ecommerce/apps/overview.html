@@ -1,39 +1,40 @@
 <!doctype html>
 <html>
-<head><meta charset="utf-8"><meta name="anfra-datasets" content="ecommerce ecommerce_refunds"><title>E-commerce – Overview</title></head>
+<head><meta charset="utf-8"><meta name="anfra-datasets" content="ecommerce"><title>E-commerce – Overview</title>
+<script type="application/anfra-app">
+{
+  "title": "Overview",
+  "queries": {
+    "byMonth": {
+      "dataset": "ecommerce",
+      "aql": `explore {
+        dimensions { month: ecommerce_orders.created_at | month() }
+        measures { revenue: revenue, orders: total_orders }
+        filters { ecommerce_orders.status == 'completed' }
+      }`
+    },
+    "orderCount": { "dataset": "ecommerce", "aql": `ecommerce_orders | count(ecommerce_orders.id)` }
+  },
+  "filters": {
+    "status": {
+      "dataset": "ecommerce", "field": "ecommerce_orders.status", "label": "Status",
+      "default": { "operator": "is", "values": ["completed"] },
+      "suggestedOptions": [{ "value": "completed" }, { "value": "pending" }],
+      "appliesTo": { "byMonth": "ecommerce_orders.status", "orderCount": { "field": "ecommerce_orders.status" } }
+    }
+  },
+  "dateDrills": {
+    "grain": { "default": "month", "label": "Grain", "appliesTo": { "byMonth": "ecommerce_orders.created_at" } }
+  }
+}
+</script>
+</head>
 <body>
 <h1>Overview</h1>
+<div id="by-month"></div>
 <script>
-const app = Anfra.createApp({ strict: true });
-const { aql } = Anfra;
-const SALES = Anfra.dataset('ecommerce');
-const REFUNDS = Anfra.dataset("ecommerce_refunds");
-
-// The fields each chart reads, by role.
-const FIELDS = {
-  status: aql`ecommerce_orders.status`,
-  month: aql`ecommerce_orders.created_at | month()`,
-};
-const REVENUE = aql`revenue`;
-const done = aql`ecommerce_orders.status == 'completed'`;
-const atLeast = (n) => aql`ecommerce_orders.total >= ${n}`;
-
-app.createQuery('by-month', {
-  dataset: SALES,
-  aql: aql`explore {
-    dimensions { m: ${FIELDS.month} }
-    measures { r: ${REVENUE}, n: total_orders, aov: aov }  // average order value
-    filters { ${done} and ${atLeast(10)} }
-  }`,
-});
-app.createQuery('refunds', {
-  dataset: REFUNDS,
-  aql: aql`explore {
-    dimensions { reason: ecommerce_returns.reason }
-    measures { n: count(ecommerce_returns.id) }
-    filters { ecommerce_returns.reason in ['damaged', "late"] }
-  }`,
-});
+  // Revenue by month, net of refunds.
+  const app = Anfra.loadApp();
 </script>
 </body>
 </html>
