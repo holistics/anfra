@@ -1,5 +1,8 @@
 // What the app's page may ask the main process, and what the main process tells it: the page has no
 // Node. Both sides and the preload between them import these types.
+import type {
+  ElicitationContentValue, ElicitationSchema, PermissionOption, SessionUpdate, StopReason, ToolCallUpdate,
+} from '@agentclientprotocol/sdk';
 import type { CatalogEntry } from '@/lib/catalog';
 import type { DataAppCommand } from '@/lib/dataAppCommands';
 import type { ThemeChoice } from '@/lib/theme';
@@ -30,6 +33,34 @@ export type AgentInstallState =
   | { state: 'unpacking' }
   | { state: 'failed', problem: string, bytes: number }
   | { state: 'installed' };
+
+/** The user's answers to the agent's questions, by the name of the form's field. */
+export type FormAnswers = Record<string, ElicitationContentValue>;
+
+/**
+ * Something that happened in a chat. A chat is the list of them, and is only ever added to. `time` is when, in
+ * milliseconds since 1970: an update doesn't say, nor does a chat from before the app kept it.
+ */
+export type ChatEvent = { time?: number } & (
+  /** The user sent a message, and the agent's turn began. */
+  | { type: 'message', text: string }
+  /** The agent no longer has the chat's session. It began a new one, which knows nothing of what came before. */
+  | { type: 'sessionLost' }
+  /** The agent works with this model from now on. `model` is its name, for the user. */
+  | { type: 'modelUsed', model: string }
+  /** The agent told something, as ACP has it: a piece of its answer, a tool call, a plan. */
+  | { type: 'update', update: SessionUpdate }
+  | { type: 'permissionAsked', id: string, toolCall: ToolCallUpdate, options: PermissionOption[] }
+  /** Without an option, the turn ended before the user answered. */
+  | { type: 'permissionAnswered', id: string, optionId?: string }
+  /** The agent asked the user to fill in a form. `toolCallId` is the tool call that asks, if one does. */
+  | { type: 'questionsAsked', id: string, message: string, form: ElicitationSchema, toolCallId?: string }
+  /** Without answers, the turn ended before the user gave them. */
+  | { type: 'questionsAnswered', id: string, answers?: FormAnswers }
+  | { type: 'turnEnded', stopReason: StopReason }
+  /** `log` is the end of what the agent wrote, if it stopped. */
+  | { type: 'turnFailed', problem: string, log: string }
+);
 
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
