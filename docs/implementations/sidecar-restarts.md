@@ -57,4 +57,4 @@ canal-query comes first, to show how `Sidecar`, `Process` and `Client` connect.
 
 - [x] Kill each real sidecar under `anfra serve` while queries arrive: only the requests running at each kill fail, and none of anfra-node's workers are left.
 - [x] Measure how long each restart takes: canal-query and canal-lake 0.05 to 0.12 seconds, anfra-node 0.5 to 0.55 seconds (Linux, a small repo).
-- [ ] Run `go test ./cmd/anfra/`, then `make ci`.
+- [x] Run `go test ./cmd/anfra/`, then `make ci`.
