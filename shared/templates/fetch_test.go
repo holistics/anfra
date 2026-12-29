@@ -115,6 +115,13 @@ func newServer(t *testing.T) *server {
 	return s
 }
 
+// setTarball makes files the release's tarball.
+func (s *server) setTarball(t *testing.T, files map[string]string) {
+	s.tarball = tarball(t, "3f2a9c1e", files)
+	sum := sha256.Sum256(s.tarball)
+	s.sha256 = hex.EncodeToString(sum[:])
+}
+
 func (s *server) fetcher(t *testing.T, cache string) *templates.IndexFetcher {
 	return &templates.IndexFetcher{RawURL: s.URL, CacheDir: cache, GitHubURL: s.URL}
 }

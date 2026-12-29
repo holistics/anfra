@@ -1,7 +1,9 @@
 package templates
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -64,25 +66,13 @@ func ReadLocalTemplate(dir string) (Template, error) {
 	return t, nil
 }
 
-// ReadTemplate reads the template in dir of fsys: every regular file under
-// it, but those of a template nested in it. A symlink is left out, as a
-// release's tarball leaves it out, so nothing outside dir is read.
+// ReadTemplate reads the template in dir of fsys: every file under it, but
+// those of a template nested in it and of its own .git folder. It refuses
+// anything a template can't hold (checkFiles), and anything but a regular file
+// with one name, so a link can't read a file from outside dir.
 func ReadTemplate(fsys fs.FS, dir string) (Template, error) {
 	t := Template{Files: map[string][]byte{}}
 	err := fs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if p != dir && (d.Name() == ".git" || isTemplate(fsys, p)) {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		content, err := fs.ReadFile(fsys, p)
 		if err != nil {
 			return err
 		}
@@ -90,16 +80,74 @@ func ReadTemplate(fsys fs.FS, dir string) (Template, error) {
 		if dir == "." {
 			rel = p
 		}
-		t.Files[rel] = content
+		if d.IsDir() {
+			if p != dir && (strings.EqualFold(rel, ".git") || isTemplate(fsys, p)) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if err := checkPath(rel); err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("the template's %s isn't a regular file", rel)
+		}
+		if len(t.Files) == limits.entries {
+			return fmt.Errorf("the template holds over %d files", limits.entries)
+		}
+		t.Files[rel], err = readRegular(fsys, p, limits.file(rel))
+		if err != nil {
+			return fmt.Errorf("read the template's %s: %w", rel, err)
+		}
 		return nil
 	})
 	if err != nil {
+		return Template{}, err
+	}
+	if err := checkFiles(t.Files); err != nil {
 		return Template{}, err
 	}
 	if _, ok := t.Files[manifestFile]; !ok {
 		return Template{}, fmt.Errorf("%s has no manifest.json, so it isn't a template", dir)
 	}
 	return t, nil
+}
+
+// readRegular is the file at p of fsys, which must be a regular file with one
+// name and at most max bytes.
+func readRegular(fsys fs.FS, p string, max int) ([]byte, error) {
+	f, err := fsys.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("it isn't a regular file")
+	}
+	n, err := links(f, info)
+	if err != nil {
+		return nil, err
+	}
+	if n != 1 {
+		return nil, errors.New("it has other names, as a hard link does")
+	}
+	return readAtMost(f, max)
+}
+
+// readAtMost is what r holds, refused once it is over max bytes.
+func readAtMost(r io.Reader, max int) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, int64(max)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > max {
+		return nil, fmt.Errorf("it is over %d bytes", max)
+	}
+	return b, nil
 }
 
 func isTemplate(fsys fs.FS, dir string) bool {

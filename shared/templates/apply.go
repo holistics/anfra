@@ -72,6 +72,12 @@ type CodeName struct {
 //
 // The same template, parts, mapping and install ID give the same bytes.
 func (m Mapper) Apply(ctx context.Context, t Template, in Install) (Changeset, error) {
+	if err := checkFiles(t.Files); err != nil {
+		return Changeset{}, err
+	}
+	if err := checkFolder(in.Folder); err != nil {
+		return Changeset{}, err
+	}
 	shipped := t.Shipped()
 	if err := in.Parts.Check(shipped); err != nil {
 		return Changeset{}, err

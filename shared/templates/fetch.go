@@ -11,10 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -233,44 +231,68 @@ func (f *IndexFetcher) get(ctx context.Context, url string) ([]byte, error) {
 
 // untar reads a repo's archive, as GitHub and git archive write one: every
 // file under one top folder, the commit in the global header's comment. It
-// answers that commit and the files under dir, by path within it.
+// answers that commit and the files under dir, by path within it, and refuses
+// any other kind of entry under dir, or any file a template can't hold.
 func untar(body []byte, dir string) (string, map[string][]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
 		return "", nil, err
 	}
-	tr := tar.NewReader(gz)
+	tr := tar.NewReader(&atMost{r: gz, left: limits.unpacked})
 	prefix := ""
 	if dir != "" {
 		prefix = dir + "/"
 	}
 	var commit string
 	files := map[string][]byte{}
-	for {
+	for entries := 0; ; entries++ {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return commit, files, nil
+			return commit, files, checkFiles(files)
 		}
 		if err != nil {
 			return "", nil, err
+		}
+		if entries == limits.entries {
+			return "", nil, fmt.Errorf("it holds over %d entries", limits.entries)
 		}
 		if h.Typeflag == tar.TypeXGlobalHeader {
 			commit = h.PAXRecords["comment"]
 			continue
 		}
-		if h.Typeflag != tar.TypeReg {
-			continue
-		}
 		_, name, _ := strings.Cut(h.Name, "/")
 		rel, ok := strings.CutPrefix(name, prefix)
-		if !ok {
+		if !ok || rel == "" || h.Typeflag == tar.TypeDir {
 			continue
 		}
-		if !fs.ValidPath(rel) || path.Clean(rel) != rel {
-			return "", nil, fmt.Errorf("the archive holds the path %q", h.Name)
-		}
-		if files[rel], err = io.ReadAll(tr); err != nil {
+		if err := checkPath(rel); err != nil {
 			return "", nil, err
+		}
+		if h.Typeflag != tar.TypeReg {
+			return "", nil, fmt.Errorf("the template's %s isn't a regular file", rel)
+		}
+		if _, ok := files[rel]; ok {
+			return "", nil, fmt.Errorf("it holds the template's %s twice", rel)
+		}
+		if files[rel], err = readAtMost(tr, limits.file(rel)); err != nil {
+			return "", nil, fmt.Errorf("the template's %s: %w", rel, err)
 		}
 	}
 }
+
+// atMost reads r, and fails once it has read more than left bytes.
+type atMost struct {
+	r    io.Reader
+	left int64
+}
+
+func (a *atMost) Read(p []byte) (int, error) {
+	n, err := a.r.Read(p)
+	a.left -= int64(n)
+	if a.left < 0 {
+		return n, errTooBig
+	}
+	return n, err
+}
+
+var errTooBig = errors.New("it is over its size limit")
