@@ -486,3 +486,37 @@ func TestApplyListsNoDatasetInAnExplorerWithNonePicked(t *testing.T) {
 		t.Errorf("lists %v (%v)", got, listed)
 	}
 }
+
+func TestApplyRefusesAValueWithAControlCharacter(t *testing.T) {
+	for _, value := range []string{"a\nb", "a\rb", "a\u2028b", "a\u2029b", "a\x00b", "a\tb", "a\xffb"} {
+		_, err := mapper(t).Apply(context.Background(), shop(paidApp), templates.Install{ID: "i1", Folder: "apps", Parts: templates.Parts{Apps: []string{"paid.html"}}, Mapping: paidMapping("sales", value)})
+		if err == nil || !strings.Contains(err.Error(), strconv.Quote(value)) {
+			t.Errorf("%q: %v, want an error naming it", value, err)
+		}
+	}
+}
+
+func TestApplyListsTheValuesItWritesInPlaceOfTheTemplates(t *testing.T) {
+	for target, listed := range map[string]bool{"Paid": true, "paid": false} {
+		cs := apply(t, shop(paidApp), templates.Install{ID: "i1", Folder: "apps", Parts: templates.Parts{Apps: []string{"paid.html"}}, Mapping: paidMapping("sales", target)})
+		want := []templates.MappedValue{{Name: templates.Name{Kind: templates.ValueName, Name: "paid", Field: "orders.status"}, Target: target, App: "apps/paid.html"}}
+		if !listed {
+			want = nil
+		}
+		if !slices.Equal(cs.Values, want) {
+			t.Errorf("%q: values %+v", target, cs.Values)
+		}
+	}
+}
+
+func TestApplyRefusesAPickedDatasetThatIsntAName(t *testing.T) {
+	explorer := templates.Template{ID: "acme/t/explorer", Version: "1.0.0", Commit: "abc1234", Files: map[string][]byte{
+		"manifest.json": []byte("{}"), "apps/explore.html": []byte(`<!doctype html><html><head></head><body></body></html>`),
+	}}
+	for _, listed := range []string{"sales finance", `sales"><script>`, ""} {
+		_, err := templates.Mapper{}.Apply(context.Background(), explorer, templates.Install{ID: "i1", Folder: "apps/explore", Parts: templates.Parts{Apps: []string{"explore.html"}}, Mapping: templates.Mapping{Listed: []string{listed}}})
+		if err == nil || !strings.Contains(err.Error(), strconv.Quote(listed)) {
+			t.Errorf("%q: %v", listed, err)
+		}
+	}
+}

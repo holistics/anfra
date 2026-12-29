@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
@@ -94,6 +99,9 @@ func (m Mapper) Apply(ctx context.Context, t Template, in Install) (Changeset, e
 		switch {
 		case !shipped.Modeling:
 			listed := slices.Compact(slices.Sorted(slices.Values(in.Mapping.Listed)))
+			if i := slices.IndexFunc(listed, func(d string) bool { return !modelNameRe.MatchString(d) }); i >= 0 {
+				return Changeset{}, fmt.Errorf("%q, picked for %s, isn't a dataset's name", listed[i], file)
+			}
 			installed = installedApp{content: listDatasets(t.Files[file], listed), mapping: Mapping{Listed: listed}}
 		case !in.Parts.Modeling:
 			installed, err = m.mapApp(ctx, t, t.Files[file], in.Mapping)
@@ -115,6 +123,9 @@ func (m Mapper) Apply(ctx context.Context, t Template, in Install) (Changeset, e
 		if installed.mapped {
 			cs.InCode = append(cs.InCode, codeNames(t, t.Files[file], p, content, in.Mapping)...)
 			cs.Unmapped = append(cs.Unmapped, installed.unmapped(p, content)...)
+			for _, v := range installed.values {
+				cs.Values = append(cs.Values, MappedValue{Name: v, Target: installed.mapping.Values[v.Field][v.Name], App: p})
+			}
 		}
 	}
 	return cs, nil
@@ -172,6 +183,8 @@ type installedApp struct {
 	// left are the names it still uses as the template has them, each at its
 	// offset in content.
 	left []leftName
+	// values are the template's values it holds another value in place of.
+	values []Name
 }
 
 type leftName struct {
@@ -229,6 +242,7 @@ func (m Mapper) mapApp(ctx context.Context, t Template, app []byte, mapping Mapp
 
 	var edits []edit
 	var left []use
+	var values []Name
 	for _, u := range uses {
 		target, ok := mapping.target(u.Name)
 		if !ok {
@@ -241,12 +255,19 @@ func (m Mapper) mapApp(ctx context.Context, t Template, app []byte, mapping Mapp
 		}
 		setTarget(&used, u.Name, target)
 		edits = append(edits, edit{u.start, u.end, text})
+		if u.Kind == ValueName && target != u.Name.Name && !slices.Contains(values, u.Name) {
+			values = append(values, u.Name)
+		}
 	}
 	if err := checkRawStrings(app, uses, edits); err != nil {
 		return installedApp{}, err
 	}
 	content := splice(app, edits)
-	a := installedApp{mapped: true, mapping: used}
+	if err := m.readsBackAQL(ctx, content, uses, edits, mapping); err != nil {
+		return installedApp{}, err
+	}
+	slices.SortFunc(values, func(a, b Name) int { return cmp.Or(cmp.Compare(a.Field, b.Field), cmp.Compare(a.Name, b.Name)) })
+	a := installedApp{mapped: true, mapping: used, values: values}
 	for _, u := range left {
 		a.left = append(a.left, leftName{Name: u.Name, at: shifted(edits, u.start)})
 	}
@@ -309,6 +330,8 @@ func setTarget(m *Mapping, name Name, target string) {
 // in it would list two in anfra-datasets.
 func checkTarget(name Name, target string) error {
 	switch {
+	case !utf8.ValidString(target) || strings.ContainsFunc(target, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }):
+		return fmt.Errorf("the %s %s can't be mapped onto %q, which has a control character or a line break", name.Kind, name.Name, target)
 	case (name.Kind == DatasetName || name.Kind == ModelName) && !modelNameRe.MatchString(target):
 		return fmt.Errorf("the %s %s can't be mapped onto %q, which isn't a %s's name", name.Kind, name.Name, target, name.Kind)
 	case name.Kind == FieldName && strings.TrimSpace(target) == "":
@@ -413,12 +436,13 @@ func splice(content []byte, edits []edit) []byte {
 
 // shifted is where offset of a file is once edits are made.
 func shifted(edits []edit, offset int) int {
+	moved := offset
 	for _, e := range edits {
 		if e.end <= offset {
-			offset += len(e.text) - (e.end - e.start)
+			moved += len(e.text) - (e.end - e.start)
 		}
 	}
-	return offset
+	return moved
 }
 
 // readsBack refuses a mapped app whose app declaration or names block no
@@ -494,4 +518,73 @@ func isField(t Template, name string) bool {
 	}
 	model, _, _ := strings.Cut(name, ".")
 	return slices.Contains(t.Models, model)
+}
+
+// aqlRef is a name or a value a query's AQL reads, at its offset in the app's
+// file.
+type aqlRef struct {
+	value bool
+	at    int
+	text  string
+}
+
+// readsBackAQL refuses mapped, an app once edits wrote its names, when
+// anfra-node reads its queries' AQL with other names or values than the
+// mapping wrote: each target where the template's name was, and every other
+// name as it was. The names of an expression a field is mapped onto are the
+// user's own, so they aren't compared.
+func (m Mapper) readsBackAQL(ctx context.Context, mapped []byte, uses []use, edits []edit, mapping Mapping) error {
+	var want, got []aqlRef
+	var expressions [][2]int
+	for _, u := range uses {
+		if !u.aql {
+			continue
+		}
+		at := shifted(edits, u.start)
+		text, ok := mapping.target(u.Name)
+		switch {
+		case !ok:
+			text = u.Name.Name
+		case u.Kind == FieldName && !fieldNameRe.MatchString(text):
+			expressions = append(expressions, [2]int{at, at + len(text) + 2})
+			continue
+		}
+		want = append(want, aqlRef{value: u.Kind == ValueName, at: at, text: text})
+	}
+	decl, _ := repoformat.ReadAppDeclaration(mapped)
+	if decl == nil {
+		return nil
+	}
+	inExpression := func(at int) bool {
+		return slices.ContainsFunc(expressions, func(e [2]int) bool { return at >= e[0] && at < e[1] })
+	}
+	for _, q := range slices.Sorted(maps.Keys(decl.Queries)) {
+		span, _ := decl.Span("queries", q, "aql")
+		refs, err := m.Parser.AQLReferences(ctx, anfranode.AQLReferencesRequest{AQL: decl.Queries[q].AQL, Options: &anfranode.AQLReferencesOptions{UseV2Compiler: true}})
+		if err != nil {
+			return fmt.Errorf("read query %s once mapped: %w", q, err)
+		}
+		if len(refs.Problems) > 0 {
+			return fmt.Errorf("once mapped, the names query %s uses can't all be read: %s", q, refs.Problems[0].Message)
+		}
+		offsets := pageOffsets(mapped[span.Start:span.End])
+		add := func(value bool, at anfranode.Span, text string) {
+			if at := span.Start + offsets[at.Start]; !inExpression(at) {
+				got = append(got, aqlRef{value: value, at: at, text: text})
+			}
+		}
+		for _, n := range refs.Names {
+			add(false, n.Span, strings.TrimPrefix(n.Model+"."+n.Name, "."))
+		}
+		for _, l := range refs.Literals {
+			add(true, l.Span, l.Value)
+		}
+	}
+	order := func(a, b aqlRef) int { return cmp.Compare(a.at, b.at) }
+	slices.SortFunc(want, order)
+	slices.SortFunc(got, order)
+	if !slices.Equal(want, got) {
+		return errors.New("once mapped, its queries' AQL reads other names or values than the mapping wrote, so it wasn't installed")
+	}
+	return nil
 }

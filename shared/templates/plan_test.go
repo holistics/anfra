@@ -2,7 +2,9 @@ package templates_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/shared/templates"
@@ -93,6 +95,14 @@ func TestPlanRecommendsNamesOfTheSameKindAndTypeThatMatch(t *testing.T) {
 	if len(p.Models) != 1 || p.Models[0] != (templates.ModelPlan{Model: "ecommerce_orders", Target: "orders_fact", Fields: 3, Mapped: 3}) {
 		t.Errorf("models = %+v", p.Models)
 	}
+	if len(c.read) != 0 {
+		t.Errorf("read the values of %v, recommended but not confirmed", c.read)
+	}
+
+	confirmed := templates.Mapping{Datasets: map[string]string{"ecommerce": "sales"}, Fields: map[string]string{"ecommerce_orders.status": "orders_fact.statuses"}}
+	if p, err = mapper(t).Plan(context.Background(), fixture(t, "ecommerce"), overviewParts(), c, confirmed); err != nil {
+		t.Fatal(err)
+	}
 	wantValues := []templates.ValuePlan{
 		{Field: "ecommerce_orders.status", Value: "completed", Meaning: "Order paid and delivered", Target: "COMPLETED", Choices: []string{"COMPLETED", "Pending", "pending ", "cancelled"}},
 		{Field: "ecommerce_orders.status", Value: "pending", Target: "Pending", Choices: []string{"COMPLETED", "Pending", "pending ", "cancelled"}},
@@ -113,8 +123,9 @@ func TestPlanRecommendsNamesOfTheSameKindAndTypeThatMatch(t *testing.T) {
 func TestPlanTakesTheGivenTargetsAndReadsOnlyTheirValues(t *testing.T) {
 	c := usersCatalog()
 	p, err := mapper(t).Plan(context.Background(), fixture(t, "ecommerce"), overviewParts(), c, templates.Mapping{
-		Fields: map[string]string{"ecommerce_orders.status": "orders_fact.note"},
-		Models: map[string]string{"ecommerce_orders": "lines"},
+		Datasets: map[string]string{"ecommerce": "sales"},
+		Fields:   map[string]string{"ecommerce_orders.status": "orders_fact.note"},
+		Models:   map[string]string{"ecommerce_orders": "lines"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -151,5 +162,32 @@ func TestPlanListsThePartsAloneForAnInstallThatMapsNothing(t *testing.T) {
 	}
 	if len(p.Datasets)+len(p.Fields)+len(p.Models)+len(p.Values) != 0 || len(p.Parts) == 0 {
 		t.Errorf("plan = %+v", p)
+	}
+}
+
+func TestPlanReadsTheValuesOfAFewFieldsAtMost(t *testing.T) {
+	const n = 40
+	var conditions []string
+	fields := map[string]templates.Field{}
+	given := templates.Mapping{Datasets: map[string]string{"shop": "warehouse"}, Fields: map[string]string{}}
+	c := &catalog{datasets: []templates.CatalogDataset{{Name: "warehouse"}}}
+	for i := range n {
+		f := fmt.Sprintf("orders.c%d", i)
+		conditions = append(conditions, f+" == 'v'")
+		fields[f] = templates.Field{Kind: templates.Dimension, Type: "text", Datasets: []string{"shop"}}
+		c.datasets[0].Fields = append(c.datasets[0].Fields, dimension(fmt.Sprintf("big.c%d", i), "", "text"))
+		given.Fields[f] = fmt.Sprintf("big.c%d", i)
+	}
+	app := `<!doctype html><html><head><meta name="anfra-datasets" content="shop">
+<script type="application/anfra-app">
+{ "queries": { "q": { "dataset": "shop", "aql": ` + "`orders | filter(" + strings.Join(conditions, " and ") + ")`" + ` } } }
+</script></head><body></body></html>`
+	tpl := shop(app)
+	tpl.Fields = fields
+	if _, err := mapper(t).Plan(context.Background(), tpl, templates.Parts{Apps: []string{"paid.html"}}, c, given); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.read) != 20 {
+		t.Errorf("one plan read the values of %d fields", len(c.read))
 	}
 }

@@ -150,7 +150,10 @@ type ValuePlan struct {
 // catalog, with given's targets in place of its own. Only apps installed
 // alone from a template that ships modeling are mapped; for any other
 // selection the plan lists the parts alone. A value is matched only among the
-// values of its field's target. The same inputs give the same plan.
+// values of its field's target, and those are read only for a field and its
+// datasets given: a recommendation is never read, since a template's synonyms
+// could steer it to any field. One plan reads the values of maxValueReads
+// fields at most. The same inputs give the same plan.
 func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catalog, given Mapping) (Plan, error) {
 	shipped := t.Shipped()
 	if err := parts.Check(shipped); err != nil {
@@ -198,7 +201,6 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		p.Datasets = append(p.Datasets, dp)
 	}
 
-	fieldTargets := map[string]string{}
 	for i, fp := range p.Fields {
 		in := targetDatasets(fp.Datasets, targets, users)
 		if in != nil {
@@ -210,7 +212,7 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 			target, ok = p.Fields[i].Candidates[0].Target, true
 		}
 		if ok {
-			p.Fields[i].Target, fieldTargets[fp.Field] = target, target
+			p.Fields[i].Target = target
 		} else {
 			p.Unmatched = append(p.Unmatched, Name{Kind: FieldName, Name: fp.Field})
 		}
@@ -232,10 +234,10 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		return cmp.Or(cmp.Compare(a.Field, b.Field), cmp.Compare(a.Name, b.Name))
 	}) {
 		vp := ValuePlan{Field: v.Field, Value: v.Name, Meaning: t.Fields[v.Field].Values[v.Name], Choices: []string{}}
-		if target, ok := fieldTargets[v.Field]; ok && fieldNameRe.MatchString(target) {
+		if target, ok := given.Fields[v.Field]; ok && fieldNameRe.MatchString(target) && confirmed(used.valueDatasets(v), given) {
 			if in := targetDatasets(used.valueDatasets(v), targets, users); in != nil && slices.ContainsFunc(in[0].Fields, func(f CatalogField) bool { return f.Name == target }) {
 				read := [2]string{in[0].Name, target}
-				if _, ok := values[read]; !ok {
+				if _, ok := values[read]; !ok && len(values) < maxValueReads {
 					if values[read], err = catalog.Values(ctx, in[0].Name, target); err != nil {
 						return Plan{}, fmt.Errorf("read the values of %s in your dataset %s: %w", target, in[0].Name, err)
 					}
@@ -253,6 +255,15 @@ func (m Mapper) Plan(ctx context.Context, t Template, parts Parts, catalog Catal
 		p.Values = append(p.Values, vp)
 	}
 	return p, nil
+}
+
+// maxValueReads is how many fields' values one plan reads at most.
+const maxValueReads = 20
+
+// confirmed reports whether given maps each of datasets: a plan reads values
+// only in the datasets the caller confirms.
+func confirmed(datasets []string, given Mapping) bool {
+	return !slices.ContainsFunc(datasets, func(d string) bool { _, ok := given.Datasets[d]; return !ok })
 }
 
 // appsUse is what the chosen apps of t use, each name once.
