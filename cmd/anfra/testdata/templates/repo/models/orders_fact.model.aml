@@ -1,0 +1,11 @@
+Model orders_fact {
+  type: 'table'
+  label: 'Orders'
+  data_source_name: 'warehouse'
+  table_name: 'main.orders'
+
+  dimension order_id { label: 'Order ID' type: 'number' definition: @sql {{ #SOURCE.id }} ;; }
+  dimension order_status { label: 'Order status' type: 'text' definition: @sql {{ #SOURCE.status }} ;; }
+  dimension placed_at { label: 'Placed at' type: 'datetime' definition: @sql {{ #SOURCE.created_at }} ;; }
+  dimension amount { label: 'Amount' type: 'number' definition: @sql {{ #SOURCE.total }} ;; }
+}
