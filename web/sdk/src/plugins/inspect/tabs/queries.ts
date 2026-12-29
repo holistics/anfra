@@ -360,6 +360,8 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
     const marker = structure && entityNodeKey(structure.nodes, 'query', index, name);
     const filters = [...declaredFilters(declaration?.aql), ...queryInputs(app, name)];
     const active = filters.filter(isActive);
+    // What the author wrote: a reader's change replaces the query's own AQL.
+    const declaredAql = query.readerChange?.aql ?? declaration?.aql;
     const summary = h(doc, 'span', { class: 'entry' },
       h(doc, 'span', { class: 'line' },
         h(doc, 'span', { class: 'name' }, name),
@@ -390,6 +392,7 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
         sub(`${key}:general`, 'General', () => [
           fields(doc, [
             ['Dataset', declaration?.dataset || h(doc, 'span', { class: 'muted' }, 'none declared')],
+            !!query.readerChange && ['Changed by the reader', query.readerChange.note],
             !!lastRun && ['Last run', lastRun],
             !!query.debug && ['Cache', cacheLine(query.debug.cache, latest?.bustCache)],
             ['On the page', drawn(structure, 'query', index, name)],
@@ -408,7 +411,7 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
           ],
         filterList(key, index, filters, active),
         sub(`${key}:code`, 'Query', () => codeBlock(doc, {
-          declared: { label: 'Declared AQL', code: declaration?.aql ? dedent(declaration.aql) : undefined, lang: 'aql', empty: 'Not declared.' },
+          declared: { label: 'Declared AQL', code: declaredAql ? dedent(declaredAql) : undefined, lang: 'aql', empty: 'Not declared.' },
           aql: { label: 'Executed AQL', code: query.debug?.executedAql, lang: 'aql', empty: notRun },
           sql: { label: 'Executed SQL', code: query.debug?.executedSql, lang: 'sql', empty: canViewSql ? notRun : 'Needs canViewGeneratedSql.' },
           signature: signatureSource(query.signature),

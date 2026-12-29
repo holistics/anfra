@@ -1,7 +1,9 @@
 /**
  * `breakdown`'s frame half: "Break down" on the chart under the pointer, on a point's menu and on a
- * block's, which opens a popover over the query's breakdowns: change one to another field of its kind, and step back and forward
- * through what the reader changed (and, on a chart marked for it, add and remove some). Each change
+ * block's, which opens a popover over the query's breakdowns: change one to another field,
+ * and step back and forward through what the reader changed. A chart that declares its slots
+ * (`data-anfra-slots`) also says where one can be added or removed, and which kinds of field it
+ * draws, and its changed columns are named for their fields. Each change
  * is applied to the query (./apply.ts) and runs it again, so the definition's chart redraws as for
  * any new result, and a tag on the chart says what it shows now. Nothing is saved: a reload shows
  * the query as its definition wrote it. The popover, the button and the tag are drawn by the
@@ -16,8 +18,8 @@ import type { MenuTarget, NodeTarget } from '../../common/menu';
 import type { StructureNode } from '../../common/types';
 import { applyChanges } from './apply';
 import {
-  addOf, allowanceOf, appliedAql, breakdownsOf, canAdd, canRemove, changeNote, changeTo, DATE_DRILLED, exploreAliases, fieldRefsIn, newHistory,
-  offered, pickerOptions, redone, removalOf, undone, withChange, type Allowance, type Breakdown, type Change, type History,
+  addOf, appliedAql, breakdownsOf, changeNote, changeTo, DATE_DRILLED, exploreAliases, fieldRefsIn, newHistory, openingsIn,
+  pickerOptions, placedIn, redone, removalOf, undone, withChange, type Breakdown, type Change, type History, type Opening,
 } from './model';
 import type { Tag } from './tag';
 import type { Trigger } from './trigger';
@@ -29,8 +31,8 @@ interface Body {
   trigger: (root: ShadowRoot, input: Trigger | undefined) => void;
 }
 
-/** The attribute a definition sets on a query's element to say what its chart can draw. */
-export const ALLOWANCE_ATTRIBUTE = 'data-anfra-breakdown';
+/** The attribute a definition sets to `off` on a query's element, for no Break down on that query. */
+export const BREAKDOWN_ATTRIBUTE = 'data-anfra-breakdown';
 
 const LABEL = 'Break down';
 
@@ -76,10 +78,9 @@ export default function setup (kernel: FrameKernel): void {
     return history;
   };
 
-  const allowanceFor = (appIndex: number, query: Query): Allowance => {
-    const markers = markersFor(kernel.window.document, 'query', appIndex, query.name);
-    return allowanceOf(markers.find((marker) => marker.hasAttribute(ALLOWANCE_ATTRIBUTE))?.getAttribute(ALLOWANCE_ATTRIBUTE));
-  };
+  /** Whether an element drawing the query turns Break down off: for all of them, since they share its result. */
+  const turnedOff = (appIndex: number, query: Query): boolean => markersFor(kernel.window.document, 'query', appIndex, query.name)
+    .some((marker) => marker.getAttribute(BREAKDOWN_ATTRIBUTE)?.trim() === 'off');
 
   /** The `model.field`s the app's other queries on the same dataset use: what the picker ranks up. */
   const relatedFields = (app: App, query: Query): Set<string> => {
@@ -95,7 +96,16 @@ export default function setup (kernel: FrameKernel): void {
     .flatMap((edge) => (edge.kind === 'control' && edge.to === query && edge.from.kind === 'dateDrill' ? [[edge.field, DATE_DRILLED(edge.from.name)] as const] : [])));
 
   /** The query's breakdowns with a history's changes applied, as the reader sees them now. */
-  const breakdownsIn = (app: App, query: Query, aql: string): Breakdown[] => breakdownsOf(aql, query.dataset.descriptor, query.result?.columns, locksOf(app, query)) ?? [];
+  const breakdownsIn = (app: App, query: Query, aql: string): Breakdown[] => placedIn(
+    kernel.slots(query),
+    breakdownsOf(aql, query.dataset.descriptor, query.result?.columns, locksOf(app, query)) ?? [],
+    aql,
+  );
+
+  const openingsOf = (query: Query, breakdowns: readonly Breakdown[]): Opening[] => openingsIn(kernel.slots(query), breakdowns, {
+    paged: query.pageSize !== undefined,
+    measures: new Set((query.result?.columns ?? []).filter((column) => column.isMeasure).map((column) => column.name)),
+  });
 
   /** Apply a history's changes to the query, and run what they change. */
   function commit (app: App, query: Query, history: History): void {
@@ -109,7 +119,7 @@ export default function setup (kernel: FrameKernel): void {
     histories.set(query, entry);
     let changed: boolean;
     try {
-      changed = applyChanges(query, history);
+      changed = applyChanges(query, history, kernel.slots(query), changeNote(written, breakdownsIn(app, query, appliedAql(history))));
     } finally {
       entry.aql = query.declaration.aql;
     }
@@ -118,21 +128,24 @@ export default function setup (kernel: FrameKernel): void {
     scheduleTags();
   }
 
-  const enabledOn = (app: App, appIndex: number, query: Query) => offered(allowanceFor(appIndex, query), breakdownsIn(app, query, appliedAql(historyOf(query))));
+  /** Whether the reader can do anything here: a query with no breakdown (a KPI) has none to change. */
+  const enabledOn = (app: App, appIndex: number, query: Query): boolean => {
+    if (turnedOff(appIndex, query)) return false;
+    const breakdowns = breakdownsIn(app, query, appliedAql(historyOf(query)));
+    return breakdowns.length > 0 || openingsOf(query, breakdowns).length > 0;
+  };
 
   const reset = (app: App, query: Query) => commit(app, query, newHistory(historyOf(query).original));
 
   /** The panel the view draws, over one query. */
-  function panelOf (app: App, appIndex: number, query: Query): BreakdownPanel {
+  function panelOf (app: App, query: Query): BreakdownPanel {
     const current = () => appliedAql(historyOf(query));
     const state = (): PanelState => {
       const history = historyOf(query);
       const breakdowns = breakdownsIn(app, query, current());
-      const allowance = allowanceFor(appIndex, query);
       return {
         breakdowns,
-        canAdd: canAdd(allowance, breakdowns),
-        canRemove: canRemove(allowance, breakdowns),
+        openings: openingsOf(query, breakdowns),
         applied: history.applied,
         undone: history.undone,
         running: query.state === 'executing',
@@ -148,9 +161,9 @@ export default function setup (kernel: FrameKernel): void {
         return pickerOptions(purpose, current(), breakdowns, query.dataset.descriptor, relatedFields(app, query));
       },
       change: (breakdown, option) => apply(changeTo(breakdown, option)),
-      add: (option) => {
+      add: (option, opening) => {
         const taken = new Set([...exploreAliases(current()), ...(query.result?.columns ?? []).map((column) => column.name)]);
-        apply(addOf(option, taken));
+        apply(addOf(option, opening, taken));
       },
       remove: (breakdown) => apply(removalOf(breakdown)),
       back: (steps) => commit(app, query, undone(historyOf(query), steps)),
@@ -180,7 +193,7 @@ export default function setup (kernel: FrameKernel): void {
       onClose,
       // Removing the query closes it: the breakdowns it shows belong to a query that is gone.
       about: { app: appIndex, query: query.name },
-      mount: (root) => body.view(root, panelOf(app, appIndex, query)),
+      mount: (root) => body.view(root, panelOf(app, query)),
     });
   }
 

@@ -16,6 +16,7 @@ import { installInspection } from './inspection';
 import { installContentUi } from './menu';
 import { installReveal } from './reveal';
 import { installAnnotationBadges } from './annotationBadges';
+import { installSlotWarnings } from './slots';
 import { themeLayer } from './layer';
 import { resolveTheme } from '../common/theme';
 import { eventShortcut, isTyping, normalizeShortcut } from '../common/shortcut';
@@ -106,6 +107,7 @@ export function bootstrap (win: Window, setups: readonly PluginSetup[] = []): vo
   shared.contentUi = installContentUi(own);
   installReveal(own);
   installAnnotationBadges(own, shared.contentUi);
+  installSlotWarnings(own);
   own.on('theme', (theme: unknown) => {
     const resolved = resolveTheme(theme);
     themeLayer(win.document, resolved);

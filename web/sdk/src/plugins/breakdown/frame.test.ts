@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import {
+  afterEach, describe, expect, it, vi,
+} from 'vitest';
 import { flush, testFrame } from '../../app/testFrame';
 import { numberTypes, textTypes } from '../../app/testSupport';
 import ui from '../../app/ui/body';
@@ -29,8 +31,9 @@ const descriptor: DatasetDescriptor = {
 
 const aql = 'explore {\n  dimensions { place: users.country }\n  measures { total: sum(orders.amount) }\n}';
 
-function setup (attribute?: string, name = 'revenue') {
-  document.body.innerHTML = `<section data-anfra-block="chart"><div id="chart" data-anfra-query="${name}"${attribute ? ` data-anfra-breakdown="${attribute}"` : ''}>bar</div></section>`;
+/** `slots` are the chart's, or `off` for no Break down. */
+function setup (slots?: string, name = 'revenue', text = aql) {
+  document.body.innerHTML = `<section data-anfra-block="chart"><div id="chart" data-anfra-query="${name}"${slots === undefined ? '' : ` data-anfra-${slots === 'off' ? 'breakdown' : 'slots'}="${slots}"`}>bar</div></section>`;
   const runs: BackendQueryRequest[] = [];
   const frame = testFrame({
     setups: [['breakdown', setupBreakdown]],
@@ -54,7 +57,7 @@ function setup (attribute?: string, name = 'revenue') {
     },
   });
   const app = frame.anfra.createApp({ title: 'Sales' });
-  const query = app.createQuery(name, { dataset: 'sales', aql });
+  const query = app.createQuery(name, { dataset: 'sales', aql: text });
   return {
     frame, app, query, runs,
   };
@@ -99,8 +102,9 @@ describe('Break down', () => {
     const city = byTestId('breakdown-option').find((el) => el.textContent === 'City' && !el.hasAttribute('disabled'));
     const country = byTestId('breakdown-option').find((el) => el.textContent === 'Country');
     expect(country?.hasAttribute('disabled')).toBe(true);
-    // orders.weight is a number, so the picker says what a swap takes.
-    expect(byTestId('breakdown-rule').map((el) => el.textContent)).toEqual(['Country can only change to a text or true/false field, so the chart can still draw it']);
+    // Any kind of field can take its place, a number too.
+    expect(byTestId('breakdown-rule')).toEqual([]);
+    expect(byTestId('breakdown-option').find((el) => el.textContent === 'Weight')?.hasAttribute('disabled')).toBe(false);
     city!.click();
     await settle();
 
@@ -124,8 +128,8 @@ describe('Break down', () => {
     expect(query.breakdown!.changes).toEqual([]);
   });
 
-  it('adds and removes breakdowns up to what the chart says it draws', async () => {
-    const { app, query } = setup('2');
+  it('adds and removes rows of a table that takes any number', async () => {
+    const { app, query } = setup('rows+');
     await app.execute();
     await openPopover(query);
 
@@ -136,8 +140,8 @@ describe('Break down', () => {
       { alias: 'place', expression: 'users.country' },
       { alias: 'status', expression: 'orders.status' },
     ]);
-    // At its most: no more to add, and either can go.
-    expect(byTestId('breakdown-add')).toEqual([]);
+    // Either can go, and there is always room for one more.
+    expect(byTestId('breakdown-add').map((el) => el.textContent)).toEqual(['Add breakdown']);
     expect(byTestId('breakdown-remove')).toHaveLength(2);
 
     byTestId('breakdown-remove')[0].click();
@@ -145,8 +149,79 @@ describe('Break down', () => {
     expect(exploreDimensions(query.declaration.aql)).toEqual([{ alias: 'status', expression: 'orders.status' }]);
   });
 
+  it('splits a chart by a field in its series, says so on the tag, and takes it back', async () => {
+    const { app, query } = setup('x: place; series?: split');
+    await app.execute();
+    await openPopover(query);
+
+    expect(byTestId('breakdown-add').map((el) => el.textContent)).toEqual(['Split by']);
+    byTestId('breakdown-add')[0].click();
+    byTestId('breakdown-option').find((el) => el.textContent === 'Status')!.click();
+    await settle();
+    expect(exploreDimensions(query.declaration.aql)).toEqual([
+      { alias: 'place', expression: 'users.country' },
+      { alias: 'status', expression: 'orders.status' },
+    ]);
+    expect(query.column('split')?.name).toBe('status');
+    expect(tagNotes()).toEqual(['Split by Status']);
+    // One series only, and the axis can't go.
+    expect(byTestId('breakdown-add')).toEqual([]);
+    expect(byTestId('breakdown-remove').map((el) => el.getAttribute('aria-label'))).toEqual(['Remove Status']);
+
+    byTestId('breakdown-remove')[0].click();
+    await settle();
+    expect(exploreDimensions(query.declaration.aql)).toEqual([{ alias: 'place', expression: 'users.country' }]);
+    expect(tagNotes()).toEqual([]);
+  });
+
+  it('names a changed column for its field in a chart with slots, with its sorts, and the rows still answer to the old name', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { app, query } = setup('x: place', 'renamed', aql.replace('\n}', '\n  sorts { place asc }\n}'));
+    query.setSort([{ field: 'place', direction: 'desc' }]);
+    await app.execute();
+    expect(query.column('place')?.name).toBe('place');
+    await swapToCity(query);
+
+    expect(exploreDimensions(query.declaration.aql)).toEqual([{ alias: 'city', expression: 'users.city' }]);
+    expect(query.declaration.aql).toContain('sorts { city asc }');
+    expect(query.sort).toEqual([{ field: 'city', direction: 'desc' }]);
+    expect([query.column('place')?.name, query.column('city')?.name, query.column('total')?.name]).toEqual(['city', 'city', 'total']);
+    expect(query.breakdown!.changes.map((change) => change.name)).toEqual(['place']);
+
+    const [row] = query.result!.rows;
+    expect(warn).not.toHaveBeenCalled();
+    expect([row.city, row.place, row.place]).toEqual(['x', 'x', 'x']);
+    expect(warn.mock.calls).toEqual([["[anfra-sdk] A row of 'renamed' was read by the column 'place', which a reader's change renamed to 'city'. The row still answers, but read row[query.column('place').name], so the chart follows the change."]]);
+    expect({ ...row }).toEqual({ city: 'x', total: '10' });
+    // Code that names the column as it wrote it still selects by it.
+    query.select(row, { fields: ['place'] });
+    expect(app.selection?.fields).toEqual(['city']);
+    expect(app.toInspectJSON().queries.renamed.readerChange).toMatchObject({ note: 'By City instead of Country' });
+
+    byTestId('breakdown-back')[0].click();
+    await settle();
+    expect(query.column('place')?.name).toBe('place');
+    expect(query.sort).toEqual([{ field: 'place', direction: 'desc' }]);
+    expect(query.readerChange).toBeUndefined();
+    expect(Object.getPrototypeOf(query.result!.rows[0])).toBe(Object.prototype);
+    warn.mockRestore();
+  });
+
+  it('keeps finding the columns of the result on screen until the rerun lands', async () => {
+    const { app, query } = setup('x: place', 'landing');
+    await app.execute();
+    const names: (string | undefined)[] = [];
+    query.subscribe(() => {
+      const x = query.column('place');
+      names.push(x?.name);
+      expect(Object.keys(query.result!.rows[0])).toContain(x?.name);
+    });
+    await swapToCity(query);
+    expect([names[0], names.at(-1)]).toEqual(['place', 'city']);
+  });
+
   it('locks a breakdown a date drill is mapped to, since the drill needs it, and leaves the rest', async () => {
-    const { app, query } = setup('2');
+    const { app, query } = setup('rows+');
     const grain = app.createDateDrill('grain');
     app.mapControl(grain, query, { field: 'users.country' });
     await app.execute();

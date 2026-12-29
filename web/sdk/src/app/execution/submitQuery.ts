@@ -1,4 +1,5 @@
 import type { Query } from '../query';
+import { rowMaker } from '../renamedRows';
 import type { Mapping } from '../mapping';
 import type {
   Backend,
@@ -87,8 +88,9 @@ function toResult (query: Query, data: BackendQueryResult): QueryResult {
   // knowledge of its own to label columns from. See docs/adr/0001.
   const columns = data.columns ?? [];
 
+  const newRow = rowMaker(query, columns);
   const rows = (data.values ?? []).map((row) => {
-    const record: Record<string, unknown> = {};
+    const record = newRow();
     columns.forEach((column, index) => {
       record[column.name] = row[index];
     });

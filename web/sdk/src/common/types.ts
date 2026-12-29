@@ -462,6 +462,48 @@ export interface QueryPivot {
 }
 
 /* ----------------------------------------------------------------
+Slots
+---------------------------------------------------------------- */
+
+/** What a chart can treat alike: a time axis takes any date, a bar's label any text or true/false. */
+export type FieldKind = 'category' | 'date' | 'number';
+
+/**
+ * What a dimension does in a chart. `x`: the groups set side by side, which a horizontal bar chart draws
+ * down its side and a pie as its slices. `series`: what splits each group, by colour. `rows`: the
+ * dimensions a table lists. Measures need none: a column's `isMeasure` tells them.
+ */
+export type SlotName = 'x' | 'series' | 'rows';
+
+/** One slot as an element's `data-anfra-slots` declares it. */
+export interface SlotDeclaration {
+  name: SlotName;
+  /** The query's columns it names, as written, which `rows+` needn't: a reader's change may have renamed them since. */
+  declared: readonly string[];
+  /** The chart also draws without it (`series?`). */
+  optional: boolean;
+  /** It takes any number of dimensions (`rows+`): every one no other slot names. */
+  many: boolean;
+  /** The only kinds of field the chart can draw there. Absent: any. */
+  kinds?: readonly FieldKind[];
+}
+
+/** A slot, with the columns it holds in the query's current result: none while it is empty. */
+export interface Slot extends SlotDeclaration {
+  columns: readonly ColumnMeta[];
+}
+
+/** A change a reader made to a query, over what its definition wrote. */
+export interface ReaderChange {
+  /** The query's AQL as the definition wrote it. */
+  aql: string;
+  /** What changed, for a person: `By City instead of Country`. */
+  note: string;
+  /** The columns it gave another name, from the name the definition wrote to the one the result has. */
+  renamed: Readonly<Record<string, string>>;
+}
+
+/* ----------------------------------------------------------------
 Annotations
 ---------------------------------------------------------------- */
 
@@ -765,6 +807,8 @@ export interface InspectedQuery {
   selectedRowCount: number;
   /** Everything that decides whether this query re-runs, which is the question a stale panel asks. */
   signature: string;
+  /** What a reader changed of the query, while its AQL is not the one its definition wrote. */
+  readerChange?: Pick<ReaderChange, 'aql' | 'note'>;
   error?: InspectedError;
   debug?: QueryDebug;
 }

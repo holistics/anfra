@@ -1,8 +1,8 @@
 # Breakdown
 
-> Status: 2026-12-28. The swap is built and on by default. `input.dimensions`, and adding and removing breakdowns, are not. Ported from Holistics' breakdown; how that one works is in [research/breakdown-in-holistics.md](../research/breakdown-in-holistics.md). Code: `web/sdk/src/plugins/breakdown/`.
+> Status: 2026-12-29. The swap is built and on by default. So are adding and removing breakdowns, on charts that declare their [slots](#adding-and-removing-slots). `input.dimensions` is not. Ported from Holistics' breakdown; how that one works is in [research/breakdown-in-holistics.md](../research/breakdown-in-holistics.md). Code: `web/sdk/src/plugins/breakdown/`.
 
-A reader looking at a chart changes which field its query groups by, without editing the app. Country becomes City, or Category becomes Brand. Adding and removing breakdowns (Category *and* Status) is designed for, but not decided yet.
+A reader looking at a chart changes which field its query groups by, without editing the app. Country becomes City, or Category becomes Brand. On a chart whose author says it can take it, the reader also adds and removes breakdowns (Category *and* Status).
 
 ## How it maps onto anfra
 
@@ -13,25 +13,27 @@ Holistics keeps a chart's settings as a document with slots (`x_axis`, `series`,
 | A breakdown is a field in a slot of the viz settings. | A breakdown is an entry of the query's `explore { dimensions { } }`. |
 | A transformation is a list of JSON patches on the settings. | A `Change` is one edit of the dimensions: swap an entry's field for another. |
 | The applied settings are the original with each transformation's patches applied. | The applied query is the query's own AQL with each change applied, in order. A change that no longer applies (its entry is gone) is skipped, and the rest still are. |
-| The viz type says which slots exist and how many breakdowns fit. | Nothing says it yet. See [Adding and removing](#adding-and-removing-not-decided). |
+| The viz type says which slots exist and how many breakdowns fit. | The chart's element says it, with `data-anfra-slots`. See [slots](#adding-and-removing-slots). |
 | The chart re-queries when its applied settings change. | The plugin reruns the query, so the chart redraws as for any new result. |
 
-**A swap keeps the column's name** (its alias). The entry `country: customers.country` becomes `country: customers.city`. The result still has a `country` column, now holding cities, so a chart that reads `row.country` keeps drawing. That is why the swap works on every chart with no work from the author.
+**A swapped column is named for its field, where the chart can follow.** `country: customers.country` becomes `city: customers.city` on a chart that declares its [slots](#adding-and-removing-slots), because its code reads the column with `query.column('country')`, which finds it under any name. The rename reaches the query's `sorts` and the reader's own sort. The rest of the contract is the SDK's ([sdk-plugins.md](sdk-plugins.md#slots)).
 
-What the name staying means, concretely:
+- **The name is the field's**, with a number (`status_2`) when a measure has it or another breakdown has it or had it first. So an old name never means another column.
+- **It keeps the old name** when something else in the query reads it, such as a filter or a measure, since that would fail.
+- **The history keeps the name the entry had first**, whatever it is called now. So Back, Forward and Reset find it at every step. The rename is one last step over the history (`namedByField`).
 
-- **It stays** in the AQL, in each row's key (`row.country`), and in the app's code that reads that column (its renderer, its click handlers, a sort on it).
-- **It follows the new field** in the column's description in `query.result.columns`: its `label` becomes "City" and its real field `customers.city`. Cross-filters follow the real field too, so a click on a bar now filters other charts by city.
-- **The reader can see the old name** only where the author typed it into the page: a title such as "Top countries", a hint, a fixed axis title. The [stale-title tag](#what-the-reader-sees) covers that.
+**On a chart that declares no slots, the name stays.** `country: customers.country` becomes `country: customers.city`, so a chart that reads `row.country` keeps drawing, now with cities. That is why the swap works on every chart with no work from the author. In the result, the column's `label` ("City") and its real field (`customers.city`) follow the swap, and cross-filters go by the real field. The old name shows in the AQL and in Inspect, which says "By City instead of Country" beside it.
+
+Either way, the reader can see the old name where the author typed it into the page: a title such as "Top countries", a hint, a fixed axis title. The [stale-title tag](#what-the-reader-sees) covers that.
 
 ## Decisions
 
 Settled in a design review on 2026-12-25. Each says whether it is built.
 
 1. **Every chart gets the swap, with no work from the author.** Anything more, adding or removing breakdowns, needs the author to opt in. Most Data Apps are written by agents, so "the author opts in" means the `anfra-build-data-app` skill teaches it once.
-2. **Adding and removing are deferred.** Nothing below may close the door on them. The POC's `data-anfra-breakdown="N"` (add up to N) is experimental and is removed or replaced once that design is decided.
-3. **A swap only offers fields of the same kind as the one it replaces.** The kinds are categories (text and true/false), dates, and numbers. The picker still lists fields of other kinds, greyed out, with the reason ("Order Date is a date; this chart groups by text"). This is what keeps the promise that a swap never breaks a chart: a time axis keeps getting dates, a date formatter keeps getting dates. The rule is one function that says which kinds a column accepts, so that a later setting can widen it per column (the author's markup), per repo (`.anfra/config.yml`), or per host, without touching the picker. A breakdown that is a formula (`date_trunc(…)`) takes its kind from its result column. *Built.*
-4. **Stale titles get a tag, and the skill teaches titles that follow the breakdown.** The plugin pins a small tag on the chart while a breakdown is swapped: "By City instead of Country · Reset". It says what the changes come to, not each step. It sits on the element's bottom edge, clear of the title and of the annotations badge at the top right. While that edge is below the window, it sits at the window's. It lives in the plugin layer, as the badge does, so a download's picture leaves it out. The skill teaches building titles from the column's label (`` `Top ${labelOf(query, 'country')}` ``). Letting an author whose title already follows turn the tag off waits for the opt-in markup of decision 2. *Built.*
+2. **Adding and removing need the chart's slots.** They were deferred at first, then designed with the slot contract, which replaced the proof of concept's `data-anfra-breakdown="N"`. *Built.*
+3. **Any field can take any breakdown's place.** Changed on 2026-12-29. At first a swap offered only fields of the same kind (text and true/false, dates, or numbers), so that it never broke a chart. That hid most of the dataset from the reader, and authors had to opt in to each kind. Now the default is open, and the author narrows it for a chart that can draw only some kinds, by listing them in its [slot](#adding-and-removing-slots): `x(date): month`. Fields of other kinds are then greyed out, with the reason. The cost: a chart whose code assumes a kind (a time axis, a date formatter) can draw a swap badly until its author handles the others, lists the kinds, or turns Break down off. The tag's Reset takes the reader back. The rule is one function (`acceptedKinds`). *Built.*
+4. **Stale titles get a tag, and the skill teaches titles that follow the breakdown.** The plugin pins a small tag on the chart while a breakdown is swapped: "By City instead of Country · Reset". It says what the changes come to, not each step. It sits on the element's bottom edge, clear of the title and of the annotations badge at the top right. While that edge is below the window, it sits at the window's. It lives in the plugin layer, as the badge does, so a download's picture leaves it out. The skill teaches building titles from the column's label (`` `Top ${query.column('country').label}` ``). Letting an author whose title already follows turn the tag off isn't built. *Built.*
 5. **A swap lasts until the page reloads.** Nothing is saved. The plugin's state is the query's original AQL plus a list of changes, small enough to write out as text, so a host can save it later: appserve in the page's link, a platform per user or as saved views. Saving stays out of core, which keeps no users or history ([philosophy.md](philosophy.md)). *Built.*
 6. **For now the plugin rewrites the AQL text, behind one function.** The decided target is a Query Input entry, `input.dimensions` (below), applied by anfra-node before the query compiles. Only that function (`applyChanges`, in `apply.ts`) changes when the target lands. *Built.*
 7. **When the definition changes the query itself** (`query.update` with new AQL, or a new dataset), the reader's swaps are cleared. Keeping the swaps that still apply is possible later, and simpler once swaps are Query Input entries keyed by column. *Built.*
@@ -43,7 +45,7 @@ Settled on 2026-12-28, against the [design mock-up](#the-design-mock-up):
 
 11. **The picker looks like the mock-up's, and a breakdown changes the chart in place.** It doesn't open separate charts in a popover, as the mock-up's code does. A click on a field applies it, with no checkboxes, since a swap replaces one field with one field. *Built.*
 12. **A "Break down" button shows on the chart under the pointer.** The mock-up puts it in the chart's header, but the plugin can't know where an app's header is. So the button straddles the top right edge of the chart's element, where it covers little of the app, and needs nothing from the author. A tap brings it on a touch screen. An element under 160 by 80 pixels gets none, since a title or a number can be marked with a query too. `data-anfra-breakdown="off"` hides it with the rest. *Built.*
-13. **Text keys (`id`, `order_id`) are left out of the picker**, unless the query groups by one already. *Built.*
+13. **Keys (`id`, `order_id`) are left out of the picker**, whatever their type, unless the query groups by one already. Only text keys were at first; number keys joined them once numbers could be picked everywhere. *Built.*
 
 ## The target: `input.dimensions`
 
@@ -51,13 +53,13 @@ The [Query Input](query-input.md) already holds what a reader changes about a qu
 
 ```json
 "dimensions": [
-  { "column": "category", "field": "products.brand" },
-  { "column": "stack",    "field": "orders.status" },
+  { "column": "category", "field": "products.brand", "name": "brand" },
+  { "column": "stack",    "field": "orders.status",  "name": "status" },
   { "column": "country",  "field": null }
 ]
 ```
 
-Each entry is the end state of one column: after the input, column `category` groups by `products.brand`. Whether that is a swap, an add or a remove follows from the AQL:
+Each entry is the end state of one column: after the input, column `category` groups by `products.brand` and is called `brand`. Without a `name` the column keeps its own. Whether that is a swap, an add or a remove follows from the AQL:
 
 - a column the query has is **swapped**;
 - a column it doesn't have is **added**, after its other dimensions;
@@ -80,8 +82,8 @@ This changes the core API's contract (regenerate it and the SDK's types), and th
 
 "Break down" is a button on the chart under the pointer. It is also on the menu of a chart's point (`query.menu`) and of a block that draws a query. It opens a popover:
 
-- **Current breakdown**: one field box per breakdown, which opens the picker to swap it. A remove button and an add button too, when the chart's element allows them (experimental, decision 2).
-- **The picker**, headed "Break down by" ("Change Category to" when the query has several breakdowns) and the dataset's name: a search box, suggested fields, then every model's visible dimensions, text first, then true/false, then dates. A field the query names already is greyed out, except a date, which may be wanted at another grain. Fields of another kind are greyed out too, listed last, with the reason (decision 3).
+- **Current breakdown**: one field box per breakdown, which opens the picker to swap it. Remove and add buttons too, where the chart's slots allow them.
+- **The picker**, headed "Break down by" ("Change Category to" when the query has several breakdowns) and the dataset's name: a search box, suggested fields, then every model's visible dimensions, text first, then true/false, then dates. A field the query names already is greyed out, except a date, which may be wanted at another grain. Where the chart's slot lists the kinds it takes, fields of other kinds are greyed out too, listed last, with the reason (decision 3).
 - **History**: Back, Forward and Reset breakdown, and the list of changes, newest first. A click on one goes to that step.
 - **The tag** on the chart while a breakdown is swapped, with its own Reset. A click on it opens the popover (decision 4).
 
@@ -96,61 +98,28 @@ The definition can offer it from its own button too: `query.breakdown.open()`, `
 - A sort on a removed breakdown is dropped, since it names a column the result no longer has.
 - Until `input.dimensions` lands, the AQL is read by a scan, not parsed (`web/sdk/src/app/aqlText.ts`), as `view-underlying-data` reads it. Rewriting the `dimensions { }` block drops comments inside it. A query whose AQL has no `explore { }` has no Break down item.
 
-## Adding and removing (not decided)
+## Adding and removing: slots
 
-Adding a breakdown changes the result's columns, so the chart has to know the new column's name ahead of time. Three shapes were weighed for what the author declares:
+A swap needs nothing from the author. Adding a breakdown gives the chart a new column, so the author has to say that the chart can draw it. They say it with **slots**, an SDK contract that any plugin can read ([sdk-plugins.md](sdk-plugins.md#slots)):
 
-| Shape | Example | Trade-off |
-|---|---|---|
-| **Column names** | `data-anfra-breakdown="category stack?"`: the chart reads `category`, and `stack` if it's there | One concept, the chart code's own. Says nothing about what the chart does with each column. |
-| **Chart slots from a fixed list** | `category` is the `x` slot, the chart also has a `series` slot | Plugins learn the chart's structure. anfra owns a vocabulary that could grow with every chart type. |
-| **A count** | `data-anfra-breakdown="2"`, the POC's | Only charts that draw whatever columns arrive (a generic table). |
+```html
+<div data-anfra-query="byCategory" data-anfra-slots="x: category; series?: split"></div>
+<table data-anfra-query="detail" data-anfra-slots="rows+"></table>
+```
 
-### Under consideration: a chart slot contract
+What breakdown does with them:
 
-The [annotations](sdk-plugins.md#annotations) design already solved a problem of the same shape. Plugins needed to put things on charts they don't draw. The answer was a contract, not a document: a fixed SDK vocabulary (the kinds), the element declaring which kinds its definition draws (`data-anfra-annotations="mark line band"`), the definition drawing them with its own library, the skill teaching one helper per chart library, and the runtime covering what the chart doesn't draw (the badge).
+- **Add.** An empty `series?` can be filled: the popover offers "Split by", and the chart reads the new breakdown with `query.column('split')`, the name its slot gives. `rows+` always takes one more: "Add breakdown", under a free column name.
+- **Remove.** A breakdown can go when its slot is `series?`, or `rows+` with another left in it. Never the last one, never a locked one, and never one that the rest of the query names, such as in its `sorts`, since the query would fail without it.
+- **Only some kinds.** A slot that lists kinds takes only those, for a swap and for a new breakdown: `x(category date)`. Without a list it takes any field (decision 3).
+- **The tag** says what was added in the chart's terms: "Split by Status".
 
-The same contract for a chart's structure would be **slots**: what each column does in the chart.
+Two rules came from trying it on the sample app:
 
-| Annotations | Slots |
-|---|---|
-| Kinds: `mark`, `focus`, `line`, `band`, `series`. A new kind is an SDK change. | Slots: a small set of data roles, such as `x`, `series`, `y`, a table's `rows`. A new slot is an SDK change. |
-| The element declares the kinds it draws. | The element declares which column fills each slot, and which slots may be empty. |
-| Anchors use the query's own column aliases. | Slots point at the query's own column aliases. The names stay the definition's. |
-| The definition draws; plugins never paint. | The definition draws; plugins only read the slots. |
-| The badge covers kinds the chart doesn't draw. | Apps that declare nothing still get the swap (decision 1). |
-| The skill teaches `drawAnnotations(chart, query)`. | The skill teaches reading columns by slot. |
+- **A date needs a grain.** In place of a category, a bare date field gave 459 daily bars. So a date that comes where there was none is grouped by month (`date_trunc(…, 'month')`). A date that replaces a date keeps the grain the author wrote.
+- **A paged query's `series` can't be filled.** A page counts rows, so with a second dimension it can hold some of a bar's parts and not the rest, and the bar would show a wrong total. The author drops the `pageSize` and draws only the largest groups. A `limit` in the AQL has the same problem, and the plugin can't see it, so the skill warns about it.
 
-What it would give breakdown:
-
-- **Adding and removing, answered.** Adding fills a declared empty slot (`series`), and removing empties it. The chart already reads that slot, so ordinary chart code draws it.
-- **Swaps across kinds, where the chart can draw them.** The slot's name isn't enough to say so: a bar chart's `x` can take almost any field, a time axis only a date. So a slot also says which kinds it accepts, and the same kind as the original is the default, so declaring a slot loosens nothing by accident. Decision 3's one function would read them. The chart's code has to keep that promise, by choosing its axis and formats from the column's `semantic_type`, and nothing can check that it does. A chart that declares nothing stays on the same kind.
-- **A tag that names what changed** ("Colour: by Status"), and titles the skill builds from slots.
-- **Parity with Holistics**, whose breakdown is defined on viz slots in the first place.
-
-What it would give others, which is the stronger argument for it being an SDK concept rather than breakdown's markup:
-
-- Drill down from a point knows which column to drill (`x`).
-- Anomalies and other annotating plugins know which measure a chart draws on its value axis.
-- Explain and insight features, and agents inspecting the page's structure, know what a chart shows without reading its code.
-- Export can title a download from what the chart shows.
-
-What it costs, and the risks:
-
-- **A vocabulary to keep small.** Maps, sankeys, heatmaps and pies each want their own slots. The line to hold is data roles (what a column means to the chart), never drawing settings (colours, positions, scales). Past that line it becomes the viz-settings document this design avoids.
-- **Two places say the same thing.** The markup says `series` is `stack`, and the chart's code must actually draw `stack` as its series. Nothing can check the second half. The runtime can check the first, as annotations check their anchors: a slot naming a column the result lacks is a problem on the node, never thrown.
-- **Another attribute grammar.** `data-anfra-annotations` has a list, and slots would need a mapping. A typo is silently ignored by a host that doesn't know the attribute. That is the portability we want, and the feedback we don't. The runtime should report malformed slot markup on the node, as the structure does.
-- **It's an SDK change**, not a plugin's: the kernel would read and expose the slots, as it does annotations. It is not a change to the core API.
-
-The open questions, for when adding and removing are designed:
-
-1. The starting vocabulary. Probably `x`, `series` and `y` for charts, and `rows` and `columns` for tables, and no more until a plugin needs one.
-2. Where slots are declared: markup on the query's element (static, readable from the file, like annotations), or a declaration in JavaScript (checked, but invisible to tools that don't run the app).
-3. How a definition reads them: `query.slots` (the kernel's), or only the markup, with helpers in the skill.
-4. What happens when one query is drawn by two elements that declare different slots.
-5. How a slot says which kinds it accepts, and whether the skill's helper for each chart library handles the common switches (a time axis to a category axis).
-
-Slots are designed next, and built with adding and removing, not with the swap. The swap needs none, and the vocabulary is a public contract once it ships, so it is tried first on a prototype: a chart with an optional `series`, one whose `x` accepts dates and categories, and a second plugin that reads slots.
+Three other shapes were weighed for what the author declares. Bare **column names** (`category stack?`) say nothing about what the chart does with each. **A count** (`data-anfra-breakdown="2"`, the proof of concept's) fits only charts that draw whatever columns arrive. It is gone: the attribute now only takes `off`. **A setting of `createQuery`** (`slots: { x: 'category' }`) was built and taken back: a query declares data, and this is about how a chart draws it.
 
 ## Approaches weighed
 
@@ -158,7 +127,7 @@ Besides the slot contract above, these were weighed for how far breakdown can go
 
 | Approach | Verdict |
 |---|---|
-| **Rewrite the query and keep the column name** | Kept as the default: the swap on every chart. |
+| **Rewrite the query and keep the column name** | Kept for charts that declare no slots, so the swap works on every chart. |
 | **Draw from column roles**: charts read `query.result.columns` and their `isMeasure`, so any number of dimensions draws | Worth teaching in the skill anyway. It helps only apps written that way. |
 | **Show the new shape in the plugin**: when the chart can't draw an add, the plugin shows the result in its own table, as `view-underlying-data` does | A fallback to keep in mind for adding and removing on charts that declare nothing. |
 | **A viz document anfra draws** (Holistics' model) | Decided against: anfra would draw the chart instead of the definition, which is against how Data Apps work ([data-apps.md](data-apps.md)). |
@@ -170,15 +139,15 @@ The mock-up is `apps/dashboards/breakdown.html` on the `uwu/anfra-design` branch
 These parts are left out for now, because they need several fields picked at once or a chart the plugin draws:
 
 - Checkboxes with a **Break down** and a **Clear** button, a count for each model, and the pager.
-- "Show as legend", which keeps the chart's own field and splits it by the picked one. In place, that is [adding a breakdown](#adding-and-removing-not-decided).
-- A date on a category chart, or a trend split into lines by a text field. The mock-up draws a new chart to suit; in place, the app's own chart has to cope (decision 3).
 - The 480px window the reader can drag, which holds those charts.
+
+"Show as legend" is there as "Split by", on a chart that declares its [slots](#adding-and-removing-slots). A date can go on a category chart.
 
 Three parts could be taken but aren't, for now:
 
 - The count on the button: the tag already says what changed.
 - The (i) with the chart's filters and settings: the chart is in view, and the plugin doesn't know settings such as its type.
-- Leaving number fields out: a chart grouped by a number would have nothing to swap to.
+- Leaving number fields out: any field can be picked (decision 3).
 
 The mock-up has no design for what only a swap needs: the tag, the greyed-out fields and their reason, the locked breakdown, the history, and choosing among several breakdowns. Those are ours, in the same style.
 
@@ -187,10 +156,10 @@ Separate charts could still come later, beside the swap ("explore by other field
 ## Not built yet
 
 - Hiding the hover button on a chart whose author opens the popover from a button of their own (`query.breakdown.open()`).
-- `input.dimensions` in anfra-node.
+- `input.dimensions` in anfra-node. An entry's `field` would then need a grain beside it, for a category swapped to a date.
 - Letting an author turn the stale-title tag off, for a title that follows the breakdown.
-- Adding and removing (above).
 - Drill down from a point: filter to the point's values and break down by a new field.
 - Curated breakdown groups and per-dataset settings, configured by the modeler.
-- A date breakdown at a chosen grain (`date_trunc`); a new date field is added as the bare field.
+- Choosing the grain of a date breakdown. The picker has none to choose: a date keeps the grain it replaces, or is grouped by month.
+- Slots for pivots (`rows { }` / `columns { }`), and for charts such as maps and heatmaps.
 - Letting date drills follow a column instead of a field, which would lift the drill lock.

@@ -110,6 +110,7 @@ function inspectQuery (query: Query): InspectedQuery {
     rowCount: result?.meta.numRows ?? 0,
     selectedRowCount: query.selectedRows.length,
     signature: query.signature(),
+    ...(query.readerChange ? { readerChange: { aql: query.readerChange.aql, note: query.readerChange.note } } : {}),
     ...(query.error ? { error: inspectError(query.error) } : {}),
     ...(result?.debug ? { debug: { ...result.debug } } : {}),
   };
@@ -451,7 +452,8 @@ export class App extends Observable implements AppContext {
     const reshaped = declaration.aql !== previous.aql || declaration.dataset !== previous.dataset;
     const sort = changes.sort ?? (reshaped ? [] : query.sort);
     if (reshaped) this.dropSelectionFrom(query.name);
-    query.replaceDeclaration(declaration, dataset, sort);
+    const readerChange = changes.readerChange ?? (reshaped ? undefined : query.readerChange);
+    query.replaceDeclaration(declaration, dataset, sort, readerChange);
   }
 
   /** @internal Backs `remove()` on a query or a control: takes it out, with its edges. */

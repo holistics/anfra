@@ -64,9 +64,9 @@ export interface AnfraPlugins {
 /** One change the reader made to a query's breakdowns. */
 export interface BreakdownChange {
   kind: 'change' | 'add' | 'remove';
-  /** The breakdown's column. */
+  /** The breakdown, by the column the definition's AQL gave it, whatever a change renamed it to. */
   name: string;
-  /** The field it groups by now, as `model.field`; absent for a remove. */
+  /** What it groups by now: `model.field`, or `date_trunc(model.field, 'month')`; absent for a remove. */
   expression?: string;
   label: string;
   description: string;

@@ -48,7 +48,7 @@ that plugin:
 | `export` | `query.export(options?)`: a query's whole result as a file | [plugins/export.md](plugins/export.md) |
 | `render` | `Anfra.render(request)`: a PNG or PDF of the app or one of its parts | [plugins/render.md](plugins/render.md) |
 | `lineage` | `Anfra.lineage(targets, options?)`: what fields are built from | [plugins/lineage.md](plugins/lineage.md) |
-| `breakdown` | `query.breakdown`: the reader swapping the field a chart groups by | [plugins/breakdown.md](plugins/breakdown.md) |
+| `breakdown` | `query.breakdown`: the reader swapping the field a chart groups by, or adding and removing one | [plugins/breakdown.md](plugins/breakdown.md) |
 | `inspect` | Nothing for the app: the host's Inspect panel reads the app's [structure](#structure) through it. | |
 
 `anfra serve` installs all four unless the repo turns one off: each plugin but `core` has a setting
@@ -169,6 +169,7 @@ a bare dataset metric is an aggregate condition too.
 
 ```js
 query.result.columns // [{ name, fieldName, modelId?, label, adhoc, isMeasure, aggregation?, models?, expression?, semantic_type, arrow_type, db_type }]
+query.column('month') // that column, by the alias in your AQL, even after a reader swapped it; undefined when the result has none
 query.result.rows    // [{ month: '2026-01-01', total: '1234.5' }, ...]
 ```
 
@@ -235,6 +236,7 @@ attribute each.
 | `data-anfra-query="<name>"` | any element | This element is drawn by that query. Several names space-separated. On a block's own element it means the block is drawn by it. |
 | `data-anfra-control="<name>"` | any element | The same, for a filter or date drill. A control lives in a block like a query does: its own block when it stands alone, or the block of the chart it belongs to. |
 | `data-anfra-annotations="<kinds>"` | an element marked `data-anfra-query` | The annotation kinds the chart draws (`mark line`), or `off`. The SDK shows a badge for the kinds left out. See [annotations.md](annotations.md). |
+| `data-anfra-slots="<slots>"` | an element marked `data-anfra-query` | What each dimension does in the chart (`x: month; series?: split`), so plugins can tell. See [Slots](#slots). |
 | `data-anfra-breakdown="off"` | an element marked `data-anfra-query` | The reader can't swap the field this chart groups by. See [plugins/breakdown.md](plugins/breakdown.md). |
 | `data-anfra-render="skip"` | any element | Left out of every [picture](plugins/render.md), with what it holds: a download button, a spinner. |
 
@@ -244,12 +246,44 @@ attribute each.
 - Every query and control marker sits in a block, or on a block's own element. A control that
   stands alone (a filter in a toolbar) gets a block of its own; a control that belongs to one chart
   (a grain switch in a chart's header) goes in that chart's block.
-- The markup is optional, partial, and read only while the Inspect panel is open. A mistake (an
+- The markup is optional and partial. A mistake (an
   unknown name, a duplicate id, a block inside a block) is shown on the node in the tree, never
   thrown. Elements added later (a table drawn on the first result) appear once they exist.
 - `query.locate()` and `control.locate()` scroll to the elements marked with that entity and show
   them for a moment, for a "find on page" button of the app's own. They return `false` when
   nothing is marked yet, and never throw.
+
+### Slots
+
+`data-anfra-slots` says what each dimension does in the chart, by its alias. Each slot is written
+`slot: column`, and slots are separated by `;`. Leave measures out: the result marks its own.
+
+| Slot | Holds |
+| --- | --- |
+| `x` | The dimension whose groups are side by side: an axis's categories or dates (also on horizontal bars), a pie's slices. |
+| `series` | The dimension that splits each group by colour. `series?` when the chart also draws without that column. |
+| `rows` | A table's dimensions. `rows+`, with no names, when the table draws any number of them. |
+
+```html
+<div data-anfra-query="byCountry" data-anfra-slots="x: country"></div>
+```
+
+A chart that declares slots must read its columns with `query.column(alias)`, because a reader may
+swap one for another, which then has another name ([plugins/breakdown.md](plugins/breakdown.md)):
+
+```js
+const x = byCountry.column('country');
+const names = byCountry.result.rows.map((row) => row[x.name]); // not row.country
+```
+
+- Declare only what the code does. Write `series?` or `rows+` only when the chart really handles it,
+  because the reader is then offered it.
+- A slot takes any kind of field. If the chart can draw only some, list them: `x(date): month`. The
+  kinds are `category` (text and true/false), `date` and `number`.
+  [plugins/breakdown.md](plugins/breakdown.md#let-readers-split-a-chart-or-add-columns) shows how.
+- When several elements draw one query, give each the same `data-anfra-slots`. Otherwise none count.
+- A mistake shows in the console and on the element's node in the Inspect panel. Nothing is thrown, and
+  the chart's other slots still count.
 
 **Handles.** A user who has picked a node in the panel may paste its handle into a request:
 `[Revenue over time](data-anfra-block="trend")`, or just `data-anfra-block="trend"` when the

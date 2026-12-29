@@ -1,7 +1,8 @@
 /**
  * The little of a query's AQL text that plugins and selections read: what it declares before its
  * `explore`, the conditions of the explore's own `filters { }`, and the entries of its
- * `dimensions { }`. `breakdown` rewrites those; a selection reads its dates' grains from them. Not a parser (the SDK parses no AQL, docs/adr/0001): a scan that knows
+ * `dimensions { }`. `breakdown` rewrites those, and its `sorts { }` with them; a selection reads its
+ * dates' grains from them. Not a parser (the SDK parses no AQL, docs/adr/0001): a scan that knows
  * strings, `//` comments, `@(...)` dates and bracket depth, enough to find those blocks and split a
  * block at its commas. What it can't read, it leaves out.
  */
@@ -174,6 +175,35 @@ export function exploreDimensions (aql: string): DimensionEntry[] | undefined {
     const match = ALIASED.exec(part);
     return match ? { alias: match[1], expression: match[2].trim() } : { expression: part };
   });
+}
+
+/** The explore's block of this name, taken out of the AQL; the AQL as it is when it has none. */
+export function withoutExploreBlock (aql: string, name: string): string {
+  const explore = blockNamed(aql, 'explore');
+  const block = explore && blockNamed(aql, name, explore.open + 1, explore.end - 1);
+  return block ? aql.slice(0, block.start) + aql.slice(block.end) : aql;
+}
+
+/**
+ * The AQL with the explore's `sorts { }` naming columns by their new names. Only a bare name is one:
+ * `orders.country` and `sum(` stay.
+ */
+export function withSortsRenamed (aql: string, renamed: Readonly<Record<string, string>>): string {
+  const explore = blockNamed(aql, 'explore');
+  const sorts = explore && blockNamed(aql, 'sorts', explore.open + 1, explore.end - 1);
+  if (!sorts) return aql;
+  let text = '';
+  for (let i = sorts.open; i < sorts.end;) {
+    const next = skipLiteral(aql, i);
+    if (next !== i) { text += aql.slice(i, next); i = next; continue; }
+    IDENTIFIER.lastIndex = i;
+    const word = IDENTIFIER.exec(aql)?.[0];
+    if (!word) { text += aql[i]; i += 1; continue; }
+    const isBare = !/[A-Za-z0-9_.]/.test(aql[i - 1]) && !/^\s*[.(]/.test(aql.slice(i + word.length));
+    text += isBare && Object.hasOwn(renamed, word) ? renamed[word] : word;
+    i += word.length;
+  }
+  return aql.slice(0, sorts.open) + text + aql.slice(sorts.end);
 }
 
 const FIELD = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/;

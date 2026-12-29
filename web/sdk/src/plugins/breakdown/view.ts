@@ -1,7 +1,7 @@
 /**
  * The breakdown popover's content, in two views. The panel lists the query's breakdowns, each a
- * field box that opens the picker to change it, with a remove button when the chart can draw fewer,
- * an add button when it can draw more, and Back, Forward and Reset over what the reader changed. The
+ * field box that opens the picker to change it, with a remove button when the chart draws without it,
+ * an add button for each place the chart has for one more, and Back, Forward and Reset over what the reader changed. The
  * picker lists the dataset's dimensions to pick one: suggested fields first, then every model's,
  * searchable, with those that can't be picked greyed out and saying why. Framework-free DOM in the popover's
  * shadow root, on anfra-design's class layer. It changes nothing itself: the panel's methods are the
@@ -12,14 +12,14 @@ import {
   h, icon, replace, type IconName,
 } from '../inspect/view';
 import {
-  matchesSearch, wrongKind, type Breakdown, type Change, type FieldOption, type PickerOptions, type PickerPurpose,
+  kindRule, matchesSearch, type Breakdown, type Change, type FieldOption, type Opening, type PickerOptions, type PickerPurpose,
 } from './model';
 
 /** What the panel shows of the query now. */
 export interface PanelState {
   breakdowns: Breakdown[];
-  canAdd: boolean;
-  canRemove: boolean;
+  /** Where the chart takes one more. */
+  openings: readonly Opening[];
   applied: readonly Change[];
   undone: readonly Change[];
   /** The query is running with the last change. */
@@ -35,7 +35,7 @@ export interface BreakdownPanel {
   state: () => PanelState;
   options: (purpose: PickerPurpose) => PickerOptions;
   change: (breakdown: Breakdown, option: FieldOption) => void;
-  add: (option: FieldOption) => void;
+  add: (option: FieldOption, opening: Opening) => void;
   remove: (breakdown: Breakdown) => void;
   back: (steps?: number) => void;
   forward: (steps?: number) => void;
@@ -81,6 +81,7 @@ const STYLES = `
 .field:hover:not(:disabled) { background: ${HOVER}; }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model { margin-right: 4px; }
+.add { align-self: flex-start; }
 .status.error { color: var(--anfra-color-text-danger-default, var(--anfra-color-danger)); }
 .history { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 140px; overflow: auto; }
 .history button { width: 100%; text-align: left; padding: 4px 8px; border: 0; border-radius: ${RADIUS}; background: transparent; color: inherit; cursor: pointer; font: ${CAPTION}; }
@@ -118,6 +119,9 @@ const button = (variant: string, size: string, attributes: Record<string, string
   type: 'button', class: 'a-button', 'data-variant': variant, 'data-size': size, ...attributes,
 });
 
+/** What adding a breakdown there does to the chart. */
+const addLabel = (opening: Opening) => (opening.slot === 'series' ? 'Split by' : 'Add breakdown');
+
 /** Draw the popover's content into `root`; what it returns stops listening. */
 export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
   const doc = root.ownerDocument;
@@ -138,12 +142,12 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
       'div',
       { class: 'head' },
       h(doc, 'span', { class: 'title' }, 'Current breakdown'),
-      state.canAdd && h(doc, 'button', button('ghost', 'icon-xs', {
-        title: 'Add breakdown', 'aria-label': 'Add breakdown', 'data-testid': 'breakdown-add', onclick: () => { picking = { kind: 'add' }; search = ''; draw(); },
-      }), icon(doc, 'plus', 12)),
     );
+    const adds = state.openings.map((opening) => h(doc, 'button', button('ghost', 'sm', {
+      class: 'a-button add', 'data-testid': 'breakdown-add', onclick: () => { picking = { kind: 'add', opening }; search = ''; draw(); },
+    }), icon(doc, 'plus', 12), addLabel(opening)));
     const rows = state.breakdowns.length
-      ? state.breakdowns.map((breakdown) => [h(
+      ? state.breakdowns.map((breakdown) => [breakdown.slot?.name === 'series' && h(doc, 'div', { class: 'caption muted' }, 'Split by'), h(
         doc,
         'div',
         { class: 'row' },
@@ -162,7 +166,7 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
           h(doc, 'span', { class: 'name' }, breakdown.modelLabel && h(doc, 'span', { class: 'model' }, breakdown.modelLabel), breakdown.label),
           !breakdown.locked && icon(doc, 'chevron', 12),
         ),
-        state.canRemove && !breakdown.locked && h(doc, 'button', button('ghost', 'icon-xs', {
+        breakdown.removable && h(doc, 'button', button('ghost', 'icon-xs', {
           title: 'Remove breakdown', 'aria-label': `Remove ${breakdown.label}`, 'data-testid': 'breakdown-remove', onclick: () => panel.remove(breakdown),
         }), icon(doc, 'minus', 12)),
       ), breakdown.locked && h(doc, 'div', { class: 'caption muted', 'data-testid': 'breakdown-locked' }, breakdown.locked)])
@@ -197,7 +201,7 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
         type: 'button', 'aria-current': applied.length === 0 ? 'step' : undefined, onclick: () => panel.back(applied.length),
       }, 'As the app shows it')),
     );
-    replace(doc, shell, head, rows, status, changed && h(doc, 'hr'), controls, steps);
+    replace(doc, shell, head, rows, adds, status, changed && h(doc, 'hr'), controls, steps);
   }
 
   function optionButton (option: FieldOption, flat: boolean): HTMLElement {
@@ -214,7 +218,7 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
         onclick: () => {
           picking = undefined;
           if (purpose.kind === 'change') panel.change(purpose.breakdown, option);
-          else panel.add(option);
+          else panel.add(option, purpose.opening);
           draw();
         },
       },
@@ -229,7 +233,7 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
     // With several breakdowns, the title says which one the reader is changing.
     const several = panel.state().breakdowns.length > 1;
     const changing = purpose.kind === 'change' && several ? `Change ${purpose.breakdown.label} to` : 'Break down by';
-    const title = purpose.kind === 'change' ? changing : 'Add breakdown';
+    const title = purpose.kind === 'change' ? changing : addLabel(purpose.opening);
     const head = h(
       doc,
       'div',
@@ -244,8 +248,8 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
       type: 'search', placeholder: 'Search fields', 'aria-label': 'Search fields', 'data-testid': 'breakdown-search', value: search,
     }) as HTMLInputElement;
     // Why some fields are greyed out, for a reader who can't hover one to read it.
-    const limited = purpose.kind === 'change' && options.groups.some((group) => group.fields.some((option) => option.excluded && !option.used));
-    const rule = limited && h(doc, 'div', { class: 'caption muted', 'data-testid': 'breakdown-rule' }, wrongKind(purpose.breakdown));
+    const limited = options.groups.some((group) => group.fields.some((option) => option.excluded && !option.used));
+    const rule = limited && h(doc, 'div', { class: 'caption muted', 'data-testid': 'breakdown-rule' }, kindRule(purpose));
     const list = h(doc, 'div', { class: 'list', role: 'list' });
     const fill = () => {
       const searching = search.trim() !== '';
@@ -273,7 +277,7 @@ export function view (root: ShadowRoot, panel: BreakdownPanel): () => void {
     };
     input.addEventListener('input', () => { search = input.value; fill(); });
     fill();
-    const footer = purpose.kind === 'change' && panel.state().canRemove && [
+    const footer = purpose.kind === 'change' && purpose.breakdown.removable && [
       h(doc, 'hr'),
       h(doc, 'button', button('ghost', 'sm', {
         class: 'a-button danger',

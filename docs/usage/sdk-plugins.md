@@ -162,6 +162,7 @@ What the kernel gives a setup:
 | `overlay`, `structure()` | The kernel's highlight overlay, and the page's structure (its marked blocks and containers). |
 | `body()` | The plugin's body, fetched and run on first use. |
 | `annotate(query, annotations, { result })` | Sets this plugin's annotations on a query's result, replacing its previous set. See [Annotations](#annotations). |
+| `slots(query)` | What each dimension does in the chart that draws the query, as its element declares it with `data-anfra-slots`: `[{ name, columns, declared, optional, many, kinds? }]`, where `name` is `x`, `series` or `rows`, `columns` are the current result's, and `declared` the names as written, which a reader's change may have renamed since. `undefined` for a chart that declares none, so have an answer for that. The design is in [designs/sdk-plugins.md](../designs/sdk-plugins.md#slots). |
 | `errors` | The SDK's error class, the helpers that make its errors (`invalidRequest`, `forbidden`, ...), `hasErrorCode` and `isDataAppError`. Reject with these, so authors can branch on `code` and `scope`. |
 | `window` | The frame's window. |
 
