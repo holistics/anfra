@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -165,21 +164,31 @@ func dataSourcesBlock(lines []string) (start, end int, indent string) {
 }
 
 // dataSourceProblems is what keeps ds, a data source of t, from being added
-// to a user's repo: a template's data source is DuckDB, opens a .duckdb file
-// of t directly under example-data/, and opens it read-only with no access
-// outside it, as anfra init's sample source does.
+// to a user's repo. It fails closed: a template's data source has a plain name
+// and only a type, duckdb, and a connection path, which opens a .duckdb file of
+// t directly under example-data/ with exactly the query anfra init's sample
+// source has. DuckDB reads its options' names in any case, so any other query
+// could turn an option back on.
 func dataSourceProblems(t Template, ds DataSource) []string {
+	if !modelNameRe.MatchString(ds.Name) {
+		return []string{fmt.Sprintf("the data source %q isn't a name: a template's data source is named with letters, digits and _", ds.Name)}
+	}
 	var entry struct {
 		Type       string `yaml:"type"`
 		Connection struct {
 			Path string `yaml:"path"`
 		} `yaml:"connection"`
 	}
-	if err := yaml.Unmarshal(ds.Entry, &entry); err != nil {
-		return []string{fmt.Sprintf("the data source %s doesn't read: %v", ds.Name, err)}
+	dec := yaml.NewDecoder(bytes.NewReader(ds.Entry))
+	dec.KnownFields(true)
+	if err := dec.Decode(&entry); err != nil {
+		return []string{fmt.Sprintf("the data source %s has more than a type and a connection path, or doesn't read: %v", ds.Name, err)}
 	}
 	if entry.Type != "duckdb" {
 		return []string{fmt.Sprintf("the data source %s is %q: a template's data is DuckDB", ds.Name, entry.Type)}
+	}
+	if strings.Contains(entry.Connection.Path, "$") {
+		return []string{fmt.Sprintf("the data source %s's path reads a variable: a template's data source names its file as it is", ds.Name)}
 	}
 	var out []string
 	file, query, _ := strings.Cut(entry.Connection.Path, "?")
@@ -188,12 +197,10 @@ func dataSourceProblems(t Template, ds DataSource) []string {
 	} else if _, ok := t.Files[file]; !ok {
 		out = append(out, fmt.Sprintf("the data source %s opens %s, which the template doesn't have", ds.Name, file))
 	}
-	q, err := url.ParseQuery(query)
-	if err != nil || q.Get("access_mode") != "read_only" {
-		out = append(out, fmt.Sprintf("the data source %s doesn't open its file read-only: end its path with ?access_mode=read_only", ds.Name))
-	}
-	if err != nil || q.Get("enable_external_access") != "false" {
-		out = append(out, fmt.Sprintf("the data source %s leaves DuckDB's access outside its file on: end its path with &enable_external_access=false", ds.Name))
+	options := strings.Split(query, "&")
+	slices.Sort(options)
+	if !slices.Equal(options, []string{"access_mode=read_only", "enable_external_access=false"}) {
+		out = append(out, fmt.Sprintf("the data source %s must open its file read-only with no access outside it: end its path with ?access_mode=read_only&enable_external_access=false and nothing else", ds.Name))
 	}
 	return out
 }

@@ -1,7 +1,9 @@
 package templates_test
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/shared/templates"
@@ -78,5 +80,46 @@ func TestRemovedDataSourcesAreThoseOfTheFiles(t *testing.T) {
 	same, removed, err := templates.RemoveDataSourcesOf([]byte(content), []string{"example-data/other.duckdb"})
 	if err != nil || len(removed) != 0 || string(same) != content {
 		t.Errorf("removing no data source changed the file: %v, %v\n%s", removed, err, same)
+	}
+}
+
+func TestApplyAddsOnlyADataSourceThatOpensItsFileReadOnlyAndAlone(t *testing.T) {
+	entry := func(name, body string) string {
+		return "data_sources:\n  " + name + ":\n" + body
+	}
+	path := func(query string) string {
+		return "    type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb" + query + "\n"
+	}
+	const allowed = "?access_mode=read_only&enable_external_access=false"
+	cases := []struct {
+		name, content string
+		added         []string
+	}{
+		{"the sample's", entry("ecommerce", path(allowed)), []string{"ecommerce"}},
+		{"its options swapped", entry("ecommerce", path("?enable_external_access=false&access_mode=read_only")), []string{"ecommerce"}},
+		{"an option repeated in upper case", entry("ecommerce", path(allowed+"&ENABLE_EXTERNAL_ACCESS=true")), nil},
+		{"an option in upper case", entry("ecommerce", path("?ACCESS_MODE=read_only&enable_external_access=false")), nil},
+		{"an option repeated", entry("ecommerce", path(allowed+"&access_mode=read_write")), nil},
+		{"another option", entry("ecommerce", path(allowed+"&threads=1")), nil},
+		{"no query", entry("ecommerce", path("")), nil},
+		{"a variable", entry("ecommerce", "    type: duckdb\n    connection:\n      path: ${DATA:-example-data/ecommerce.duckdb}"+allowed+"\n"), nil},
+		{"another connection key", entry("ecommerce", path(allowed)+"      password: x\n"), nil},
+		{"settings", entry("ecommerce", path(allowed)+"    settings:\n      extensions: httpfs\n"), nil},
+		{"a name that writes another source", entry(`"evil:\n    type: duckdb\n    connection:\n      path: /home/u/.secret.duckdb\n  t"`, path(allowed)), nil},
+	}
+	for _, c := range cases {
+		tpl := fixture(t, "ecommerce")
+		tpl.Files[templates.DataSourcesFile] = []byte(c.content)
+		cs, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}})
+		var added []string
+		for _, ds := range cs.DataSources {
+			added = append(added, ds.Name)
+		}
+		if !slices.Equal(added, c.added) || (err == nil) != (c.added != nil) {
+			t.Errorf("%s: added %v, %v", c.name, added, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "can't be added to your repo") {
+			t.Errorf("%s: %v", c.name, err)
+		}
 	}
 }
