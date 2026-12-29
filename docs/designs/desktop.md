@@ -1,6 +1,6 @@
 # anfra Desktop
 
-*Being designed. Not built yet.*
+*A prototype runs from source, on Linux: `pnpm start:desktop`. [What it showed](#what-the-prototype-showed) is below.*
 
 A desktop app around `anfra serve`, for people who don't use a terminal. They install one app, open a project, ask their own coding agent for a Data App, and see it running with live data.
 
@@ -205,6 +205,30 @@ The app is part of anfra's release, at anfra's version. `install.sh` and `anfra 
 2. **Chat:** Claude Code's download and sign-in, and a Data App with its chat, whose agent [checks what it builds](#checking-its-data-app).
 3. **Internal alpha:** the UI pages, CSV import, a form to connect a database, and errors shown on screen.
 4. **External beta:** signing, auto-update on macOS, authentication and the credential store, export, publish to anfra Cloud, and usage tracking.
+
+## What the prototype showed
+
+We used it as a new user would, with Claude Code and anfra's skills already set up. Claude Code built a Data App from the sample project, changed it after a restart, and built another in a new project that held only a CSV file. Each opened beside its chat by itself.
+
+At first the agent couldn't see what it built. A chart named every month one too early, and only a check in a browser found it. The agent now [checks the page itself](#checking-its-data-app): with the same mistake put back, it found it and the line that caused it in 71 seconds. In a new chat, it tried every control of the page it built without being asked.
+
+These gaps are left, the ones that matter most first:
+
+- **A new project has no data.** The app makes one from the [start window](#the-start-window), but the user has to ask the agent to connect a CSV file or a database, or edit `data_sources.yml`.
+
+  > Open: whether the app asks for a CSV file or a database when it makes the project, before the UI pages and the CSV import exist.
+- **The app depends on the skills the user has.** With older ones, the agent ends its answers by asking the user to run `anfra agent setup` in a terminal. We haven't tried it without any.
+
+  > Open: whether the app brings anfra's skills with it, or installs and updates them in the user's setup.
+- **An error doesn't reach the chat.** The Data App's header marks it, but the user has to tell the agent about it. The agent can read the errors once it looks.
+
+  > Open: whether the app tells the agent by itself, or offers the user a button to send the error.
+- **A file in the project only shows in its folder** when the user follows a link to it, unless it is a Data App. The app doesn't open it, because the agent wrote the link, and opening a file can run it.
+
+  > Open: whether the app shows text files itself, to read only.
+- **A crash of the app leaves its server running.** The fix is a change in core.
+
+  > Open: whether to make that change, the first of the [changes in core](#changes-in-core), before the internal alpha.
 
 ## Known limits
 
