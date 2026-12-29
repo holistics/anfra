@@ -223,103 +223,81 @@ Reading `.gitignore` is deferred. We can add it later alongside `ignore`.
 
 Steps 1 and 2 only affect local commands. Step 3 needs a new CLI and a new Cloud, so the rest of this section is about releasing it.
 
-### The release timing problem
+### The release problem
 
-The CLI selects the files to publish, and Cloud checks each path again with its own copy of the rule. The two are released separately, so for a while they can have different rules:
+The CLI uses the file rule to pick the files to publish, and Cloud uses it to check them. The two are updated separately, so for a while they can have different rules. An old CLI doesn't know that `.holistics/` is part of the project, and an old Cloud refuses it.
 
-- **If we release the CLI first,** it sends `.holistics/` files, and Cloud refuses the whole publish because its old rule doesn't allow those paths.
-- **If we deploy Cloud first** and require the new rule, Cloud has to refuse every old CLI. Users can't publish until we release the new CLI.
+### The solution: the CLI and Cloud must use the same rule
 
-### The solution: add a feature toggle on anfra Cloud
+Each version of the file rule gets a number. Today's rule is `1`, and the new one is `2`. If the CLI and Cloud have different numbers, pull and publish stop, and say which side to update.
 
-We add a feature toggle, `project_files_v2`, so that Cloud supports both the old flow and the new flow. It's off by default.
-
-1. Deploy Cloud with the toggle off. Nothing changes for users.
-2. Release the new CLI.
-3. Turn the toggle on.
-
-| CLI | Toggle off (old flow) | Toggle on (new flow) |
+| CLI | Cloud | Pull and publish |
 |---|---|---|
-| Old | Works as today | Must update the CLI to pull or publish |
-| New, project without `.holistics/` or `ignore` | Works as today | Works |
-| New, project with `.holistics/` or `ignore` | Can't publish yet | Works |
+| New | New | Work |
+| Old | New | Stop: update the CLI |
+| New | Old | Stop: ask the admin to update Cloud |
 
-**Example:** Anna has the new CLI, and a project with a `.holistics/` folder. If Anna publishes while the toggle is off, Cloud returns:
+This applies to every project, even one without `.holistics/` or `ignore`. Local commands, such as `anfra validate`, don't talk to Cloud, so they always work.
 
+**Old CLI, new Cloud.** The new CLI sends its number when it publishes, and when it lists files for a pull:
+
+```jsonc
+// publish request to anfra Cloud
+{
+  "base": "...",
+  "files": [...],
+  "project_files_version": 2  // new
+}
 ```
-Not published, because this server doesn't support .holistics/ yet.
-If your company hosts anfra Cloud, ask its admin to set
-ANFRA_BI_PROJECT_FILES_V2=1. Otherwise, try again later.
-```
 
-Once the toggle is on, Anna can publish. Ben still has the old CLI, so a pull or publish returns:
+An old CLI doesn't send it, so Cloud refuses the request:
 
 ```
 Run `anfra update`, then try again.
 ```
 
-### Pros and cons of the feature toggle
+**New CLI, old Cloud.** The new Cloud also returns `project_files_version: 2` in its status response, which the CLI reads before it pulls or publishes. An old Cloud doesn't return it, so the CLI stops before it sends or changes any files:
+
+```
+This CLI needs a newer anfra Cloud. Ask your admin to update it.
+To keep working until then, install the previous version:
+curl -fsSL https://anfra.ai/install.sh | ANFRA_VERSION=0.30.0 bash
+```
+
+On Windows, the message shows the PowerShell command.
+
+### Release order
+
+1. **Test the new CLI and the new Cloud together,** before either is released.
+2. **Deploy Cloud,** with the release candidate of the CLI, as we usually do. Old CLIs can't pull or publish from now on.
+3. **Release the CLI right away.** Until it's out, `anfra update` has nothing to install, so this step can't wait.
+
+For a self-hosted Cloud, the admin updates Cloud first, then users update the CLI.
+
+### Pros and cons of this release plan
 
 Pros:
 
-- **We choose when to switch.** The CLI and Cloud don't have to be released at the same time.
-- **It's simple.** Cloud needs a feature toggle and a version check, with no database change.
-- **We can roll back** by turning the toggle off.
+- **It's simple.** Each side makes one check, with no special handling for `.holistics/` or `ignore`.
+- **It's safe.** An old CLI can't remove `.holistics/` from Cloud, because it can't publish.
+- **We can reuse it.** The next change to the rule uses `3`.
 
 Cons:
 
-- **New CLI, toggle off:** projects with `.holistics/` or `ignore` can't be published yet. We should turn the toggle on soon after the CLI release.
-- **Toggle on:** users with an old CLI must update.
-- **We turn the toggle on by hand.** Admins of a self-hosted Cloud do the same for theirs.
-- **Rollback isn't a clean undo.** Some projects that already use `.holistics/` or `ignore` are affected, and we accept that (see [Rollback](#rollback)).
+- **Everyone has to update,** even for projects that don't use the new features. This includes CI jobs that use a fixed version.
+- **Users of a self-hosted Cloud can update the CLI too early.** They have to install the previous version until their admin updates Cloud.
+- **Old CLIs are blocked for a short time,** between the Cloud deploy and the CLI release.
 
-### How it works on Cloud
+We also considered:
 
-Cloud has two environment variables:
-
-| Variable | Meaning |
+| Option | Why not |
 |---|---|
-| `ANFRA_BI_PROJECT_FILES_V2` | The feature toggle: old flow or new flow. Off by default. |
-| `ANFRA_BI_PROJECT_FILES_V2_MIN_CLI` | The oldest CLI version the new flow accepts, such as `0.31.0`. It has a default, so most admins never set it. |
+| A feature toggle on Cloud | Someone has to turn it on for each server |
+| Let old and new versions work together | Both sides need special handling for `.holistics/` and `ignore` |
 
-Cloud reads the toggle when it starts, and uses it in these places:
+### If there's a bug after the release
 
-| | Toggle off (old flow) | Toggle on (new flow) |
-|---|---|---|
-| **Publish** | Checks paths with the old rule. Refuses `.holistics/` files, and `ignore` in `.anfra/config.yml`. | Checks paths with the new rule. Accepts both. |
-| **List files for a pull** | Leaves out `.holistics/` | Includes `.holistics/` |
-| **CLI version** | Not checked | Refuses publish and pull file-list requests if the version in the `User-Agent` header (such as `anfra/0.30.0`) is below `ANFRA_BI_PROJECT_FILES_V2_MIN_CLI` |
+We release a fix for the side that has the bug. We don't go back to a previous version:
 
-`shared/repoformat` keeps both rules until we remove the toggle, because Cloud needs the old one for the old flow.
-
-Old CLIs already print the errors that Cloud returns, so users see the "Run `anfra update`" message without a CLI change.
-
-Once most users have updated, we remove the toggle and the old flow.
-
-### Self-hosted Clouds that aren't updated
-
-An old version of Cloud doesn't have the toggle. With a new CLI, projects without `.holistics/` or `ignore` work as today. For projects that use `.holistics/` or `ignore`, publish fails with an error that Cloud already has. The old Cloud doesn't know `ignore`, but it puts the name of any unknown setting into its message:
-
-| The project has | Error from the old Cloud |
-|---|---|
-| `.holistics/` | ".holistics/settings/tags.aml is not part of an anfra repo: a publish carries .aml files, Data Apps under apps/, and .anfra/config.yml, outside other dot-folders and node_modules." |
-| `ignore` | "This organization's server doesn't support ignore yet, which a newer anfra added. Remove it from .anfra/config.yml to publish now, or publish it once the server is updated." |
-
-### Rollback
-
-If there's a serious bug after the release:
-
-1. **Turn the toggle off on Cloud.** Cloud goes back to the old flow, and old CLIs work again.
-2. **Withdraw the new CLI.** We mark the previous version as the latest on GitHub, so `anfra update` and the install script stop installing the new one. Users who already have it can install the previous version by hand.
-3. **Release a fix, then turn the toggle on again.** If the bug was in the CLI, some users still have the bad version. For example, if `0.31.0` is bad and `0.31.1` has the fix, we first set `ANFRA_BI_PROJECT_FILES_V2_MIN_CLI=0.31.1`. Cloud then asks anyone on `0.31.0` to update.
-
-Most projects aren't affected. Projects that already published `.holistics/` or `ignore` are affected:
-
-- **`.holistics/`:** with the toggle off, Cloud leaves these files out when it lists files for a pull. The next publish can then remove them from Cloud, and a pull can remove them from teammates' folders.
-- **`ignore`:** users have to delete it from `.anfra/config.yml` before they can publish again.
-
-We can accept this because:
-
-- Few projects will use these features right after the release.
-- Turning the toggle off doesn't break published dashboards. Cloud still compiles every `.aml` file in the published version, until someone publishes a new one.
-- Teams that use Git can get removed files back.
+- **CLI:** the new Cloud refuses the previous version.
+- **Cloud:** the previous version refuses `.holistics/`, and old CLIs could publish again and remove it.
