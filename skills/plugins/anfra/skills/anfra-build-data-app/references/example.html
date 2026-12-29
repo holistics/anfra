@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- A Data App on anfra-ui-kit 0.3.1: its shared CSS and JS load from jsDelivr; the skill's references/ui-kit.md has the reference. -->
+<!-- A Data App on anfra-ui-kit 0.3.2: its shared CSS and JS load from jsDelivr; the skill's references/ui-kit.md has the reference. -->
 <!--
   Sample Sales Dashboard: the anfra skill's example app on the ecommerce Dataset. Leads with
   revenue, orders and average order value against the same dates a year earlier; then revenue over
@@ -38,8 +38,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sample Sales Dashboard</title>
   <meta name="description" content="Revenue, orders and average order value against last year, with revenue over time, by region, by country and by product. Filter by period, region, country and status, or click a region to filter the page.">
-  <!-- Every dataset the app uses. It can't use one that isn't listed. -->
-  <meta name="anfra-datasets" content="ecommerce">
   <meta name="color-scheme" content="light dark">
   <!-- Pinned CDN libraries, each with its hash: Inter, Basecoat (CSS and its component script) and ECharts. -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/index.css"
@@ -50,8 +48,10 @@
     integrity="sha384-rD2ZCuReXV7nIneJcn1lsTn6yOv87YARLQyUsemVAxrYYHdy5hcAW8XZEQxx87Dj" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"
     integrity="sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.1/anfra-ui.css"
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.2/anfra-ui.css"
     integrity="sha384-y2wlj4o4zJTU48BOI0TM8p09XGBCvN5oIE4+11sFo/PDlYuQJxshQNxs6XS1T59z" crossorigin="anonymous">
+  <!-- Every dataset the app uses. It can't use one that isn't listed. -->
+  <meta name="anfra-datasets" content="ecommerce">
   <style>
     /* The page is white, like the host's panel, in place of the kit's paper. Dark mode keeps the kit's. */
     :root { --background: oklch(1 0 0); }
@@ -194,8 +194,8 @@
     <section class="row kpis" data-anfra-container="kpis" data-anfra-label="Headline figures" aria-live="polite">
       <div id="kpis-status" class="status"></div>
       <div class="card kpi span-4" data-anfra-block="kpi-revenue" data-anfra-label="Revenue" data-anfra-query="kpis">
-        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, and Inspect, each only where the
-             host has the plugin -->
+        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, Inspect and, in an app
+             from Anfra.createApp(), View underlying data, each only where the host has the plugin -->
         <div class="card-tools kpi-tools" data-anfra-render="skip">
           <div class="wm" data-query="kpis" data-block="kpi-revenue" data-title="Revenue" data-measure="revenue"
                data-csv-title="Headline figures" data-also-container="kpis" hidden></div>
@@ -205,8 +205,8 @@
         <span class="kpi-delta num" id="kpi-revenue-delta"></span>
       </div>
       <div class="card kpi span-4" data-anfra-block="kpi-orders" data-anfra-label="Orders" data-anfra-query="kpis">
-        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, and Inspect, each only where the
-             host has the plugin -->
+        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, Inspect and, in an app
+             from Anfra.createApp(), View underlying data, each only where the host has the plugin -->
         <div class="card-tools kpi-tools" data-anfra-render="skip">
           <div class="wm" data-query="kpis" data-block="kpi-orders" data-title="Orders" data-measure="order_count"
                data-csv-title="Headline figures" data-also-container="kpis" hidden></div>
@@ -216,8 +216,8 @@
         <span class="kpi-delta num" id="kpi-orders-delta"></span>
       </div>
       <div class="card kpi span-4" data-anfra-block="kpi-aov" data-anfra-label="Average order value" data-anfra-query="kpis">
-        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, and Inspect, each only where the
-             host has the plugin -->
+        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, Inspect and, in an app
+             from Anfra.createApp(), View underlying data, each only where the host has the plugin -->
         <div class="card-tools kpi-tools" data-anfra-render="skip">
           <div class="wm" data-query="kpis" data-block="kpi-aov" data-title="Average order value" data-measure="aov"
                data-csv-title="Headline figures" data-also-container="kpis" hidden></div>
@@ -464,8 +464,8 @@
   }
   </script>
 
-  <script src="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.1/anfra-ui.js"
-    integrity="sha384-CERRjYWetVe7MOot92KWvKToNKk5AuT/JXKsfvU/Xsvp5hcYxF8ta2jR4fl3bjGu" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.2/anfra-ui.js"
+    integrity="sha384-eAmUYqiAfEJ8UpIXbyjAXZ+PEnH+pF8qag8VFtqL+tqH0pm1p0YPHIWE9zc0VTFM" crossorigin="anonymous"></script>
   <script>
     // ---- SDK wiring ----
     const app = Anfra.loadApp();
@@ -508,6 +508,9 @@
       if (grain === 'week') return new Date(d.getTime() + 6 * 86400000);
       return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + (grain === 'quarter' ? 3 : 1), 0));
     }
+    // Whether each of these trend rows is the period right after the one before it.
+    const unbroken = (rows) => rows.every((row, i) => i === 0
+      || utc(row.period) - periodEnd(rows[i - 1].period, currentGrain) === 86400000);
     // The trend's picked span by its first and last period: [] none, [Jul 2026], [Jul 2026, Sep 2026].
     function pickedSpan () {
       const labels = trend.selectedRows.map((row) => row.period).sort().map((p) => periodLabel(p, currentGrain));
@@ -695,7 +698,7 @@
             <li><b>This year</b> violet, <b>last year</b> gray.</li>
             <li>A ${currentGrain} marked “to date”, “to” or “from” is partial, so it reads low.</li>
             <li>Last year’s line skips ${currentGrain}s the data only partly covers.</li>
-            <li>Click a ${currentGrain} to filter the page; click another to span to it. A new grain clears it.</li>
+            <li>Click a ${currentGrain} to filter the page; click another to span to it. A span can’t cross a ${currentGrain} with no data: the click picks its ${currentGrain} alone. A new grain clears it.</li>
             <li>Week, Month or Quarter changes the grain.</li>
           </ul>` },
         'by-region': { title: 'Revenue by region', body: `
@@ -830,10 +833,12 @@
           // A tooltip left open while the rows shrink is drawn again with its old index: show nothing.
           const row = rows[params[0].dataIndex];
           if (!row) return '';
-          return tooltipHtml(titles[params[0].dataIndex], [
+          const at = params[0].dataIndex;
+          const reaches = unbroken(rows.slice(Math.min(at, isPicked.indexOf(true)), Math.max(at, isPicked.lastIndexOf(true)) + 1));
+          return tooltipHtml(titles[at], [
             { name: 'This year', color: theme.cat[0], value: row.revenue == null ? 'No data' : money.format(row.revenue) },
             { name: 'Last year', color: theme.context, value: lyText(row) },
-          ], !isPicked.includes(true) ? 'Click to filter' : isPicked[params[0].dataIndex] ? 'Click to unselect' : 'Click to extend');
+          ], isPicked[at] ? 'Click to unselect' : isPicked.includes(true) && reaches ? 'Click to extend' : 'Click to filter');
         } },
         xAxis: { type: 'category', boundaryGap: single, data: labels, triggerEvent: true, ...axisStyle(theme),
           axisLabel: { color: theme.text, fontSize: 12, showMinLabel: true, showMaxLabel: true, cursor: 'pointer' } },
@@ -1069,7 +1074,8 @@
 
       // A click on a period, in the plot or on its label: the first picks it, one outside the span
       // stretches the span to it, one on an end drops that end (the only one: undoes it), and one
-      // inside narrows the span to it.
+      // inside narrows the span to it. A span never crosses a period with no row: the app would filter
+      // by separate date ranges, which last year's figures can't follow. The click picks its period alone.
       const togglePeriod = (index) => {
         const rows = trend.result?.rows;
         if (!rows?.[index]) return;
@@ -1081,6 +1087,7 @@
         else if (pickedAt.length && lo === hi) span = null;
         else if (index === lo) span = [lo + 1, hi];
         else if (index === hi) span = [lo, hi - 1];
+        if (span && !unbroken(rows.slice(span[0], span[1] + 1))) span = [index, index];
         trend.select(span ? rows.slice(span[0], span[1] + 1) : [], { fields: ['period'] });
         app.execute();
       };

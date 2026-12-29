@@ -13,7 +13,7 @@ Pin the version: a change is a new tag. Needs Basecoat (CSS + `all.min.js`, defe
   integrity="sha384-…" crossorigin="anonymous"></script>   <!-- end of <body>, before your own <script>; no defer -->
 ```
 
-Copy both tags, with their hashes, from the example page. The kit holds more than one app uses: load it whole. The JS declares plain top-level globals (no namespace), every function and formatter named below. Never declare one of those names again in your own script, even with `const`: the browser throws "Identifier has already been declared" and none of your script runs. Give your own variables other names.
+Copy both tags, with their hashes, from the example page. The kit holds more than one app uses: load it whole. The JS declares plain top-level globals (no namespace), every function and formatter named below, and the internal ones under "Reserved names". Never declare one of those names again in your own script, even with `const`: the browser throws "Identifier has already been declared" and none of your script runs. Give your own variables other names.
 Components act on markup with the ids, classes and `data-anfra-*` attributes below: copy that markup
 from the example page.
 
@@ -74,4 +74,9 @@ Query names are the ones your app declares; `app` is what `Anfra.loadApp()` or `
   one bar row per `row[key]`, sized by `row[value]`; with `select`, a click cross-filters the page.
 - `createInfoPopovers({ '<data-anfra-block>': { title, body: html | () => html } })`; `attachInfoPopover(el, () => ({ title, body }), { action?, compact? })`.
 - `createTrustBadges({ app, dataset, widgets: { block: { query, desc, measures: [{ key, label, additive? }], dim?, noun?, rowLabel? } }, filters: [{ filter, field, label, describe? }], crossFilters: [{ query, label, describe? }], meanings?, formatValue(key, value, { short }) })`
-  → `{ meaning(query, key) }`; needs `createInfoPopovers`' card.
+  → `{ meaning(query, key) }`; needs `createInfoPopovers`' card. A measure the query writes itself, such as `revenue * 0.5`,
+  stays level 3, and the badge says so: "Verified · 1 custom calculation".
+
+## Reserved names
+The kit also declares these for its own use. Don't call them, and don't declare them in your script:
+`themeListeners`, `setKpi`, `appToaster`, `WM_MORE_ICON`, `WM_ICONS`, `menuEventAt`, `wmHas`, `wmHasRows`, `createHoverCard`, `infoCard`.
