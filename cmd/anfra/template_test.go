@@ -467,6 +467,22 @@ func TestTemplateAddFromAFolderWritesItsNameAlone(t *testing.T) {
 	}
 }
 
+func TestTemplateAddFromAFolderRecommendsFromItsOwnModeling(t *testing.T) {
+	templateRepo(t, nil)
+	stdout, stderr, code := anfra(t, "template", "add", templateFolder(t), "--untrusted", "--apps", "overview.html", "--plan", "--json", "--dataset", "ecommerce=finance")
+	if code != 0 {
+		t.Fatalf("plan failed: %s", stderr)
+	}
+	var plan templates.Plan
+	if err := jsonkit.Unmarshal([]byte(stdout), &plan); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(plan.Fields, func(f templates.FieldPlan) bool { return f.Field == "revenue" })
+	if i < 0 || plan.Fields[i].Kind != templates.Metric || plan.Fields[i].Type != "number" || plan.Fields[i].Target != "revenue" {
+		t.Errorf("plan: %s", stdout)
+	}
+}
+
 // templateFolder is the fixture template written to a folder named
 // shop-overview.
 func templateFolder(t *testing.T) string {

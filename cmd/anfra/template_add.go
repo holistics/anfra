@@ -132,7 +132,8 @@ func runTemplateAdd(cmd *cobra.Command, f templateAddFlags, arg string) error {
 		}
 		shipped := t.Shipped()
 		if src.dir != "" && shipped.Modeling {
-			if t.Models, err = tools.mapper.ModelingModels(ctx, t); err != nil {
+			checker := templates.Checker{Mapper: tools.mapper, Queries: tools.cc.Clients.Node}
+			if t.Fields, t.Models, err = checker.Describe(ctx, t); err != nil {
 				return templateFailed(err)
 			}
 		}

@@ -57,55 +57,80 @@ func (c Checker) Entry(ctx context.Context, t Template, samples Samples) (IndexE
 	if !shipped.Modeling {
 		return e, nil
 	}
-	own, found, err := c.readOwnModeling(ctx, t)
-	switch {
-	case err != nil:
-		return IndexEntry{}, err
-	case len(found) > 0:
-		return IndexEntry{}, errors.New(found[0].Message)
-	case own == nil:
-		return IndexEntry{}, errors.New("its data source can't be added to a repo. Run anfra template check on it")
-	}
-	defer own.close()
-	t.Fields, t.Models = own.fields(), own.models()
-	e.Models = t.Models
 	for i, a := range e.Parts.Apps {
 		content := t.Files[a.Path]
 		decl, _ := repoformat.ReadAppDeclaration(content)
 		block, _ := repoformat.ReadTemplateParams(content)
 		e.Parts.Apps[i].Unmappable = decl == nil && block == nil
-		uses, err := c.uses(ctx, t, content)
+	}
+	var err error
+	if e.Fields, e.Datasets, e.Models, err = c.used(ctx, t, m.Fields, samples); err != nil {
+		return IndexEntry{}, err
+	}
+	return e, nil
+}
+
+// Describe is what Entry says of the fields t's apps use and of its models,
+// for a template no index describes, such as one read from a folder. The
+// manifest gives the fields their meaning when it reads, and need not be
+// ready for a release. t must ship modeling.
+func (c Checker) Describe(ctx context.Context, t Template) (map[string]Field, []string, error) {
+	m, _, _ := readManifest(t)
+	fields, _, models, err := c.used(ctx, t, m.Fields, nil)
+	return fields, models, err
+}
+
+// used is each field t's apps use, with its meaning and samples, the fields
+// each template dataset gives them, and t's models.
+func (c Checker) used(ctx context.Context, t Template, meanings map[string]Meaning, samples Samples) (map[string]Field, map[string][]string, []string, error) {
+	own, found, err := c.readOwnModeling(ctx, t)
+	switch {
+	case err != nil:
+		return nil, nil, nil, err
+	case len(found) > 0:
+		return nil, nil, nil, errors.New(found[0].Message)
+	case own == nil:
+		return nil, nil, nil, errors.New("its data source can't be added to a repo. Run anfra template check on it")
+	}
+	defer own.close()
+	t.Fields, t.Models = own.fields(), own.models()
+	fields, datasets := map[string]Field{}, map[string][]string{}
+	for _, p := range slices.Sorted(maps.Keys(t.Files)) {
+		if appName(p) == "" {
+			continue
+		}
+		uses, err := c.uses(ctx, t, t.Files[p])
 		if err != nil {
-			return IndexEntry{}, fmt.Errorf("read %s: %w", a.Path, err)
+			return nil, nil, nil, fmt.Errorf("read %s: %w", p, err)
 		}
 		for _, u := range uses {
 			f, ok := t.Fields[u.Name.Name]
 			if u.Kind != FieldName || !ok {
 				continue
 			}
-			e.Fields[u.Name.Name] = f
+			fields[u.Name.Name] = f
 			for _, d := range u.datasets {
 				if slices.Contains(f.Datasets, d) {
-					e.Datasets[d] = append(e.Datasets[d], u.Name.Name)
+					datasets[d] = append(datasets[d], u.Name.Name)
 				}
 			}
 		}
 	}
-	for key, f := range e.Fields {
-		meaning := m.Fields[key]
+	for key, f := range fields {
+		meaning := meanings[key]
 		f.Description, f.Synonyms, f.Values = meaning.Description, meaning.Synonyms, meaning.Values
 		if f.Kind == Dimension && f.Type == "text" && samples != nil {
 			values, err := samples(ctx, f.Datasets[0], key)
 			if err != nil {
-				return IndexEntry{}, fmt.Errorf("read the values of %s: %w", key, err)
+				return nil, nil, nil, fmt.Errorf("read the values of %s: %w", key, err)
 			}
 			f.Samples = values[:min(len(values), samplesRead)]
 		}
-		e.Fields[key] = f
+		fields[key] = f
 	}
-	for d, keys := range e.Datasets {
+	for d, keys := range datasets {
 		slices.Sort(keys)
-		e.Datasets[d] = slices.Compact(keys)
+		datasets[d] = slices.Compact(keys)
 	}
-	return e, nil
+	return fields, datasets, t.Models, nil
 }

@@ -555,10 +555,3 @@ func TestApplyRefusesAPickedDatasetThatIsntAName(t *testing.T) {
 		}
 	}
 }
-
-func TestModelingModelsAreTheModelsTheTemplateDefines(t *testing.T) {
-	models, err := mapper(t).ModelingModels(context.Background(), fixture(t, "ecommerce"))
-	if err != nil || !slices.Equal(models, []string{"ecommerce_orders", "ecommerce_returns"}) {
-		t.Errorf("ModelingModels() = %v, %v", models, err)
-	}
-}
