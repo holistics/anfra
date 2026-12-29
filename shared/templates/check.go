@@ -115,7 +115,7 @@ func (c Checker) Check(ctx context.Context, repo fs.FS, dir string) ([]Finding, 
 		if own != nil {
 			defer own.close()
 			t.Fields, t.Models = own.fields(), own.models()
-			out = append(out, own.nameClashes()...)
+			out = append(out, own.nameClashes(t)...)
 		}
 	}
 	used := map[string]bool{}
@@ -189,9 +189,10 @@ func checkParts(t Template, shipped Parts) []Finding {
 		out.add(Error, DataSourcesFile, 0, "the data sources don't read: %v", err)
 		return out
 	}
+	lines := dataSourceLines(content)
 	for _, ds := range sources {
 		for _, msg := range dataSourceProblems(t, ds) {
-			out = append(out, Finding{File: DataSourcesFile, Field: ds.Name, Severity: Error, Message: msg})
+			out = append(out, Finding{File: DataSourcesFile, Line: lines[ds.Name], Field: ds.Name, Severity: Error, Message: msg})
 		}
 	}
 	return out
@@ -201,6 +202,7 @@ func checkParts(t Template, shipped Parts) []Finding {
 // it is in and its content.
 type stackPart struct {
 	file    string
+	line    int
 	content []byte
 }
 
@@ -214,17 +216,18 @@ func stackParts(t Template) map[string]stackPart {
 		if kindOf(p) != amlFile {
 			continue
 		}
-		for _, line := range strings.Split(string(content), "\n") {
+		for i, line := range strings.Split(string(content), "\n") {
 			kind, rest, ok := strings.Cut(strings.TrimSpace(line), " ")
 			name, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
 			if ok && (kind == "Model" || kind == "Dataset") && modelNameRe.MatchString(name) {
-				parts[strings.ToLower(kind)+" "+name] = stackPart{p, content}
+				parts[strings.ToLower(kind)+" "+name] = stackPart{p, i + 1, content}
 			}
 		}
 	}
 	if sources, err := ParseDataSources(t.Files[DataSourcesFile]); err == nil {
+		lines := dataSourceLines(t.Files[DataSourcesFile])
 		for _, ds := range sources {
-			parts["data source "+ds.Name] = stackPart{DataSourcesFile, ds.Entry}
+			parts["data source "+ds.Name] = stackPart{DataSourcesFile, lines[ds.Name], ds.Entry}
 		}
 	}
 	return parts
@@ -255,7 +258,7 @@ func clashes(repo fs.FS, dir string, t Template) ([]Finding, error) {
 			if b.file == "" || a.file == b.file && bytes.Equal(a.content, b.content) {
 				continue
 			}
-			out.add(Error, a.file, 0, "the %s is also in the template %s, at %s, with other content. Templates that share modeling hold identical copies of it, so make the two the same, or rename one", name, other, b.file)
+			out.add(Error, a.file, a.line, "the %s is also in the template %s, at %s, with other content. Templates that share modeling hold identical copies of it, so make the two the same, or rename one", name, other, b.file)
 		}
 	}
 	return out, nil
@@ -282,6 +285,7 @@ func (c Checker) checkApp(ctx context.Context, t Template, p string, modeling bo
 		out.add(Error, p, i.Line, "the names block can't be read: %s", i.Message)
 	}
 	listed, hasList := repoformat.AppDatasetList(content)
+	metaLine := repoformat.AppDatasetsLine(content)
 	if !modeling {
 		if decl != nil {
 			out.add(Error, p, decl.Line(), "the template ships no modeling, so nothing has the names its app declaration queries. Ship the modeling and data the app runs on, or build its queries from the datasets add gives it at runtime")
@@ -290,7 +294,7 @@ func (c Checker) checkApp(ctx context.Context, t Template, p string, modeling bo
 			out.add(Error, p, block.Line(), "the template ships no modeling, so nothing has the names its names block holds. Ship the modeling and data the app runs on, or remove the block")
 		}
 		if !hasList || len(listed) > 0 {
-			out.add(Error, p, 0, `an app of a template without modeling lists no dataset, since add lists the ones the user picks. Write <meta name="anfra-datasets" content=""> in its <head>`)
+			out.add(Error, p, metaLine, `an app of a template without modeling lists no dataset, since add lists the ones the user picks. Write <meta name="anfra-datasets" content=""> in its <head>`)
 		}
 		return out, nil
 	}
@@ -323,10 +327,10 @@ func (c Checker) checkApp(ctx context.Context, t Template, p string, modeling bo
 			listedSet[d] = true
 		}
 		if missing := absent(named, listedSet); len(missing) > 0 {
-			out.add(Error, p, 0, `the app uses the datasets %s, which its <meta name="anfra-datasets"> doesn't list. Add them`, strings.Join(missing, ", "))
+			out.add(Error, p, metaLine, `the app uses the datasets %s, which its <meta name="anfra-datasets"> doesn't list. Add them`, strings.Join(missing, ", "))
 		}
 		if extra := absent(listedSet, named); len(extra) > 0 {
-			out.add(Error, p, 0, `the app's <meta name="anfra-datasets"> lists %s, which neither its app declaration nor its names block names, so add couldn't map them. Remove them, or name them in the names block`, strings.Join(extra, ", "))
+			out.add(Error, p, metaLine, `the app's <meta name="anfra-datasets"> lists %s, which neither its app declaration nor its names block names, so add couldn't map them. Remove them, or name them in the names block`, strings.Join(extra, ", "))
 		}
 	}
 	return out, nil

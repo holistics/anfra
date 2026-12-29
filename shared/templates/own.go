@@ -2,6 +2,7 @@ package templates
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -53,7 +54,9 @@ func (c Checker) readOwnModeling(ctx context.Context, t Template) (*ownModeling,
 		}
 	}
 	if _, err := c.checkTemplateModeling(ctx, t, sources); err != nil {
-		return nil, []Finding{{File: "datasets", Severity: Error, Message: err.Error()}}, nil
+		var at modelingError
+		errors.As(err, &at)
+		return nil, []Finding{{File: at.file, Line: at.line, Severity: Error, Message: err.Error()}}, nil
 	}
 	dialects, err := sourceDialects(sources)
 	if err != nil {
@@ -146,15 +149,16 @@ func (o *ownModeling) fields() map[string]Field {
 }
 
 // nameClashes are the dataset-level fields named like a model of the
-// modeling: AQL then reads a bare name as either, and add maps it as a model.
-func (o *ownModeling) nameClashes() []Finding {
+// modeling, at their lines in t: AQL then reads a bare name as either, and
+// add maps it as a model.
+func (o *ownModeling) nameClashes(t Template) []Finding {
 	models := o.models()
 	var out findings
 	for _, d := range o.datasetNames() {
 		ds := o.datasets[d]
 		for _, name := range ds.metrics {
 			if slices.Contains(models, name) {
-				out.add(Error, ds.file, 0, "the dataset %s has a field %s, and the template has a model %s, so a query can't tell one from the other. Rename one", d, name, name)
+				out.add(Error, ds.file, declLine(t.Files[ds.file], name, "metric", "dimension", "measure"), "the dataset %s has a field %s, and the template has a model %s, so a query can't tell one from the other. Rename one", d, name, name)
 			}
 		}
 	}

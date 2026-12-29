@@ -164,6 +164,16 @@ func TestCheckFindsEachProblemAtItsFileAndLine(t *testing.T) {
 </body>
 </html>
 `
+	names := func(block string) string {
+		return strings.Replace(imperative, "<body>", "<body>\n<script type=\"application/anfra-template-params\">\n"+block+"\n</script>", 1)
+	}
+	manifest := func(old, new string) map[string]string {
+		if !strings.Contains(cleanManifest, old) {
+			t.Fatalf("cleanManifest has no %q", old)
+		}
+		return edit(t, map[string]string{"manifest.json": strings.Replace(cleanManifest, old, new, 1)})
+	}
+	withoutModeling := edit(t, map[string]string{"models/ecommerce/orders.model.aml": "", "models/ecommerce/returns.model.aml": "", "datasets/ecommerce/ecommerce.dataset.aml": "", "datasets/ecommerce/returns.dataset.aml": ""})
 	cases := []struct {
 		name     string
 		files    map[string]string
@@ -175,9 +185,9 @@ func TestCheckFindsEachProblemAtItsFileAndLine(t *testing.T) {
 		{"a file a template can't hold", edit(t, map[string]string{"README.md": "hi"}), templates.Error, "README.md", 0, `the template holds "README.md"`},
 		{"no preview", edit(t, map[string]string{"preview.png": ""}), templates.Error, "preview.png", 0, "no preview.png"},
 		{"a manifest without a title", edit(t, map[string]string{"manifest.json": strings.Replace(cleanManifest, `"Shop"`, `""`, 1)}), templates.Error, "manifest.json", 0, "no title"},
-		{"a data source that writes", edit(t, map[string]string{".anfra/data_sources.yml": "data_sources:\n  ecommerce:\n    type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb\n"}), templates.Error, ".anfra/data_sources.yml", 0, "read-only"},
-		{"modeling that reads another data source", edit(t, map[string]string{"datasets/ecommerce/returns.dataset.aml": strings.Replace(readFixture(t, "datasets/ecommerce/returns.dataset.aml"), "data_source_name: 'ecommerce'", "data_source_name: 'warehouse'", 1)}), templates.Error, "datasets", 0, "query only the template's own data source"},
-		{"a model named like a dataset's field", edit(t, map[string]string{"datasets/ecommerce/returns.dataset.aml": strings.Replace(readFixture(t, "datasets/ecommerce/returns.dataset.aml"), "relationships: []", "relationships: []\n  metric ecommerce_orders { label: 'N' type: 'number' definition: @aql count(ecommerce_returns.id) ;; }", 1)}), templates.Error, "datasets/ecommerce/returns.dataset.aml", 0, "can't tell one from the other"},
+		{"a data source that writes", edit(t, map[string]string{".anfra/data_sources.yml": "data_sources:\n  ecommerce:\n    type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb\n"}), templates.Error, ".anfra/data_sources.yml", 2, "read-only"},
+		{"modeling that reads another data source", edit(t, map[string]string{"datasets/ecommerce/returns.dataset.aml": strings.Replace(readFixture(t, "datasets/ecommerce/returns.dataset.aml"), "data_source_name: 'ecommerce'", "data_source_name: 'warehouse'", 1)}), templates.Error, "datasets/ecommerce/returns.dataset.aml", 1, "query only the template's own data source"},
+		{"a model named like a dataset's field", edit(t, map[string]string{"datasets/ecommerce/returns.dataset.aml": strings.Replace(readFixture(t, "datasets/ecommerce/returns.dataset.aml"), "relationships: []", "relationships: []\n  metric ecommerce_orders { label: 'N' type: 'number' definition: @aql count(ecommerce_returns.id) ;; }", 1)}), templates.Error, "datasets/ecommerce/returns.dataset.aml", 6, "can't tell one from the other"},
 		{"a template block", edit(t, map[string]string{app: inApp(t, "</head>", `<script type="application/anfra-template">{"install":"x","file":"apps/overview.html"}</script>`+"\n</head>")}), templates.Error, app, 24, "came from an install"},
 		{"AQL in quotes", edit(t, map[string]string{app: inApp(t, "\"aql\": `explore {\n        dimensions { month: ecommerce_orders.created_at | month() }\n        measures { revenue: revenue, orders: total_orders }\n      }`", `"aql": "explore { measures { revenue: revenue } }"`)}), templates.Error, app, 10, "Write it between backticks"},
 		{"a query that doesn't validate", edit(t, map[string]string{app: inApp(t, "orders: total_orders", "orders: ecommerce_orders.nope")}), templates.Error, app, 12, "doesn't work on the template's dataset ecommerce"},
@@ -186,16 +196,36 @@ func TestCheckFindsEachProblemAtItsFileAndLine(t *testing.T) {
 		{"a const named like a metric", edit(t, map[string]string{app: inApp(t, "\"aql\": `explore {", "\"aql\": `const revenue = 5;\nexplore {")}), templates.Error, app, 10, "defines revenue as a const"},
 		{"a parameter named like a metric", edit(t, map[string]string{app: inApp(t, "\"aql\": `explore {", "\"aql\": `function f(revenue) = revenue * 2;\nexplore {")}), templates.Error, app, 10, "defines revenue as a parameter"},
 		{"a filter on a field the dataset lacks", edit(t, map[string]string{app: inApp(t, `"field": "ecommerce_orders.status"`, `"field": "ecommerce_orders.state"`)}), templates.Error, app, 18, `names "ecommerce_orders.state"`},
-		{"anfra-datasets lists another dataset", edit(t, map[string]string{app: inApp(t, `content="ecommerce"`, `content="ecommerce ecommerce_refunds"`)}), templates.Error, app, 0, "lists ecommerce_refunds"},
-		{"anfra-datasets misses a dataset", edit(t, map[string]string{app: inApp(t, `content="ecommerce"`, `content="ecommerce_refunds"`)}), templates.Error, app, 0, "doesn't list"},
+		{"anfra-datasets lists another dataset", edit(t, map[string]string{app: inApp(t, `content="ecommerce"`, `content="ecommerce ecommerce_refunds"`)}), templates.Error, app, 3, "lists ecommerce_refunds"},
+		{"anfra-datasets misses a dataset", edit(t, map[string]string{app: inApp(t, `content="ecommerce"`, `content="ecommerce_refunds"`)}), templates.Error, app, 3, "doesn't list"},
 		{"a names block naming a field the modeling lacks", edit(t, map[string]string{app: strings.Replace(imperative, "<body>", "<body>\n<script type=\"application/anfra-template-params\">\n{ \"datasets\": { \"shop\": `ecommerce` }, \"fields\": { \"rev\": `revenu` } }\n</script>", 1)}), templates.Error, app, 6, "fields.rev"},
 		{"an app with no block", edit(t, map[string]string{app: imperative}), templates.Warning, app, 0, "neither an app declaration nor a names block"},
 		{"a field named in code", edit(t, map[string]string{app: imperative}), templates.Warning, app, 7, "names the template's field ecommerce_orders.status"},
 		{"a field described that no app uses", edit(t, map[string]string{"manifest.json": strings.Replace(cleanManifest, `"total_orders"`, `"aov"`, 1)}), templates.Warning, "manifest.json", 0, "describe aov"},
 		{"a metric used without a description", edit(t, map[string]string{"manifest.json": strings.Replace(cleanManifest, `"total_orders": { "description": "Orders placed" }`, `"aov": { "description": "Per order" }`, 1)}), templates.Warning, "manifest.json", 0, "don't describe it"},
+		{"modeling without data", edit(t, map[string]string{"example-data/ecommerce.duckdb": "", ".anfra/data_sources.yml": ""}), templates.Error, "models", 0, "modeling without data"},
+		{"data without modeling", withoutModeling, templates.Error, "example-data", 0, "data without modeling"},
+		{"nothing shipped", map[string]string{"manifest.json": explorer["manifest.json"], "preview.png": "png"}, templates.Error, "apps", 0, "ships nothing"},
+		{"no data source", edit(t, map[string]string{".anfra/data_sources.yml": ""}), templates.Error, ".anfra/data_sources.yml", 0, "no data source for it"},
+		{"data sources that don't read", edit(t, map[string]string{".anfra/data_sources.yml": "data_sources: [\n"}), templates.Error, ".anfra/data_sources.yml", 0, "don't read"},
+		{"no anfra-datasets", edit(t, map[string]string{app: inApp(t, `<meta name="anfra-datasets" content="ecommerce">`, "")}), templates.Error, app, 0, `has no <meta name="anfra-datasets">`},
+		{"a query on a dataset the modeling lacks", edit(t, map[string]string{app: inApp(t, "\"dataset\": \"ecommerce\",\n", "\"dataset\": \"shop\",\n")}), templates.Error, app, 9, `queries.byMonth uses the dataset "shop"`},
+		{"a filter on a dataset the modeling lacks", edit(t, map[string]string{app: inApp(t, `"dataset": "ecommerce", "field"`, `"dataset": "shop", "field"`)}), templates.Error, app, 18, `filters.status uses the dataset "shop"`},
+		{"AQL add can't read", edit(t, map[string]string{app: inApp(t, "month: ecommerce_orders.created_at | month() }", "month: ecommerce_orders.created_at | month( }")}), templates.Error, app, 11, "can't read every name queries.byMonth uses"},
+		{"an app declaration that doesn't read", edit(t, map[string]string{app: inApp(t, `"title": "Overview",`, `"title": "Overview" "x",`)}), templates.Error, app, 6, "the app declaration can't be read"},
+		{"a names block that doesn't read", edit(t, map[string]string{app: names("{ \"datasets\": { \"shop\" `ecommerce` } }")}), templates.Error, app, 6, "the names block can't be read"},
+		{"a names block naming a dataset the modeling lacks", edit(t, map[string]string{app: names("{ \"datasets\": { \"shop\": `orders` } }")}), templates.Error, app, 6, "datasets.shop"},
+		{"a names block naming a model no dataset has", edit(t, map[string]string{app: names("{ \"datasets\": { \"shop\": `ecommerce` }, \"models\": { \"o\": `orders` } }")}), templates.Error, app, 6, "models.o"},
+		{"a manifest that doesn't read", edit(t, map[string]string{"manifest.json": "{"}), templates.Error, "manifest.json", 0, "manifest.json isn't valid"},
+		{"a manifest without a description", manifest(`"Revenue and orders by month."`, `""`), templates.Error, "manifest.json", 0, "no description"},
+		{"a version that isn't a release", manifest(`"1.0.0"`, `"1.0"`), templates.Error, "manifest.json", 0, `version "1.0" isn't a release version`},
+		{"a min_anfra_version that isn't a version", manifest(`"version": "1.0.0",`, `"version": "1.0.0", "min_anfra_version": "soon",`), templates.Error, "manifest.json", 0, `min_anfra_version "soon"`},
+		{"a category the gallery lacks", manifest(`"dashboard"`, `"blog"`), templates.Error, "manifest.json", 0, `category "blog"`},
+		{"apps listing a file the template lacks", manifest(`["apps/overview.html"]`, `["apps/overview.html", "apps/gone.html"]`), templates.Error, "manifest.json", 0, "apps lists apps/gone.html"},
+		{"a network origin", manifest(`"category": "dashboard",`, `"category": "dashboard", "network": ["https://example.com"],`), templates.Error, "manifest.json", 0, "network must be empty"},
 		{"no modeling, with an app declaration", explorer, templates.Error, app, 5, "ships no modeling"},
 		{"no modeling, with a names block", map[string]string{"manifest.json": explorer["manifest.json"], "preview.png": "png", app: "<html><head><meta name=\"anfra-datasets\" content=\"\"></head><body>\n<script type=\"application/anfra-template-params\">\n{ \"fields\": { \"rev\": `revenue` } }\n</script>\n</body></html>\n"}, templates.Error, app, 3, "nothing has the names its names block holds"},
-		{"no modeling, listing a dataset", map[string]string{"manifest.json": explorer["manifest.json"], "preview.png": "png", app: "<html><head><meta name=\"anfra-datasets\" content=\"sales\"></head></html>\n"}, templates.Error, app, 0, `content=""`},
+		{"no modeling, listing a dataset", map[string]string{"manifest.json": explorer["manifest.json"], "preview.png": "png", app: "<html><head><meta name=\"anfra-datasets\" content=\"sales\"></head></html>\n"}, templates.Error, app, 1, `content=""`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -265,7 +295,7 @@ func TestCheckFindsAStackAnotherTemplateHoldsWithOtherContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found) != 1 || found[0].File != "models/ecommerce/orders.model.aml" || !strings.Contains(found[0].Message, "more/shop") {
+	if len(found) != 1 || found[0].File != "models/ecommerce/orders.model.aml" || found[0].Line != 1 || !strings.Contains(found[0].Message, "more/shop") {
 		t.Errorf("check found %+v", found)
 	}
 }

@@ -43,6 +43,27 @@ func ParseDataSources(content []byte) ([]DataSource, error) {
 	return sources, nil
 }
 
+// dataSourceLines are the lines of a data_sources.yml its data sources start
+// at, by name. A data source that can't be found is left out.
+func dataSourceLines(content []byte) map[string]int {
+	lines := map[string]int{}
+	var doc yaml.Node
+	if yaml.Unmarshal(content, &doc) != nil || len(doc.Content) == 0 {
+		return lines
+	}
+	top := doc.Content[0]
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value != "data_sources" {
+			continue
+		}
+		sources := top.Content[i+1]
+		for j := 0; j+1 < len(sources.Content); j += 2 {
+			lines[sources.Content[j].Value] = sources.Content[j].Line
+		}
+	}
+	return lines
+}
+
 // AddDataSources is content, a data_sources.yml or its .example, with
 // sources added at the end of its data sources. The rest of it, comments
 // included, keeps its bytes.
