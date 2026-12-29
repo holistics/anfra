@@ -16,6 +16,7 @@ import { deriveSelection } from './selection';
 import { openRowsMenu } from './menu';
 import type { RevealRequest } from './reveal';
 import { rowMatches } from './annotations';
+import { exploreDimensions, fieldAtGrain } from './aqlText';
 import type { RowsTarget } from '../common/menu';
 import { applyExtensions, type EntityExtensions } from './extensions';
 import { withChanges } from './changes';
@@ -29,6 +30,7 @@ import type {
   AppDeclaration,
   AppJson,
   DateDrillDeclaration,
+  DateGrain,
   ExecuteOptions,
   ExecuteSummary,
   ExportOptions,
@@ -170,6 +172,28 @@ function toDataAppError (err: unknown, entity: string, failed = 'The query faile
   return new DataAppError({
     code: 'call_failed', scope: 'server', message: failed, entity, cause: err,
   });
+}
+
+const GRAINS: ReadonlySet<string> = new Set<DateGrain>(['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute']);
+
+/**
+ * The grain the AQL groups each date field at (`date_trunc(orders.created_at, 'month')`), as a
+ * transformation. A row of such a query is a whole month, so a selection of it is a range. A field
+ * grouped at two grains has none: which one a column is drawn at isn't told apart by its field.
+ */
+function writtenGrains (aql: string): Record<string, string> {
+  const byField: Record<string, string> = {};
+  const twice = new Set<string>();
+  for (const { expression } of exploreDimensions(aql) ?? []) {
+    const read = fieldAtGrain(expression);
+    if (!read) continue;
+    const field = `${read.model}.${read.field}`;
+    if (field in byField || twice.has(field)) twice.add(field);
+    else if (read.grain && GRAINS.has(read.grain)) byField[field] = `datetrunc ${read.grain}`;
+    else twice.add(field);
+  }
+  twice.forEach((field) => { delete byField[field]; });
+  return byField;
 }
 
 export class App extends Observable implements AppContext {
@@ -600,14 +624,14 @@ export class App extends Observable implements AppContext {
   }
 
   /**
-   * The transformation each of this query's fields is currently drawn at, from the date drills
-   * mapped onto it.
+   * The transformation each of this query's fields is currently drawn at: from the date drills
+   * mapped onto it, or else the grain its AQL gives it.
    *
    * `appliedCondition`, not `condition`: a drill the reader has changed but not applied has not
    * rebucketed anything yet, so the rows they are clicking still belong to the applied grain.
    */
-  private drillTransformations (query: Query): Record<string, string> {
-    const byField: Record<string, string> = {};
+  private grainsOf (query: Query): Record<string, string> {
+    const byField = writtenGrains(query.declaration.aql);
 
     this._mappings.forEach((mapping) => {
       if (mapping.to !== query) return;
@@ -649,7 +673,7 @@ export class App extends Observable implements AppContext {
    * cross-filter's, and the annotations plugins set on them (on `measure`'s, when given).
    */
   rowsTarget (query: Query, rows: readonly Row[], fields?: readonly string[], measure?: string): RowsTarget {
-    const derived = deriveSelection(query, rows, fields, this.drillTransformations(query));
+    const derived = deriveSelection(query, rows, fields, this.grainsOf(query));
     const annotations = query.annotations.filter((annotation) => (annotation.kind === 'mark' || annotation.kind === 'focus')
       && (measure === undefined || annotation.anchor.measure === undefined || annotation.anchor.measure === measure)
       && annotation.anchor.rows.some((named) => rows.some((row) => rowMatches(named, row))));
@@ -690,7 +714,7 @@ export class App extends Observable implements AppContext {
       throw new ValidationError(`Query '${query.name}' belongs to a different app.`, query.name);
     }
 
-    const selection = deriveSelection(query, rows, fields, this.drillTransformations(query));
+    const selection = deriveSelection(query, rows, fields, this.grainsOf(query));
 
     if (selection?.lossy) {
       // Silence here would show the reader rows they did not pick and look like a data bug. See

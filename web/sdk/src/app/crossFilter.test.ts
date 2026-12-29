@@ -343,9 +343,8 @@ describe('deriving conditions from selected rows', () => {
 });
 
 describe('date-drilled dimensions', () => {
-  // A query is a raw AQL body now, so there is no declared "starting grain" for a date column —
-  // only a mapped, applied date drill can size a range. Every scenario here needs one, defaulting
-  // to month; tests that drill further just re-apply a different grain. See docs/adr/0001.
+  // A mapped, applied date drill sizes the range, whatever grain the AQL writes. Every scenario here
+  // has one, defaulting to month; tests that drill further just re-apply a different grain.
   async function monthly () {
     const app = build().sdk.createApp();
     const source = app.createQuery('source', { dataset: 'sales', aql: AQL.monthly });
@@ -377,9 +376,7 @@ describe('date-drilled dimensions', () => {
     expect(app.selection?.lossy).toBe(false);
   });
 
-  it('sizes the range by the drilled grain — the column carries none of its own now', async () => {
-    // A query is a raw AQL body, so there is no declared "starting grain" to fall back to; only a
-    // mapped date drill can supply one. See docs/adr/0001.
+  it('sizes the range by the drilled grain, not the one the AQL writes', async () => {
     const { app, source, grain } = await monthly();
 
     grain.setGrain('quarter');
@@ -440,6 +437,30 @@ describe('date-drilled dimensions', () => {
 
     expect(app.selection?.conditions[0].values)
       .toEqual(['2026-01-01 00:00:00 until 2026-02-01 00:00:00']);
+  });
+});
+
+describe('dates grouped by the AQL itself', () => {
+  async function selectMonth (dimensions: string) {
+    const app = build().sdk.createApp();
+    const source = app.createQuery('source', { dataset: 'sales', aql: markerAql('monthly', `dimensions { ${dimensions} }\nmeasures { total: orders | sum(orders.amount) }`) });
+    app.mapCrossFilter(source, detail(app));
+    await app.execute();
+    source.select({ month: '2026-01-01' });
+    return app.selection?.conditions;
+  }
+
+  it('sends the whole bucket as a range, with no date drill', async () => {
+    const january = [{ field: 'orders.created_at', operator: 'matches', values: ['2026-01-01 until 2026-02-01'] }];
+    expect(await selectMonth('month: date_trunc(orders.created_at, "month")')).toEqual(january);
+    expect(await selectMonth("month: date_trunc( orders.created_at , 'month' )")).toEqual(january);
+  });
+
+  it('sends the value where the AQL gives no grain, or two', async () => {
+    const value = [{ field: 'orders.created_at', operator: 'is', values: ['2026-01-01'] }];
+    expect(await selectMonth('month: orders.created_at')).toEqual(value);
+    expect(await selectMonth('month: date_trunc(orders.created_at, "month"), day: date_trunc(orders.created_at, "day")')).toEqual(value);
+    expect(await selectMonth('month: date_trunc(orders.created_at, "month"), day: orders.created_at')).toEqual(value);
   });
 });
 

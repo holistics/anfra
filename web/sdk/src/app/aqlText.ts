@@ -1,7 +1,7 @@
 /**
- * The little of a query's AQL text that plugins read: what it declares before its `explore`, the
- * conditions of the explore's own `filters { }`, and the entries of its `dimensions { }`, which
- * `breakdown` rewrites. Not a parser (the SDK parses no AQL, docs/adr/0001): a scan that knows
+ * The little of a query's AQL text that plugins and selections read: what it declares before its
+ * `explore`, the conditions of the explore's own `filters { }`, and the entries of its
+ * `dimensions { }`. `breakdown` rewrites those; a selection reads its dates' grains from them. Not a parser (the SDK parses no AQL, docs/adr/0001): a scan that knows
  * strings, `//` comments, `@(...)` dates and bracket depth, enough to find those blocks and split a
  * block at its commas. What it can't read, it leaves out.
  */
@@ -174,6 +174,17 @@ export function exploreDimensions (aql: string): DimensionEntry[] | undefined {
     const match = ALIASED.exec(part);
     return match ? { alias: match[1], expression: match[2].trim() } : { expression: part };
   });
+}
+
+const FIELD = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/;
+const TRUNCATED = /^date_trunc\(\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*,\s*(['"])(\w+)\3\s*\)$/;
+
+/** The dataset's field an expression is, by itself or as a date at a grain (`date_trunc(orders.created_at, 'month')`); undefined when it is anything else. */
+export function fieldAtGrain (expression: string): { model: string, field: string, grain?: string } | undefined {
+  const bare = FIELD.exec(expression);
+  if (bare) return { model: bare[1], field: bare[2] };
+  const truncated = TRUNCATED.exec(expression);
+  return truncated ? { model: truncated[1], field: truncated[2], grain: truncated[4] } : undefined;
 }
 
 const entryText = (entry: DimensionEntry) => (entry.alias ? `${entry.alias}: ${entry.expression}` : entry.expression);

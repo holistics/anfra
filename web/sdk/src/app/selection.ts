@@ -196,8 +196,8 @@ function fieldReferenceOf (column: ColumnMeta): string {
  * narrows which of them take part.
  *
  * @param transformations The grain each date column is *currently drawn at*, keyed by field
- *   reference. Only a mapped date drill can supply one: a query is a raw AQL body now, so there is
- *   no declared "starting grain" to fall back to. Anything not named here is not date-bucketed.
+ *   reference: a mapped date drill's, or else the one the query's AQL gives it with `date_trunc`.
+ *   Anything not named here is not date-bucketed.
  */
 /**
  * The rows, exactly, as one AQL condition: an OR of per-row ANDs.
