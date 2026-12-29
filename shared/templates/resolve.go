@@ -66,7 +66,8 @@ type Resolution struct {
 // in another case, or when it defines a model or a dataset the repo has
 // elsewhere. With no clash, the repo is compiled as it is and with cs's
 // modeling laid over it, under its own ID, and Resolve fails unless the
-// modeling only adds its own datasets (checkOverlay).
+// modeling only adds its own datasets (checkOverlay), and no dataset of the
+// repo's already names a data source cs adds (checkSourcesUnclaimed).
 func (m Mapper) Resolve(ctx context.Context, cs Changeset, repo Repo) (Resolution, error) {
 	var res Resolution
 	clashed := false
@@ -116,7 +117,9 @@ func (m Mapper) Resolve(ctx context.Context, cs Changeset, repo Repo) (Resolutio
 		clashed = clashed || r.Status == Clash
 		res.DataSources = append(res.DataSources, r)
 	}
-	if clashed || !slices.ContainsFunc(slices.Collect(maps.Keys(cs.Files)), func(p string) bool { return kindOf(p) == amlFile }) {
+	addsModeling := slices.ContainsFunc(slices.Collect(maps.Keys(cs.Files)), func(p string) bool { return kindOf(p) == amlFile })
+	addsSource := slices.ContainsFunc(res.DataSources, func(r Resolved) bool { return r.Status == New })
+	if clashed || !addsModeling && !addsSource {
 		return res, nil
 	}
 	if cs.modeling == nil {
@@ -136,6 +139,9 @@ func (m Mapper) resolveModeling(ctx context.Context, cs Changeset, repo Repo, ex
 	}
 	b, err := m.compile(ctx, repo.ID, repo.Dir, dialects)
 	if err != nil {
+		return err
+	}
+	if err := checkSourcesUnclaimed(b, existing, cs.DataSources); err != nil {
 		return err
 	}
 	reused := map[string]bool{}
@@ -192,6 +198,23 @@ func (m Mapper) resolveModeling(ctx context.Context, cs Changeset, repo Repo, ex
 		return err
 	}
 	return checkOverlay(a, b, c)
+}
+
+// checkSourcesUnclaimed fails when a dataset of b, the repo, queries one of
+// added, the template's data sources, that existing, the repo's
+// data_sources.yml, doesn't set up: the install would point that dataset at
+// the template's data.
+func checkSourcesUnclaimed(b compiled, existing, added []DataSource) error {
+	for _, id := range slices.Sorted(maps.Keys(b.datasets)) {
+		d := b.datasets[id]
+		for _, dep := range d.RuntimeDeps {
+			named := func(ds DataSource) bool { return ds.Name == dep.ID }
+			if dep.Kind == "data_source" && slices.ContainsFunc(added, named) && !slices.ContainsFunc(existing, named) {
+				return fmt.Errorf("your dataset %s (%s) queries the data source %s, which your %s doesn't set up, and the template's data source has that name: the install would point your dataset at the template's data", id, d.Path, dep.ID, DataSourcesFile)
+			}
+		}
+	}
+	return nil
 }
 
 // onDisk is what the repo at dir has at p, a slash-separated path, in any

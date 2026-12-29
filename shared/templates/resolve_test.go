@@ -165,3 +165,25 @@ func TestResolveRefusesATemplateThatChangesTheReposModeling(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveRefusesATemplateSourceThatAUsersDatasetAlreadyNames(t *testing.T) {
+	ecommerceCustomers := strings.ReplaceAll(customersModel, "'warehouse'", "'ecommerce'")
+	ecommerceCRM := strings.ReplaceAll(crmDataset, "'warehouse'", "'ecommerce'")
+	cases := map[string]map[string]string{
+		"a dataset on a source data_sources.yml doesn't set up": {
+			"models/customers.model.aml": ecommerceCustomers,
+			"datasets/crm.dataset.aml":   ecommerceCRM,
+			templates.DataSourcesFile:    warehouseSources,
+		},
+		"a dataset on a source, with no data_sources.yml": {
+			"models/customers.model.aml": ecommerceCustomers,
+			"datasets/crm.dataset.aml":   ecommerceCRM,
+		},
+	}
+	for name, files := range cases {
+		res, err := resolve(t, files)
+		if err == nil || !strings.Contains(err.Error(), "crm") || !strings.Contains(err.Error(), "ecommerce") {
+			t.Errorf("%s: resolved %+v, %v", name, res, err)
+		}
+	}
+}
