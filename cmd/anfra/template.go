@@ -27,20 +27,25 @@ import (
 )
 
 // newTemplateCmd groups the commands that install app templates into the repo
-// and remove them (docs/designs/templates.md). They are CLI commands only,
+// and remove them, and those that write, check and release templates
+// (docs/designs/templates.md). They are CLI commands only,
 // never ops: a server mustn't fetch from the internet and write repo files for
 // its callers.
 func newTemplateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "template",
-		Short: "Add app templates to the repo, and remove them",
-		Long: "Add app templates to the repo, and remove them.\n\n" +
+		Short: "Add app templates to the repo, remove them, and write and release templates",
+		Long: "Add app templates to the repo, remove them, and write and release templates.\n\n" +
 			"A template is a set of Data Apps, shipped with the modeling and data they run on. `anfra template add`\n" +
 			"installs its apps on your datasets, with their names rewritten to yours, or with the template's own\n" +
-			"modeling and data. `anfra template remove` removes an install.",
+			"modeling and data. `anfra template remove` removes an install.\n\n" +
+			"Templates live in a templates repo on GitHub, each in a folder of its own. `anfra template init` sets\n" +
+			"one up, `anfra template new` adds a template, `anfra template check` checks it, and\n" +
+			"`anfra template release` releases it. `anfra template index` builds the repo's index.json from its\n" +
+			"release tags.",
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(newTemplateAddCmd(), newTemplateRemoveCmd())
+	cmd.AddCommand(newTemplateAddCmd(), newTemplateRemoveCmd(), newTemplateInitCmd(), newTemplateNewCmd(), newTemplateCheckCmd(), newTemplateIndexCmd(), newTemplateReleaseCmd())
 	return cmd
 }
 

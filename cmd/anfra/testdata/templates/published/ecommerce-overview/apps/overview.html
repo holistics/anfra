@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><meta name="anfra-datasets" content="ecommerce"><title>Overview</title>
+<script type="application/anfra-app">
+{
+  "title": "Overview",
+  "queries": {
+    "byMonth": {
+      "dataset": "ecommerce",
+      "aql": `explore {
+        dimensions { month: ecommerce_orders.created_at | month() }
+        measures { revenue: revenue, orders: total_orders }
+        filters { ecommerce_orders.status == 'completed' }
+      }`
+    }
+  },
+  "filters": {
+    "status": {
+      "dataset": "ecommerce", "field": "ecommerce_orders.status", "label": "Status",
+      "default": { "operator": "is", "values": ["completed"] },
+      "suggestedOptions": [{ "value": "pending" }],
+      "appliesTo": { "byMonth": "ecommerce_orders.status" }
+    }
+  }
+}
+</script>
+</head>
+<body><div id="by-month"></div><script>const app = Anfra.loadApp();</script></body>
+</html>

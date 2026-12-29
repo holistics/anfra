@@ -1,0 +1,153 @@
+<!doctype html>
+<!--
+  The e-commerce sample's dashboard, as a template's declarative app: everything it queries is in
+  its app declaration, so anfra template add can map it onto another repo's names. Each column has
+  an alias, since add rewrites fields and a column named after its field would be renamed with it.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E-commerce Overview</title>
+  <meta name="anfra-datasets" content="ecommerce">
+  <style>
+    body { margin: 0; padding: 24px; font: 14px/1.5 system-ui, sans-serif; color: #1f1d2b; background: #fff; }
+    h1 { font-size: 20px; margin: 0 0 16px; }
+    h2 { font-size: 14px; margin: 0 0 8px; color: #5b5870; font-weight: 600; }
+    .controls { display: flex; gap: 12px; margin-bottom: 16px; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+    .card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; }
+    .kpi { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    td { padding: 4px 0; border-bottom: 1px solid #f1f1f4; }
+    td:last-child { text-align: right; }
+    .bar { height: 8px; background: #7c5cff; border-radius: 4px; }
+    .status { color: #5b5870; }
+  </style>
+  <script type="application/anfra-app">
+  {
+    "title": "E-commerce Overview",
+    "queries": {
+      "kpis": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          measures { revenue: revenue, order_count: order_count, units_sold: units_sold }
+        }
+      `
+      },
+      "byMonth": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          dimensions { month: orders.ordered_at | month() }
+          measures { revenue: revenue }
+          sorts { month asc }
+        }
+      `
+      },
+      "byCategory": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          dimensions { category: products.category }
+          measures { revenue: revenue }
+          sorts { revenue desc }
+        }
+      `
+      }
+    },
+    "filters": {
+      "status": {
+        "dataset": "ecommerce", "field": "orders.status", "label": "Order status",
+        "appliesTo": { "kpis": "orders.status", "byMonth": "orders.status", "byCategory": "orders.status" }
+      },
+      "period": {
+        "dataset": "ecommerce", "field": "orders.ordered_at", "label": "Period",
+        "appliesTo": { "kpis": "orders.ordered_at", "byMonth": "orders.ordered_at", "byCategory": "orders.ordered_at" }
+      }
+    },
+    "dateDrills": {
+      "grain": { "default": "month", "label": "Grain", "appliesTo": { "byMonth": "orders.ordered_at" } }
+    }
+  }
+  </script>
+</head>
+<body>
+  <h1>E-commerce Overview</h1>
+  <div class="controls">
+    <label>Order status <select id="status"><option value="">All</option></select></label>
+    <label>Grain
+      <select id="grain"><option>month</option><option>quarter</option><option>year</option></select>
+    </label>
+  </div>
+  <section class="kpis">
+    <div class="card"><h2>Revenue</h2><div class="kpi" id="revenue">–</div></div>
+    <div class="card"><h2>Orders</h2><div class="kpi" id="order-count">–</div></div>
+    <div class="card"><h2>Units sold</h2><div class="kpi" id="units-sold">–</div></div>
+  </section>
+  <section class="grid">
+    <div class="card"><h2>Revenue over time</h2><table id="by-month"></table></div>
+    <div class="card"><h2>Revenue by category</h2><table id="by-category"></table></div>
+  </section>
+
+  <script>
+    const app = Anfra.loadApp();
+    const { kpis, byMonth, byCategory } = app.queries;
+    const { status, grain } = app.controls;
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+    const count = new Intl.NumberFormat('en-US');
+
+    function cell (text) {
+      return Object.assign(document.createElement('td'), { textContent: text });
+    }
+
+    function barRows (table, rows, label) {
+      const max = Math.max(0, ...rows.map((row) => Number(row.revenue)));
+      table.replaceChildren(...rows.map((row) => {
+        const tr = document.createElement('tr');
+        const bar = Object.assign(document.createElement('div'), { className: 'bar' });
+        bar.style.width = `${max > 0 ? (100 * Number(row.revenue)) / max : 0}%`;
+        const barCell = document.createElement('td');
+        barCell.append(bar);
+        tr.append(cell(label(row)), barCell, cell(money.format(Number(row.revenue))));
+        return tr;
+      }));
+    }
+
+    function show (query, table, label) {
+      if (query.state === 'error') {
+        table.replaceChildren(Object.assign(document.createElement('caption'), { className: 'status', textContent: 'Couldn’t load this.' }));
+      } else if (query.result) {
+        barRows(table, query.result.rows, label);
+      }
+    }
+
+    function render () {
+      const row = kpis.result?.rows[0] ?? {};
+      document.getElementById('revenue').textContent = row.revenue == null ? '–' : money.format(Number(row.revenue));
+      document.getElementById('order-count').textContent = row.order_count == null ? '–' : count.format(Number(row.order_count));
+      document.getElementById('units-sold').textContent = row.units_sold == null ? '–' : count.format(Number(row.units_sold));
+      show(byMonth, document.getElementById('by-month'), (r) => String(r.month).slice(0, 10));
+      show(byCategory, document.getElementById('by-category'), (r) => r.category ?? 'None');
+    }
+
+    app.subscribe(render);
+    status.loadSuggestedOptions().then((options) => {
+      const select = document.getElementById('status');
+      select.append(...options.map(({ value }) => Object.assign(document.createElement('option'), { value: String(value), textContent: String(value) })));
+    });
+    document.getElementById('status').addEventListener('change', (event) => {
+      if (event.target.value) status.setCondition({ operator: 'is', values: [event.target.value] });
+      else status.reset();
+      app.execute();
+    });
+    document.getElementById('grain').addEventListener('change', (event) => {
+      grain.setGrain(event.target.value);
+      app.execute();
+    });
+    app.execute();
+  </script>
+</body>
+</html>

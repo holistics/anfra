@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><meta name="anfra-datasets" content="ecommerce_refunds"><title>Refunds</title>
+<script type="application/anfra-template-params">
+{
+  "datasets": { "refunds": `ecommerce_refunds` },
+  "fields": { "reason": `ecommerce_returns.reason`, "amount": `ecommerce_returns.amount` }
+}
+</script>
+</head>
+<body>
+<script>
+  const { datasets: D, fields: F } = Anfra.templateParams();
+  const app = Anfra.createApp();
+  app.createQuery('byReason', { dataset: D.refunds, aql: `explore { dimensions { reason: ${F.reason} } measures { total: sum(${F.amount}) } }` });
+</script>
+</body>
+</html>

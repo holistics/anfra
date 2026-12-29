@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -541,10 +542,29 @@ func TestTemplateAddWritesNothingThroughALinkOutOfTheRepo(t *testing.T) {
 	}
 }
 
-func TestTemplateHelpDescribesAddAndRemove(t *testing.T) {
+func TestTemplateHelpDescribesItsCommands(t *testing.T) {
 	stdout, _, code := anfra(t, "template", "--help")
-	if code != 0 || !strings.Contains(stdout, "add") || !strings.Contains(stdout, "remove") || strings.Contains(stdout, "map ") {
+	if code != 0 || strings.Contains(stdout, "map ") {
 		t.Errorf("help: %s", stdout)
+	}
+	for _, c := range []string{"add", "remove", "init", "new", "check", "index", "release"} {
+		if !strings.Contains(stdout, "anfra template "+c) {
+			t.Errorf("help doesn't describe %s: %s", c, stdout)
+		}
+	}
+}
+
+// The CLI reads app declarations as text: it links no JavaScript runtime to
+// run the SDK's declaration reader.
+func TestTheCLILinksNoDeclarationReader(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dep := range strings.Fields(string(out)) {
+		if strings.Contains(dep, "sdkscript") || strings.Contains(dep, "wazero") || strings.Contains(dep, "quickjs") {
+			t.Errorf("the CLI links %s", dep)
+		}
 	}
 }
 
