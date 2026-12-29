@@ -188,13 +188,16 @@ func runTemplateAdd(cmd *cobra.Command, f templateAddFlags, arg string) error {
 		for _, ds := range w.dataSources {
 			res.DataSources = append(res.DataSources, ds.Name)
 		}
-		if len(parts.Apps) > 0 {
+		switch {
+		case len(parts.Apps) > 0:
 			res.Install = in.ID
 			if res.ToFix, err = toFix(ctx, tools, cs); err != nil {
 				return err
 			}
 			res.Hints = openHints(cs)
-		} else {
+		case strings.HasPrefix(t.ID, "local:"):
+			res.Hints = []string{"No app was installed, and the template came from a folder, which anfra template remove can't read again. To take back its modeling and data, delete the files listed under files yourself."}
+		default:
 			res.Hints = []string{fmt.Sprintf("No app was installed, so the install has no ID. Remove its modeling and data with `anfra template remove %s`.", templateName(t))}
 		}
 		res.Ready = len(res.ToFix) == 0

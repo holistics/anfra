@@ -442,17 +442,8 @@ func TestTemplateAddInstallsTheModelingAndDataTheAppsRunOn(t *testing.T) {
 
 func TestTemplateAddFromAFolderWritesItsNameAlone(t *testing.T) {
 	dir := templateRepo(t, nil)
-	parent := t.TempDir()
-	folder := filepath.Join(parent, "shop-overview")
-	for p, content := range fixtureFiles(t) {
-		f := filepath.Join(folder, filepath.FromSlash(p))
-		if err := os.MkdirAll(filepath.Dir(f), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(f, content, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	folder := templateFolder(t)
+	parent := filepath.Dir(folder)
 	if _, stderr, code := anfra(t, append([]string{"template", "add", folder}, overviewFlags...)...); code == 0 || !strings.Contains(stderr, "--untrusted") {
 		t.Errorf("a folder installed without --untrusted: %s", stderr)
 	}
@@ -471,6 +462,52 @@ func TestTemplateAddFromAFolderWritesItsNameAlone(t *testing.T) {
 		if b == nil || b.Template != "local:shop-overview" || b.Version != "" || b.Commit != "" || strings.Contains(app, parent) {
 			t.Errorf("%s's block %+v", arg, b)
 		}
+	}
+}
+
+// templateFolder is the fixture template written to a folder named
+// shop-overview.
+func templateFolder(t *testing.T) string {
+	t.Helper()
+	folder := filepath.Join(t.TempDir(), "shop-overview")
+	for p, content := range fixtureFiles(t) {
+		f := filepath.Join(folder, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(f), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return folder
+}
+
+func TestTemplateAddWithNoAppHintsAtAWayToTakeItBack(t *testing.T) {
+	templateRepo(t, bothServed(t))
+	hinted := func(res templateAddResult) []string {
+		var out []string
+		for _, h := range res.Hints {
+			for i, part := range strings.Split(h, "`") {
+				if i%2 == 1 && strings.HasPrefix(part, "anfra template remove ") {
+					out = append(out, part)
+				}
+			}
+		}
+		return out
+	}
+
+	res := added(t, official, "--modeling", "--data", "--apps", "none")
+	commands := hinted(res)
+	if len(commands) != 1 {
+		t.Fatalf("hints %q name no remove", res.Hints)
+	}
+	if got := removedResult(t, append(strings.Fields(commands[0])[3:], "--modeling")...); !slices.Contains(got.Deleted, "models/ecommerce/orders.model.aml") {
+		t.Errorf("%s: %+v", commands[0], got)
+	}
+
+	res = added(t, templateFolder(t), "--untrusted", "--modeling", "--data", "--apps", "none")
+	if commands := hinted(res); len(commands) > 0 || !strings.Contains(strings.Join(res.Hints, " "), "yourself") {
+		t.Errorf("a folder's hints %q", res.Hints)
 	}
 }
 
