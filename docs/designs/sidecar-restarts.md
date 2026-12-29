@@ -237,6 +237,26 @@ server:
 
 A container's health check can use `anfra status`, which fails when the server is `degraded`. Let the check fail several times in a row before the platform restarts the container. Otherwise the platform may restart it just as a sidecar is about to recover.
 
+## What it costs
+
+While the sidecars run, restarts add no measurable time to a command. `anfra serve` starts about 40 ms slower, partly because it checks for [a replaced program](#a-replaced-program).
+
+These are medians, without and with restarts and the binary checks, from release-style builds on one Linux laptop with an NVMe disk and a very small DuckDB repo:
+
+| What | Without | With |
+|---|---|---|
+| One-shot `anfra validate` | 390 ms | 396 ms |
+| One-shot `anfra query`, SQL | 171 ms | 170 ms |
+| One-shot `anfra query`, AQL | 625 ms | 608 ms |
+| `anfra query` through `anfra serve`, SQL | 32 to 34 ms | 32 to 36 ms |
+| `anfra query` through `anfra serve`, AQL | 64 ms | 63 ms |
+| `anfra serve`, until it answers | 444 ms | 487 ms |
+
+The differences for commands are within the variation between runs. `validate` and one-shot AQL vary the most, so a slowdown of up to about 30 ms could go unseen there.
+
+- **Comparing a whole binary** takes 6 to 9 ms when the file is in the system's disk cache. Otherwise the file is read from disk first, which takes 30 to 50 ms on this laptop, and longer on a slower disk.
+- **A request to a sidecar** allocates about 0.6 KB more. Its time doesn't change measurably, nor does the time to stream 100,000 rows.
+
 ## Security
 
 ### A replaced program
@@ -250,7 +270,7 @@ If anfra can't change the folder's permissions, because another user owns it, an
 
 What these rules don't cover:
 
-- **One-shot commands** compare only the size, because reading the whole file takes 0.2 to 0.3 seconds for each binary on every command.
+- **One-shot commands** compare only the size, because every command would pay for [reading the whole files](#what-it-costs).
 - **A binary that anfra doesn't embed,** such as one at `ANFRA_CANAL_BIN` in a build from source, has no copy to compare with.
 - **Someone who already runs programs as anfra's user** could replace `anfra` itself.
 
