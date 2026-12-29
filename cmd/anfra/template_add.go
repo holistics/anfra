@@ -165,7 +165,7 @@ func runTemplateAdd(cmd *cobra.Command, f templateAddFlags, arg string) error {
 				return err
 			}
 		}
-		folder, err := installFolder(dir, f.into, t)
+		folder, err := installFolder(dir, f.into, t, len(parts.Apps) > 0)
 		if err != nil {
 			return err
 		}

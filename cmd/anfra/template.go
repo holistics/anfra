@@ -254,8 +254,9 @@ func strictYAML(content []byte, v any) error {
 }
 
 // installFolder is where the apps of t go in the repo at dir: into, or apps/
-// and the template's folder name. It must be under apps/, and not exist yet.
-func installFolder(dir, into string, t templates.Template) (string, error) {
+// and the template's folder name. It must be under apps/, and not exist yet
+// when apps go into it.
+func installFolder(dir, into string, t templates.Template, apps bool) (string, error) {
 	name := path.Base(t.ID)
 	if local, ok := strings.CutPrefix(t.ID, "local:"); ok {
 		name = local
@@ -267,7 +268,7 @@ func installFolder(dir, into string, t templates.Template) (string, error) {
 			return "", refused("--into", "invalid", fmt.Sprintf("Pick a folder under apps/ for --into, such as apps/%s, since anfra serve and publish find Data Apps there. %s isn't.", name, into))
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(folder))); err == nil {
+	if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(folder))); apps && err == nil {
 		return "", clierr.Precondition("%s exists already, and add never writes into a folder that exists. Pick another one with --into, such as --into %s-2.", folder, folder)
 	}
 	return folder, nil

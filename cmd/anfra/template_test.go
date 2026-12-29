@@ -688,6 +688,13 @@ func TestTemplateRemoveByTemplateLeavesTheAppsOfOtherInstalls(t *testing.T) {
 	}
 }
 
+func TestTemplateAddWithNoAppIgnoresTheAppFolder(t *testing.T) {
+	templateRepo(t, bothServed(t))
+	added(t, append([]string{official, "--into", "apps/ecommerce"}, overviewFlags...)...)
+	added(t, official, "--modeling", "--data", "--apps", "none")
+	added(t, official, "--modeling", "--data", "--apps", "none")
+}
+
 func TestTemplateAddGivesAnExplorerTheDatasetsPicked(t *testing.T) {
 	catalog := templates.OfficialRepo + "/catalog"
 	dir := templateRepo(t, map[string]map[string][]byte{catalog: {
