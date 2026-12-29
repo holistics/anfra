@@ -1,7 +1,6 @@
 package templates_test
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,20 +13,12 @@ import (
 // fixture is the template under testdata/<name>, as a fetch returns it.
 func fixture(t *testing.T, name string) templates.Template {
 	t.Helper()
-	root := os.DirFS(filepath.Join("testdata", name))
-	files := map[string][]byte{}
-	err := fs.WalkDir(root, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		files[path], err = fs.ReadFile(root, path)
-		return err
-	})
+	read, err := templates.ReadTemplate(os.DirFS(filepath.Join("testdata", name)), ".")
 	if err != nil {
 		t.Fatal(err)
 	}
 	return templates.Template{
-		ID: "acme/anfra-templates/" + name, Version: "1.2.0", Commit: "3f2a9c1", Files: files,
+		ID: "acme/anfra-templates/" + name, Version: "1.2.0", Commit: "3f2a9c1", Files: read.Files,
 		Fields: map[string]templates.Field{
 			"ecommerce_orders.status": {
 				Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce"},

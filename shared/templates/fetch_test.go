@@ -299,6 +299,24 @@ func TestFetchByRefReadsTheIndexAtThatRef(t *testing.T) {
 	}
 }
 
+func TestFetchLeavesOutWhatIsBesideASubfolderTemplatesFolders(t *testing.T) {
+	s := newServer(t)
+	s.setTarball(t, map[string]string{
+		"ecommerce/manifest.json":      "{}",
+		"ecommerce/apps/overview.html": "<!doctype html>",
+		"ecommerce/README.md":          "# ecommerce",
+		"ecommerce/preview.png":        "png",
+		"ecommerce/notes/todo.txt":     "",
+	})
+	tpl, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"apps/overview.html", "manifest.json"}) {
+		t.Errorf("files = %v", got)
+	}
+}
+
 func TestFetchReadsATemplateAtItsReposRoot(t *testing.T) {
 	s := newServer(t)
 	root := "acme/anfra-templates"
@@ -309,6 +327,7 @@ func TestFetchReadsATemplateAtItsReposRoot(t *testing.T) {
 		"index.json":              "{}",
 		"featured.json":           "[]",
 		"README.md":               "# templates",
+		"preview.png":             "png",
 		".github/workflows/x.yml": "on: push",
 		"cohorts/manifest.json":   "{}",
 		"manifest.json":           "{}",

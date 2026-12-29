@@ -120,3 +120,45 @@ func TestFetchRefusesATarballWithAFileATemplateCantHold(t *testing.T) {
 		}
 	}
 }
+
+func TestALocalTemplateLeavesOutWhatIsBesideItsFolders(t *testing.T) {
+	for _, git := range []string{"a .git file", "a .git folder"} {
+		dir := filepath.Join(t.TempDir(), "ecommerce")
+		if err := os.CopyFS(dir, os.DirFS("testdata/ecommerce")); err != nil {
+			t.Fatal(err)
+		}
+		beside := map[string]string{
+			"index.json":              "{}",
+			"README.md":               "# templates",
+			".github/workflows/x.yml": "on: push",
+			"cohorts/manifest.json":   "{}",
+			"cohorts/apps/x.html":     "<!doctype html>",
+		}
+		if git == "a .git file" {
+			beside[".git"] = "gitdir: ../.git/worktrees/ecommerce"
+		} else {
+			beside[".git/config"] = "[core]\n\tfsmonitor = touch pwned\n"
+		}
+		for p, content := range beside {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, p), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tpl, err := templates.ReadLocalTemplate(dir)
+		if err != nil {
+			t.Fatalf("%s: %v", git, err)
+		}
+		want := []string{
+			".anfra/data_sources.yml", "apps/mixed.html", "apps/overview.html", "apps/refunds.html", "apps/returns.html",
+			"datasets/ecommerce/ecommerce.dataset.aml", "datasets/ecommerce/returns.dataset.aml",
+			"example-data/ecommerce.duckdb", "manifest.json",
+			"models/ecommerce/orders.model.aml", "models/ecommerce/returns.model.aml",
+		}
+		if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, want) {
+			t.Errorf("%s: files = %v", git, got)
+		}
+	}
+}

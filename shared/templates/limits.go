@@ -14,7 +14,7 @@ type fetchLimits struct {
 	unpacked int64
 	entries  int
 	// app, aml, manifest, duckdb and other are the most each kind of file may
-	// hold.
+	// hold: other is a data_sources.yml.
 	app, aml, manifest, duckdb, other int
 	// idle is the longest a request may wait for a byte, its connection and its
 	// answer's headers included, and request the longest it may take.
@@ -25,7 +25,7 @@ type fetchLimits struct {
 
 var limits = fetchLimits{
 	index: 5 << 20, tarball: 100 << 20, unpacked: 256 << 20, entries: 2000,
-	app: 5 << 20, aml: 1 << 20, manifest: 256 << 10, duckdb: 200 << 20, other: 1 << 20,
+	app: 5 << 20, aml: 1 << 20, manifest: 256 << 10, duckdb: 200 << 20, other: 64 << 10,
 	idle: 30 * time.Second, request: 10 * time.Minute, redirects: 5,
 }
 

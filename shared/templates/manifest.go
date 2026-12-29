@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -66,10 +67,11 @@ func ReadLocalTemplate(dir string) (Template, error) {
 	return t, nil
 }
 
-// ReadTemplate reads the template in dir of fsys: every file under it, but
-// those of a template nested in it and of its own .git folder. It refuses
-// anything a template can't hold (checkFiles), and anything but a regular file
-// with one name, so a link can't read a file from outside dir.
+// ReadTemplate reads the template in dir of fsys: its manifest and every file
+// under the folders its parts install from (inLayout), leaving out what is
+// beside them, as untar does. It refuses anything in those folders a template
+// can't hold (checkFiles), and anything but a regular file with one name, so a
+// link can't read a file from outside dir.
 func ReadTemplate(fsys fs.FS, dir string) (Template, error) {
 	t := Template{Files: map[string][]byte{}}
 	err := fs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
@@ -81,9 +83,12 @@ func ReadTemplate(fsys fs.FS, dir string) (Template, error) {
 			rel = p
 		}
 		if d.IsDir() {
-			if p != dir && (strings.EqualFold(rel, ".git") || isTemplate(fsys, p)) {
+			if p != dir && !strings.Contains(rel, "/") && !slices.Contains(layoutFolders, rel) {
 				return fs.SkipDir
 			}
+			return nil
+		}
+		if !inLayout(rel) {
 			return nil
 		}
 		if err := checkPath(rel); err != nil {
@@ -148,11 +153,6 @@ func readAtMost(r io.Reader, max int) ([]byte, error) {
 		return nil, fmt.Errorf("it is over %d bytes", max)
 	}
 	return b, nil
-}
-
-func isTemplate(fsys fs.FS, dir string) bool {
-	_, err := fs.Stat(fsys, path.Join(dir, manifestFile))
-	return err == nil
 }
 
 // TemplateDirs are the folders of fsys that hold a template, in order.
