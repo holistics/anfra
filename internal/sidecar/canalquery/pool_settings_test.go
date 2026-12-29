@@ -26,7 +26,7 @@ func TestPoolSettingsDefaults(t *testing.T) {
 		{PoolSettings{IdleTimeout: 10 * time.Minute, EvictionInterval: 20 * time.Minute}, want(10, 5, 600, 1200)},
 		{PoolSettings{Enabled: ptr(false), MaxTotal: 3}, map[string]any{"enabled": false}},
 	} {
-		if got := tc.settings.options(); !maps.Equal(got, tc.want) {
+		if got := tc.settings.options("postgres"); !maps.Equal(got, tc.want) {
 			t.Errorf("%+v: %v, want %v", tc.settings, got, tc.want)
 		}
 	}
@@ -56,6 +56,32 @@ func TestPoolSettingsPrecedence(t *testing.T) {
 	unpooled := NewClient("http://canal", false).WithPoolSettings(PoolSettings{}, PoolSettings{Enabled: ptr(true)})
 	if got := unpooled.poolFor(Statement{DBType: "postgres"}); got["enabled"] != false {
 		t.Errorf("a client that doesn't pool: pool %v", got)
+	}
+}
+
+// A DuckDB file is pooled only when something says so: the data source, or the
+// server's environment. MotherDuck is pooled as any warehouse.
+func TestPoolDuckDBFile(t *testing.T) {
+	on, off := PoolSettings{Enabled: ptr(true)}, PoolSettings{Enabled: ptr(false)}
+	for _, tc := range []struct {
+		name                          string
+		dbtype                        string
+		defaults, overrides, settings PoolSettings
+		pooled                        bool
+	}{
+		{name: "nothing set", dbtype: "duckdb"},
+		{name: "another setting", dbtype: "duckdb", settings: PoolSettings{MaxIdle: 2}},
+		{name: "its settings", dbtype: "duckdb", settings: on, pooled: true},
+		{name: "defaults", dbtype: "duckdb", defaults: on, pooled: true},
+		{name: "defaults, its settings off", dbtype: "duckdb", defaults: on, settings: off},
+		{name: "overrides", dbtype: "duckdb", overrides: on, settings: off, pooled: true},
+		{name: "MotherDuck", dbtype: "motherduck", pooled: true},
+	} {
+		canal := NewClient("http://canal", true).WithPoolSettings(tc.defaults, tc.overrides)
+		got := canal.poolFor(Statement{DBType: tc.dbtype, DBConfig: map[string]any{"path": "data/shop.duckdb"}, Pool: tc.settings})
+		if got["enabled"] != tc.pooled {
+			t.Errorf("%s: pool %v, want enabled=%v", tc.name, got, tc.pooled)
+		}
 	}
 }
 

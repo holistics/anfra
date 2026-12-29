@@ -415,7 +415,7 @@ func (c *Client) Execute(ctx context.Context, st Statement) (*Result, error) {
 
 // poolFor is the pool_options st is sent with, if the client pools: each setting
 // from the client's overrides, else st's own, else the client's defaults, else
-// anfra's. The exceptions: an unpooled statement, or one on an in-memory DuckDB,
+// anfra's for its type. The exceptions: an unpooled statement, or one on an in-memory DuckDB,
 // is never pooled. Each of an in-memory DuckDB's connections is a database of
 // its own, so a pooled one would carry one query's tables into another's, and
 // canal-query refuses it.
@@ -423,7 +423,7 @@ func (c *Client) poolFor(st Statement) map[string]any {
 	if !c.pooling || st.Unpooled || st.DBType == "duckdb" && duckdbInMemory(st.DBConfig) {
 		return map[string]any{"enabled": false}
 	}
-	return c.overridePoolSettings.Or(st.Pool).Or(c.defaultPoolSettings).options()
+	return c.overridePoolSettings.Or(st.Pool).Or(c.defaultPoolSettings).options(st.DBType)
 }
 
 // duckdbInMemory reports whether a DuckDB dbconfig opens an in-memory database,
