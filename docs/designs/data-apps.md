@@ -98,7 +98,7 @@ The app can use only those, whoever opens it. The list narrows what an app can u
 
 **anfra reads the list from the definition's text**, without running it (`repoformat.AppDatasets`), so `anfra serve` and a platform read the same list, and a script can't add to it. `anfra validate` warns about an app with no list, which can't query anything, and about each name on it that isn't a dataset of the repo. An app that queries nothing has an empty list, so that it isn't warned about.
 
-**An app installed from a template says where it came from**, in a `<script type="application/anfra-template">` in its `<head>`. It holds JSON: the install's ID, the template, its version and commit, the app's file there, the hash of the app as installed, and how the template's names were mapped onto the repo's (`shared/templates`).
+**An app installed from a template says where it came from**, in a `<script type="application/anfra-template">` in its `<head>`. It holds JSON: the install's ID, the template, its version and commit, the app's file there, the hash of the app as installed, and how the template's names were mapped onto the repo's (`shared/templates`, [app templates](templates.md)).
 
 - **It's in the app, not in a file for the whole repo.** Whoever can't read the app can't read its mapping. The app is found by its block once it's renamed, moved or edited, so nothing has to follow it.
 - **A template installed from a folder is `local:` and the folder's name,** as `local:revenue-overview`, with no version or commit. The block never says where the folder is, since whoever opens the app would see it.
