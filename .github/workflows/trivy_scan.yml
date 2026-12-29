@@ -1,0 +1,63 @@
+# Scan the published anfra Docker image daily with Trivy for fixable HIGH and CRITICAL
+# vulnerabilities, and upload the SARIF results to GitHub Code Scanning (Security tab,
+# visible to write-access members only).
+#
+# Runs at 01:00 UTC (08:00 Vietnam time), ahead of the 09:00 security-reports snapshot.
+# By hand (workflow_dispatch): pass `image_tag` (e.g. `0.31.1-rc.1`) to scan a specific tag.
+name: Daily Trivy image scan
+
+on:
+  schedule:
+    - cron: "0 1 * * *" # 01:00 UTC (08:00 Vietnam time) daily
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag on ghcr.io/holistics/anfra to scan (default: latest)."
+        required: false
+        default: "latest"
+        type: string
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: trivy-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Resolve image reference
+        id: target
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+        run: |
+          echo "image_ref=ghcr.io/${GITHUB_REPOSITORY,,}:${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Scan published image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ steps.target.outputs.image_ref }}
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-results.sarif
+          hide-progress: true
+          exit-code: "0"
+        env:
+          # Avoid GHCR pull rate limits on the Trivy vulnerability DB.
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db
+
+      - name: Upload SARIF results to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-image
