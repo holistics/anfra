@@ -23,6 +23,7 @@ const sharedAnswers = (windows: Windows): Answers<StartWindow | ProjectWindow, S
 });
 
 const projectAnswers = (windows: Windows): Answers<ProjectWindow, Exclude<RequestName, SharedName>> => ({
+  'project.others': (window) => window.otherProjects(),
   'project.retry': (window) => window.retry(),
   'project.close': (window) => windows.closeProject(window),
   'dataApp.open': (window, input) => window.openDataApp(input.path),

@@ -59,6 +59,11 @@ export class ProjectWindow {
 
   get state (): WindowState { return this.current; }
 
+  /** The projects opened before, the last one first, without the one in this window. */
+  otherProjects (): Project[] {
+    return this.projects.recent().filter(({ dir }) => dir !== this.project.dir);
+  }
+
   retry (): void {
     if (this.current.view === 'failed') void this.start(this.current.project);
   }

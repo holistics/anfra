@@ -28,6 +28,8 @@ export interface Area { x: number, y: number, width: number, height: number }
 /** Each request the page can make: what it sends, and what it gets back. */
 export interface Requests {
   'window.state': { input: void, answer: WindowState };
+  /** The projects opened before, the last one first, without the one in this window. */
+  'project.others': { input: void, answer: Project[] };
   /** Asks the user for a folder, makes a project in it, and opens it. */
   'project.new': { input: NewProject, answer: void };
   /** Asks the user for a folder, and opens the project in it, as `project.open` does. */

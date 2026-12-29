@@ -6,7 +6,6 @@ import { useStorage } from '@vueuse/core';
 import {
   onBeforeUnmount, onMounted, useTemplateRef, watch,
 } from 'vue';
-import Logo from '@/components/Logo.vue';
 import { EmptyState, SidebarFoot } from '@/components/shell';
 import AppTree from '@/components/shell/AppTree.vue';
 import { sidebarGroupLabel } from '@/components/shell/sidebar-menu';
@@ -16,6 +15,7 @@ import { folderPaths, type CatalogEntry } from '@/lib/catalog';
 import { useFolders } from '@/lib/folders';
 import { useTheme } from '@/lib/theme';
 import type { Project } from '../bridge';
+import ProjectMenu from './ProjectMenu.vue';
 
 const props = defineProps<{ project: Project, dataApps: CatalogEntry[], openDataApp?: string }>();
 const { request } = window.anfraDesktop;
@@ -48,9 +48,8 @@ onBeforeUnmount(() => {
       </header>
       <div class="flex min-h-0 flex-1">
         <nav v-show="sidebarOpen" class="flex w-64 shrink-0 flex-col px-2 pb-2 text-sidebar-foreground" aria-label="Data Apps">
-          <div class="flex h-8 shrink-0 items-center gap-2 px-3.5">
-            <Logo class="size-5 shrink-0 fill-(--anfra-color-icon-logo)" />
-            <h1 class="min-w-0 flex-1 truncate text-label text-default" :title="project.dir">{{ project.name }}</h1>
+          <div class="shrink-0 px-2 pb-2">
+            <ProjectMenu :project="project" />
           </div>
           <div class="min-h-0 flex-1 overflow-y-auto p-2">
             <div :class="sidebarGroupLabel">Data Apps</div>
