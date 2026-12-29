@@ -53,6 +53,8 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.1/anfra-ui.css"
     integrity="sha384-y2wlj4o4zJTU48BOI0TM8p09XGBCvN5oIE4+11sFo/PDlYuQJxshQNxs6XS1T59z" crossorigin="anonymous">
   <style>
+    /* The page is white, like the host's panel, in place of the kit's paper. Dark mode keeps the kit's. */
+    :root { --background: oklch(1 0 0); }
     /* The page title and its description, a step up from the default (20px and 12px): the title leads the
        KPI figures, the description reads at the controls' 14px. Smaller on a phone. */
     .page-header h1 { font-size: 28px; line-height: 36px; letter-spacing: -0.02em; }
