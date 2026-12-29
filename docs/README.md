@@ -81,6 +81,7 @@ Work known or agreed, not built yet.
 | [improve prose](todos/improve-proses.md) | Rewriting anfra's user-facing text by the readable prose guide: errors first, then descriptions, notices and help. |
 | [experimental ops](todos/experimental-ops.md) | One life cycle for core commands that may change in a minor release: how one is marked, changes, and becomes stable or is removed. |
 | [DuckDB files held open](todos/duckdb-open-files.md) | `anfra serve` running out of memory when a DuckDB data source keeps moving to a new file: the cause, and the improvements in order. |
+| [sidecar restart fixes](todos/sidecar-restart-fixes.md) | Bugs in how anfra restarts its sidecars, and older ones found beside them: the cause, the fix and the test for each, in order of risk. |
 
 ## Usage
 

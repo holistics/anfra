@@ -137,12 +137,17 @@ If only one of anfra-node's workers crashes, only the request in that worker fai
 
 ### The error codes
 
-The code tells the caller whether the sidecar may have started the request:
+For a sidecar that anfra started, the code tells the caller whether the sidecar may have started the request:
 
 | Code | HTTP status | Meaning | Safe to send again? |
 |---|---|---|---|
 | `sidecar_unavailable` | 503 | The request was never sent, because the sidecar was down. | Yes |
 | `sidecar_exited` | 502 | The sidecar exited while running the request, or just as anfra was sending it. | Only if running it twice does no harm. It may also end the sidecar again. |
+
+Two limits on `sidecar_unavailable`:
+
+- **A sidecar at a URL** may have started the request. anfra can't tell whether such a sidecar exited, so a request that it was running gets this code too. Send it again only if running it twice does no harm.
+- **A sidecar that exits again right after a restart** can, rarely, give this code to a request that it was running ([known bug](../todos/sidecar-restart-fixes.md#10-a-write-can-run-twice)).
 
 ```yaml
 error:

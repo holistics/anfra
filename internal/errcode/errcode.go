@@ -22,7 +22,9 @@ var (
 	SidecarUnavailable = apperr.DefinePublicCode(NS, "sidecar_unavailable", apperr.Server, "A sidecar (a process anfra runs to compile AML or run queries) is unavailable.")
 	// SidecarExited: a sidecar exited while running the request. It may have done
 	// the work before it exited, so, unlike with SidecarUnavailable, sending the
-	// request again may do the work twice.
+	// request again may do the work twice. Only a sidecar that anfra started is
+	// known to have exited: a request that one at a URL was running fails with
+	// SidecarUnavailable, though it may have done the work too.
 	SidecarExited = apperr.DefinePublicCodeWith[SidecarExit](NS, "sidecar_exited", apperr.Server, "A sidecar (a process anfra runs to compile AML or run queries) exited while running the request.")
 	// QueryFailed: the data source did not run the query — the database
 	// rejecting it, or the data source unreachable, or its credentials refused:
