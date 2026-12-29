@@ -16,7 +16,7 @@ This is the high-level design. Each part gets its own detail before it is built.
 | What a window shows | One Data App or UI page at a time. Another one picked in the sidebar replaces it | It is the simplest to use and to build. [Tabs](#no-tabs-yet) wait until we have more input |
 | Where a Data App runs | In a web view of its own, showing `anfra serve`'s page | The page with access to the machine stays separate, and a bad Data App doesn't stop the chat ([tested](../research/desktop-data-app-view.md)) |
 | Chat | About one Data App, which can have several. Only for building Data Apps, so UI pages have none | A chat belongs to what it builds, and a long one can be started afresh |
-| Chat components | shadcn-vue's, with Comark for Markdown | appserve already builds on shadcn-vue, and the components take any agent's messages ([compared](../research/desktop-chat-ui.md)). |
+| Chat components | shadcn-vue's, with Comark for Markdown | appserve already builds on shadcn-vue, and the components take any agent's messages ([compared](../research/desktop-chat-ui.md)). The ones the chat uses are copied to `desktop/src/page/components/ui` |
 | The user's Claude Code setup | Shared in full: sign-in, settings, skills, plugins and MCP servers | The agent works as well here as when the user runs it directly ([below](#the-users-own-setup)) |
 | Agents at work | One per window. Switching to another Data App stops it, and so does closing or quitting. The app asks the user first | The user always sees what the agent does ([below](#switching-while-the-agent-works)) |
 | First agent | Claude Code. Codex and Antigravity (`agy`) follow once it is stable | The prototype already runs it |
