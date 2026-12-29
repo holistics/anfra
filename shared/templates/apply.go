@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -15,9 +14,10 @@ import (
 )
 
 // Mapper maps a template's apps onto a user's repo. Its Parser reads the names
-// the apps' queries use.
+// the apps' queries use, and its Compiler compiles a template's modeling.
 type Mapper struct {
-	Parser Parser
+	Parser   Parser
+	Compiler Compiler
 }
 
 // Install is what an install takes from a template, and where it goes.
@@ -54,9 +54,10 @@ type CodeName struct {
 // Apply installs in's parts of t, and writes nothing. Modeling and data are
 // copied byte for byte at their template paths, with the data source they
 // need, which must be DuckDB on a file of t under example-data/, opened
-// read-only with no access outside it, and every data_source_name in the
-// modeling must name it. Apps go in in's folder, each with a
-// block naming the install, the template and the app's file in it.
+// read-only with no access outside it. The modeling must compile on its own
+// (checkTemplateModeling), each of its datasets on that data source; Resolve
+// then compiles it over the repo. Apps go in in's folder, under apps/, each
+// with a block naming the install, the template and the app's file in it.
 //
 // Apps installed alone from a template that ships modeling are mapped: the
 // strings of their app declarations and names blocks that name a dataset,
@@ -67,8 +68,8 @@ type CodeName struct {
 // app's code writes in strings are listed as InCode, since nothing rewrites
 // them. Apps of a template without modeling list in's Listed datasets, and
 // none when it has none. Apps installed with modeling are copied as they are,
-// and refused when their anfra-datasets lists a dataset t doesn't declare on
-// its own data source (copiedApp).
+// and refused when their anfra-datasets lists a dataset the modeling doesn't
+// compile to.
 //
 // The same template, parts, mapping and install ID give the same bytes.
 func (m Mapper) Apply(ctx context.Context, t Template, in Install) (Changeset, error) {
@@ -83,6 +84,9 @@ func (m Mapper) Apply(ctx context.Context, t Template, in Install) (Changeset, e
 		return Changeset{}, err
 	}
 	cs := Changeset{Files: map[string][]byte{}}
+	if err := m.copyModelingAndData(ctx, t, in.Parts, &cs); err != nil {
+		return Changeset{}, err
+	}
 	for _, a := range slices.Compact(slices.Sorted(slices.Values(in.Parts.Apps))) {
 		file := appsDir + a
 		var installed installedApp
@@ -94,7 +98,7 @@ func (m Mapper) Apply(ctx context.Context, t Template, in Install) (Changeset, e
 		case !in.Parts.Modeling:
 			installed, err = m.mapApp(ctx, t, t.Files[file], in.Mapping)
 		default:
-			installed, err = copiedApp(t, t.Files[file])
+			installed, err = copiedApp(t.Files[file], *cs.modeling)
 		}
 		if err != nil {
 			return Changeset{}, fmt.Errorf("map %s: %w", file, err)
@@ -113,19 +117,12 @@ func (m Mapper) Apply(ctx context.Context, t Template, in Install) (Changeset, e
 			cs.Unmapped = append(cs.Unmapped, installed.unmapped(p, content)...)
 		}
 	}
-	if err := copyModelingAndData(t, in.Parts, &cs); err != nil {
-		return Changeset{}, err
-	}
 	return cs, nil
 }
 
-// copyModelingAndData adds the modeling and data parts takes of t to cs.
-func copyModelingAndData(t Template, parts Parts, cs *Changeset) error {
-	for p, content := range t.Files {
-		if parts.Modeling && modeling(p) || parts.Data && data(p) && p != DataSourcesFile {
-			cs.Files[p] = content
-		}
-	}
+// copyModelingAndData adds the modeling and data parts takes of t to cs,
+// once their data source and modeling are checked.
+func (m Mapper) copyModelingAndData(ctx context.Context, t Template, parts Parts, cs *Changeset) error {
 	if !parts.Data {
 		return nil
 	}
@@ -140,59 +137,26 @@ func copyModelingAndData(t Template, parts Parts, cs *Changeset) error {
 	if len(problems) > 0 {
 		return fmt.Errorf("the template's %s can't be added to your repo: %s", DataSourcesFile, strings.Join(problems, "; "))
 	}
-	if problems := modelingProblems(t, sources); len(problems) > 0 {
-		return fmt.Errorf("the template's modeling can't be added to your repo: %s", strings.Join(problems, "; "))
+	a, err := m.checkTemplateModeling(ctx, t, sources)
+	if err != nil {
+		return err
 	}
-	cs.DataSources = sources
+	for p, content := range t.Files {
+		if kindOf(p) == amlFile || kindOf(p) == duckdbFile {
+			cs.Files[p] = content
+		}
+	}
+	cs.DataSources, cs.modeling = sources, &a
 	return nil
 }
 
-var (
-	dataSourceNameRe = regexp.MustCompile(`\bdata_source_name\b`)
-	// dataSourceNameValueRe is a data_source_name written as a name in quotes.
-	dataSourceNameValueRe = regexp.MustCompile(`^data_source_name\s*:\s*(?:'([A-Za-z_][A-Za-z0-9_]*)'|"([A-Za-z_][A-Za-z0-9_]*)")`)
-	// fileDatasetRe is a dataset declared with its own properties at the start
-	// of a file, where no comment, string or heredoc can hold it.
-	fileDatasetRe = regexp.MustCompile(`\A\s*Dataset\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{`)
-)
-
-// modelingProblems is what keeps t's modeling from naming a data source but
-// sources, the ones t adds: every data_source_name must name one of them in
-// quotes, not through a constant. It reads the text, so one in a comment
-// counts too.
-func modelingProblems(t Template, sources []DataSource) []string {
-	var out []string
-	for _, p := range slices.Sorted(maps.Keys(t.Files)) {
-		if !modeling(p) {
-			continue
-		}
-		aml := t.Files[p]
-		for _, at := range dataSourceNameRe.FindAllIndex(aml, -1) {
-			m := dataSourceNameValueRe.FindSubmatch(aml[at[0]:])
-			if m == nil || !slices.ContainsFunc(sources, func(ds DataSource) bool { return ds.Name == string(m[1])+string(m[2]) }) {
-				out = append(out, fmt.Sprintf("%s, line %d, sets a data_source_name that isn't the template's own data source, by its name in quotes", p, 1+bytes.Count(aml[:at[0]], []byte("\n"))))
-			}
-		}
-	}
-	return out
-}
-
 // copiedApp is app as an install with modeling copies it. It's refused when
-// its anfra-datasets lists anything but a dataset that a file of t's modeling
-// starts by declaring with its own properties, whose data_source_name
-// modelingProblems holds to t's. Any other name could be one of the repo's,
-// or a dataset that takes its data source from one of the repo's, as an
-// extend or a constant does.
-func copiedApp(t Template, app []byte) (installedApp, error) {
-	var datasets []string
-	for p, content := range t.Files {
-		if m := fileDatasetRe.FindSubmatch(content); modeling(p) && m != nil {
-			datasets = append(datasets, string(m[1]))
-		}
-	}
+// its anfra-datasets lists anything but a dataset the template's modeling, a,
+// compiles to: any other name could be one of the repo's.
+func copiedApp(app []byte, a compiled) (installedApp, error) {
 	for _, d := range repoformat.AppDatasets(app) {
-		if !slices.Contains(datasets, d) {
-			return installedApp{}, fmt.Errorf("its anfra-datasets lists %s, which no file of the template's modeling starts by declaring as Dataset %s { … }. An app installed with the modeling may list only those, since another name could be one of your datasets", d, d)
+		if _, ok := a.datasets[d]; !ok {
+			return installedApp{}, fmt.Errorf("its anfra-datasets lists %s, which isn't a dataset of the template's modeling. An app installed with the modeling may list only those, since another name could be one of your datasets", d)
 		}
 	}
 	return installedApp{content: app}, nil

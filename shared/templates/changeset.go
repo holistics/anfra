@@ -12,4 +12,7 @@ type Changeset struct {
 	// InCode are the template's names that the apps' code writes, in order of
 	// app and line.
 	InCode []CodeName
+	// modeling is the template's modeling compiled alone, which Resolve
+	// compares with the repo's.
+	modeling *compiled
 }

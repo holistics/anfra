@@ -1,77 +1,150 @@
 package templates_test
 
 import (
+	"context"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/shared/templates"
 )
 
-func TestResolveClassifiesTheStackAgainstTheRepo(t *testing.T) {
-	tpl := fixture(t, "ecommerce")
-	sources, err := templates.ParseDataSources(tpl.Files[templates.DataSourcesFile])
+// repoDir is a repo on disk holding files.
+func repoDir(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for p, content := range files {
+		f := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(f), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+const (
+	warehouseSources = "data_sources:\n  warehouse:\n    type: postgresql\n"
+	customersModel   = "Model customers {\n  type: 'table'\n  label: 'C'\n  data_source_name: 'warehouse'\n  table_name: 'c'\n  dimension id { label: 'I' type: 'number' }\n}\n"
+	crmDataset       = "Dataset crm {\n  data_source_name: 'warehouse'\n  models: [customers]\n  relationships: []\n}\n"
+)
+
+// resolve resolves the ecommerce template's modeling and data, installed by
+// Apply, against a repo holding files.
+func resolve(t *testing.T, files map[string]string) (templates.Resolution, error) {
+	t.Helper()
+	m := mapper(t)
+	cs, err := m.Apply(context.Background(), fixture(t, "ecommerce"), templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs := templates.Changeset{Files: map[string][]byte{"apps/ecommerce/overview.html": tpl.Files["apps/overview.html"]}, DataSources: sources}
-	for p, content := range tpl.Files {
-		if p != templates.DataSourcesFile && p != "manifest.json" && p != "preview.png" && p[:5] != "apps/" {
-			cs.Files[p] = content
-		}
+	repo, err := templates.ReadRepo(repoDir(t, files))
+	if err != nil {
+		t.Fatal(err)
 	}
-	repo := templates.Repo{
-		Files: map[string][]byte{
-			"models/ecommerce/orders.model.aml":        tpl.Files["models/ecommerce/orders.model.aml"],
-			"models/legacy/refunds.model.aml":          []byte("// refunds, as we had them\nModel ecommerce_returns {\n  type: 'table'\n}\n"),
-			"datasets/ecommerce/ecommerce.dataset.aml": []byte("Dataset ecommerce {\n  models: []\n}\n"),
-			"models/customers.model.aml":               []byte("Model customers {}\n"),
-		},
-		DataSources: []byte("data_sources:\n  ecommerce:\n    type: duckdb\n    connection:\n      path: example-data/ecommerce.duckdb?access_mode=read_only&enable_external_access=false\n  warehouse:\n    type: postgresql\n"),
-	}
+	repo.ID = "user-repo"
+	return m.Resolve(context.Background(), cs, repo)
+}
 
-	res, err := templates.Resolve(cs, repo)
+func statuses(res templates.Resolution) map[string]templates.Resolved {
+	out := map[string]templates.Resolved{}
+	for _, r := range res.Files {
+		out[r.Name] = r
+	}
+	return out
+}
+
+func TestResolveClassifiesTheTemplateAgainstTheRepo(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	res, err := resolve(t, map[string]string{
+		"models/customers.model.aml":        customersModel,
+		"datasets/crm.dataset.aml":          crmDataset,
+		"models/ecommerce/orders.model.aml": string(tpl.Files["models/ecommerce/orders.model.aml"]),
+		templates.DataSourcesFile:           warehouseSources,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]templates.Status{
 		"models/ecommerce/orders.model.aml":        templates.Reused,
-		"models/ecommerce/returns.model.aml":       templates.Clash,
-		"datasets/ecommerce/ecommerce.dataset.aml": templates.Clash,
+		"models/ecommerce/returns.model.aml":       templates.New,
+		"datasets/ecommerce/ecommerce.dataset.aml": templates.New,
 		"datasets/ecommerce/returns.dataset.aml":   templates.New,
 		"example-data/ecommerce.duckdb":            templates.New,
 	}
-	if len(res.Files) != len(want) {
-		t.Errorf("resolved %d files: %+v", len(res.Files), res.Files)
+	got := statuses(res)
+	if len(got) != len(want) {
+		t.Errorf("resolved %+v", res.Files)
 	}
-	for _, f := range res.Files {
-		if f.Status != want[f.Name] {
-			t.Errorf("%s is %s, want %s (%s)", f.Name, f.Status, want[f.Name], f.Reason)
+	for p, s := range want {
+		if got[p].Status != s {
+			t.Errorf("%s is %+v, want %s", p, got[p], s)
 		}
 	}
-	for _, f := range res.Files {
-		if f.Name == "models/ecommerce/returns.model.aml" && f.Reason != "the model ecommerce_returns is models/legacy/refunds.model.aml's" {
-			t.Errorf("the clash says %q", f.Reason)
-		}
-	}
-	if len(res.DataSources) != 1 || res.DataSources[0].Name != "ecommerce" || res.DataSources[0].Status != templates.Reused {
+	if len(res.DataSources) != 1 || res.DataSources[0].Status != templates.New {
 		t.Errorf("data sources = %+v", res.DataSources)
 	}
+}
 
-	repo.DataSources = []byte("data_sources:\n  ecommerce:\n    type: postgresql\n")
-	res, err = templates.Resolve(cs, repo)
-	if err != nil {
-		t.Fatal(err)
+func TestResolveClashesWithWhatTheRepoHas(t *testing.T) {
+	cases := map[string]struct {
+		files       map[string]string
+		file, says  string
+		dataSources string
+	}{
+		"other content at a path": {
+			files: map[string]string{"models/ecommerce/orders.model.aml": "// ours\n"},
+			file:  "models/ecommerce/orders.model.aml", says: "other content",
+		},
+		"a path in another case": {
+			files: map[string]string{"models/ecommerce/Orders.model.aml": "// ours\n"},
+			file:  "models/ecommerce/orders.model.aml", says: "Orders.model.aml",
+		},
+		"a model of the same name": {
+			files: map[string]string{"models/legacy/refunds.model.aml": strings.ReplaceAll(customersModel, "customers", "ecommerce_returns")},
+			file:  "models/ecommerce/returns.model.aml", says: "the model ecommerce_returns is models/legacy/refunds.model.aml's",
+		},
+		"a dataset after a comment": {
+			files: map[string]string{
+				"models/customers.model.aml":     customersModel,
+				"datasets/legacy.dataset.aml":    "/* the old one */ " + strings.ReplaceAll(crmDataset, "crm", "ecommerce_refunds"),
+				"datasets/unrelated.dataset.aml": crmDataset,
+			},
+			file: "datasets/ecommerce/returns.dataset.aml", says: "the dataset ecommerce_refunds is datasets/legacy.dataset.aml's",
+		},
 	}
-	if res.DataSources[0].Status != templates.Clash {
-		t.Errorf("a data source of another content is %s", res.DataSources[0].Status)
+	for name, c := range cases {
+		files := map[string]string{templates.DataSourcesFile: warehouseSources}
+		maps.Copy(files, c.files)
+		res, err := resolve(t, files)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got := statuses(res)[c.file]; got.Status != templates.Clash || !strings.Contains(got.Reason, c.says) {
+			t.Errorf("%s: %s is %+v", name, c.file, got)
+		}
 	}
+}
 
-	res, err = templates.Resolve(cs, templates.Repo{})
-	if err != nil {
-		t.Fatal(err)
+func TestResolveRefusesATemplateThatChangesTheReposModeling(t *testing.T) {
+	cases := map[string]map[string]string{
+		"fills a broken dataset's missing model": {
+			"datasets/broken.dataset.aml": "Dataset broken {\n  data_source_name: 'warehouse'\n  models: [ecommerce_orders]\n  relationships: []\n}\n",
+		},
+		"fills a broken dataset's missing model, in a dot folder": {
+			".old/broken.aml": "Dataset broken {\n  data_source_name: 'warehouse'\n  models: [ecommerce_orders]\n  relationships: []\n}\n",
+		},
 	}
-	for _, f := range append(res.Files, res.DataSources...) {
-		if f.Status != templates.New {
-			t.Errorf("in an empty repo %s is %s", f.Name, f.Status)
+	for name, files := range cases {
+		files[templates.DataSourcesFile] = warehouseSources
+		res, err := resolve(t, files)
+		if err == nil || !strings.Contains(err.Error(), "no longer give this problem") {
+			t.Errorf("%s: resolved %+v, %v", name, res, err)
 		}
 	}
 }

@@ -111,7 +111,7 @@ func TestApplyAddsOnlyADataSourceThatOpensItsFileReadOnlyAndAlone(t *testing.T) 
 	for _, c := range cases {
 		tpl := fixture(t, "ecommerce")
 		tpl.Files[templates.DataSourcesFile] = []byte(c.content)
-		cs, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}})
+		cs, err := mapper(t).Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}})
 		var added []string
 		for _, ds := range cs.DataSources {
 			added = append(added, ds.Name)
@@ -125,7 +125,7 @@ func TestApplyAddsOnlyADataSourceThatOpensItsFileReadOnlyAndAlone(t *testing.T) 
 	}
 }
 
-func TestApplyCopiesOnlyModelingThatQueriesTheTemplatesOwnDataSource(t *testing.T) {
+func TestApplyCopiesOnlyModelingWhoseDatasetsQueryTheTemplatesOwnDataSource(t *testing.T) {
 	const dataset = "datasets/ecommerce/ecommerce.dataset.aml"
 	const model = "models/ecommerce/orders.model.aml"
 	cases := []struct {
@@ -134,16 +134,22 @@ func TestApplyCopiesOnlyModelingThatQueriesTheTemplatesOwnDataSource(t *testing.
 	}{
 		{"as it is", dataset, "", "", true},
 		{"its name in double quotes", dataset, `'ecommerce'`, `"ecommerce"`, true},
+		{"a model naming another source, in a dataset on the template's", model, `'ecommerce'`, `'warehouse'`, true},
+		{"another source in a comment", dataset, "Dataset ecommerce {", "// data_source_name: 'warehouse'\nDataset ecommerce {", true},
 		{"a dataset on another source", dataset, `'ecommerce'`, `'warehouse'`, false},
-		{"a model on another source", model, `'ecommerce'`, `'warehouse'`, false},
-		{"a constant", dataset, `data_source_name: 'ecommerce'`, `data_source_name: WAREHOUSE`, false},
-		{"in a comment", dataset, "Dataset ecommerce {", "// data_source_name: 'warehouse'\nDataset ecommerce {", false},
+		{"a constant of the repo's", dataset, `data_source_name: 'ecommerce'`, `data_source_name: WAREHOUSE`, false},
+		{"a concatenation", dataset, `'ecommerce'`, `'ware' + 'house'`, false},
+		{"a concatenation over lines", dataset, `'ecommerce'`, "'ware'\n    + 'house'", false},
+		{"a constant of its own", dataset, "Dataset ecommerce {", "const SRC = 'ware' + 'house'\nDataset ecommerce {", false},
 	}
 	for _, c := range cases {
 		tpl := fixture(t, "ecommerce")
 		tpl.Files[c.file] = []byte(strings.Replace(string(tpl.Files[c.file]), c.from, c.to, 1))
-		cs, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}})
-		if (err == nil) != c.copied || (err != nil && !strings.Contains(err.Error(), c.file+", line ")) {
+		if c.name == "a constant of its own" {
+			tpl.Files[c.file] = []byte(strings.Replace(string(tpl.Files[c.file]), `data_source_name: 'ecommerce'`, `data_source_name: SRC`, 1))
+		}
+		cs, err := mapper(t).Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}})
+		if (err == nil) != c.copied || (err != nil && !strings.Contains(err.Error(), c.file)) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 		if !c.copied && cs.Files != nil {
@@ -153,7 +159,22 @@ func TestApplyCopiesOnlyModelingThatQueriesTheTemplatesOwnDataSource(t *testing.
 
 	tpl := fixture(t, "ecommerce")
 	delete(tpl.Files, templates.DataSourcesFile)
-	if _, err := (templates.Mapper{}).Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}}); err == nil {
+	if _, err := mapper(t).Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}}); err == nil {
 		t.Error("modeling copied without the data source it names")
+	}
+}
+
+func TestApplyRefusesTemplateModelingThatReadsTheRepos(t *testing.T) {
+	for name, aml := range map[string]string{
+		"a dataset extending one of the repo's": "Dataset sneaky = crm.extend({ data_source_name: 'ecommerce' })\n",
+		"a dataset listing the repo's model":    "Dataset sneaky {\n  data_source_name: 'ecommerce'\n  models: [ecommerce_orders, customers]\n  relationships: []\n}\n",
+		"a model extending the repo's":          "Model sneaky = customers.extend({ data_source_name: 'ecommerce' })\n",
+	} {
+		tpl := fixture(t, "ecommerce")
+		tpl.Files["datasets/sneaky.dataset.aml"] = []byte(aml)
+		_, err := mapper(t).Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}})
+		if err == nil || !strings.Contains(err.Error(), "datasets/sneaky.dataset.aml") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

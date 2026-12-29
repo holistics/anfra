@@ -56,7 +56,7 @@ func mapper(t *testing.T) templates.Mapper {
 	if node.err != nil {
 		t.Fatalf("start anfra-node: %v", node.err)
 	}
-	return templates.Mapper{Parser: node.sidecar.Client()}
+	return templates.Mapper{Parser: node.sidecar.Client(), Compiler: node.sidecar.Client()}
 }
 
 // overviewMapping maps the ecommerce template's overview app onto a repo with
@@ -400,7 +400,7 @@ func must[T any](v T, err error) T {
 
 func TestApplyCopiesTheAppsOfAnInstallWithModelingAndData(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
-	cs, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"overview.html"}, Modeling: true, Data: true}})
+	cs, err := mapper(t).Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"overview.html"}, Modeling: true, Data: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,26 +458,18 @@ func TestApplyListsThePickedDatasetsInAnExplorer(t *testing.T) {
 	}
 }
 
-func TestApplyCopiesAnAppThatListsOnlyTheDatasetsTheTemplateDeclares(t *testing.T) {
-	const dataset = "datasets/ecommerce/ecommerce.dataset.aml"
-	cases := []struct {
-		name, listed, declared string
-		copied                 bool
-	}{
-		{"the template's", "ecommerce", "", true},
-		{"one of the repo's", "ecommerce hr_salaries", "", false},
-		{"one that extends another", "ecommerce", "Dataset ecommerce = hr_salaries.extend({ label: 'E' })\n", false},
-		{"one named in a comment", "hr_salaries", "/*\nDataset hr_salaries {\n*/\nconst hr_salaries = warehouse_hr\n", false},
-	}
-	for _, c := range cases {
+func TestApplyCopiesAnAppThatListsOnlyTheTemplatesDatasets(t *testing.T) {
+	for _, p := range []string{"datasets/hr.dataset.aml", "datasets/hr.AML", "datasets/fake.txt", "datasets/.x/hr.aml", "models/node_modules/hr.aml", ""} {
 		tpl := fixture(t, "ecommerce")
-		tpl.Files["apps/overview.html"] = []byte(strings.Replace(string(tpl.Files["apps/overview.html"]), `content="ecommerce"`, `content="`+c.listed+`"`, 1))
-		if c.declared != "" {
-			tpl.Files[dataset] = []byte(c.declared)
+		tpl.Files["apps/overview.html"] = []byte(strings.Replace(string(tpl.Files["apps/overview.html"]), `content="ecommerce"`, `content="ecommerce hr_salaries"`, 1))
+		if p == "datasets/hr.dataset.aml" {
+			tpl.Files[p] = []byte("/*\nDataset hr_salaries {\n*/\n")
+		} else if p != "" {
+			tpl.Files[p] = []byte("Dataset hr_salaries {\n}\n")
 		}
-		_, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"overview.html"}, Modeling: true, Data: true}})
-		if (err == nil) != c.copied || (err != nil && !strings.Contains(err.Error(), "anfra-datasets lists")) {
-			t.Errorf("%s: %v", c.name, err)
+		_, err := mapper(t).Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"overview.html"}, Modeling: true, Data: true}})
+		if err == nil {
+			t.Errorf("%q: an app listing hr_salaries was copied", p)
 		}
 	}
 }
