@@ -139,7 +139,10 @@ the page can't: there the last one wins.
 **Code can't change a loaded app's declaration.** The `create…` and `map…` calls, `update()` and
 `remove()` throw a `ValidationError`. What the reader does isn't part of the declaration, so
 `setCondition`, `setGrain`, `setSort`, `setPageSize`, `select` and `fetchMore` work as in any app. A
-value known only at runtime goes in through a control, with `setCondition`. For chart variants ("by
+value known only at runtime goes in through a control, with `setCondition`. When it comes from one of
+the app's own queries, such as the last day with data, run that query alone first with
+`await query.execute()`, then set the condition and call `app.execute()`, as
+[example.html](example.html) does. For chart variants ("by
 region", "by product"), declare a query for each and show one: `app.execute()` runs them all. "View
 underlying data" isn't offered in a declared app, since those rows are a query it doesn't declare.
 
@@ -441,13 +444,26 @@ grain, so:
 ## Cross-filtering
 
 An edge runs one way. The default wires every breakdown to every other block and the KPIs
-([which queries](../SKILL.md#22-cross-filtering)):
+([which queries](../SKILL.md#22-cross-filtering)). In an app declaration, name each source's targets:
+
+```json
+"crossFilters": {
+  "trend": { "kpis": true, "byRegion": true },
+  "byRegion": { "kpis": true, "trend": true }
+}
+```
+
+In an imperative app, a loop does the same:
 
 ```js
 const sources = [trend, byRegion];                      // every breakdown on the page
 for (const from of sources)
   for (const to of [kpis, ...sources]) if (to !== from) app.mapCrossFilter(from, to);
+```
 
+In both, your chart's click handler sets the selection:
+
+```js
 chart.on('click', (p) => {
   const row = byRegion.result.rows[p.dataIndex];
   const selected = byRegion.selectedRows;

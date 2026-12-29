@@ -5,7 +5,10 @@
   revenue, orders and average order value against the same dates a year earlier; then revenue over
   time (week, month or quarter) beside revenue by region. Region is markets.region; the date is
   orders.ordered_at (the order's local date).
-  Four widgets cross-filter the rest of the page (mapCrossFilter): a period of the trend, a region's
+  The app is declarative: its app declaration, below the markup, holds every query, filter and
+  cross-filter as data, and the last script loads it with Anfra.loadApp(). That script runs the
+  extent query alone first, sets the period from the dates it finds, then runs the rest.
+  Four widgets cross-filter the rest of the page (crossFilters): a period of the trend, a region's
   bar, a country's row and a product's row, several at once within one widget. The trend picks one
   unbroken span of periods: the SDK sends a span as a date range, which relative_period shifts to
   last year, but periods with a gap as an expression it can't, which would empty last year. The SDK keeps one
@@ -21,12 +24,11 @@
   revenue, units and orders by product, each with revenue's change against last year (a dash while
   last year's window starts before the data does) and sortable figures (createDataTable).
   Each widget has the widget tools: an info popover on its title (createInfoPopovers), a trust badge
-  (createTrustBadges) and a "…" menu (createWidgetMenus): Download CSV and PNG, View underlying data
-  and Inspect.
+  (createTrustBadges) and a "…" menu (createWidgetMenus): Download CSV and PNG, and Inspect.
   A sticky filter panel (stickyFilterBar) holds the period and searchable lists of statuses
   beside it (orders.status, read from the data), regions and countries (customers.country); Reset
   filters puts the period back to 12M, empties the lists and clears a clicked region. The Country list offers the countries of the picked regions: a query
-  of countries the Region filter is mapped onto (the SDK has no filter-to-filter link), and a picked
+  of countries the Region filter applies to (the SDK has no filter-to-filter link), and a picked
   country outside the new regions is dropped. A clicked region bar leaves the list as it is, since
   picking a country clears the bar.
 -->
@@ -36,6 +38,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sample Sales Dashboard</title>
   <meta name="description" content="Revenue, orders and average order value against last year, with revenue over time, by region, by country and by product. Filter by period, region, country and status, or click a region to filter the page.">
+  <!-- Every dataset the app uses. It can't use one that isn't listed. -->
+  <meta name="anfra-datasets" content="ecommerce">
   <meta name="color-scheme" content="light dark">
   <!-- Pinned CDN libraries, each with its hash: Inter, Basecoat (CSS and its component script) and ECharts. -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/index.css"
@@ -188,8 +192,8 @@
     <section class="row kpis" data-anfra-container="kpis" data-anfra-label="Headline figures" aria-live="polite">
       <div id="kpis-status" class="status"></div>
       <div class="card kpi span-4" data-anfra-block="kpi-revenue" data-anfra-label="Revenue" data-anfra-query="kpis">
-        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, View underlying data and Inspect, each
-             only where the host has the plugin -->
+        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, and Inspect, each only where the
+             host has the plugin -->
         <div class="card-tools kpi-tools" data-anfra-render="skip">
           <div class="wm" data-query="kpis" data-block="kpi-revenue" data-title="Revenue" data-measure="revenue"
                data-csv-title="Headline figures" data-also-container="kpis" hidden></div>
@@ -199,8 +203,8 @@
         <span class="kpi-delta num" id="kpi-revenue-delta"></span>
       </div>
       <div class="card kpi span-4" data-anfra-block="kpi-orders" data-anfra-label="Orders" data-anfra-query="kpis">
-        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, View underlying data and Inspect, each
-             only where the host has the plugin -->
+        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, and Inspect, each only where the
+             host has the plugin -->
         <div class="card-tools kpi-tools" data-anfra-render="skip">
           <div class="wm" data-query="kpis" data-block="kpi-orders" data-title="Orders" data-measure="order_count"
                data-csv-title="Headline figures" data-also-container="kpis" hidden></div>
@@ -210,8 +214,8 @@
         <span class="kpi-delta num" id="kpi-orders-delta"></span>
       </div>
       <div class="card kpi span-4" data-anfra-block="kpi-aov" data-anfra-label="Average order value" data-anfra-query="kpis">
-        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, View underlying data and Inspect, each
-             only where the host has the plugin -->
+        <!-- Its "…" menu (createWidgetMenus): Download CSV and PNG, and Inspect, each only where the
+             host has the plugin -->
         <div class="card-tools kpi-tools" data-anfra-render="skip">
           <div class="wm" data-query="kpis" data-block="kpi-aov" data-title="Average order value" data-measure="aov"
                data-csv-title="Headline figures" data-also-container="kpis" hidden></div>
@@ -297,32 +301,182 @@
     </section>
   </main>
 
+  <!--
+    The app declaration: what the page queries and what its controls reach. It is JSON, plus text
+    between backticks, which is kept exactly as written.
+    - The queries answer from results cached up to 5 minutes ago; the host's Refresh reads them again.
+    - extent has the data's first and last order dates. No control reaches it.
+    - A figure's _ly is the same figure one year earlier: relative_period shifts the period filter.
+    - byCountry and byProduct have every country and product in scope (6 and 8 here).
+    - countryOptions is the Country list's options. Only the Region filter reaches it, so the list
+      doesn't shrink with the period, the status or the countries picked.
+    - The period has no default: the script sets it once extent says which day the data ends on.
+    - Each breakdown cross-filters every other block, never itself.
+  -->
+  <script type="application/anfra-app">
+  {
+    "title": "Sample Sales Dashboard",
+    "query": { "default": { "cache": { "duration": "5m" } } },
+    "queries": {
+      "extent": {
+        "dataset": "ecommerce",
+        "aql": `
+          explore {
+            measures {
+              first_day: orders | min(orders.ordered_at),
+              last_day: orders | max(orders.ordered_at)
+            }
+          }
+        `
+      },
+      "kpis": {
+        "dataset": "ecommerce",
+        "aql": `
+          explore {
+            measures {
+              revenue: revenue,
+              revenue_ly: revenue | relative_period(orders.ordered_at, interval(-1 year)),
+              order_count: order_count,
+              order_count_ly: order_count | relative_period(orders.ordered_at, interval(-1 year)),
+              aov: aov,
+              aov_ly: aov | relative_period(orders.ordered_at, interval(-1 year))
+            }
+          }
+        `
+      },
+      "trend": {
+        "dataset": "ecommerce",
+        "aql": `
+          explore {
+            dimensions { period: orders.ordered_at | month() }
+            measures {
+              revenue: revenue,
+              revenue_ly: revenue | relative_period(orders.ordered_at, interval(-1 year))
+            }
+            sorts { period asc }
+          }
+        `
+      },
+      "byRegion": {
+        "dataset": "ecommerce",
+        "aql": `
+          explore {
+            dimensions { region: markets.region }
+            measures { revenue: revenue }
+            sorts { revenue desc }
+          }
+        `
+      },
+      "byCountry": {
+        "dataset": "ecommerce",
+        "aql": `
+          explore {
+            dimensions { country: customers.country, region: markets.region }
+            measures {
+              revenue: revenue,
+              revenue_ly: revenue | relative_period(orders.ordered_at, interval(-1 year)),
+              order_count: order_count,
+              aov: aov
+            }
+            sorts { revenue desc }
+          }
+        `
+      },
+      "byProduct": {
+        "dataset": "ecommerce",
+        "aql": `
+          explore {
+            dimensions { product: products.name, category: products.category }
+            measures {
+              revenue: revenue,
+              revenue_ly: revenue | relative_period(orders.ordered_at, interval(-1 year)),
+              units: units_sold,
+              order_count: order_count
+            }
+            sorts { revenue desc }
+          }
+        `
+      },
+      "countryOptions": {
+        "dataset": "ecommerce",
+        "aql": `
+          explore {
+            dimensions { country: customers.country }
+            sorts { country asc }
+          }
+        `
+      }
+    },
+    "filters": {
+      "period": {
+        "dataset": "ecommerce", "field": "orders.ordered_at", "label": "Period",
+        "appliesTo": {
+          "kpis": "orders.ordered_at",
+          "trend": "orders.ordered_at",
+          "byRegion": "orders.ordered_at",
+          "byCountry": "orders.ordered_at",
+          "byProduct": "orders.ordered_at"
+        }
+      },
+      "region": {
+        "dataset": "ecommerce", "field": "markets.region", "label": "Region",
+        "appliesTo": {
+          "kpis": "markets.region",
+          "trend": "markets.region",
+          "byRegion": "markets.region",
+          "byCountry": "markets.region",
+          "byProduct": "markets.region",
+          "countryOptions": "markets.region"
+        }
+      },
+      "country": {
+        "dataset": "ecommerce", "field": "customers.country", "label": "Country",
+        "appliesTo": {
+          "kpis": "customers.country",
+          "trend": "customers.country",
+          "byRegion": "customers.country",
+          "byCountry": "customers.country",
+          "byProduct": "customers.country"
+        }
+      },
+      "status": {
+        "dataset": "ecommerce", "field": "orders.status", "label": "Status",
+        "appliesTo": {
+          "kpis": "orders.status",
+          "trend": "orders.status",
+          "byRegion": "orders.status",
+          "byCountry": "orders.status",
+          "byProduct": "orders.status"
+        }
+      }
+    },
+    "dateDrills": {
+      "grain": { "default": "month", "label": "Grain", "appliesTo": { "trend": "orders.ordered_at" } }
+    },
+    "crossFilters": {
+      "trend": { "kpis": true, "byRegion": true, "byCountry": true, "byProduct": true },
+      "byRegion": { "kpis": true, "trend": true, "byCountry": true, "byProduct": true },
+      "byCountry": { "kpis": true, "trend": true, "byRegion": true, "byProduct": true },
+      "byProduct": { "kpis": true, "trend": true, "byRegion": true, "byCountry": true }
+    }
+  }
+  </script>
+
   <script src="https://cdn.jsdelivr.net/gh/holistics/anfra-ui-kit@0.3.1/anfra-ui.js"
     integrity="sha384-CERRjYWetVe7MOot92KWvKToNKk5AuT/JXKsfvU/Xsvp5hcYxF8ta2jR4fl3bjGu" crossorigin="anonymous"></script>
   <script>
     // ---- SDK wiring ----
-    // Queries answer from results cached up to 5 minutes ago; the host's Refresh reads them again.
-    const APP_TITLE = 'Sample Sales Dashboard';
+    const app = Anfra.loadApp();
+    const { extent, kpis, trend, byRegion, byCountry, byProduct, countryOptions } = app.queries;
+    const { period, grain } = app.controls;
     const DATASET = 'ecommerce';
-    const app = Anfra.createApp({ title: APP_TITLE, query: { default: { cache: { duration: '5m' } } } });
     const states = createStates(app);
-    const LAST_YEAR = 'relative_period(orders.ordered_at, interval(-1 year))';
+    // Before the page starts, a Retry must run extent alone, not every query with no period set.
+    const bootStates = createStates(extent);
 
     // ---- Periods, anchored on the last day with data ----
-    // The data's first and last order dates. The periods end on the last one, so this year and
-    // last year cover the same dates, and last year is flagged where the data starts later.
-    const extent = app.createQuery('extent', {
-      dataset: DATASET,
-      aql: `
-        explore {
-          measures {
-            first_day: orders | min(orders.ordered_at),
-            last_day: orders | max(orders.ordered_at)
-          }
-        }
-      `,
-    });
-
+    // The periods end on the data's last order date, so this year and last year cover the same
+    // dates, and last year is flagged where the data starts later.
     const iso = (d) => d.toISOString().slice(0, 10);
     const utc = (s) => new Date(`${String(s).slice(0, 10)}T00:00:00Z`);
     const shiftYears = (d, years) => new Date(Date.UTC(d.getUTCFullYear() + years, d.getUTCMonth(), d.getUTCDate()));
@@ -354,12 +508,12 @@
     }
     // The trend's picked span by its first and last period: [] none, [Jul 2026], [Jul 2026, Sep 2026].
     function pickedSpan () {
-      const labels = (trend ? trend.selectedRows : []).map((row) => row.period).sort().map((p) => periodLabel(p, currentGrain));
+      const labels = trend.selectedRows.map((row) => row.period).sort().map((p) => periodLabel(p, currentGrain));
       return labels.length > 1 ? [labels[0], labels[labels.length - 1]] : labels;
     }
     // The dates the KPIs and tables cover: the period, narrowed to the trend's selected periods.
     function scopeRange () {
-      const picked = trend ? trend.selectedRows : [];
+      const picked = trend.selectedRows;
       if (!picked.length) return range;
       const start = new Date(Math.min(...picked.map((row) => utc(row.period).getTime())));
       const end = new Date(Math.max(...picked.map((row) => periodEnd(row.period, currentGrain).getTime())));
@@ -388,20 +542,20 @@
         : `To compare, pick a custom period from ${longDay.format(from)}.`;
     }
 
-    // ---- Everything else is declared once the dates are known ----
-    let kpis, trend, byRegion, byCountry, byProduct, countryOptions, period, grain, trendChart, byRegionChart, countryTable, productTable, trustBadges;
-    // The filter panel's lists: each a filter on the queries and a searchable multi-select.
+    // ---- The page starts once the dates are known ----
+    let trendChart, byRegionChart, countryTable, productTable, trustBadges;
+    // The filter panel's lists: each a declared filter and a searchable multi-select.
     const LISTS = [
-      { id: 'region', field: 'markets.region', label: 'Region', plural: 'regions' },
+      { id: 'region', filter: app.controls.region, label: 'Region', plural: 'regions' },
       // Its options come from the countryOptions query, narrowed by the Region filter.
-      { id: 'country', field: 'customers.country', label: 'Country', plural: 'countries', fromQuery: true },
+      { id: 'country', filter: app.controls.country, label: 'Country', plural: 'countries', fromQuery: true },
       // Named as orders in the scope line: "cancelled orders", "cancelled or shipped orders".
-      { id: 'status', field: 'orders.status', label: 'Status', plural: 'statuses',
+      { id: 'status', filter: app.controls.status, label: 'Status', plural: 'statuses',
         scope: (values) => (values.length <= 2 ? `${values.join(' or ')} orders` : `orders of ${values.length} statuses`) },
     ];
     let currentGrain = 'month';
     let trendLabels = []; // the trend's x-axis labels, for a click on one
-    let declared = false;
+    let started = false;
 
     // Until the dates are known every block shows a skeleton; if they can't be found, none does and
     // the KPI row says why.
@@ -415,149 +569,44 @@
       });
     }
     function renderBoot () {
-      if (declared) return; // the page's own render owns the blocks from here
+      if (started) return; // the page's own render owns the blocks from here
       const status = document.getElementById('kpis-status');
       const row = extent.state === 'success' ? extent.result.rows[0] ?? {} : null;
       const failed = extent.state === 'error'
-        ? states.failure(extent, 'Couldn’t find the dates the data covers')
-        : row && !row.last_day ? states.message('No orders yet', 'The ecommerce data has no orders to show.') : null;
+        ? bootStates.failure(extent, 'Couldn’t find the dates the data covers')
+        : row && !row.last_day ? bootStates.message('No orders yet', 'The ecommerce data has no orders to show.') : null;
       status.replaceChildren(...(failed ? [failed] : []));
       status.classList.toggle('visible', Boolean(failed));
       bootSkeletons(!failed);
       document.getElementById('scope').textContent = failed ? '' : 'Finding the last day with data…';
       if (failed || !row) return;
-      states.logFirstResult(extent);
+      bootStates.logFirstResult(extent);
       firstDay = utc(row.first_day);
       lastDay = utc(row.last_day);
-      declared = true;
-      declarePage();
+      started = true;
+      startPage();
     }
     app.subscribe(renderBoot);
     renderBoot();
 
-    function declarePage () {
+    function startPage () {
       range = periodRange(currentKey);
-
-      // Each figure and the same figure one year earlier: relative_period shifts the period filter.
-      kpis = app.createQuery('kpis', {
-        dataset: DATASET,
-        aql: `
-          explore {
-            measures {
-              revenue: revenue,
-              revenue_ly: revenue | ${LAST_YEAR},
-              order_count: order_count,
-              order_count_ly: order_count | ${LAST_YEAR},
-              aov: aov,
-              aov_ly: aov | ${LAST_YEAR}
-            }
-          }
-        `,
-      });
-
-      trend = app.createQuery('trend', {
-        dataset: DATASET,
-        aql: `
-          explore {
-            dimensions { period: orders.ordered_at | month() }
-            measures {
-              revenue: revenue,
-              revenue_ly: revenue | ${LAST_YEAR}
-            }
-            sorts { period asc }
-          }
-        `,
-      });
-
-      byRegion = app.createQuery('byRegion', {
-        dataset: DATASET,
-        aql: `
-          explore {
-            dimensions { region: markets.region }
-            measures { revenue: revenue }
-            sorts { revenue desc }
-          }
-        `,
-      });
-
-      // The breakdowns: every country and product in scope (6 and 8 here), each with last year's revenue.
-      byCountry = app.createQuery('byCountry', {
-        dataset: DATASET,
-        aql: `
-          explore {
-            dimensions { country: customers.country, region: markets.region }
-            measures {
-              revenue: revenue,
-              revenue_ly: revenue | ${LAST_YEAR},
-              order_count: order_count,
-              aov: aov
-            }
-            sorts { revenue desc }
-          }
-        `,
-      });
-
-      byProduct = app.createQuery('byProduct', {
-        dataset: DATASET,
-        aql: `
-          explore {
-            dimensions { product: products.name, category: products.category }
-            measures {
-              revenue: revenue,
-              revenue_ly: revenue | ${LAST_YEAR},
-              units: units_sold,
-              order_count: order_count
-            }
-            sorts { revenue desc }
-          }
-        `,
-      });
-
-      // The Country list's options: every customer country in the picked regions. Only the Region
-      // filter is mapped onto it, so the list doesn't shrink with the period, the status or the
-      // countries picked.
-      countryOptions = app.createQuery('countryOptions', {
-        dataset: DATASET,
-        aql: `
-          explore {
-            dimensions { country: customers.country }
-            sorts { country asc }
-          }
-        `,
-      });
-
-      period = app.createFilter('period', {
-        dataset: DATASET, field: 'orders.ordered_at',
-        default: { operator: 'between', values: [iso(range.start), iso(range.end)] },
-      });
-      LISTS.forEach((list) => { list.filter = app.createFilter(list.id, { dataset: DATASET, field: list.field, label: list.label }); });
-      grain = app.createDateDrill('grain', { default: 'month' });
-
-      for (const query of [kpis, trend, byRegion, byCountry, byProduct]) {
-        app.mapControl(period, query, { field: 'orders.ordered_at' });
-        LISTS.forEach((list) => app.mapControl(list.filter, query, { field: list.field }));
-      }
-      app.mapControl(listFilter('region'), countryOptions, { field: 'markets.region' });
-      app.mapControl(grain, trend, { field: 'orders.ordered_at' });
-      // Each source filters every other widget, never itself.
-      const sources = [trend, byRegion, byCountry, byProduct];
-      for (const from of sources) {
-        for (const to of [kpis, ...sources]) if (to !== from) app.mapCrossFilter(from, to);
-      }
+      period.setCondition({ operator: 'between', values: [iso(range.start), iso(range.end)] });
 
       trendChart = echarts.init(document.getElementById('trend'));
       byRegionChart = echarts.init(document.getElementById('by-region'));
       wireControls();
       declareTables();
 
-      // Every widget's "…" menu: Download CSV and PNG, View underlying data and Inspect; a right-click
-      // on a period, a bar or a row lists the records behind that one figure. Each is its query's, so
-      // it follows the filters.
-      createWidgetMenus({ appTitle: APP_TITLE, queries: { kpis, trend, byRegion, byCountry, byProduct } });
-      menuOnChart(trendChart, trend, 'revenue');
-      menuOnChart(byRegionChart, byRegion, 'revenue');
-      menuOnTable('by-country', byCountry, 'revenue');
-      menuOnTable('by-product', byProduct, 'revenue');
+      // Every widget's "…" menu: Download CSV and PNG, and Inspect. Each is its query's, so it follows
+      // the filters.
+      createWidgetMenus({ appTitle: app.title, queries: { kpis, trend, byRegion, byCountry, byProduct } });
+      // The kit also adds "View underlying data", which a declared app can't offer: the records are a
+      // query it doesn't declare. Take the item out, with the line above it when it was the last one.
+      document.querySelectorAll('.wm [data-act="records"]').forEach((item) => {
+        if (!item.nextElementSibling && item.previousElementSibling?.matches('hr')) item.previousElementSibling.remove();
+        item.remove();
+      });
       const m = (key, label, extra) => ({ key, label, ...extra });
       trustBadges = createTrustBadges({
         app,
@@ -664,8 +713,6 @@
       resizeWithWindow(trendChart, byRegionChart);
       app.execute();
     }
-
-    const listFilter = (id) => LISTS.find((list) => list.id === id).filter;
 
     // A new list of countries for the picked regions: the picker drops a picked country that isn't
     // in it, which sets the Country filter and runs the page again (its onChange).
@@ -934,7 +981,8 @@
           id: list.id,
           plural: list.plural,
           format: (value) => String(value).charAt(0).toUpperCase() + String(value).slice(1),
-          loadOptions: list.fromQuery ? undefined : () => list.filter.loadOptions().then((values) => values.filter((v) => v != null)),
+          loadOptions: list.fromQuery ? undefined : () => list.filter.loadSuggestedOptions()
+            .then((options) => options.map(({ value }) => value).filter((v) => v != null)),
           onChange: (values) => {
             list.filter.setCondition({ operator: 'is', values });
             // A bar picked in the old scope would keep filtering the KPIs and trend, unseen.
@@ -1042,7 +1090,7 @@
       trendChart.on('click', (p) => { if (p.componentType === 'xAxis') togglePeriod(trendLabels.indexOf(p.value)); });
     }
 
-    app.execute();
+    extent.execute(); // alone: startPage() runs the rest
   </script>
 </body>
 </html>

@@ -136,7 +136,7 @@ reader picks a field or clicks a chart), and how the diagram is drawn (see
 
 By default, every breakdown (a chart or table that splits a measure by a dimension) filters every
 other block and the KPIs, never itself, without waiting for the user to ask.
-[references/api.md](references/api.md#cross-filtering) has the loop that wires it.
+[references/api.md](references/api.md#cross-filtering) shows how to wire it in each mode.
 
 - KPIs only receive, and a query that isn't a block (a filter's options) gets no cross-filter.
 - A table is a source only with `select: { fields: [<its dimension>] }`, so a context column
@@ -191,9 +191,11 @@ even when the plan doesn't mention them:
   descriptions in the dataset's AML. List the page's filters and cross-filters, so the badge says
   what the figures follow.
 - **A "…" menu** in the card's `.card-tools`: a `.wm` element mounted by `createWidgetMenus`. It
-  offers Download CSV and PNG, View underlying data and Inspect. Also call `menuOnChart` or
-  `menuOnTable` on each chart and table, so a right-click on one figure lists the records behind
-  it.
+  offers Download CSV and PNG, and Inspect. The kit also adds View underlying data, which works
+  only in an imperative app. There, also call `menuOnChart` or `menuOnTable` on each chart and
+  table, so a right-click on one figure lists the records behind it. In a declarative app, leave
+  those calls out and keep the example's lines that take the item out of each menu, because the
+  records are a query the app doesn't declare.
 
 [references/ui-kit.md](references/ui-kit.md) has each call's arguments. Copy the markup and the
 calls from the example, and change only the block names, queries and text. Leave the tools out
@@ -440,7 +442,7 @@ The same errors are in the panel's Overview, under Problems. Read errors against
 `Anfra.lineage` call with an empty or malformed target list, while an unknown parent or child
 comes back as that target's `error`); `query_invalid` carries anfra's diagnostics for the AQL, with
 their lines, and `validation_failed` names the bad entry a control or cross-filter added
-(`input.filters[0].field`: a `mapControl` typo, an unsupported operator, a drill on a field no
+(`input.filters[0].field`: a typo in the field a control applies to, an unsupported operator, a drill on a field no
 dimension is built on). Compare a misbehaving query's `executedAql` with what you meant, and fix the
 smallest thing that explains it. When the server fails a query, its full cause is in the same log:
 find the server's line by the app line's `request_id`. A bare "The call failed." is a host-side

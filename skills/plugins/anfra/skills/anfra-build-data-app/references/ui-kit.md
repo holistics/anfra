@@ -45,7 +45,7 @@ a constant. The chips, the trust popover and the chart tooltip stay in Inter. `o
   `span.info-term` around a title (info popover, trust badge). Also: `.clear-selection` button; `.hover-tool` (shown only on hover, so never on a control a reader needs).
 
 ## JS
-Query names are your `app.createQuery` names; `app` is `Anfra.createApp(...)`.
+Query names are the ones your app declares; `app` is what `Anfra.loadApp()` or `Anfra.createApp(...)` returns.
 
 - `createStates(app)` → `{ message(title, detail?), failure(query, title), renderStatus(query, bodyId, statusId, emptyText, errorTitle), logFirstResult(query) }`
 - `renderKpis(query, states, statusId, errorTitle, [{ id, value: row=>v, previous: row=>v, format: v=>text, goodWhen: 'up'|'down'|null, against?, note?: ()=>text }])`
@@ -67,8 +67,9 @@ Query names are your `app.createQuery` names; `app` is `Anfra.createApp(...)`.
 - `createDataTable({ app, query, table, label, sort?, select?: { fields }, columns: [{ key, label, num?, sortable?, bar?, className?, value: row=>text|Node, sub?, title?, info?, narrow? }] })`
   → `{ render() }` (call in your render); `changeCell(current, previous, { goodWhen?, against?, note? })` for a change pill.
 - Widget tools: `createWidgetMenus`, `createInfoPopovers` and `createTrustBadges`. In a kit look, call all three, covering every KPI, chart and table block.
-- `createWidgetMenus({ appTitle, queries: { name: query } })` mounts every `.wm` (Download CSV/PNG, View underlying data, Inspect);
-  `menuOnChart(chart, query, measure)`, `menuOnTable(tableId, query, measure)` for a right-click on one figure; `appToast(text, isError?)`.
+- `createWidgetMenus({ appTitle, queries: { name: query } })` mounts every `.wm` (Download CSV/PNG, View underlying data, Inspect); `appToast(text, isError?)`.
+  View underlying data works only in an app from `Anfra.createApp()`. In one from `Anfra.loadApp()`, take the item out, as the example does after the call.
+- `menuOnChart(chart, query, measure)`, `menuOnTable(tableId, query, measure)`: a right-click on one figure lists the records behind it. Only for an app from `Anfra.createApp()`, for the same reason.
 - `createLeaderboard({ app, query, mount: 'X', label, key, none?, value, format, fullFormat?, change?: row=>Node, select? = true })` → `{ render() }`:
   one bar row per `row[key]`, sized by `row[value]`; with `select`, a click cross-filters the page.
 - `createInfoPopovers({ '<data-anfra-block>': { title, body: html | () => html } })`; `attachInfoPopover(el, () => ({ title, body }), { action?, compact? })`.
