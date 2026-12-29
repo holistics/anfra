@@ -6,16 +6,22 @@
 
 A template is a folder with a `manifest.json`: apps under `apps/`, and optionally modeling (`models/`, `datasets/`) and data (`example-data/*.duckdb` with `.anfra/data_sources.yml`). A templates repo is public on GitHub, with an `index.json` at its root that lists its templates, their releases and what their apps use.
 
-- **`IndexFetcher.Fetch`** reads the repo's index, at its default branch or at the commit asked for, and gets the release's tarball, which must match the index's SHA-256, or the commit's archive. The index is cached for a day, and the cached copy is used when GitHub can't be reached.
-- **`ReadLocalTemplate`** reads a folder on disk. Its ID is `local:` and the folder's name, so the path never gets into an installed app. It reads regular files only, through an `os.Root`: a symlink is left out, as a release's tarball leaves it out, so a planted link can't copy a file from outside the folder into the repo.
+- **`IndexFetcher.Fetch`** reads the repo's index at its default branch and gets the release's tarball, or gets the commit's archive and reads the index at the full commit the archive holds. A release must give a SHA-256 and a full commit, and the tarball must match both. The index is cached for a day, and the cached copy is used when GitHub can't be reached.
+- **What Fetch reaches.** It reads only over HTTPS, from GitHub's hosts: a release's tarball must be an asset of a release of the same repo, and every redirect is checked the same way, five at most. The owner, the repo, the path and the ref must look like names GitHub gives, and are escaped in each URL. Each answer has a size limit, counted while it's read: 5 MiB for an index, 100 MiB for a tarball, 256 MiB and 2,000 entries unpacked. A request gives up after 30 seconds without a byte, or 10 minutes in all.
+- **`Ref.Official`** tells a release of the official templates repo (`holistics/anfra-templates`) from anything else. A commit isn't official even there, since GitHub serves a fork's commits under its parent's name. A caller uses it to refuse the rest unless the user says they trust them.
+- **`ReadLocalTemplate`** reads a folder on disk. Its ID is `local:` and the folder's name, so the path never gets into an installed app. It reads through an `os.Root`, skips the folder's own `.git`, and refuses a symlink, any other file that isn't regular, and a file with more than one name, so a link can't copy a file from outside the folder into the repo.
+- **A template holds only what it installs**: `apps/*.html`, `models/**.aml`, `datasets/**.aml`, `example-data/*.duckdb`, `.anfra/data_sources.yml`, `manifest.json`, and the gallery's `preview.png`. Anything else is refused, in a tarball, a folder and `Apply` alike, and so is a path that some file system reads as another: a folder starting with a dot, `node_modules`, a `\` or `:`, a control character, a name Windows reserves or trims, a name over 255 bytes or a path over 1,024, and two paths that are the same once case and Unicode normalization are set aside. Each file has a size limit: 5 MiB for an app, 1 MiB for AML, 256 KiB for the manifest, 200 MiB for a `.duckdb`.
 - **Parts.** Phase 1 installs apps alone, apps with modeling and data, or modeling and data (`Parts.Check`).
 - **A data source** is added only when it has a plain name and nothing but `type: duckdb` and a `connection.path` to a `.duckdb` file of the template, directly under `example-data/`, ending in exactly `?access_mode=read_only&enable_external_access=false`. No other option, setting or `${VAR}`: DuckDB reads its options' names in any case, and the last one set wins, so any other query could turn access back on.
-- **The modeling names only that data source.** Every `data_source_name` in it must be the template's data source by its name in quotes, not a constant. The check reads the text and fails closed, so one in a comment counts too. A template with modeling and no data source can't be installed.
-- **`Resolve`** sets an install's modeling, data and data sources against the repo: new, reused (the same bytes at the same path) or a clash.
+- **The modeling is checked by anfra-node's compiler**, never by reading its text (`Mapper.Compiler`, aml.show at the index detail with digests). First it is capped: 500 files, 8 MiB, brackets 64 deep. Then it is compiled three times, each with a deadline, and any error or answer that can't be read refuses the install:
+  - **A**, in `Apply`: the template's modeling alone. It must compile with no problem, so it names nothing of the repo's, and each of its datasets must query the template's own data source.
+  - **B**, in `Resolve`: the repo as it is.
+  - **C**, in `Resolve`: a copy of the repo's AML files, dot folders and `node_modules` included, with the template's laid over it, under the repo's ID. C must give B's problems, B's datasets as they are, and A's as they are. So a template can't fill a name a broken dataset of the repo is missing, or change what a dataset of the repo compiles to.
+- **`Resolve`** sets an install's modeling, data and data sources against the repo: new, reused (the same bytes at the same path) or a clash, which the caller refuses. A file clashes when the repo has other content at its path, or the same path in another case, or when it defines a model or dataset that B has in another file.
 
 ## What is mapped
 
-Only apps installed alone from a template that ships modeling are mapped. With modeling and data they're copied as they are, since the template's own names are then right, and refused when their `anfra-datasets` lists anything but a dataset that a file of the modeling starts by declaring as `Dataset name { … }`. A dataset decides where its queries run, and must name its data source, which the check above holds to the template's. Any other name could be one of the repo's datasets, or one that takes its data source from one of the repo's, as `Dataset d = hr.extend({})` or a constant does, or a declaration in a comment that declares nothing. Only the start of a file can't be inside a comment, a string or a heredoc. An explorer, a template without modeling, gets the datasets the user picks in its `<meta name="anfra-datasets">`, and an empty list when they pick none, never the author's.
+Only apps installed alone from a template that ships modeling are mapped. With modeling and data they're copied as they are, since the template's own names are then right, and refused when their `anfra-datasets` lists anything but a dataset A compiles to. Any other name could be one of the repo's datasets. An explorer, a template without modeling, gets the datasets the user picks in its `<meta name="anfra-datasets">`, and an empty list when they pick none, never the author's.
 
 The mapper reads an app's names from its [app declaration](app-declaration.md#written-as-data) and its [names block](app-declaration.md#the-names-block), and never from its JavaScript:
 
@@ -34,7 +40,7 @@ A bare name in AQL is a model when the template's index lists it as one (`Templa
 - **A field's target has the same kind and type**, and its name or label matches the template field's name, label or one of the author's synonyms once case, underscores and plurals are set aside. There is no scoring: anything else is unmatched, and the plan gives what's needed to decide, the field's description, definition and sample values, and the user's fields of that kind and type.
 - **A dataset is ranked** by how many of its fields match.
 - **A model's target** is the user model that most of its fields' targets are in.
-- **A value is read only for a chosen target**, so a plan doesn't query every dataset. A match differs from the value at most by case.
+- **A value is read only for a target the caller gives**, its field's and its datasets', never for a recommendation: a template's synonyms could steer one to any field, and the values would land in the plan. One plan reads 20 fields' values at most. A match differs from the value at most by case.
 - A field that a filter or date drill names is marked: controls take no expression.
 
 ## Apply
@@ -44,12 +50,17 @@ A bare name in AQL is a model when the template's index lists it as one (`Templa
 - **Every dataset must be mapped**, and Apply refuses one that isn't. A name left in `anfra-datasets` could match a dataset someone creates later.
 - **A field, model or value with no target keeps its name**, and is listed with its file and line (`Changeset.Unmapped`).
 - **A field's target may be an AQL expression**, written in parentheses in AQL. It's refused for a field that a filter or a date drill names. A dataset's or a model's target must be a name: a dataset with a space would list two in `anfra-datasets`.
+- **A target with a control character or a line break is refused.**
 - **A target is escaped for where it goes.** In a JSON string, a `<` is written `\u003c`. Between backticks nothing can be escaped, so a target that would leave a backtick, `${`, `</script` or `<!--` there is refused. A value in AQL is quoted, with `\` and `'` escaped.
 - **AQL must be between backticks**: in quotes, its spans don't line up with the file.
-- **Each app declaration and names block is read again** once mapped, and must give no error.
+- **Each app declaration and names block is read again** once mapped, and must give no error. Each query's AQL is read again with `aql.references`, and must give each target where the template's name was and every other name as it was. The names inside an expression a field is mapped onto aren't compared.
+- **Values of the repo's are listed** (`Changeset.Values`) when an app holds one in place of the template's, since whoever can open the app reads it.
 - **An app's code isn't rewritten.** Apply lists each `model.field` of the template it finds in a string of a script, and each `dataset: '…'`, with its target (`Changeset.InCode`), for the user or an agent to fix.
 
 What it doesn't stop:
+
+- An app's code runs with each reader's access to the datasets it's mapped onto, and can send what it reads out. So only templates from the official repo are trusted (`Ref.Official`).
+- The compiles run on the user's machine. A template that makes anfra-node slow or crash within the caps stops the install at the deadline, and `anfra serve` would compile the same files anyway.
 
 - A related but wrong target gives wrong numbers.
 - `aql.references` doesn't list a relationship that `with_relationships('…')` names, or a string compared with a query function's parameter, so those keep the template's names. A query whose names it can't all read is refused.
