@@ -4,6 +4,7 @@ package sidecar
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -85,7 +86,9 @@ func openLocked(ctx context.Context, path string) (*os.File, error) {
 func writeLocked(ctx context.Context, path string, data []byte) (_ *os.File, err error) {
 	// Named as a version of the binary, so that pruneBinaries deletes one that a
 	// crash leaves behind. The lock keeps it until then.
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	// Created with its final mode, as a file system such as an SMB mount may refuse
+	// a chmod.
+	tmp, err := os.OpenFile(path+"."+rand.Text()+".tmp", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o755) //nolint:gosec // G302, G304: a binary, in anfra's own folder
 	if err != nil {
 		return nil, err
 	}
@@ -97,9 +100,6 @@ func writeLocked(ctx context.Context, path string, data []byte) (_ *os.File, err
 	defer tmp.Close()
 	lockAgainstCleanup(ctx, tmp)
 	if _, err := tmp.Write(data); err != nil {
-		return nil, err
-	}
-	if err := tmp.Chmod(0o755); err != nil {
 		return nil, err
 	}
 
