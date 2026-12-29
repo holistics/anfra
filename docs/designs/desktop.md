@@ -1,0 +1,198 @@
+# anfra Desktop
+
+*Being designed. Not built yet.*
+
+A desktop app around `anfra serve`, for people who don't use a terminal. They install one app, open a project, ask their own coding agent for a Data App, and see it running with live data.
+
+This is the high-level design. Each part gets its own detail before it is built. Why Electron, and what we tested, is in [desktop shell](../research/desktop-shell.md).
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Framework | Electron | A Data App beside the app's own page needs two web views in one window, which Tauri still marks unstable. Electron also runs agents that need Node, without the user installing it |
+| Server | The bundled `anfra serve`, as a child process | `serve` is a program, not a library, and starts sidecars of its own anyway. A server crash doesn't close the app, and the CLI and the app run the same code |
+| Windows | One project per window | A server serves one repo |
+| What a window shows | One Data App or UI page at a time. Another one picked in the sidebar replaces it | It is the simplest to use and to build. [Tabs](#no-tabs-yet) wait until we have more input |
+| Where a Data App runs | In a web view of its own, showing `anfra serve`'s page | The page with access to the machine stays separate, and a bad Data App doesn't stop the chat ([tested](../research/desktop-data-app-view.md)) |
+| Chat | About one Data App, which can have several. Only for building Data Apps, so UI pages have none | A chat belongs to what it builds, and a long one can be started afresh |
+| Chat components | shadcn-vue's, with Comark for Markdown | appserve already builds on shadcn-vue, and the components take any agent's messages ([compared](../research/desktop-chat-ui.md)). |
+| The user's Claude Code setup | Shared in full: sign-in, settings, skills, plugins and MCP servers | The agent works as well here as when the user runs it directly ([below](#the-users-own-setup)) |
+| Agents at work | One per window. Switching to another Data App stops it, and so does closing or quitting. The app asks the user first | The user always sees what the agent does ([below](#switching-while-the-agent-works)) |
+| First agent | Claude Code. Codex and Antigravity (`agy`) follow once it is stable | The prototype already runs it |
+| Data without a warehouse | CSV files, through DuckDB | A first run needs no credentials |
+| Releases | In anfra's own GitHub releases, at the same version | One tag builds both ([below](#releases-and-updates)) |
+| Code | A `desktop/` folder in this repo | The same |
+| Deferred | Tabs, code signing and usage tracking | The first versions are for internal testing |
+
+## The window
+
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│ [sidebar]                                                [chat] │
+├─ sidebar ───┬────────────────────────────┬──────────────────────┤
+│ + New       │                            │ title  [chats] [new] │
+│ Data Apps   │  the Data App              │ chat                 │
+│ Data        │  (its own web view)        │ (the app's page)     │
+│ Settings    │                            │ message      [model] │
+└─────────────┴────────────────────────────┴──────────────────────┘
+```
+
+The sidebar lists what the project has. A click there replaces what the window shows.
+
+The project's name, at the top of the sidebar, opens a menu of the other recent projects, with **New project…** and **Open project…** for any other. A project picked there opens in a new window, and this window's server and agent carry on. If a window already has that project, it comes to the front instead. **Close project**, at the end of the menu, goes back to the [start window](#the-start-window).
+
+- **A Data App** has its chat on its right. It runs in an Electron web view of its own. The user drags the edge between the two to resize the chat.
+- **The row at the top** has a button at each end, which hides and shows the sidebar and the chat. They have a row of their own because the Data App's web view covers whatever the page draws under it. A hidden chat goes on working, and shows again when its agent needs the user's answer.
+- **Menus and dialogs:** the app's page can't draw over that web view. The Data App's own menus, such as Download, are drawn by the page inside it. A dialog over the whole window needs a view on top.
+- **A UI page** (data sources, datasets and metrics, settings) is a page of the app itself, at full width.
+- **New Data App,** at the top of the sidebar, shows only a new chat. The Data App appears beside it once the agent creates its file.
+- **A link in the chat** to another Data App of the project replaces what shows too.
+
+**Memory.** A window has at most one Data App's web view and one agent. The agent adds about 290 MB from its first message on: 90 MB for the adapter and 200 MB for Claude Code.
+
+### No tabs yet
+
+An early prototype had a tab for each Data App, with its chat and its agent. We left them out of the first version until we know from users whether they need several Data Apps open at once. Tabs also cost more than a tab bar: a web view and an agent for each, agents that change the same files at the same time, and a new Data App that several chats could have made.
+
+### The start window
+
+The app starts with the project that was opened last, of those still there. Without one, it starts with a small window of its own, 980 by 640 and of a fixed size, where the user picks a project. The three ways to one are on its left, and the recent projects on its right. Without recent projects, only the three buttons show, in the middle.
+
+| Button | What it does in the folder the user chooses |
+|---|---|
+| **New project…** | Runs `anfra init`, and opens the project. A folder that is a project already only opens |
+| **New sample project…** | Runs `anfra init --example`, which downloads the sample from GitHub, and opens it. Closing the start window stops the download |
+| **Open project…** | Opens the project there. If there is none, the start window says so |
+
+- **Opening a project closes the start window,** once the project's window shows. Closing a project brings it back. We chose two windows over one that changes its size, which would jump on the screen. Obsidian does the same.
+- **A folder that has files already** is used only after the user agrees. `anfra init` replaces no file, but its files would land among the user's.
+
+## The server
+
+Each window has one server, shared by its Data App, its agent and the CLI. The app attaches to a compatible server already running for the project. Otherwise it starts one, and stops it when the window closes. It never stops a server it didn't start.
+
+## The chat and the agent
+
+Each chat is a session of its own with the agent, over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). The agent runs in a process of its own, which starts at the first message and stops when the user leaves the chat. The chat is [linked to its Data App](#linking-a-chat-to-its-data-app), so it can be continued later.
+
+The message box shows the model that Claude Code uses, once the agent has started. The user can't change it there: it follows their own setup.
+
+The chat can also create and change the semantic model while it builds a Data App. Without that, a new user would have no way to get a first model. The datasets and metrics page only shows the model.
+
+### Switching while the agent works
+
+Only the chat that shows has an agent. If the agent hasn't finished when the user opens another chat or Data App, or starts a new one, the app first asks:
+
+- **Stop and switch** stops the agent. The changes it has made stay in the project, and may be incomplete. The chat stays with its Data App, says that it was interrupted, and goes on with the user's next message.
+- **Keep working** changes nothing. It is the default.
+
+The app asks the same before the user closes the project or the window, or quits. The chat that showed comes back when the project is opened again, also when it has no Data App yet.
+
+An agent that waits for the user's answer hasn't finished either, so the app asks then too. When the agent has finished, the app switches without asking, and stops the agent's process. The next message starts it again in the same session. A message the user typed but didn't send is there when they come back, as long as the project stays open.
+
+> Open: whether opening a UI page, such as Settings, stops the agent or lets it work on. We decide this when we build the UI pages.
+
+### The user's own setup
+
+The agent should do as well in the app as when the user runs Claude Code directly. So the app uses the user's own setup and changes none of it: sign-in, settings, permission rules, hooks, skills, plugins, MCP servers, memory and `CLAUDE.md`, and the project's own settings too. The adapter, the program that connects Claude Code to ACP, already loads all of this.
+
+To keep the two the same, the app also needs to:
+
+- **Leave the system prompt and the permission mode alone.** Both then follow Claude Code and the user's settings.
+- **Show the agent's questions.** The app tells the adapter that it can show forms, and shows each one in the chat with its choices and a field for the user's own words. Without that, the adapter turns off Claude Code's tool for asking the user.
+- **Start the agent with the environment of the user's login shell.** An app opened from the macOS Dock doesn't get it, so the agent could miss programs and API keys that it finds in a terminal.
+
+The app also adds its own `anfra` as the last entry of the agent's `PATH`. Someone who installed only the app has no other, and without it the agent can't look at the model or check a query.
+
+One difference stays. The app runs the version of Claude Code it was tested with, which may not be the one the user has installed.
+
+### Linking a chat to its Data App
+
+A chat opened from an existing Data App is linked from the start. A new chat has no file yet, so the app links it to the first new `.html` file that appears under `apps/` while its agent works. The server's file events tell of the file, however the agent wrote it. Only one agent works in a window, so the file is taken to be that agent's. A file that the user, or an agent in a terminal, adds at that moment would be linked by mistake.
+
+Other files the chat creates only appear in the sidebar. If the chat renames its Data App, the link follows, and so do those of the Data App's other chats. If the file is deleted, the chat stays.
+
+The agent is told which Data App shows beside the chat, so the user can say "this page". The app adds a mention of the file to the first message, and again when the file changes.
+
+### Going back to a chat
+
+A Data App can have several chats, and opening it brings back the one used last. The header of the chat has its title and two buttons:
+
+- **Chats** lists the chats of this Data App only, the last used first. After picking one, the next message goes on in the same session with the agent. In a chat that has no Data App yet, it lists the others that have none, so the user can go back to one from **New Data App**.
+- **New chat** starts afresh on the same Data App. The earlier chat stays in the list.
+
+Claude Code gives the chat its title. Until it does, the first message is the title.
+
+The app keeps the link and the session's ID in its own data folder, not in the repo, because a session exists only on one machine. Two things follow:
+
+- **The app keeps its own copy of what the chat showed.** Claude Code [deletes sessions after 30 days](https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically) by default. After that the chat can still be read, but continuing it starts a new session.
+- **Moving the project's folder loses its links,** because anfra identifies a repo by its path.
+
+### What the agent did
+
+The chat has a line for each tool call, in words the user knows: the agent's own description of a command, or "Edited orders.model.aml +12 −3". The line opens on the command, the diff and the result. A call that failed opens by itself.
+
+Calls that follow each other become one line. While the agent works, it says what the agent does now. After that, it counts what they did: "Edited 2 files · ran 3 commands · checked the Data App · 1 failed". It opens by itself when a call in it, or in a subagent's, needs the user's permission. A question for permission always shows the whole command, never only its description, because the agent wrote that.
+
+What the agent thinks shows while it thinks, a few lines high, and then closes. The last line says that the agent works, and after 30 seconds for how long. A finished turn says "Worked for 3m 12s". That time leaves out the wait for the user's answers. A chat from before the app kept the time shows none.
+
+### Installing the agent
+
+The user installs only the app. When they pick an agent, the app downloads it, checks its checksum and unpacks it.
+
+- **Each app release pins the agent version it was tested with.** The [ACP registry](https://github.com/agentclientprotocol/registry) lists where to download each agent, but it only has the latest version and changes hourly.
+- **On Windows,** Claude Code's program comes from the same release on GitHub, because the registry has only an npm package for it.
+- **The download is large,** about 230 to 250 MB for Claude Code, so it needs a progress screen and a retry.
+
+### Signing in
+
+Claude Code offers two ways over ACP: a Claude subscription, or an Anthropic Console account, which is paid API use. The user picks one, the app runs Claude Code's own sign-in command, and the browser opens. The app never sees the password or the token.
+
+ACP requires the app to show a terminal for this, so the sign-in dialog holds a small one. Users type in it only to paste a code, when the browser can't return to the app.
+
+> Open: whether an app like this may offer sign-in with a Claude subscription. [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) don't let other apps offer Claude.ai login, but let users sign in to the unmodified Claude Code. Ask Anthropic before any external release. If it may not, Claude Code's ACP program has a switch, `--hide-claude-auth`, that leaves Console accounts, API keys and Enterprise plans.
+
+## Security
+
+- **A Data App gets no access to the machine.** Its web view has no bridge to the app. Only the app's own pages do.
+- **The agent follows the user's own Claude Code rules.** The app shows every permission request that Claude Code makes. It doesn't limit the agent to the project, and an action that the user's settings or mode already allow runs without a request.
+- **Opening a project doesn't ask whether the user trusts it.** A project's settings can hold hooks, which run commands, and rules that allow actions. Claude Code asks about this itself in a terminal, but not through the adapter. So in the app they apply from the first message to the agent, without a question.
+- **Before external users,** two changes in core: `anfra serve` authenticates its callers, and a data source's credentials can live in the system's credential store instead of `data_sources.yml`. On macOS the second also needs signed binaries, because the system ties a saved secret to the program's signature.
+
+What stays true even then: the agent sees the rows its queries return, and authentication doesn't stop other programs running as the same user.
+
+## Releases and updates
+
+The app is part of anfra's release, at anfra's version. `install.sh` and `anfra update` follow the repo's latest release, so a separate desktop release marked as the latest would break them.
+
+| System | To install | To update |
+|---|---|---|
+| macOS (Apple silicon and Intel) | `.dmg` | `.zip` |
+| Windows (x64) | `.exe` installer | The same file |
+| Linux (x64), for internal testing | AppImage, `.deb` | The same files |
+
+- **Updates:** `electron-updater` checks the latest release, downloads it in the background, and installs it on restart, after stopping servers and agents. Release candidates stay hidden, as they are from `anfra update`.
+- **The bundled anfra updates with the app,** never by itself: replacing it would break a signed app.
+- **On macOS, auto-update needs a signed app.** Until then, testers reinstall by hand.
+- **The desktop build is a job of its own,** so its failure doesn't block the CLI's release.
+- **The cost:** a fix to the app alone needs a full anfra release.
+
+## Changes in core
+
+1. **Support for a host app:** `anfra serve --json` prints one line when it is ready. The server stops when the app that started it dies. A setting turns self-update off.
+2. **A Data App page without appserve's sidebar,** because the app has its own. It keeps the header, whose menus must be drawn inside the web view. PDF export leaves out the header too.
+3. **Authentication and the credential store,** as in [Security](#security).
+
+## Order
+
+1. **Foundation:** the host support in core, `desktop/`, opening a project, starting and stopping its server, showing a Data App, and the release job for all three systems.
+2. **Chat:** Claude Code's download and sign-in, and a Data App with its chat.
+3. **Internal alpha:** the UI pages, CSV import, a form to connect a database, and errors shown on screen.
+4. **External beta:** signing, auto-update on macOS, authentication and the credential store, export, publish to anfra Cloud, and usage tracking.
+
+## Known limits
+
+- **Unsigned apps:** testers must approve the first open on macOS, and may see a warning on Windows.
+- **DuckDB locks:** while a project is open, its server can hold its DuckDB file, and other programs can't open it ([why](motherduck-copy.md)).
+- **Not tested yet:** Electron on macOS and Windows, a completed sign-in, and any installer or update.
