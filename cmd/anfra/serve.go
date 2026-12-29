@@ -60,8 +60,9 @@ type serveOptions struct {
 	// siteURL is ANFRA_SITE_URL: where callers reach the server, when not at
 	// the URL their requests name (behind a proxy). "" when unset.
 	siteURL string
-	// poolEviction is when idle warehouse connections are closed (poolEviction).
-	poolEviction canalquery.PoolEviction
+	// defaultPoolSettings are for the data sources that don't set their own, and
+	// overridePoolSettings win over those that do (poolSettingsFromEnv).
+	defaultPoolSettings, overridePoolSettings canalquery.PoolSettings
 }
 
 func newServeCmd() *cobra.Command {
@@ -128,7 +129,10 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		return err
 	}
 	opts.siteURL = site
-	if opts.poolEviction, err = poolEviction(); err != nil {
+	if opts.defaultPoolSettings, err = poolSettingsFromEnv(defaultPoolEnvPrefix); err != nil {
+		return err
+	}
+	if opts.overridePoolSettings, err = poolSettingsFromEnv(overridePoolEnvPrefix); err != nil {
 		return err
 	}
 	return withRepo(ctx, true, func(ctx context.Context, h hostContext) error {
@@ -144,6 +148,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 			h.cfg.Logger.Warn("Server is reachable beyond this machine", logkit.EventKey, eventServeExposed, "addr", ln.Addr().String(),
 				"hint", "anfra serve has no authentication: anyone who reaches this address can query your data sources")
 		}
+		warnRemovedPoolEnvs(h.cfg.Logger)
 		stopPprof, err := startPprof(h.cfg.Logger)
 		if err != nil {
 			return err
@@ -154,7 +159,8 @@ func runServe(ctx context.Context, opts serveOptions) error {
 		// connection pooling: DB connections are reused across requests.
 		canalQueryCfg := h.canalQueryCfg
 		canalQueryCfg.EnablePooling = true
-		canalQueryCfg.PoolEviction = opts.poolEviction
+		canalQueryCfg.DefaultPoolSettings = opts.defaultPoolSettings
+		canalQueryCfg.OverridePoolSettings = opts.overridePoolSettings
 		node := anfranode.New(h.cfg, h.nodeCfg)
 		if err := startSidecar(ctx, anfranode.Name, node.Start); err != nil {
 			return err
@@ -332,37 +338,38 @@ func siteURL() (string, error) {
 	return strings.TrimSuffix(u.String(), "/"), nil
 }
 
-// The settings of poolEviction.
+// The variables of the server's pool settings start with these, and end with the
+// setting's name: ANFRA_CONNECTION_POOL_DEFAULT_MAX_IDLE.
 const (
-	poolIdleTimeoutEnv      = "ANFRA_CONNECTION_POOL_IDLE_TIMEOUT"
-	poolEvictionIntervalEnv = "ANFRA_CONNECTION_POOL_EVICTION_INTERVAL"
+	defaultPoolEnvPrefix  = "ANFRA_CONNECTION_POOL_DEFAULT_"
+	overridePoolEnvPrefix = "ANFRA_CONNECTION_POOL_OVERRIDE_"
 )
 
-// poolEviction is when the server's idle warehouse connections are closed, for
-// data sources that don't set it, as the environment says. A duration that is unset stays zero, its default.
-func poolEviction() (canalquery.PoolEviction, error) {
-	idle, err := poolDuration(poolIdleTimeoutEnv, canalquery.PoolIdleTimeoutRange)
+// poolSettingsFromEnv are the pool settings in the variables that start with
+// prefix.
+func poolSettingsFromEnv(prefix string) (canalquery.PoolSettings, error) {
+	s, name, err := canalquery.PoolSettingsFromEnv(prefix, os.Environ())
 	if err != nil {
-		return canalquery.PoolEviction{}, err
+		return s, refused(name, "invalid", fmt.Sprintf("%s %v.", name, err))
 	}
-	interval, err := poolDuration(poolEvictionIntervalEnv, canalquery.PoolIntervalRange)
-	if err != nil {
-		return canalquery.PoolEviction{}, err
-	}
-	return canalquery.PoolEviction{IdleTimeout: idle, Interval: interval}, nil
+	return s, nil
 }
 
-// poolDuration is the variable env as a duration in r, 0 when unset.
-func poolDuration(env string, r canalquery.PoolDurationRange) (time.Duration, error) {
-	raw := strings.TrimSpace(os.Getenv(env))
-	if raw == "" {
-		return 0, nil
+// removedPoolEnvs are the variables only 0.30.0 read, and what replaces each.
+var removedPoolEnvs = [][2]string{
+	{"ANFRA_CONNECTION_POOL_IDLE_TIMEOUT", defaultPoolEnvPrefix + "IDLE_TIMEOUT_S"},
+	{"ANFRA_CONNECTION_POOL_EVICTION_INTERVAL", defaultPoolEnvPrefix + "EVICTION_INTERVAL_S"},
+}
+
+// warnRemovedPoolEnvs says which of removedPoolEnvs are still set, since they
+// would otherwise do nothing in silence. Drop it a few releases after 0.30.0.
+func warnRemovedPoolEnvs(logger *slog.Logger) {
+	for _, env := range removedPoolEnvs {
+		if os.Getenv(env[0]) != "" {
+			logger.Warn("Ignored a removed environment variable", logkit.EventKey, eventServeRemovedEnv, "env", env[0],
+				"hint", fmt.Sprintf("%s has no effect anymore. Set %s instead, to a number of seconds, such as 600 for 10 minutes.", env[0], env[1]))
+		}
 	}
-	d, err := canalquery.ParsePoolDuration(raw, r)
-	if err != nil {
-		return 0, refused(env, "invalid", fmt.Sprintf("%s %v.", env, err))
-	}
-	return d, nil
 }
 
 // exportLinkLife is how long an export's link works: long enough to download

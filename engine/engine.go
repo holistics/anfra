@@ -460,9 +460,6 @@ func Connect(ctx context.Context, nodeURL, canalQueryURL string, opts ...Connect
 	for _, o := range opts {
 		o(&opt)
 	}
-	if err := opt.poolEviction.Check(); err != nil {
-		return Clients{}, nil, fmt.Errorf("engine.Connect: %w", err)
-	}
 	shared := sidecar.Config{WrapTransport: opt.wrap}
 
 	node := anfranode.New(shared, anfranode.Config{URL: nodeURL})
@@ -473,7 +470,6 @@ func Connect(ctx context.Context, nodeURL, canalQueryURL string, opts ...Connect
 		URL: canalQueryURL,
 		// Long-lived host: canal reuses warehouse connections across requests.
 		EnablePooling: true,
-		PoolEviction:  opt.poolEviction,
 	})
 	if err := canal.Start(ctx); err != nil {
 		node.Close(ctx)
@@ -493,25 +489,7 @@ func Connect(ctx context.Context, nodeURL, canalQueryURL string, opts ...Connect
 type ConnectOption func(*connectConfig)
 
 type connectConfig struct {
-	wrap         func(sidecar string, rt http.RoundTripper) http.RoundTripper
-	poolEviction PoolEviction
-}
-
-// PoolEviction is when canal-query closes the idle warehouse connections in
-// its pools: those unused for IdleTimeout (default 1 hour), which it looks for
-// every Interval (default 15 minutes, or IdleTimeout when that is shorter). Both
-// are whole seconds, from a minute: IdleTimeout to 24 hours, and Interval to an
-// hour. WithPoolEviction sets it for every data source, and a data source's
-// Settings for one (pool_idle_timeout_s and pool_eviction_interval_s).
-type PoolEviction = canalquery.PoolEviction
-
-// WithPoolEviction sets when canal-query closes idle warehouse connections, for
-// data sources that don't set it. A duration left at zero keeps its default, and
-// Connect refuses one out of its range. canal-query applies it to the pools it
-// creates from then on: one it already has keeps the durations it was created
-// with until canal-query restarts.
-func WithPoolEviction(eviction PoolEviction) ConnectOption {
-	return func(c *connectConfig) { c.poolEviction = eviction }
+	wrap func(sidecar string, rt http.RoundTripper) http.RoundTripper
 }
 
 // WithTransport wraps each sidecar client's HTTP transport, e.g. with

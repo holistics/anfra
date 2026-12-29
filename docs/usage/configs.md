@@ -36,13 +36,13 @@ data_sources:
 |---|---|---|---|
 | `pool_enabled` | Whether to keep connections open between queries. `false` opens a connection for each query and closes it afterwards ([below](#turning-the-pool-off)). | `true` or `false` | `true` |
 | `pool_max_total` | The most connections the pool holds, in use and idle. This doesn't limit how many queries run at once: when all of them are in use, a query opens a connection of its own and closes it afterwards. | `1` to `100` | `10` |
-| `pool_max_idle` | The most unused connections to keep open. It can't be more than `pool_max_total`. | `1` to `50` | `5` |
+| `pool_max_idle` | The most unused connections to keep open. The pool never keeps more than `pool_max_total`, so raise that too if you go above it. | `1` to `50` | `5` |
 | `pool_idle_timeout_s` | How long a connection may stay unused before it's closed. | `60` (1 minute) to `86400` (1 day) | `3600` (1 hour) |
 | `pool_eviction_interval_s` | How often to look for connections past that timeout, so a connection may stay open for up to this much longer. Each time, the idle connections that are kept are also tested, which runs a query on some warehouses, such as Athena and Presto. | `60` (1 minute) to `3600` (1 hour) | `900` (15 minutes), or the idle timeout if that's shorter |
 
 Numbers must be whole. anfra refuses a query on a data source whose pool settings are out of range or misspelled. Restart `anfra serve` after changing a size or a duration, because a pool keeps the sizes and durations it was created with. If you run canal-query yourself (`ANFRA_CANAL_QUERY_URL`), restart that instead.
 
-To change the default durations for every data source, set `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT` and `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` ([below](#anfra-serve)).
+To set any of these for every data source, from the environment, see [`anfra serve`](#connection-pools-for-every-data-source).
 
 #### Turning the pool off
 
@@ -291,7 +291,33 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 |---|---|
 | `ANFRA_SITE_URL` | The URL callers reach the server at, when it is not the one their requests name: behind a proxy that terminates TLS or serves it under a path, say `https://data.example.com/anfra`. Links the server makes (an export's) start with it. Default: unset, and a link starts with the scheme and host the caller used. |
 | `TMPDIR` | Where exports' files go until their links expire (`anfra-exports-<uid>/` in it). Default: the system's temp directory, `/tmp` on Linux. Where `/tmp` is held in memory (`tmpfs`), point it at a disk for large exports. |
-| `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT`, `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` | `pool_idle_timeout_s` and `pool_eviction_interval_s` for every data source that doesn't set its own ([above](#a-data-sources-connection-pool)), but written as durations in whole seconds, such as `90s`, `10m` or `1h`. The allowed ranges and defaults are the same. |
+| `ANFRA_CONNECTION_POOL_DEFAULT_*`, `ANFRA_CONNECTION_POOL_OVERRIDE_*` | Connection pool settings for every data source ([below](#connection-pools-for-every-data-source)). |
+
+#### Connection pools for every data source
+
+These variables set the [connection pool settings](#a-data-sources-connection-pool) of every data source at once:
+
+- `ANFRA_CONNECTION_POOL_OVERRIDE_<setting>` replaces what a data source sets.
+- `ANFRA_CONNECTION_POOL_DEFAULT_<setting>` applies to the data sources that don't set it themselves.
+
+| `<setting>` | In `data_sources.yml` |
+|---|---|
+| `ENABLED` | `pool_enabled` |
+| `MAX_TOTAL` | `pool_max_total` |
+| `MAX_IDLE` | `pool_max_idle` |
+| `IDLE_TIMEOUT_S` | `pool_idle_timeout_s` |
+| `EVICTION_INTERVAL_S` | `pool_eviction_interval_s` |
+
+They take the same values as in `data_sources.yml`. For example, this keeps at most 2 unused connections for each data source, whatever `data_sources.yml` says, and closes them after 10 minutes unless a data source sets its own timeout:
+
+```sh
+ANFRA_CONNECTION_POOL_OVERRIDE_MAX_IDLE=2
+ANFRA_CONNECTION_POOL_DEFAULT_IDLE_TIMEOUT_S=600
+```
+
+Each setting is looked up separately: first the override, then the data source, then the default, and last anfra's own default. `anfra serve` reads the variables when it starts, and doesn't start if one has a value that isn't allowed.
+
+They replace `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT` and `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL`, which only anfra 0.30.0 reads.
 
 ### Logs
 

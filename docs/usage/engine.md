@@ -130,16 +130,20 @@ http.ListenAndServe(addr, httpkit.Wrap(mux, httpkit.Config{Codes: codes}))
 
 To decide per command who may call it, or to serve only some commands, register into your own registry with `apikit.Mount`. It gives each op your `Admit`, `Authorize` and `Bind` (which builds the `Invocation`), around anfra's own validation and handler, and may amend its doc or timeout, add the codes its own steps return (`apikit.WithErrors`), and narrow what a caller gets (`Mounting.Answer`: `AnswerWith`, or `AnswerRunWith` for a run's events and page), but never change its name or schemas, or take away its codes. `Authorize` sees the input as the op decoded and prepared it, the input it runs on: mount by the op's ref (`engine.QueryOp`, …) to have it typed, or by `apikit.Untyped(name)` when your decision does not read it. Keep a map from `engine.Commands()` to your decision for each, and test that it covers them all.
 
-## 5. Choose how long idle connections stay open
+## 5. Choose how warehouse connections are pooled
 
-canal-query keeps warehouse connections open between queries, a pool for each tenant and data source. By default, it closes a connection after an hour unused, and checks for such connections every 15 minutes, or as often as the idle timeout if you set a shorter one. If many tenants' idle connections add up, shorten both:
+canal-query keeps warehouse connections open between queries, a pool for each tenant and data source. By default, a pool keeps up to 5 unused connections. It closes one after an hour unused, and checks for such connections every 15 minutes.
+
+If many tenants' idle connections add up, change this in the `Settings` of each `DataSource` you return, with the same keys as in `data_sources.yml`:
 
 ```go
-clients, closer, err := engine.Connect(ctx, nodeURL, canalQueryURL,
-	engine.WithPoolEviction(engine.PoolEviction{IdleTimeout: 10 * time.Minute, Interval: 2 * time.Minute}))
+ds.Settings["pool_max_idle"] = 2
+ds.Settings["pool_idle_timeout_s"] = 600 // 10 minutes
 ```
 
-To choose for one data source, set `pool_idle_timeout_s` and `pool_eviction_interval_s` in the `Settings` of the `DataSource` you return ([configs.md](configs.md#a-data-sources-connection-pool)). One it leaves out is the one given to `Connect`. How many connections its pool holds is set there too, with `pool_max_total` (10 by default) and `pool_max_idle` (5 by default). The [settings' table](configs.md#a-data-sources-connection-pool) gives each one's allowed range, which `Connect` holds its durations to as well. To keep no connections open for that data source, set `pool_enabled` to `false` there instead. If your users can edit these settings, limit them further, because the connections are held in a canal-query they share.
+[configs.md](configs.md#a-data-sources-connection-pool) lists the settings, with their allowed ranges and defaults. To keep no connections open for a data source, set `pool_enabled` to `false`.
+
+If your users can edit these settings, check them against tighter limits of your own when they save, because the connections are held in a canal-query they share. The engine only checks its own wider ranges, when a query runs.
 
 A pool keeps the sizes and durations it was created with, so restart canal-query after changing them.
 
