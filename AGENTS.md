@@ -42,7 +42,7 @@ If you changed a store's SQL (`queries.sql`, or a migration in `migrations/`), r
 scripts/sqlc.sh generate
 ```
 
-If you changed dependencies (`go.mod`, `pnpm-lock.yaml`) or a sidecar's pin in `manifest.yml`, regenerate the third-party notices, and commit what changed in `third_party_notices/`:
+If you changed dependencies (`go.mod`, `pnpm-lock.yaml`), regenerate anfra's third-party notices, and commit what changed in `third_party_notices/`:
 
 ```sh
 pnpm notices:generate

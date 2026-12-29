@@ -110,15 +110,15 @@ scripts/sqlc.sh generate    # each store's gen/, from its queries.sql and migrat
 
 Commit it. CI refuses stale code (`scripts/sqlc.sh diff`).
 
-### When dependencies or a sidecar pin change
+### When dependencies change
 
-The third-party notices `anfra licenses` prints are generated into `third_party_notices/` and committed, so a change in them shows in the pull request: anfra's own, from its Go modules and npm packages, and each sidecar's, read from its repo at the tag `manifest.yml` pins. After changing `go.mod`, `pnpm-lock.yaml`, or a pin:
+anfra's own third-party notices, from its Go modules and npm packages, are generated into `third_party_notices/anfra/` and committed, so a change in them shows in the pull request. The sidecars' are their repos': the release downloads them at the tags `manifest.yml` pins, and joins them with anfra's into what `anfra licenses` prints, so moving a pin needs nothing here. After changing `go.mod` or `pnpm-lock.yaml`:
 
 ```sh
-pnpm notices:generate    # third_party_notices/, from the dependencies and the pins
+pnpm notices:generate    # third_party_notices/anfra/, from the dependencies
 ```
 
-Commit what it changed. CI refuses stale notices (`pnpm notices:check`). Reading a sidecar's notices, when its pin moved, needs `gh` signed in with access to its repo. See [third-party notices](docs/implementations/third-party-notices.md).
+Commit what it changed. CI refuses stale notices (`pnpm notices:check`). See [third-party notices](docs/implementations/third-party-notices.md).
 
 ## Observability
 

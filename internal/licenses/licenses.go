@@ -9,8 +9,8 @@ import (
 )
 
 // The release writes THIRD_PARTY_NOTICES.txt into files/ before `go build`
-// (scripts/notices.sh writes it). A build output, not committed: the placeholder keeps
-// the pattern valid without it.
+// (scripts/join-notices.sh writes it). A build output, not committed: the placeholder
+// keeps the pattern valid without it.
 //
 //go:embed all:files
 var files embed.FS

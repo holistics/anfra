@@ -126,8 +126,7 @@ jobs:
           # The minified anfra-node per target, not the -unminified ones beside them,
           # which are for development (scripts/sidecars.sh).
           # Then its JavaScript (anfra-node.js), which the release publishes for
-          # anfra-node's LGPL (docs/implementations/third-party-notices.md). The
-          # notices themselves are committed, in third_party_notices/.
+          # anfra-node's LGPL (docs/implementations/third-party-notices.md).
           node_assets=(-p anfra-node.js)
           for t in linux-x64 linux-arm64 darwin-x64 darwin-arm64 windows-x64.exe; do node_assets+=(-p "anfra-node-$t"); done
           gh release download -R holistics/holistics-core "$NODE_TAG"  -D sidecars "${node_assets[@]}"
@@ -145,6 +144,8 @@ jobs:
             echo "The pinned sidecar releases ($NODE_TAG, $CANAL_TAG) lack: ${missing[*]}. Pin releases that have them in manifest.yml." >&2
             exit 1
           fi
+          # Their third-party notices, as each repo commits them, at the same tags.
+          scripts/sidecar-notices.sh sidecars/notices
 
       - name: Cross-build every target
         env:
@@ -159,9 +160,9 @@ jobs:
             cp "sidecars/anfra-canal-$t$ext" internal/sidecar/anfracanal/assets/anfra-canal
             # Windows' anfra-canal loads DuckDB's own DLL (embed_release_windows.go).
             [ "${OS[$t]}" = windows ] && cp "sidecars/anfra-canal-$t-duckdb.dll" internal/sidecar/anfracanal/assets/duckdb.dll
-            # The notices anfra licenses prints: third_party_notices/'s committed folders,
-            # joined for this target. It fails if they aren't for the pinned sidecars.
-            scripts/join-notices.sh "$t" "$VERSION" internal/licenses/files/THIRD_PARTY_NOTICES.txt
+            # The notices anfra licenses prints: anfra's committed ones and the sidecars',
+            # joined for this target.
+            scripts/join-notices.sh "$t" "$VERSION" sidecars/notices internal/licenses/files/THIRD_PARTY_NOTICES.txt
             # -s -w strips the host's symbol table + DWARF (Phase 0).
             GOOS="${OS[$t]}" GOARCH="${ARCH[$t]}" go build -tags embed_sidecar \
               -ldflags "-s -w -X github.com/holistics/anfra/internal/meta.Version=$VERSION -X 'main.defaultCloudURL=$ANFRA_CLOUD_URL' -X 'main.defaultCloudSupportEmail=$ANFRA_CLOUD_SUPPORT_EMAIL'" \

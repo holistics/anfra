@@ -1,1 +1,0 @@
-acorn-import-assertions ships no license file. Its package.json says: MIT, by Sven Sauleau <sven@sauleau.com> (https://spdx.org/licenses/MIT.html).

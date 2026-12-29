@@ -407,9 +407,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile # pnpm licenses reads the installed packages
       - name: Check the third-party notices
-        env:
-          # Reads a sidecar's notices from its private repo, when its pin moved.
-          ANFRA_DIST_TOKEN: ${{ secrets.ANFRA_DIST_TOKEN }}
         run: pnpm notices:check
       - uses: ./.github/actions/record-pass
         with:

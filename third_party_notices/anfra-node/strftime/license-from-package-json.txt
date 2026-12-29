@@ -1,1 +1,0 @@
-strftime ships no license file. Its package.json says: MIT, by Sami Samhuri <sami@samhuri.net> (https://spdx.org/licenses/MIT.html).

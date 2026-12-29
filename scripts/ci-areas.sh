@@ -46,7 +46,7 @@ no_job_reads() {
   Dockerfile | install.sh | install.ps1 | commitlint.config.mjs) return 0 ;; # the release build; commitlint always runs
   .github/workflows/* | .github/dependency-review-config.yml) return 0 ;; # other workflows; dependencies reads these
   scripts/release-pr.sh | scripts/release-notes.sh | scripts/dev-serve.sh | scripts/cloudapi.sh) return 0 ;;
-  scripts/join-notices.sh) return 0 ;; # the release's
+  scripts/join-notices.sh | scripts/sidecar-notices.sh) return 0 ;; # the release's
   esac
   return 1
 }
@@ -106,8 +106,8 @@ in_area() {
     ;;
   notices) # pnpm notices:check: third_party_notices/ is what scripts/notices.sh writes
     case "$file" in
-    # The dependencies, the sidecars' pins, and go-licenses' version.
-    go.mod | go.sum | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | manifest.yml | tools/go.mod | tools/go.sum) return 0 ;;
+    # The dependencies, and go-licenses' version.
+    go.mod | go.sum | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | tools/go.mod | tools/go.sum) return 0 ;;
     scripts/notices.sh | scripts/notices/* | third_party_notices/*) return 0 ;;
     esac
     ;;

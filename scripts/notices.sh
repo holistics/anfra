@@ -4,30 +4,23 @@ set -euo pipefail
 # so index.txt would differ from CI's.
 export LC_ALL=C
 
-# Writes the third-party notices every anfra ships into third_party_notices/,
+# Writes anfra's own third-party notices into third_party_notices/anfra/,
 # which is committed so a change in them shows in a diff
-# (docs/implementations/third-party-notices.md):
+# (docs/implementations/third-party-notices.md): Go, its modules on every
+# target, and the JS and fonts of its pages and the SDK. index.txt lists the
+# projects; each project's license files are in a folder named after it,
+# without its version, so a bump that keeps the license changes only index.txt.
+# The sidecars' notices are their repos': the release downloads them at the
+# pinned tags (scripts/sidecar-notices.sh) and joins them with these
+# (scripts/join-notices.sh).
 #
-# - anfra/, anfra's own: Go, its modules on every target, and the JS and fonts
-#   of its pages and the SDK;
-# - anfra-canal/ and anfra-node/, the sidecars' notices as their repos commit
-#   them, at the tags manifest.yml pins, which VERSION names.
-#
-# Each folder's index.txt lists its projects; each project's license files are
-# in a folder named after it, without its version, so a bump that keeps the
-# license changes only index.txt.
-#
-# Run it, and commit what it changed, when go.mod, pnpm-lock.yaml or a
-# sidecar's pin in manifest.yml changes:
+# Run it, and commit what it changed, when go.mod or pnpm-lock.yaml changes:
 #
 #   pnpm notices:generate
 #
-# A sidecar's notices are read again only when its pin moved, which needs gh
-# signed in with access to its private repo, or ANFRA_DIST_TOKEN. --check writes
-# them too, then fails if they differ from the files it found, committed or
-# not: CI's notices job runs it (pnpm notices:check) when its files change, and
-# ci_passed waits for it.
-# The release joins these files (scripts/join-notices.sh) and generates nothing.
+# --check writes them too, then fails if they differ from the files it found,
+# committed or not: CI's notices job runs it (pnpm notices:check) when its
+# files change, and ci_passed waits for it.
 #
 # Which licenses are allowed is the dependency-review job's to check, on the
 # PR; this fails only where a notice can't be written.
@@ -143,41 +136,6 @@ writeFileSync(process.env.SUMMARY, packages.map((p) => `${p.name} (${p.version})
   cat "$tmp/npm"
 } >"$own/index.txt"
 echo "wrote $own/"
-
-# The sidecars' notices, as each repo commits them, at the tag manifest.yml
-# pins, which VERSION names (scripts/join-notices.sh checks it). A folder
-# already for its pin is left as it is: a tag never changes. Of the others,
-# only files whose content changed are downloaded.
-pin() { sed -n "s/^  $1: *\([^ #]*\).*/\1/p" "$root/manifest.yml"; }
-sidecar() { # <name> <repo> <tag> <folder in the repo>
-  local to="$dir/$1" new="$tmp/$1" parent sha
-  if [ "$(cat "$to/VERSION" 2>/dev/null)" = "$3" ]; then
-    echo "$to/ is for $3 already"
-    return
-  fi
-  [ -z "${ANFRA_DIST_TOKEN:-}" ] || export GH_TOKEN="$ANFRA_DIST_TOKEN"
-  parent="$(dirname "$4")"
-  [ "$parent" != . ] || parent=""
-  sha="$(gh api "repos/$2/contents/$parent?ref=$3" -q ".[] | select(.name == \"$(basename "$4")\" and .type == \"dir\") | .sha")" && [ -n "$sha" ] ||
-    { echo "Couldn't read $4/ from $2 at $3: the release manifest.yml pins must have it committed" >&2; exit 1; }
-  # Each file's git hash and path: a file whose hash is the local one's is kept.
-  gh api "repos/$2/git/trees/$sha?recursive=1" \
-    -q 'if .truncated then error("the list of files came back cut short") else .tree[] | select(.type == "blob") | "\(.sha)\t\(.path)" end' |
-    while IFS=$'\t' read -r hash path; do
-      mkdir -p "$(dirname "$new/$path")"
-      if [ -f "$to/$path" ] && [ "$(git hash-object "$to/$path")" = "$hash" ]; then
-        cp "$to/$path" "$new/$path"
-      else
-        gh api "repos/$2/git/blobs/$hash" -H "Accept: application/vnd.github.raw" >"$new/$path"
-      fi
-    done
-  echo "$3" >"$new/VERSION"
-  rm -rf "$to"
-  mv "$new" "$to"
-  echo "wrote $to/, from $2 at $3"
-}
-sidecar anfra-canal holistics/canal "$(pin anfra_canal)" third_party_notices
-sidecar anfra-node holistics/holistics-core "$(pin anfra_node)" apps/anfra-node/third_party_notices
 
 if [ -n "$check" ] && ! diff -rq "$tmp/before" "$dir"; then
   echo "The third-party notices are out of date. Run \`pnpm notices:generate\`, and commit what it changed (third_party_notices/)." >&2
