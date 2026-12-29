@@ -483,6 +483,37 @@ func TestTemplateAddFromAFolderRecommendsFromItsOwnModeling(t *testing.T) {
 	}
 }
 
+func TestTemplateAddFromAnUnfinishedFolder(t *testing.T) {
+	templateRepo(t, nil)
+	folder := templateFolder(t)
+	plan := func() (string, string, int) {
+		return anfra(t, "template", "add", folder, "--untrusted", "--apps", "overview.html", "--plan", "--json", "--dataset", "ecommerce=finance")
+	}
+
+	// An app the install doesn't pick may be half-written.
+	write(t, filepath.Join(folder, "apps", "draft.html"), `<script type="application/anfra-app">{ "queries": {{ }</script>`)
+	if _, stderr, code := plan(); code != 0 {
+		t.Errorf("a broken app the install didn't pick failed the plan: %s", stderr)
+	}
+	if _, stderr, code := anfra(t, "template", "add", folder, "--untrusted", "--apps", "draft.html", "--plan", "--json", "--dataset", "ecommerce=finance"); code == 0 || !strings.Contains(stderr, "draft.html") {
+		t.Errorf("planning the broken app exited %d: %s", code, stderr)
+	}
+
+	// A manifest that doesn't read leaves the fields without meaning, and says so.
+	manifest := filepath.Join(folder, "manifest.json")
+	write(t, manifest, strings.Replace(readFile(t, folder, "manifest.json"), `"title"`, `"colour": "x", "title"`, 1))
+	if _, stderr, code := plan(); code != 0 || !strings.Contains(stderr, "template_manifest_unread") {
+		t.Errorf("a manifest that doesn't read exited %d: %s", code, stderr)
+	}
+
+	// A data source the template can't ship says why.
+	sources := filepath.Join(folder, ".anfra", "data_sources.yml")
+	write(t, sources, strings.Replace(readFile(t, folder, ".anfra/data_sources.yml"), "?access_mode=read_only&enable_external_access=false", "", 1))
+	if _, stderr, code := plan(); code == 0 || !strings.Contains(stderr, "read-only") {
+		t.Errorf("a data source that isn't read-only exited %d: %s", code, stderr)
+	}
+}
+
 // templateFolder is the fixture template written to a folder named
 // shop-overview.
 func templateFolder(t *testing.T) string {

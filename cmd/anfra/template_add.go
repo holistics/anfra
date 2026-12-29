@@ -133,8 +133,12 @@ func runTemplateAdd(cmd *cobra.Command, f templateAddFlags, arg string) error {
 		shipped := t.Shipped()
 		if src.dir != "" && shipped.Modeling {
 			checker := templates.Checker{Mapper: tools.mapper, Queries: tools.cc.Clients.Node}
-			if t.Fields, t.Models, err = checker.Describe(ctx, t); err != nil {
+			var unread *templates.Finding
+			if t.Fields, t.Models, unread, err = checker.Describe(ctx, t); err != nil {
 				return templateFailed(err)
+			}
+			if unread != nil {
+				printWarning(cmd.ErrOrStderr(), "template_manifest_unread", fmt.Sprintf("The template's fields have no descriptions or synonyms to match yours by, because %s. Run anfra template check on it.", unread.Message))
 			}
 		}
 		stack := shipped.Modeling && shipped.Data && len(datasets) == 0

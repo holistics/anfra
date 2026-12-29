@@ -64,25 +64,31 @@ func (c Checker) Entry(ctx context.Context, t Template, samples Samples) (IndexE
 		e.Parts.Apps[i].Unmappable = decl == nil && block == nil
 	}
 	var err error
-	if e.Fields, e.Datasets, e.Models, err = c.used(ctx, t, m.Fields, samples); err != nil {
+	if e.Fields, e.Datasets, e.Models, err = c.used(ctx, t, m.Fields, samples, true); err != nil {
 		return IndexEntry{}, err
 	}
 	return e, nil
 }
 
 // Describe is what Entry says of the fields t's apps use and of its models,
-// for a template no index describes, such as one read from a folder. The
-// manifest gives the fields their meaning when it reads, and need not be
-// ready for a release. t must ship modeling.
-func (c Checker) Describe(ctx context.Context, t Template) (map[string]Field, []string, error) {
-	m, _, _ := readManifest(t)
-	fields, _, models, err := c.used(ctx, t, m.Fields, nil)
-	return fields, models, err
+// for a template no index describes, such as one read from a folder, which
+// may be unfinished. An app whose uses can't be read is left out: Plan reads
+// the apps an install picks, and refuses one of those. The manifest gives
+// the fields their meaning, and need not be ready for a release; when it
+// doesn't read, the fields have none, and unread says why.
+func (c Checker) Describe(ctx context.Context, t Template) (fields map[string]Field, models []string, unread *Finding, err error) {
+	m, ok, problems := readManifest(t)
+	if !ok {
+		unread = &problems[0]
+	}
+	fields, _, models, err = c.used(ctx, t, m.Fields, nil, false)
+	return fields, models, unread, err
 }
 
 // used is each field t's apps use, with its meaning and samples, the fields
-// each template dataset gives them, and t's models.
-func (c Checker) used(ctx context.Context, t Template, meanings map[string]Meaning, samples Samples) (map[string]Field, map[string][]string, []string, error) {
+// each template dataset gives them, and t's models. strict refuses an app
+// whose uses can't be read; otherwise it is left out.
+func (c Checker) used(ctx context.Context, t Template, meanings map[string]Meaning, samples Samples, strict bool) (map[string]Field, map[string][]string, []string, error) {
 	own, found, err := c.readOwnModeling(ctx, t)
 	switch {
 	case err != nil:
@@ -90,7 +96,7 @@ func (c Checker) used(ctx context.Context, t Template, meanings map[string]Meani
 	case len(found) > 0:
 		return nil, nil, nil, errors.New(found[0].Message)
 	case own == nil:
-		return nil, nil, nil, errors.New("its data source can't be added to a repo. Run anfra template check on it")
+		return nil, nil, nil, fmt.Errorf("its data source can't be added to a repo: %s. Run anfra template check on it", dataSourceReason(t))
 	}
 	defer own.close()
 	t.Fields, t.Models = own.fields(), own.models()
@@ -100,6 +106,9 @@ func (c Checker) used(ctx context.Context, t Template, meanings map[string]Meani
 			continue
 		}
 		uses, err := c.uses(ctx, t, t.Files[p])
+		if err != nil && !strict {
+			continue
+		}
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("read %s: %w", p, err)
 		}
