@@ -358,7 +358,7 @@ func (u use) text(target string) ([]byte, error) {
 	}
 	text := target
 	switch {
-	case u.aql && expression:
+	case expression && (u.aql || u.block):
 		text = "(" + target + ")"
 	case u.aql && u.Kind == ValueName:
 		text = "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(target) + "'"

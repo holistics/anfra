@@ -45,7 +45,10 @@ type use struct {
 	// control is whether a filter or a date drill names the field, which takes
 	// no expression.
 	control bool
-	line    int
+	// block is whether it's in the names block, whose fields the app's code
+	// writes into its AQL.
+	block bool
+	line  int
 	// datasets are the template datasets it's used in.
 	datasets []string
 }
@@ -197,6 +200,7 @@ func blockUses(b *repoformat.TemplateParams) []use {
 	datasets := slices.Sorted(maps.Values(b.Datasets))
 	add := func(name Name, path ...string) {
 		if u, ok := whole(b, name, path...); ok {
+			u.block = true
 			if name.Kind != DatasetName {
 				u.datasets = datasets
 			}

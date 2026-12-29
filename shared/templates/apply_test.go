@@ -156,6 +156,17 @@ func TestApplyRewritesAnImperativeAppsNamesBlockAlone(t *testing.T) {
 	}
 }
 
+func TestApplyWritesAnExpressionInANamesBlockInParentheses(t *testing.T) {
+	tpl := fixture(t, "ecommerce")
+	mapping := refundsMapping
+	mapping.Fields = maps.Clone(refundsMapping.Fields)
+	mapping.Fields["ecommerce_returns.amount"] = "refund.value - refund.fee"
+	cs := apply(t, tpl, templates.Install{ID: "k7f3q9x2", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"refunds.html"}}, Mapping: mapping})
+	if got := string(cs.Files["apps/shop/refunds.html"]); !strings.Contains(got, `"amount": "(refund.value - refund.fee)"`) {
+		t.Errorf("mapped app:\n%s", got)
+	}
+}
+
 func TestApplyListsTheNamesAnAppWithoutABlockWritesInItsCode(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
 	cs := apply(t, tpl, templates.Install{ID: "k7f3q9x2", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"returns.html"}}, Mapping: refundsMapping})

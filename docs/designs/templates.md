@@ -49,7 +49,7 @@ A bare name in AQL is a model when the template's index lists it as one (`Templa
 
 - **Every dataset must be mapped**, and Apply refuses one that isn't. A name left in `anfra-datasets` could match a dataset someone creates later.
 - **A field, model or value with no target keeps its name**, and is listed with its file and line (`Changeset.Unmapped`).
-- **A field's target may be an AQL expression**, written in parentheses in AQL. It's refused for a field that a filter or a date drill names. A dataset's or a model's target must be a name: a dataset with a space would list two in `anfra-datasets`.
+- **A field's target may be an AQL expression**, written in parentheses in AQL and in a names block, whose fields the app's code writes into its AQL. It's refused for a field that a filter or a date drill names. A dataset's or a model's target must be a name: a dataset with a space would list two in `anfra-datasets`.
 - **A target with a control character or a line break is refused.**
 - **A target is escaped for where it goes.** In a JSON string, a `<` is written `\u003c`. Between backticks nothing can be escaped, so a target that would leave a backtick, `${`, `</script` or `<!--` there is refused. A value in AQL is quoted, with `\` and `'` escaped.
 - **AQL must be between backticks**: in quotes, its spans don't line up with the file.
