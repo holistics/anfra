@@ -258,6 +258,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/core.sl.add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add tables to the semantic layer
+         * @description Add tables or views to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo.
+         *
+         *     Run ingest first against the same running server.
+         */
+        post: operations["core.sl.add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/core.sl.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update table models in the semantic layer
+         * @description Update AML table models in the repo from their tables' columns in the catalog. Keep custom fields, comments, and user properties. Write a model's file only when its content changes.
+         *
+         *     Run ingest against the same running server first, so the catalog has the tables' current columns.
+         */
+        post: operations["core.sl.update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/core.status": {
         parameters: {
             query?: never;
@@ -439,11 +483,8 @@ export interface components {
             text: string;
         };
         DataAppCall: {
-            /**
-             * Format: int64
-             * @description which of the Data App's apps the call is for, by the order its page created them: 0 for the first
-             */
-            app?: number;
+            /** @description which of the Data App's apps the call is for, by its name. Leave it out for the app without a name */
+            app?: string;
             /** @description the name of that app's filter control the call suggests values for. Not with query. */
             filter?: string;
             /** @description the Data App's id: its path in the repo, such as apps/sales.html */
@@ -551,6 +592,18 @@ export interface components {
             nodes: components["schemas"]["DiagramNode"][];
             type: string;
         };
+        /** @description The Data App's declaration has mistakes. */
+        ErrorBodyAppDeclarationInvalid: {
+            /** @constant */
+            code: "app_declaration_invalid";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
+        };
         /** @description The query cache is turned off. */
         ErrorBodyCacheDisabled: {
             /** @constant */
@@ -586,6 +639,18 @@ export interface components {
             scope: "server";
             /** @constant */
             status: 500;
+        };
+        /** @description The Data App doesn't list that dataset. */
+        ErrorBodyDatasetNotListedInApp: {
+            /** @constant */
+            code: "dataset_not_listed_in_app";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
         };
         /** @description This server cannot make exports. */
         ErrorBodyExportsUnavailable: {
@@ -623,6 +688,18 @@ export interface components {
             scope: "client";
             /** @constant */
             status: 400;
+        };
+        /** @description The Data App doesn't declare that query. */
+        ErrorBodyNotDeclaredInApp: {
+            /** @constant */
+            code: "not_declared_in_app";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
         };
         /** @description The page is larger than this server may return at once. */
         ErrorBodyPageTooLarge: {
@@ -674,6 +751,18 @@ export interface components {
             /** @constant */
             status: 500;
         };
+        /** @description The file could not be written to the repo. */
+        ErrorBodyRepoWriteFailed: {
+            /** @constant */
+            code: "repo_write_failed";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "server";
+            /** @constant */
+            status: 500;
+        };
         /** @description The query's result is larger than this server allows. */
         ErrorBodyResultTooLarge: {
             /** @constant */
@@ -684,6 +773,18 @@ export interface components {
             request_id: string;
             /** @constant */
             scope: "user";
+            /** @constant */
+            status: 422;
+        };
+        /** @description The query's results are out of date. Run it again. */
+        ErrorBodySeedsExpired: {
+            /** @constant */
+            code: "seeds_expired";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "client";
             /** @constant */
             status: 422;
         };
@@ -748,7 +849,7 @@ export interface components {
             source?: string;
         };
         LineageInput: {
-            /** @description where the call started, such as the Data App it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App it's for, as the caller says it. A call from a Data App traces only what's in the datasets the Data App lists. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /**
              * Format: int64
@@ -1055,7 +1156,7 @@ export interface components {
         QueryExportRequestParams: {
             /** @description how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
-            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
@@ -1182,7 +1283,7 @@ export interface components {
         QueryRequestParams: {
             /** @description how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
-            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
@@ -1359,6 +1460,32 @@ export interface components {
             /** Format: int64 */
             max_rows?: number;
         };
+        SLAddInput: {
+            /** @description the ingested data source that holds the tables */
+            data_source: string;
+            /** @description the tables to add, each named in the data source's SQL dialect */
+            tables?: string[];
+        };
+        SLModel: {
+            /** @description whether the file was written: a new model, or one whose content changed */
+            changed: boolean;
+            /** @description the model's fully qualified name */
+            name: string;
+            /** @description the AML file's path relative to the repo */
+            path: string;
+            /** @description columns or fields that need attention */
+            warnings: string[];
+        };
+        SLResult: {
+            /** @description how many models were written, and how many were already up to date */
+            message: string;
+            /** @description each model generated, in the order asked for */
+            models: components["schemas"]["SLModel"][];
+        };
+        SLUpdateInput: {
+            /** @description the AML table models to update, by name, with dots or :: separating namespaces */
+            models?: string[];
+        };
         SearchInput: {
             /**
              * Format: int64
@@ -1456,7 +1583,7 @@ export interface components {
             name: string;
         };
         ShowInput: {
-            /** @description where the call started, such as the Data App whose page it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request. */
+            /** @description where the call started, such as the Data App whose page it's for, as the caller says it. A call from a Data App shows only the datasets the Data App lists. anfra logs it with the request. */
             call_origin?: components["schemas"]["CallOrigin"];
             /**
              * @description how much to show of each object. "full": a dataset's models, fields and metrics. "index": only its fqn, name and the file that defines it, and for the repo, its models too.
@@ -2062,6 +2189,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description dataset_not_listed_in_app */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
+                    };
+                };
+            };
             /** @description validation_failed */
             422: {
                 headers: {
@@ -2131,14 +2269,25 @@ export interface operations {
                     };
                 };
             };
-            /** @description validation_failed, query_invalid, query_failed, result_too_large, page_too_large */
+            /** @description dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
+                    };
+                };
+            };
+            /** @description validation_failed, query_invalid, query_failed, result_too_large, page_too_large, seeds_expired */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"] | components["schemas"]["ErrorBodyResultTooLarge"] | components["schemas"]["ErrorBodyPageTooLarge"];
+                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"] | components["schemas"]["ErrorBodyResultTooLarge"] | components["schemas"]["ErrorBodyPageTooLarge"] | components["schemas"]["ErrorBodySeedsExpired"];
                     };
                 };
             };
@@ -2267,14 +2416,25 @@ export interface operations {
                     };
                 };
             };
-            /** @description validation_failed, query_invalid, query_failed */
+            /** @description dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
+                    };
+                };
+            };
+            /** @description validation_failed, query_invalid, query_failed, seeds_expired */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"];
+                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"] | components["schemas"]["ErrorBodySeedsExpired"];
                     };
                 };
             };
@@ -2484,6 +2644,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description dataset_not_listed_in_app */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
+                    };
+                };
+            };
             /** @description validation_failed */
             422: {
                 headers: {
@@ -2503,6 +2674,142 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarUnavailable"];
+                    };
+                };
+            };
+        };
+    };
+    "core.sl.add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SLAddInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SLResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error, repo_write_failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoWriteFailed"];
+                    };
+                };
+            };
+            /** @description sidecar_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarUnavailable"];
+                    };
+                };
+            };
+        };
+    };
+    "core.sl.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SLUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SLResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error, repo_write_failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoWriteFailed"];
                     };
                 };
             };

@@ -39,8 +39,8 @@ func ascii(s string) bool {
 // AppIssue is something in a Data App definition that will not work in a host:
 // where it is, and what to do about it.
 type AppIssue struct {
-	Line    int
-	Message string
+	Line    int    `json:"line"`
+	Message string `json:"message"`
 }
 
 func (i AppIssue) String() string { return fmt.Sprintf("line %d: %s", i.Line, i.Message) }
@@ -193,6 +193,44 @@ func AppDatasetList(content []byte) (datasets []string, listed bool) {
 			if t.Data == "meta" && strings.EqualFold(strings.TrimSpace(attr(t, "name")), appDatasetsMeta) {
 				datasets = append(datasets, strings.Fields(attr(t, "content"))...)
 				listed = true
+			}
+		}
+	}
+}
+
+// appModeMeta is the name of the <meta> a Data App says its mode in, and mixedMode its one value.
+const (
+	appModeMeta = "anfra-app-mode"
+	mixedMode   = "mixed"
+)
+
+// AppIsMixed reports whether a Data App is mixed: it says that its code makes apps of its own beside
+// the one it declares, whose queries aren't held to the declaration:
+//
+//	<meta name="anfra-app-mode" content="mixed">
+//
+// It means nothing in a definition without an app declaration. Any other value is ignored, and issues
+// says so.
+func AppIsMixed(content []byte) (mixed bool, issues []AppIssue) {
+	z := html.NewTokenizer(bytes.NewReader(content))
+	line := 1
+	for {
+		tt := z.Next()
+		at := line
+		line += bytes.Count(z.Raw(), []byte("\n"))
+		switch tt {
+		case html.ErrorToken: // the end
+			return mixed, issues
+		case html.StartTagToken, html.SelfClosingTagToken:
+			t := z.Token()
+			if t.Data != "meta" || !strings.EqualFold(strings.TrimSpace(attr(t, "name")), appModeMeta) {
+				continue
+			}
+			if mode := strings.TrimSpace(attr(t, "content")); strings.EqualFold(mode, mixedMode) {
+				mixed = true
+			} else {
+				issues = append(issues, AppIssue{Line: at, Message: fmt.Sprintf("<meta name=%q> is %q, which does nothing. "+
+					"To let the page's code make apps beside the one it declares, set it to %q. Otherwise, remove it", appModeMeta, mode, mixedMode)})
 			}
 		}
 	}

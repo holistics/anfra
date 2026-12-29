@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/holistics/anfra/internal/connector"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar"
@@ -520,6 +521,26 @@ type CompileToSQLResult struct {
 	// compiles a page as LIMIT/OFFSET of pageSize rows.
 	RowPage   *RowPage   `json:"rowPage,omitempty"`
 	PivotPage *PivotPage `json:"pivotPage,omitempty"`
+	// Compiler is what compiled the query. Empty from an anfra-node that doesn't
+	// say.
+	Compiler Compiler `json:"compiler,omitzero"`
+}
+
+// Compiler is the build of anfra-node that compiled a query. Its versions are
+// empty when that isn't known.
+type Compiler struct {
+	Versions CompilerVersions `json:"versions"`
+}
+
+// CompilerVersions are the versions of a build of anfra-node, and of the packages
+// in it that decide what a query compiles to. Each is dev when run from source.
+type CompilerVersions struct {
+	// AnfraNode is the build's own version, such as 0.26.0. It changes with every
+	// release, so it covers the others. They don't cover anfra-node's own code.
+	AnfraNode string `json:"anfraNode"`
+	AML       string `json:"aml"`    // the AML parser and compiler
+	AMLStd    string `json:"amlStd"` // AML's standard library
+	AMQL      string `json:"amql"`   // the AQL compiler
 }
 
 // ExploreColumn is one column of a query's answer: the key its values come back
@@ -657,11 +678,13 @@ func (c *Client) ValidateAQL(ctx context.Context, req CompileToSQLRequest) (Vali
 }
 
 // CatalogIngestRequest mirrors anfra-node's catalog.ingest params: the
-// catalog's context, and optionally the one context source to ingest.
-// anfra-node owns source parsing and ingestion internals.
+// catalog's context, optionally the one context source to ingest, and the
+// data sources whose warehouses the catalog holds. anfra-node owns source
+// parsing and ingestion internals.
 type CatalogIngestRequest struct {
-	Context CatalogContext `json:"context"`
-	Source  string         `json:"source,omitempty"`
+	Context     CatalogContext      `json:"context"`
+	Source      string              `json:"source,omitempty"`
+	DataSources []CatalogDataSource `json:"dataSources,omitempty"`
 }
 
 // CatalogContext is the repo a catalog call is about, as anfra-node needs it:
@@ -675,6 +698,14 @@ type CatalogIngestRequest struct {
 type CatalogContext struct {
 	RepoRef
 	CanalQueryBaseURL string `json:"canalQueryBaseUrl"`
+}
+
+// CatalogDataSource is a data source the catalog is built from: its name,
+// dbtype and schema snapshot, without its connection.
+type CatalogDataSource struct {
+	Name     string                   `json:"name"`
+	DBType   string                   `json:"dbtype"`
+	Snapshot connector.SchemaSnapshot `json:"snapshot"`
 }
 
 // CatalogContextOf is r's catalog context, its context sources reached through

@@ -1,4 +1,45 @@
-## [0.30.0-rc.1](https://github.com/holistics/anfra/compare/v0.29.0-rc.1...v0.30.0-rc.1) (2026-12-24)
+## [0.31.0-rc.2](https://github.com/holistics/anfra/compare/v0.31.0-rc.1...v0.31.0-rc.2) (2026-12-28)
+
+### Build
+
+* bump anfra-node to 0.26.0 and anfra-canal to 1.4.0 ([649cbe8](https://github.com/holistics/anfra/commit/649cbe81d89e2f2dea80e83c580b6bb1ccb529bf))
+## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
+
+### ⚠ BREAKING CHANGES
+
+* **engine:** clean up
+* check called query against data app's declared queries
+* identify a app within a page by name instead of index
+* remove quickjs app declaration reader
+
+### Features
+
+* check called query against data app's declared queries ([3538e4c](https://github.com/holistics/anfra/commit/3538e4c7c2cfd13b4555795fbb959723d20661f8))
+* **engine:** read a Data App's app declaration from its text ([e08a4e0](https://github.com/holistics/anfra/commit/e08a4e0c80ebfaeb5c5e61392bc16cc4ae8e621f))
+* **engine.validate:** check a Data App's app declaration ([27456d3](https://github.com/holistics/anfra/commit/27456d314e6b43b5bc4eb22df43381415d636c6b))
+* **sdk.app:** add query.setPageSize ([f7b69cb](https://github.com/holistics/anfra/commit/f7b69cb0e0cce41e80e5bd45a9aae2918ae73f47))
+* **sdk.app:** load an app written as data with Anfra.loadApp ([8ac1d65](https://github.com/holistics/anfra/commit/8ac1d653a00c15b87c81704dfe91a76d6413fe55))
+* **skills:** write a Data App's declaration as data by default ([cee8b64](https://github.com/holistics/anfra/commit/cee8b64fb0923f7869ca233f2c4a845c1903dc0d))
+
+### Bug Fixes
+
+* send postgres client certificates, via anfra-canal 1.3.1 ([49cc1d4](https://github.com/holistics/anfra/commit/49cc1d482c919e238d02238d57ee05f3c7b69b9f))
+* **engine:** limit an app declaration's names to 100 characters ([90a70a2](https://github.com/holistics/anfra/commit/90a70a28653acaee2b628693a769c4e485c76351))
+* **engine:** read an app declaration only where the page's document has it ([8e4c031](https://github.com/holistics/anfra/commit/8e4c0315341343a82d58ea75d222be92db9804bb))
+* **engine.validate:** report an app declaration below the script that loads it ([eaaff8b](https://github.com/holistics/anfra/commit/eaaff8b24bbfff490b3c802a3866bd881ea65ade))
+* **sdk.app:** leave the converted text's position out of a JSON error ([0862a22](https://github.com/holistics/anfra/commit/0862a2283ddd091d1eb9a0ab15fd0fc57916ed7f))
+* **skills:** say how long a name in an app declaration can be ([11607e6](https://github.com/holistics/anfra/commit/11607e6208f200dc16484c43e9e33001f202dd6b))
+
+### Miscellaneous Chores
+
+* remove quickjs app declaration reader ([070a8a0](https://github.com/holistics/anfra/commit/070a8a047ed13a1e5bd2fd801ada3c861b030186))
+* identify a app within a page by name instead of index ([4a68158](https://github.com/holistics/anfra/commit/4a6815899b5b655f6e92257151c9b4746e84caf1))
+* **engine:** clean up ([e4a4030](https://github.com/holistics/anfra/commit/e4a403069379c0a308753629b15dfaea11a7c134))
+
+### Security
+
+* bump ws, minimatch, glob, vite, air (W52) ([2b4cf58](https://github.com/holistics/anfra/commit/2b4cf58d240d1d7700e0d9fc5641183ed439d257))
+## [0.30.0](https://github.com/holistics/anfra/compare/v0.29.0...v0.30.0) (2026-12-24)
 
 ### Features
 

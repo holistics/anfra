@@ -191,17 +191,17 @@ describe('the frame\'s calls', () => {
       name: 'spy', version: '1', host: { calls: { look: { frame: true, handler: (_r, context) => { seen.push(context); return null; } } } },
     });
     mount([corePlugin(backend()), spy]);
-    fromFrame({ type: 'anfra:call', id: 1, name: 'spy.look', request: null, stamp: { app: 0, query: 'revenue' } });
+    fromFrame({ type: 'anfra:call', id: 1, name: 'spy.look', request: null, stamp: { app: '', query: 'revenue' } });
     fromFrame({ type: 'anfra:call', id: 2, name: 'spy.look', request: null, stamp: { app: -1, query: 7 } as never });
     call(3, 'spy.look');
-    fromFrame({ type: 'anfra:call', id: 4, name: 'spy.look', request: null, stamp: { app: 0, query: 'revenue', variant: 'underlying', extra: 1 } as never });
-    fromFrame({ type: 'anfra:call', id: 5, name: 'spy.look', request: null, stamp: { app: 0, query: 'revenue', variant: 3 } as never });
-    fromFrame({ type: 'anfra:call', id: 6, name: 'spy.look', request: null, stamp: { app: 0, query: 'revenue', id: 4 } });
-    fromFrame({ type: 'anfra:call', id: 7, name: 'spy.look', request: null, stamp: { app: 0, query: 'revenue', id: 1.5 } });
+    fromFrame({ type: 'anfra:call', id: 4, name: 'spy.look', request: null, stamp: { app: '', query: 'revenue', variant: 'underlying', extra: 1 } as never });
+    fromFrame({ type: 'anfra:call', id: 5, name: 'spy.look', request: null, stamp: { app: '', query: 'revenue', variant: 3 } as never });
+    fromFrame({ type: 'anfra:call', id: 6, name: 'spy.look', request: null, stamp: { app: '', query: 'revenue', id: 4 } });
+    fromFrame({ type: 'anfra:call', id: 7, name: 'spy.look', request: null, stamp: { app: '', query: 'revenue', id: 1.5 } });
     await settle();
     expect(seen.map((context) => context?.stamp)).toEqual([
-      { app: 0, query: 'revenue' }, undefined, undefined, { app: 0, query: 'revenue', variant: 'underlying' }, undefined,
-      { app: 0, query: 'revenue', id: 4 }, undefined,
+      { app: '', query: 'revenue' }, undefined, undefined, { app: '', query: 'revenue', variant: 'underlying' }, undefined,
+      { app: '', query: 'revenue', id: 4 }, undefined,
     ]);
   });
 
@@ -558,7 +558,7 @@ describe('a reveal the frame asks for', () => {
   const tab = (id: string) => ({ id, title: id, mount: () => {} });
   const tabs = definePlugin({ name: 'inspect', version: '1', host: { tabs: [tab('data'), tab('queries'), tab('other')] } });
   const result = (id: number) => replies.find((reply) => reply.type === 'anfra:result' && reply.id === id);
-  const revenue = { app: 0, entity: 'query', name: 'revenue' };
+  const revenue = { app: '', entity: 'query', name: 'revenue' };
 
   function reveal (options: Partial<HostOptions> = {}, middleware: Middleware[] = []) {
     mount([corePlugin(backend()), tabs], middleware, options);
@@ -572,8 +572,8 @@ describe('a reveal the frame asks for', () => {
     call(1, 'anfra.reveal', revenue);
     await settle();
     expect(result(1)).toEqual({ type: 'anfra:result', id: 1, ok: true, result: true });
-    expect(mounted!.panel).toMatchObject({ open: true, tab: 'inspect.data', revealed: { entity: 'query', app: 0, name: 'revenue' } });
-    call(2, 'anfra.reveal', { app: 0, entity: 'control', name: 'region' });
+    expect(mounted!.panel).toMatchObject({ open: true, tab: 'inspect.data', revealed: { entity: 'query', app: '', name: 'revenue' } });
+    call(2, 'anfra.reveal', { app: '', entity: 'control', name: 'region' });
     await settle();
     expect(mounted!.panel).toMatchObject({ tab: 'inspect.queries', revealed: { entity: 'control', name: 'region' } });
   });
@@ -588,7 +588,7 @@ describe('a reveal the frame asks for', () => {
   it('falls back by kind to the host\'s setting', async () => {
     reveal({ revealTabs: { query: 'inspect.other' } });
     call(1, 'anfra.reveal', revenue);
-    call(2, 'anfra.reveal', { app: 0, entity: 'control', name: 'region' });
+    call(2, 'anfra.reveal', { app: '', entity: 'control', name: 'region' });
     await settle();
     expect(mounted!.panel.tab).toBe('inspect.queries');
     call(3, 'anfra.reveal', revenue);
@@ -632,7 +632,7 @@ describe('a reveal the frame asks for', () => {
 
   it('refuses what is not a query or a control', async () => {
     reveal();
-    call(1, 'anfra.reveal', { app: 0, entity: 'block', name: 'x' });
+    call(1, 'anfra.reveal', { app: '', entity: 'block', name: 'x' });
     call(2, 'anfra.reveal', { app: -1, entity: 'query', name: 'x' });
     call(3, 'anfra.reveal', { ...revenue, tab: 3 });
     await settle();

@@ -10,6 +10,9 @@ An app can use only the datasets that its file lists, in a `<meta>` in its `<hea
 
 - **List the fqn of every dataset the app uses**, separated by spaces. That covers its queries, its
   filters, its exports and its lineage.
+- **Every app needs it, whichever way it is made.** An app declaration
+  ([api.md](api.md#declarative-anfraloadapp)) names a dataset on each query and filter, and that
+  doesn't list it.
 - **Write it in the HTML.** anfra reads the file's text and doesn't run its scripts, so a tag that a
   script adds doesn't count.
 - **List only what the app uses.** The list tells whoever shares the app which datasets its readers
@@ -17,7 +20,8 @@ An app can use only the datasets that its file lists, in a `<meta>` in its `<hea
 - **Change it together with the queries.** When a change makes the app use another dataset, tell the
   user, since its readers then need access to that dataset too.
 - **Keep it even when the app queries nothing,** with an empty `content=""`. `anfra validate` warns
-  about an app with no list, and about each name on it that isn't a dataset in the repo.
+  about an app with no list, about each name on it that isn't a dataset in the repo, and about each
+  dataset an app declaration uses that isn't on it.
 
 Everyone is held to the list, the author and Admins included, in `anfra serve` and in an org.
 `Anfra.datasets` has only the listed datasets. Creating a query or filter on another one throws

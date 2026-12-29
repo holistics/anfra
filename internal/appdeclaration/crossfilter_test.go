@@ -1,8 +1,8 @@
 package appdeclaration_test
 
 import (
+	"errors"
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/holistics/anfra/internal/appdeclaration"
@@ -16,15 +16,12 @@ func TestPicksThePageMakesConform(t *testing.T) {
 	if len(c.Picks.Calls) < 2 {
 		t.Fatal("the fixture records no pick")
 	}
-	if got, want := c.Picks.App.CrossFilterSources(), []string{"source", "drilled"}; !slices.Equal(got, want) {
-		t.Errorf("CrossFilterSources = %v, want %v", got, want)
-	}
 	for i, call := range c.Picks.Calls {
-		q := appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: call.Input}
-		if got := c.Picks.App.Check(q, c.crossFilterColumns()); len(got) != 0 {
+		q := appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: inputOf(call.Input)}
+		if got := check(t, c.Picks.App, q, c.crossFilterColumns()); len(got) != 0 {
 			t.Errorf("call %d departs: %+v", i, got)
 		}
-		if got := c.Picks.App.Check(q, nil); len(call.Input.Filters) > 0 && len(got) == 0 {
+		if got := check(t, c.Picks.App, q, nil); len(call.Input.Filters) > 0 && len(got) == 0 {
 			t.Errorf("call %d departs in nothing without the sources' columns", i)
 		}
 	}
@@ -106,7 +103,9 @@ func TestCheckHoldsAPickToWhatTheSourceShows(t *testing.T) {
 			if !tc.want {
 				want = []appdeclaration.Departure{{Kind: appdeclaration.FilterNotMapped, Field: tc.filter.Field, Aggregation: tc.filter.Aggregation}}
 			}
-			columns := appdeclaration.CrossFilterColumns{"source": {tc.column}}
+			columns := func(name string) ([]appdeclaration.CrossFilterColumn, error) {
+				return map[string][]appdeclaration.CrossFilterColumn{"source": {tc.column}}[name], nil
+			}
 			// On its own, and in a group of an or filter.
 			for _, f := range []anfranode.QueryFilter{
 				{OnField: &tc.filter},
@@ -114,10 +113,28 @@ func TestCheckHoldsAPickToWhatTheSourceShows(t *testing.T) {
 			} {
 				call := appdeclaration.QueryCall{Query: query, Dataset: q.Dataset, AQL: q.AQL}
 				call.Input.Filters = []anfranode.QueryFilter{f}
-				if got := a.Check(call, columns); !reflect.DeepEqual(got, want) {
+				if got := check(t, a, call, columns); !reflect.DeepEqual(got, want) {
 					t.Errorf("departures = %+v, want %+v", got, want)
 				}
 			}
 		})
+	}
+}
+
+// A source's columns are asked for only when a filter that no control makes needs them, and an error
+// getting them fails the check, rather than refusing the filter or letting it through.
+func TestCheckAsksForColumnsOnlyWhenAFilterNeedsThem(t *testing.T) {
+	c := recorded(t)
+	fail := func(string) ([]appdeclaration.CrossFilterColumn, error) { return nil, errors.New("anfra-node is down") }
+	for _, call := range c.Calls {
+		if _, err := c.App.Check(appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: inputOf(call.Input)}, fail); err != nil {
+			t.Errorf("a control's call asks for columns: %v", err)
+		}
+	}
+	for _, call := range c.Picks.Calls {
+		_, err := c.Picks.App.Check(appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: inputOf(call.Input)}, fail)
+		if picks := len(call.Input.Filters) > 0; (err != nil) != picks {
+			t.Errorf("a call with %d filters: %v", len(call.Input.Filters), err)
+		}
 	}
 }

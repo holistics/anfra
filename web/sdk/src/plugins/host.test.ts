@@ -145,9 +145,9 @@ describe('export', () => {
     });
     const exportQuery = vi.fn(async () => link);
     mount(exportPlugin({ exportQuery }));
-    fromFrame({ type: 'anfra:call', id: 3, name: 'export.query', request, stamp: { app: 0, query: 'revenue' } });
+    fromFrame({ type: 'anfra:call', id: 3, name: 'export.query', request, stamp: { app: '', query: 'revenue' } });
     await answered(1);
-    expect(exportQuery).toHaveBeenCalledWith(request, expect.any(AbortSignal), { app: 0, query: 'revenue' });
+    expect(exportQuery).toHaveBeenCalledWith(request, expect.any(AbortSignal), { app: '', query: 'revenue' });
     expect(clicked).toEqual([{ href: link.url, download: 'revenue.csv', connected: true }]);
     expect(document.querySelector('a[download]')).toBeNull();
     expect(replies).toEqual([{ type: 'anfra:result', id: 3, ok: true, result: link }]);

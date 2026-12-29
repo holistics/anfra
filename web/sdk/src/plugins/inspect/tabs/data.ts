@@ -158,8 +158,8 @@ export default function dataTab (root: ShadowRoot, context: TabContext): () => v
         }, icon(doc, 'download'))));
   }
 
-  function card (app: InspectedApp, index: number, name: string, query: InspectedQuery, latest: RequestEntry | undefined): HTMLElement {
-    const key = `${index}/${name}`;
+  function card (app: InspectedApp, name: string, query: InspectedQuery, latest: RequestEntry | undefined): HTMLElement {
+    const key = `${app.name}/${name}`;
     const declaration = app.declaration.queries[name];
     const active = [...declaredFilters(declaration?.aql), ...queryInputs(app, name)].filter(isActive);
     return collapsible(doc, `table:${key}`, [
@@ -168,7 +168,7 @@ export default function dataTab (root: ShadowRoot, context: TabContext): () => v
       h(doc, 'span', { class: 'spacer' }),
       filterIndicator(doc, active),
       trustIndicator(doc, queryTrust(declaration, query)),
-      hasLineage && lineageButton(doc, panel, entityNodeKey(panel.snapshot?.structure?.nodes ?? [], 'query', index, name)),
+      hasLineage && lineageButton(doc, panel, entityNodeKey(panel.snapshot?.structure?.nodes ?? [], 'query', app.name, name)),
       h(doc, 'button', {
         type: 'button',
         ...control('row-action'),
@@ -179,7 +179,7 @@ export default function dataTab (root: ShadowRoot, context: TabContext): () => v
           // In the summary: the click would also open or close the card.
           event.preventDefault();
           event.stopPropagation();
-          panel.show(QUERIES_TAB, { entity: 'query', app: index, name });
+          panel.show(QUERIES_TAB, { entity: 'query', app: app.name, name });
         },
       }, icon(doc, 'query')),
     ], () => body(name, query, latest), {
@@ -204,14 +204,14 @@ export default function dataTab (root: ShadowRoot, context: TabContext): () => v
       return h(doc, 'section', { 'data-testid': `data-app-${index}` },
         apps.length > 1 && h(doc, 'p', { class: 'app-title' }, `App ${index + 1} · ${app.title || 'Untitled'}`),
         tables.length === 0 && term && note(doc, `No tables match "${search.trim()}".`, { 'data-testid': 'data-no-match' }),
-        tables.map(([name, query]) => h(doc, 'div', { class: 'table-item', 'data-testid': `table-${index}/${name}` },
-          card(app, index, name, query, latestRows(byQuery.get(`${index}/${name}`))))));
+        tables.map(([name, query]) => h(doc, 'div', { class: 'table-item', 'data-testid': `table-${app.name}/${name}` },
+          card(app, name, query, latestRows(byQuery.get(`${app.name}/${name}`))))));
     });
   }, { head, also: [state.subscribe] });
   root.append(h(doc, 'style', {}, CSS));
 
   /** Open a query's card, clear a search that would hide it, and flash it. */
-  const bringIntoView = (app: number, name: string) => {
+  const bringIntoView = (app: string, name: string) => {
     state.data.open.add(`${app}/${name}`);
     if (search) setSearch('');
     else tab.redraw();

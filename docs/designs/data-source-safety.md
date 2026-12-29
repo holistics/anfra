@@ -23,6 +23,7 @@ anfra provides two kinds: safe defaults, where it opens a database itself, and r
 ### Safe defaults
 
 - **DuckDB community extensions are off.** canal opens every DuckDB database with `allow_community_extensions=false`, so SQL can't install a community extension such as shellfs, which runs shell commands (`read_csv('cmd |')`). Core extensions, signed by DuckDB, still load. A data source turns community extensions back on by setting `allow_community_extensions=true` in its `path`, and anfra then also refuses it unless it accepts the danger ([below](#refusing-data-source-connections-with-dangerous-privileges)). MotherDuck data sources and canal-lake, the query cache's DuckDB, always have them off. (Since anfra-canal 1.2.0: canal-query 2.28.1 and canal-lake 2.10.1.)
+- **DuckDB extension repositories are forbidden.** From DuckDB 2.0, SQL can register a repository by its host (`CREATE EXTENSION REPOSITORY extensions.example.org`). DuckDB then trusts the signing keys that host gives, so its extensions load even with community extensions off. canal opens every DuckDB database with `allow_extension_repositories=forbidden`, which refuses this, and SQL can't loosen it. Core extensions still load. A data source allows repositories again by setting `allow_extension_repositories` to `hosts` or `allowed` in its `path`, and anfra then also refuses it unless it accepts the danger, as for community extensions. (Since anfra-canal 1.4.0, the first with DuckDB 2.0: canal-query 2.29.0 and canal-lake 2.11.0.)
 
 ### Refusing data source connections with dangerous privileges
 
@@ -43,11 +44,11 @@ data_sources:
 | SQL Server | is a sysadmin; has `CONTROL SERVER`; has `IMPERSONATE ANY LOGIN`, which can act as a sysadmin; or may execute `xp_cmdshell` | run commands on the database server, with `xp_cmdshell`. A sysadmin can turn `xp_cmdshell` on, even though it's off by default. | `IS_SRVROLEMEMBER('sysadmin')`, and `HAS_PERMS_BY_NAME` for the server permissions and for `master.sys.xp_cmdshell` |
 | Oracle | has `CREATE EXTERNAL JOB` or `CREATE ANY JOB`, directly or through a role, enabled or not. The DBA role has both. | run commands on the database server, with a `DBMS_SCHEDULER` external job | `session_privs`, `user_sys_privs` and `role_sys_privs`, so a role the login can `SET ROLE` to counts too |
 | MySQL | has the `FILE` privilege | read and write files on the database server (`LOAD_FILE`, `SELECT … INTO OUTFILE`), within the folders `secure_file_priv` allows | `information_schema.user_privileges`, the current account's global privileges |
-| DuckDB | allows community extensions | install a community extension that runs commands on the machine anfra runs on | `SELECT current_setting('allow_community_extensions')` |
+| DuckDB | allows community extensions, or extension repositories other than DuckDB's own | install an extension that runs commands on the machine anfra runs on | `current_setting('allow_community_extensions')`, and `allow_extension_repositories` in `duckdb_settings()`, which has no such row before DuckDB 2.0 |
 
 MySQL's `FILE`, like Postgres's file roles, is about files rather than commands. With `FILE`, SQL reads any file the MySQL server's OS user can read, and creates new files, as far as `secure_file_priv` allows: nothing when it's `NULL`, one folder when it names one (the default in MySQL's own packages), everywhere when it's empty. A file it writes can lead to commands: a script in a web server's folder, or a function library (a UDF, such as `sys_exec`) in the server's plugin folder. anfra refuses `FILE` whatever `secure_file_priv` says, so the refusal tells every such user. One who needs MySQL to read files narrows `secure_file_priv` to a folder, and accepts the danger.
 
-DuckDB is checked by asking the database rather than reading the `path`, so the refusal is true whatever canal-query does: an older canal-query, which leaves community extensions on, is refused too. A DuckDB data source that needs a community extension sets both: `allow_community_extensions=true` in its `path`, and `allow_dangerous_privileges`. The first lets DuckDB load one, and the second accepts that anfra queries it.
+DuckDB is checked by asking the database rather than reading the `path`, so the refusal is true whatever canal-query does: an older canal-query, which leaves community extensions on, is refused too. A DuckDB data source that needs a community extension sets both: `allow_community_extensions=true` in its `path`, and `allow_dangerous_privileges`. The first lets DuckDB load one, and the second accepts that anfra queries it. One that needs another extension repository does the same with `allow_extension_repositories`.
 
 #### What the checks can't see
 
@@ -74,7 +75,7 @@ On these, no login, however powerful, can make SQL run a command on a machine of
 - **ClickHouse.** Its `executable()` table function and executable UDFs run only scripts in the server's `user_scripts` folder, which the server's admin puts there. SQL can't add a script. (`file()` reads only the server's `user_files` folder.)
 - **Snowflake, BigQuery, Athena and Databricks.** These are managed services. Their UDFs run sandboxed on the provider's machines, and their external functions call endpoints that an admin set up beforehand.
 - **Presto and Trino.** SQL has no way to run a command. What a query can reach is the connectors configured on the server.
-- **MotherDuck.** canal always opens it with community extensions off, and a data source can't turn them on.
+- **MotherDuck.** canal always opens it with community extensions off and extension repositories forbidden, and a data source can't change either.
 
 #### The refusal
 
@@ -107,10 +108,11 @@ The messages, one for each reason:
 | Oracle | Data source "warehouse" connects with the Oracle CREATE EXTERNAL JOB privilege, so SQL run through it can run commands on the database server. Connect with a login that can only read the schemas your models use. |
 | MySQL | Data source "warehouse" connects with the MySQL FILE privilege, so SQL run through it can read and write files on the database server. Connect with a login without FILE that can only read the schemas your models use. |
 | DuckDB | Data source "shop" allows DuckDB community extensions, so SQL run through it can install one that runs commands on the machine anfra runs on. Remove allow_community_extensions=true from its path, unless your models need a community extension. |
+| DuckDB extension repositories | Data source "shop" allows DuckDB extension repositories other than DuckDB's own, so SQL run through it can install an extension from one that runs commands on the machine anfra runs on. Remove allow_extension_repositories from its path, unless your models need an extension from such a repository. |
 
 The Oracle message names the privilege the login has, `CREATE EXTERNAL JOB` when it has both. `CREATE ANY JOB` alone reaches commands too, because it can create a job in a schema that has `CREATE EXTERNAL JOB`, such as SYS.
 
-The DuckDB message tells the reader to remove the setting from the path, which is the only way a released anfra turns community extensions on. A development build running an older canal-query has them on with nothing in the path. It's refused the same way, and its fix is a newer canal-query.
+The DuckDB community extensions message tells the reader to remove the setting from the path, which is the only way a released anfra turns community extensions on. A development build running an older canal-query has them on with nothing in the path. It's refused the same way, and its fix is a newer canal-query.
 
 The messages stay host-neutral: they reach every host's callers, anfra Cloud's included. "The machine anfra runs on" is the user's laptop under `anfra serve`, and a platform's server under a platform. Only the CLI knows `.anfra/data_sources.yml`, so the CLI adds the `help` line, by the error's code, as it does for others.
 
@@ -162,7 +164,7 @@ anfra's defaults and refusals catch some mistakes, not all of them. These are wh
 - **Run anfra and local databases in containers.** A shell command that gets through then reaches only the container: not your home folder, your SSH keys, or other projects. Run as a user other than root, which anfra's Docker image does, and mount only the files anfra needs, read-only where you can. Keep a database server you run yourself away from machines that hold anything sensitive.
 - **Protect who can send SQL.** Whoever can reach `anfra serve` can send raw SQL through every data source. Keep it on `127.0.0.1`, its default. To serve other people, put it behind your own sign-in (an SSO proxy), or use a platform that controls access ([security](security.md#the-server-has-no-authentication)).
 - **Limit what MySQL's `FILE` reaches,** if a login needs it. Set `secure_file_priv` to the one folder your models read from, then accept the danger in the data source's settings.
-- **Open DuckDB files read-only, and keep them in.** Add `access_mode=read_only` to a DuckDB data source's `path`, and `enable_external_access=false` when its models read only the database file, so SQL can't read or write other files. `anfra init --example` sets both for its sample database. Don't turn community extensions back on unless a model needs one.
+- **Open DuckDB files read-only, and keep them in.** Add `access_mode=read_only` to a DuckDB data source's `path`, and `enable_external_access=false` when its models read only the database file, so SQL can't read or write other files. `anfra init --example` sets both for its sample database. Don't turn community extensions or extension repositories back on unless a model needs one.
 - **Keep credentials out of the repo's history** ([security](security.md#credentials)).
 
 ## Open questions

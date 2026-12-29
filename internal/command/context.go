@@ -3,11 +3,13 @@ package command
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/holistics/anfra/internal/attribution"
+	"github.com/holistics/anfra/internal/dataapp"
 	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/query"
@@ -55,6 +57,27 @@ type CommandContext struct {
 	// never in the repo); for a local repo they override its file. Nil: a local
 	// repo's file, and a managed repo has none (see ResolveDataSources).
 	DataSources datasource.DataSources
+	// LoadDataApp loads the Data App that a call's origin names (CallOrigin), by its id,
+	// for the ops to hold the call to the datasets the app lists. A host
+	// reads it from the app's definition, in the revision the call runs on
+	// (dataapp.Read), and answers apperr.NotFound when there's none. Nil: a local
+	// repo's file, and a managed repo refuses calls from a Data App.
+	LoadDataApp func(ctx context.Context, id string) (dataapp.App, error)
+	// LoadOrCompileDataAppQuery answers what the declared query q compiles to, as
+	// the host saved it, or else calls compile and saves what that answers. A call
+	// that picked rows filter needs the columns of the query they were picked in,
+	// and compiling it may take the reader a second. CompileDataAppQueries compiles
+	// them ahead of the calls.
+	//
+	// It's the same for every caller. It changes with the revision, q's dataset
+	// and AQL, and anfra-node's version, so the host saves it under all of these,
+	// and only when that anfra-node compiled it (Compiler). An error from
+	// compile isn't to save: the query couldn't be compiled this time. Nil: each call
+	// that needs one compiles it.
+	LoadOrCompileDataAppQuery func(ctx context.Context, q DataAppQuery, compile func(context.Context) (CompiledDataAppQuery, error)) (CompiledDataAppQuery, error)
+	// callingApp is the Data App the call is from, once Define has read it
+	// (CallingApp).
+	callingApp *CallingApp
 	// TenantID is the tenant the invocation acts for, as the host identifies it:
 	// its org, on a host that serves several. canal-query keys its warehouse
 	// connection pools by it, so that tenants never share a connection, and
@@ -62,6 +85,9 @@ type CommandContext struct {
 	// tenant (anfra's CLI and serve) names it too, rather than a default that a
 	// host serving several could fall into by omission.
 	TenantID string
+	// Logger is where a command logs what its answer doesn't say. Nil:
+	// slog.Default().
+	Logger *slog.Logger
 	// DataPerms are the restrictions to compile into queries. Required for
 	// EVERY invocation, not only the ones that read data — see app.Dispatch.
 	DataPerms dataperm.Set
@@ -278,4 +304,12 @@ type UpdateInfo struct {
 type Sidecars struct {
 	Node       bool
 	CanalQuery bool
+}
+
+// Log is the invocation's logger.
+func (cc CommandContext) Log() *slog.Logger {
+	if cc.Logger != nil {
+		return cc.Logger
+	}
+	return slog.Default()
 }

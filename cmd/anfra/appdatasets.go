@@ -11,6 +11,7 @@ import (
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/command"
 	querycmd "github.com/holistics/anfra/internal/command/query"
+	"github.com/holistics/anfra/internal/dataapp"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/repoformat"
@@ -32,7 +33,7 @@ type dataAppDatasets struct {
 	apps int
 }
 
-// readDataAppDatasets reads the datasets each Data App lists (appserve.Datasets),
+// readDataAppDatasets reads the datasets each Data App lists (dataapp.App.Datasets),
 // with the repo's datasets as show answers them for cc.
 func readDataAppDatasets(ctx context.Context, cc command.CommandContext, repoDir string) (*dataAppDatasets, error) {
 	full, err := showRepo(ctx, cc, `{}`)
@@ -45,8 +46,8 @@ func readDataAppDatasets(ctx context.Context, cc command.CommandContext, repoDir
 	}
 	var lists [][]string
 	for _, rel := range appPaths(appserve.Catalog(repoDir)) {
-		list, _ := appserve.Datasets(repoDir, repoformat.AppsDir+"/"+rel)
-		lists = append(lists, list)
+		app, _ := dataapp.ReadLocal(repoDir, repoformat.AppsDir+"/"+rel)
+		lists = append(lists, app.Datasets())
 	}
 	return newDataAppDatasets(full, index, lists), nil
 }

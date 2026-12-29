@@ -1,6 +1,7 @@
 import { App } from './app';
 import type { Query } from './query';
 import type { Control } from './controls';
+import { buildDeclaredApp, readAppDeclaration, type DeclaredApp } from './loadApp';
 import type { EntityExtensions } from './extensions';
 import { DatasetIndex } from './validation';
 import { ValidationError } from '../common/errors';
@@ -12,6 +13,7 @@ import type {
 import type { PluginMembers, PluginName } from './pluginTypes';
 import { DEFAULT_TOKENS, type Theme, type ThemeScheme, type ThemeTokens } from '../common/theme';
 import { version } from '../../package.json';
+import { findApp } from '../common/names';
 
 /**
  * The host's theme, as `Anfra.theme`: its scheme and tokens, for a definition that wants to follow
@@ -197,11 +199,52 @@ export class Sdk {
     return this.deprecatedFeatures;
   }
 
+  /**
+   * A new app, which code adds queries and controls to. A page with several apps gives each its own
+   * `name`, and only one can leave it out: throws a `ValidationError` when the name is taken.
+   */
   createApp (declaration: AppDeclaration = {}): App {
-    const app = new App(declaration, this.indices, this.backend, this.gates, this.extensions);
-    app.index = this._apps.length;
-    this._apps.push(app);
+    const app = this.newApp(declaration);
+    this.add(app);
     return app;
+  }
+
+  /**
+   * The app that the page declares in its `<script type="application/anfra-app">`: its queries,
+   * controls and mappings, written as data, which `anfra validate` and a server read without
+   * running the page. Code can't add to it, change it or take from it: `createApp` makes an app
+   * whose code does. The script has to be above the one that calls this, and one app is all a page
+   * can load. Throws a `ValidationError` when the script isn't there or isn't right.
+   */
+  loadApp (): DeclaredApp {
+    if (this.loaded) {
+      throw new ValidationError('Anfra.loadApp() was already called, and a page has one app declaration. Keep the app it returned.');
+    }
+    const app = buildDeclaredApp(readAppDeclaration(globalThis.document), (declaration) => this.newApp(declaration));
+    this.loaded = true;
+    this.add(app);
+    return app as unknown as DeclaredApp;
+  }
+
+  private loaded = false;
+
+  /** @internal Told of each app as it joins `apps`: the bootstrap's, for the plugins. */
+  onApp?: (app: App) => void;
+
+  private newApp (declaration: AppDeclaration): App {
+    const app = new App(declaration, this.indices, this.backend, this.gates, this.extensions);
+    if (findApp(this._apps, app.name)) {
+      throw new ValidationError(app.name
+        ? `The page already has an app named '${app.name}'. Give each app its own.`
+        : "The page already has an app without a name, so this one needs one. In code, set it with Anfra.createApp({ name: 'builder' }). "
+          + 'In an app declaration, add "name": "dashboard".');
+    }
+    return app;
+  }
+
+  private add (app: App): void {
+    this._apps.push(app);
+    this.onApp?.(app);
   }
 
   /**

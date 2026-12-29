@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +39,14 @@ var Show = command.Define(command.Def[ShowInput, anfranode.ShowResult]{
 		in.Fqn = strings.TrimSpace(in.Fqn)
 		return in
 	},
-	Check: func(in ShowInput) error { return in.CallOrigin.Check() },
+	CheckCallOrigin: command.CallOriginChecks[ShowInput]{
+		DataApp: func(_ context.Context, _ command.CommandContext, app *command.CallingApp, in ShowInput) error {
+			if in.Fqn == "" {
+				return nil // the repo: Run leaves out what the app doesn't list
+			}
+			return app.CheckDataset(in.Fqn)
+		},
+	},
 	Run: func(ctx context.Context, cc command.CommandContext, in ShowInput) (anfranode.ShowResult, error) {
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true}); err != nil {
 			return anfranode.ShowResult{}, err
@@ -57,9 +65,23 @@ var Show = command.Define(command.Def[ShowInput, anfranode.ShowResult]{
 		if v, ok := refused(err); ok {
 			return anfranode.ShowResult{}, apperr.EncapsulateWith(err, apperr.ValidationFailed, v.Message, apperr.Violate(v))
 		}
-		return res, err
+		return listedIn(cc.CallingApp(), res), err
 	},
 })
+
+// listedIn is res, the answer for the repo, with only the datasets that the Data App the call is from
+// lists. Its problems stay: the page shows them, not the Data App.
+func listedIn(app *command.CallingApp, res anfranode.ShowResult) anfranode.ShowResult {
+	if app == nil || res.Object.Repo == nil {
+		return res
+	}
+	cut := *res.Object.Repo
+	cut.Datasets = slices.DeleteFunc(slices.Clone(cut.Datasets), func(ds anfranode.ShowDataset) bool { return !app.Lists(ds.Fqn) })
+	cut.Models = nil
+	cut.Digests = nil
+	res.Object.Repo = &cut
+	return res
+}
 
 // ShowInput is what to show, as the semantic catalog identifies it: an entity
 // type and its fqn. No fqn: the repo.
@@ -68,7 +90,7 @@ type ShowInput struct {
 	Type       string              `json:"type,omitempty" enum:"aml.dataset" default:"aml.dataset" doc:"the catalog's entity type of fqn"`
 	Detail     string              `json:"detail,omitempty" enum:"full,index" default:"full" doc:"how much to show of each object. \"full\": a dataset's models, fields and metrics. \"index\": only its fqn, name and the file that defines it, and for the repo, its models too."`
 	Digests    bool                `json:"digests,omitempty" doc:"also give digests of what each dataset and file says, to tell what changed between two revisions of the repo. Only for the whole repo at the index detail."`
-	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App whose page it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request."`
+	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App whose page it's for, as the caller says it. A call from a Data App shows only the datasets the Data App lists. anfra logs it with the request."`
 }
 
 // RequestLogAttrs are what the request's log record says of where the call

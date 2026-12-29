@@ -71,9 +71,9 @@ describe('inspect', () => {
       kind: 'node', node: { ...snapshot.structure.nodes[0], children: [] }, ancestors: [], rect: { x: 0, y: 0, width: 1, height: 1 },
     };
     const rows = {
-      kind: 'rows', app: 0, query: 'orders', rows: [{ status: 'paid' }], fields: ['status'], conditions: [], node: block,
+      kind: 'rows', app: '', query: 'orders', rows: [{ status: 'paid' }], fields: ['status'], conditions: [], node: block,
     };
-    const card = (root: ShadowRoot, name: string) => byTestId(root, `table-0/${name}`)!.querySelector('details')!;
+    const card = (root: ShadowRoot, name: string) => byTestId(root, `table-/${name}`)!.querySelector('details')!;
 
     it("is offered on a chart's rows, and not on a block", async () => {
       harness = await inspect();

@@ -2,6 +2,7 @@ import { FILTER_AGGREGATIONS, type FilterAggregation } from '../common/aggregati
 import { ValidationError } from '../common/errors';
 import { suggest, withSuggestion } from '../common/suggest';
 import type { Aggregation, ResolvedDatasetDescriptor, WeekStartDay } from '../common/types';
+import { isName, NAME_RULE } from '../common/names';
 
 export interface ResolvedField {
   /**
@@ -138,6 +139,9 @@ export function assertUniqueName (
 ): void {
   if (!name) {
     throw new ValidationError(`A ${kind} needs a name.`);
+  }
+  if (!isName(name)) {
+    throw new ValidationError(`'${name}' can't be the name of a ${kind}. ${NAME_RULE}.`, name);
   }
   for (const existing of taken) {
     if (existing === name) {

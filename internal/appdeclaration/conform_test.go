@@ -33,8 +33,8 @@ type conformance struct {
 	// Picks is another app's calls to its query target, as rows of its queries source and drilled
 	// are picked, and those two queries' columns.
 	Picks struct {
-		App     appdeclaration.App                      `json:"app"`
-		Columns map[string][]querycmd.QueryResultColumn `json:"columns"`
+		App     appdeclaration.App                   `json:"app"`
+		Columns map[string][]anfranode.ExploreColumn `json:"columns"`
 		Calls   []struct {
 			Query   string              `json:"query"`
 			Dataset string              `json:"dataset"`
@@ -42,15 +42,52 @@ type conformance struct {
 			Input   querycmd.QueryInput `json:"input"`
 		} `json:"calls"`
 	} `json:"picks"`
+	// Declared is a page that writes its app out, and the calls it made through Anfra.loadApp().
+	Declared struct {
+		Definition string                               `json:"definition"`
+		Columns    map[string][]anfranode.ExploreColumn `json:"columns"`
+		Calls      []struct {
+			Query   string              `json:"query"`
+			Dataset string              `json:"dataset"`
+			AQL     string              `json:"aql"`
+			Input   querycmd.QueryInput `json:"input"`
+		} `json:"calls"`
+	} `json:"declared"`
 }
 
-// crossFilterColumns is the columns of the picks' source queries, as a host keeps them.
-func (c conformance) crossFilterColumns() appdeclaration.CrossFilterColumns {
-	out := appdeclaration.CrossFilterColumns{}
-	for query, columns := range c.Picks.Columns {
-		out[query] = appdeclaration.CrossFilterColumnsOf(columns)
+// crossFilterColumns is the columns of the picks' source queries.
+func (c conformance) crossFilterColumns() appdeclaration.ColumnsOfQuery {
+	return columnsOf(c.Picks.Columns)
+}
+
+func columnsOf(compiled map[string][]anfranode.ExploreColumn) appdeclaration.ColumnsOfQuery {
+	return func(name string) ([]appdeclaration.CrossFilterColumn, error) {
+		var out []appdeclaration.CrossFilterColumn
+		for _, c := range compiled[name] {
+			if column, ok := appdeclaration.CrossFilterColumnOf(c); ok {
+				out = append(out, column)
+			}
+		}
+		return out, nil
 	}
-	return out
+}
+
+// inputOf is what's checked of a call's input.
+func inputOf(in querycmd.QueryInput) appdeclaration.Input {
+	return appdeclaration.Input{QueryTransforms: in.QueryTransforms, Timezone: in.Timezone, WeekStartDay: in.WeekStartDay, Seeds: in.Seeds != nil && *in.Seeds != (querycmd.Seeds{})}
+}
+
+// check is a's Check, whose columns never fail here.
+func check(t *testing.T, a appdeclaration.App, c appdeclaration.QueryCall, columns appdeclaration.ColumnsOfQuery) []appdeclaration.Departure {
+	t.Helper()
+	if columns == nil {
+		columns = columnsOf(nil)
+	}
+	got, err := a.Check(c, columns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 func recorded(t *testing.T) conformance {
@@ -74,10 +111,33 @@ func recorded(t *testing.T) conformance {
 func TestCallsThePageMakesConform(t *testing.T) {
 	c := recorded(t)
 	for i, call := range c.Calls {
-		got := c.App.Check(appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: call.Input}, nil)
+		got := check(t, c.App, appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: inputOf(call.Input)}, nil)
 		if len(got) != 0 {
 			t.Errorf("call %d departs: %+v", i, got)
 		}
+	}
+}
+
+// The app read from a page's text takes every call the page makes: each control's, a new page size's
+// and a cross-filter's. A call the text declares nothing for still departs.
+func TestCallsConformToTheAppReadFromThePagesText(t *testing.T) {
+	c := recorded(t).Declared
+	app, issues := appdeclaration.ReadText([]byte(c.Definition))
+	if app == nil {
+		t.Fatalf("reading the text: %v", issues)
+	}
+	columns := columnsOf(c.Columns)
+	if len(c.Calls) < 5 {
+		t.Fatalf("the fixture records %d calls", len(c.Calls))
+	}
+	for i, call := range c.Calls {
+		if got := check(t, *app, appdeclaration.QueryCall{Query: call.Query, Dataset: call.Dataset, AQL: call.AQL, Input: inputOf(call.Input)}, columns); len(got) != 0 {
+			t.Errorf("call %d departs: %+v", i, got)
+		}
+	}
+	picked := c.Calls[len(c.Calls)-1]
+	if got := check(t, *app, appdeclaration.QueryCall{Query: picked.Query, Dataset: picked.Dataset, AQL: picked.AQL, Input: inputOf(picked.Input)}, nil); len(got) != 1 || got[0].Kind != appdeclaration.FilterNotMapped {
+		t.Errorf("rows picked in a query whose columns the host lacks: %+v, want a departure", got)
 	}
 }
 
@@ -87,7 +147,7 @@ func TestCheckListsEachDeparture(t *testing.T) {
 	c := recorded(t)
 	base := c.Calls[len(c.Calls)-1]
 	call := func(edit func(*appdeclaration.QueryCall)) appdeclaration.QueryCall {
-		in := base.Input
+		in := inputOf(base.Input)
 		in.Filters = slices.Clone(in.Filters)
 		in.DateDrills = slices.Clone(in.DateDrills)
 		out := appdeclaration.QueryCall{Query: base.Query, Dataset: base.Dataset, AQL: base.AQL, Input: in}
@@ -133,17 +193,13 @@ func TestCheckListsEachDeparture(t *testing.T) {
 		{"another time zone and week start", func(c *appdeclaration.QueryCall) {
 			c.Input.Timezone, c.Input.WeekStartDay = "UTC", "monday"
 		}, []appdeclaration.Departure{{Kind: appdeclaration.TimezoneDiffers}, {Kind: appdeclaration.WeekStartDayDiffers}}},
-		{"seeds", func(c *appdeclaration.QueryCall) {
-			c.Input.Seeds = &querycmd.Seeds{ReferenceTime: "2026-01-01T00:00:00Z"}
-		}, []appdeclaration.Departure{{Kind: appdeclaration.SeedsGiven}}},
-		{"empty seeds", func(c *appdeclaration.QueryCall) { c.Input.Seeds = &querycmd.Seeds{} }, nil},
-		{"another sort and page", func(c *appdeclaration.QueryCall) {
+		{"seeds", func(c *appdeclaration.QueryCall) { c.Input.Seeds = true }, []appdeclaration.Departure{{Kind: appdeclaration.SeedsGiven}}},
+		{"another sort", func(c *appdeclaration.QueryCall) {
 			c.Input.Sorts = []anfranode.QuerySort{{Field: "region", Direction: "asc"}}
-			c.Input.Pagination = &querycmd.Pagination{Page: 9, PageSize: 10000}
 		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := c.App.Check(call(tc.edit), nil); !reflect.DeepEqual(got, tc.want) {
+			if got := check(t, c.App, call(tc.edit), nil); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("departures = %+v, want %+v", got, tc.want)
 			}
 		})
@@ -216,7 +272,7 @@ func TestSuggestionsThePageAsksForConform(t *testing.T) {
 		t.Fatal("the fixture records no suggestion with a search and one without")
 	}
 	for i, s := range c.Suggestions {
-		got := c.App.CheckSuggestion(appdeclaration.SuggestionCall{Filter: s.Filter, Dataset: s.Dataset, AQL: s.AQL, Input: s.Input})
+		got := c.App.CheckSuggestion(appdeclaration.SuggestionCall{Filter: s.Filter, Dataset: s.Dataset, AQL: s.AQL, Input: inputOf(s.Input)})
 		if len(got) != 0 {
 			t.Errorf("suggestion %d departs: %+v", i, got)
 		}
@@ -230,7 +286,7 @@ func TestCheckSuggestionListsEachDeparture(t *testing.T) {
 	c := recorded(t)
 	base := c.Suggestions[len(c.Suggestions)-1]
 	call := func(edit func(*appdeclaration.SuggestionCall)) appdeclaration.SuggestionCall {
-		in := base.Input
+		in := inputOf(base.Input)
 		in.Filters = slices.Clone(in.Filters)
 		out := appdeclaration.SuggestionCall{Filter: base.Filter, Dataset: base.Dataset, AQL: base.AQL, Input: in}
 		edit(&out)

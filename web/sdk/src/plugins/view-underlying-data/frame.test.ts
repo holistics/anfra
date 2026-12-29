@@ -104,6 +104,15 @@ describe('the View underlying data entry', () => {
     expect(entries().map((entry) => entry.textContent)).toEqual(['View underlying data']);
   });
 
+  it('isn\'t offered in an app from Anfra.loadApp(), which can run only what it declares', async () => {
+    const { app, query } = setup();
+    await app.execute();
+    app.markDeclared();
+    rightClick(query, { region: 'APAC', total: '1500', n: '3' });
+    await settle();
+    expect(entries()).toEqual([]);
+  });
+
   it('can\'t be picked on a point with no value, and says why', async () => {
     const { app, query } = setup();
     await app.execute();
@@ -172,9 +181,9 @@ describe('the modal', () => {
 
     const stamped = frame.calls.filter((call) => call.name !== 'anfra.body').map((call) => [call.name, call.stamp]);
     expect(stamped).toEqual([
-      ['core.submitQuery', { app: 0, query: 'revenue', id: 1 }],
-      ['core.submitQuery', { app: 0, query: 'revenue', id: 1, variant: 'underlying' }],
-      ['export.query', { app: 0, query: 'revenue', id: 1, variant: 'underlying' }],
+      ['core.submitQuery', { app: '', query: 'revenue', id: 1 }],
+      ['core.submitQuery', { app: '', query: 'revenue', id: 1, variant: 'underlying' }],
+      ['export.query', { app: '', query: 'revenue', id: 1, variant: 'underlying' }],
     ]);
   });
 

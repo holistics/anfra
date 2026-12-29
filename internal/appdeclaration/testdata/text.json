@@ -1,0 +1,1165 @@
+[
+  {
+    "name": "no app declaration",
+    "html": [
+      "<script>const app = Anfra.createApp();</script>"
+    ],
+    "want": "none"
+  },
+  {
+    "name": "objects nested deeper than any key takes",
+    "script": [
+      "{ \"queries\": { \"a\": { \"a\": { \"a\": { \"a\": { \"a\": { \"a\": { \"a\": { \"a\": { \"a\": { \"a\": { \"a\": { \"a\": 1 } } } } } } } } } } } } }"
+    ],
+    "want": "error",
+    "line": 2
+  },
+  {
+    "name": "an empty app",
+    "script": [
+      "{}"
+    ],
+    "want": "app",
+    "app": {
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "AQL over several lines, kept exactly as written",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": `",
+      "    explore {",
+      "\t  measures { n: orders | count(orders.id) }  ",
+      "    }",
+      "  ` } } }"
+    ],
+    "want": "app",
+    "app": {
+      "queries": {
+        "k": {
+          "dataset": "sales",
+          "aql": "\n    explore {\n\t  measures { n: orders | count(orders.id) }  \n    }\n  "
+        }
+      },
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "quotes, backslashes and HTML characters between backticks",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": `a \"b\" 'c' \\n \\ && <b> &amp; $x {y} é 😀` } } }"
+    ],
+    "want": "app",
+    "app": {
+      "queries": {
+        "k": {
+          "dataset": "sales",
+          "aql": "a \"b\" 'c' \\n \\ && <b> &amp; $x {y} é 😀"
+        }
+      },
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "a backtick inside a normal string",
+    "script": [
+      "{ \"title\": \"a ` b\", \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x \\\" ` ${y}\" } } }"
+    ],
+    "want": "app",
+    "app": {
+      "title": "a ` b",
+      "queries": {
+        "k": {
+          "dataset": "sales",
+          "aql": "x \" ` ${y}"
+        }
+      },
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "CRLF lines",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": `a",
+      "b` } } }"
+    ],
+    "want": "app",
+    "crlf": true,
+    "app": {
+      "queries": {
+        "k": {
+          "dataset": "sales",
+          "aql": "a\nb"
+        }
+      },
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "CRLF lines, and an error",
+    "script": [
+      "{",
+      "  \"queries\": {",
+      "    \"k\": { \"dataset\": \"sales\", \"aql\": `a",
+      "b`, \"limit\": 1 }",
+      "  }",
+      "}"
+    ],
+    "want": "error",
+    "crlf": true,
+    "line": 5
+  },
+  {
+    "name": "${ between backticks",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": `",
+      "x ${y}`",
+      "} } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an unclosed backtick",
+    "script": [
+      "{",
+      "\"title\": `a",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a key in backticks",
+    "script": [
+      "{",
+      "`title` : \"a\"",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a comma after the last item",
+    "script": [
+      "{",
+      "\"title\": \"a\",",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a comment",
+    "script": [
+      "{",
+      "// no",
+      "\"title\": \"a\"",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an empty script",
+    "script": [
+      ""
+    ],
+    "want": "error",
+    "line": 1
+  },
+  {
+    "name": "text after the object",
+    "script": [
+      "{}",
+      "{}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "not an object",
+    "script": [
+      "[]"
+    ],
+    "want": "error",
+    "line": 2
+  },
+  {
+    "name": "an unknown key",
+    "script": [
+      "{",
+      "\"titel\": \"a\"",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an unknown key on a query",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": \"x\",",
+      "\"limit\": 5 }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 4
+  },
+  {
+    "name": "a key in the wrong case",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"AQL\": \"x\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a deprecated key of createFilter",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"type\": \"string\", \"options\": [\"a\"] }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a repeated key",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": \"x\" },",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": \"y\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 4,
+    "page": "app",
+    "app": {
+      "queries": {
+        "k": {
+          "dataset": "sales",
+          "aql": "y"
+        }
+      },
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "null as a value",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\",",
+      "\"aql\": null }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 4
+  },
+  {
+    "name": "null inside a filter's default",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"type\": \"string\", \"default\": { \"operator\": \"is\", \"values\": [null] } }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a broken Unicode escape",
+    "script": [
+      "{",
+      "\"title\": \"a\\ud800\"",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a broken Unicode escape in a key",
+    "script": [
+      "{ \"queries\": {",
+      "\"a\\udc00\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a pair of Unicode escapes",
+    "script": [
+      "{ \"title\": \"\\ud83d\\ude00\" }"
+    ],
+    "want": "app",
+    "app": {
+      "title": "😀",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "a number too large to hold",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": \"x\", \"pageSize\": 1e999 }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a number too large to hold in a filter's default",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"type\": \"string\", \"default\": { \"operator\": \"is\", \"values\": [1e999] } }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a page size written with an exponent",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\", \"pageSize\": 5.0e1 } } }"
+    ],
+    "want": "app",
+    "app": {
+      "queries": {
+        "k": {
+          "dataset": "sales",
+          "aql": "x",
+          "pageSize": 50
+        }
+      },
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "page size 0",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": \"x\", \"pageSize\": 0 }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "page size 1.5",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": \"x\", \"pageSize\": 1.5 }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "page size \"50\"",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": \"x\", \"pageSize\": \"50\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "page size 1e300",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": \"x\", \"pageSize\": 1e300 }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a value of the wrong type",
+    "script": [
+      "{",
+      "\"title\": 5",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "queries as a list",
+    "script": [
+      "{",
+      "\"queries\": []",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a query without AQL",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a query with blank AQL",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": ` ` }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a query without a dataset",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"aql\": \"x\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a cache duration that isn't one",
+    "script": [
+      "{ \"queries\": {",
+      "\"k\": { \"dataset\": \"sales\", \"aql\": \"x\", \"cache\": { \"duration\": \"5 minutes\" } }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a cache duration over 7 days",
+    "script": [
+      "{ \"query\": { \"default\": { \"cache\": {",
+      "\"duration\": \"169h\"",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a week start day that isn't one",
+    "script": [
+      "{",
+      "\"weekStartDay\": \"Monday\"",
+      "}"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a query's default week start day that isn't one",
+    "script": [
+      "{ \"query\": { \"default\": { \"input\": {",
+      "\"weekStartDay\": \"mon\"",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an empty name",
+    "script": [
+      "{ \"queries\": {",
+      "\"\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a name used twice, by a query and a filter",
+    "script": [
+      "{",
+      "\"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } },",
+      "\"filters\": { \"k\": { \"type\": \"string\" } }",
+      "}"
+    ],
+    "want": "error",
+    "line": 4
+  },
+  {
+    "name": "a filter on a field without its dataset",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"field\": \"users.region\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a filter without a field or a type",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"label\": \"F\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a filter of an unknown type",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"type\": \"text\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a number filter with a number as a value",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"type\": \"number\", \"default\": { \"operator\": \"is\", \"values\": [5] } }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a suggested option that isn't an object",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"type\": \"string\", \"suggestedOptions\": [\"EU\"] }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a suggested option without a value",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"type\": \"string\", \"suggestedOptions\": [{}] }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a filter's default without an operator",
+    "script": [
+      "{ \"filters\": {",
+      "\"f\": { \"type\": \"string\", \"default\": { \"values\": [\"a\"] } }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an unknown grain",
+    "script": [
+      "{ \"dateDrills\": {",
+      "\"g\": { \"default\": \"decade\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a mapping to a query that isn't declared",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } }, \"filters\": { \"f\": { \"type\": \"string\", \"appliesTo\": {",
+      "\"trend\": \"users.region\"",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a mapping to a name every object has",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } }, \"filters\": { \"f\": { \"type\": \"string\", \"appliesTo\": {",
+      "\"toString\": \"users.region\"",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a mapping without its field",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } }, \"filters\": { \"f\": { \"type\": \"string\", \"appliesTo\": {",
+      "\"k\": { \"aggregation\": \"sum\" }",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a mapping with an empty field",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } }, \"filters\": { \"f\": { \"type\": \"string\", \"appliesTo\": {",
+      "\"k\": \"\"",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a mapping with an unknown aggregation",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } }, \"filters\": { \"f\": { \"type\": \"string\", \"appliesTo\": {",
+      "\"k\": { \"field\": \"orders.amount\", \"aggregation\": \"total\" }",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a mapping with an unknown key",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } }, \"filters\": { \"f\": { \"type\": \"string\", \"appliesTo\": {",
+      "\"k\": { \"field\": \"orders.amount\", \"agg\": \"sum\" }",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a mapping that is true",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } }, \"filters\": { \"f\": { \"type\": \"string\", \"appliesTo\": {",
+      "\"k\": true",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an aggregation on a date drill's mapping",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } }, \"dateDrills\": { \"g\": { \"appliesTo\": {",
+      "\"k\": { \"field\": \"orders.created_at\", \"aggregation\": \"sum\" }",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a cross-filter that lists columns",
+    "script": [
+      "{ \"queries\": { \"a\": { \"dataset\": \"sales\", \"aql\": \"x\" }, \"b\": { \"dataset\": \"sales\", \"aql\": \"y\" }, \"c\": { \"dataset\": \"hr\", \"aql\": \"z\" } }, \"crossFilters\": {",
+      "\"a\": { \"b\": [\"period\"] }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a cross-filter that is false",
+    "script": [
+      "{ \"queries\": { \"a\": { \"dataset\": \"sales\", \"aql\": \"x\" }, \"b\": { \"dataset\": \"sales\", \"aql\": \"y\" }, \"c\": { \"dataset\": \"hr\", \"aql\": \"z\" } }, \"crossFilters\": {",
+      "\"a\": { \"b\": false }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a cross-filter from a query that isn't declared",
+    "script": [
+      "{ \"queries\": { \"a\": { \"dataset\": \"sales\", \"aql\": \"x\" }, \"b\": { \"dataset\": \"sales\", \"aql\": \"y\" }, \"c\": { \"dataset\": \"hr\", \"aql\": \"z\" } }, \"crossFilters\": {",
+      "\"x\": { \"b\": true }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a cross-filter to a query that isn't declared",
+    "script": [
+      "{ \"queries\": { \"a\": { \"dataset\": \"sales\", \"aql\": \"x\" }, \"b\": { \"dataset\": \"sales\", \"aql\": \"y\" }, \"c\": { \"dataset\": \"hr\", \"aql\": \"z\" } }, \"crossFilters\": {",
+      "\"a\": { \"constructor\": true }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a cross-filter to its own query",
+    "script": [
+      "{ \"queries\": { \"a\": { \"dataset\": \"sales\", \"aql\": \"x\" }, \"b\": { \"dataset\": \"sales\", \"aql\": \"y\" }, \"c\": { \"dataset\": \"hr\", \"aql\": \"z\" } }, \"crossFilters\": {",
+      "\"a\": { \"a\": true }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a cross-filter between two datasets",
+    "script": [
+      "{ \"queries\": { \"a\": { \"dataset\": \"sales\", \"aql\": \"x\" }, \"b\": { \"dataset\": \"sales\", \"aql\": \"y\" }, \"c\": { \"dataset\": \"hr\", \"aql\": \"z\" } }, \"crossFilters\": {",
+      "\"a\": { \"c\": true }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a second app declaration",
+    "html": [
+      "<script type=\"application/anfra-app\">{}</script>",
+      "<script type=\"application/anfra-app\">{}</script>"
+    ],
+    "want": "error",
+    "line": 2
+  },
+  {
+    "name": "one in a template, and none on the page",
+    "html": [
+      "<template><script type=\"application/anfra-app\">{}</script></template>"
+    ],
+    "want": "none"
+  },
+  {
+    "name": "one in a comment, and none on the page",
+    "html": [
+      "<!-- <script type=\"application/anfra-app\">{}</script> -->"
+    ],
+    "want": "none"
+  },
+  {
+    "name": "one on the page beside one in a template and one in a comment",
+    "html": [
+      "<template><template></template><script type=\"application/anfra-app\">{}</script></template>",
+      "<!-- <script type=\"application/anfra-app\">{}</script> -->",
+      "<script type=\"application/anfra-app\">{ \"title\": \"a\" }</script>"
+    ],
+    "want": "app",
+    "app": {
+      "title": "a",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "the type in another case, with spaces",
+    "html": [
+      "<SCRIPT TYPE=\" Application/Anfra-App \">{ \"title\": \"a\" }</SCRIPT>"
+    ],
+    "want": "app",
+    "app": {
+      "title": "a",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "another type of data",
+    "html": [
+      "<script type=\"application/json\">{ \"title\": \"a\" }</script>"
+    ],
+    "want": "none"
+  },
+  {
+    "name": "a self-closing tag, which a browser reads as an opening one",
+    "html": [
+      "<script type=\"application/anfra-app\"/>{ \"title\": \"a\" }</script>"
+    ],
+    "want": "app",
+    "app": {
+      "title": "a",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "an app of every part",
+    "script": [
+      "{",
+      "  \"title\": \"Sales\", \"timezone\": \"Asia/Singapore\", \"weekStartDay\": \"sunday\",",
+      "  \"query\": { \"default\": { \"input\": { \"timezone\": \"UTC\", \"weekStartDay\": \"monday\" }, \"cache\": { \"duration\": \"1h30m\" } } },",
+      "  \"queries\": {",
+      "    \"kpis\": { \"dataset\": \"sales\", \"aql\": `x`, \"pageSize\": 50, \"cache\": { \"duration\": \"0\" } },",
+      "    \"trend\": { \"dataset\": \"sales\", \"aql\": \"y\" }",
+      "  },",
+      "  \"filters\": {",
+      "    \"region\": { \"dataset\": \"sales\", \"field\": \"users.region\", \"label\": \"Region\", \"default\": { \"operator\": \"is\", \"values\": [\"EU\"] }, \"appliesTo\": { \"kpis\": \"users.region\", \"trend\": { \"field\": \"users.region\" } } },",
+      "    \"big\": { \"type\": \"number\", \"suggestedOptions\": [{ \"value\": \"5\" }], \"default\": { \"operator\": \"greater_than\", \"values\": [\"5\"], \"modifier\": \"day\" }, \"appliesTo\": { \"kpis\": { \"field\": \"orders.amount\", \"aggregation\": \"sum\" } } }",
+      "  },",
+      "  \"dateDrills\": { \"grain\": { \"default\": \"month\", \"label\": \"Grain\", \"appliesTo\": { \"trend\": \"orders.created_at\" } } },",
+      "  \"crossFilters\": { \"trend\": { \"kpis\": true }, \"kpis\": { \"trend\": true } }",
+      "}"
+    ],
+    "want": "app",
+    "app": {
+      "title": "Sales",
+      "timezone": "Asia/Singapore",
+      "weekStartDay": "sunday",
+      "query": {
+        "default": {
+          "input": {
+            "timezone": "UTC",
+            "weekStartDay": "monday"
+          },
+          "cache": {
+            "duration": "1h30m"
+          }
+        }
+      },
+      "queries": {
+        "kpis": {
+          "dataset": "sales",
+          "aql": "x",
+          "pageSize": 50,
+          "cache": {
+            "duration": "0"
+          }
+        },
+        "trend": {
+          "dataset": "sales",
+          "aql": "y"
+        }
+      },
+      "filters": {
+        "region": {
+          "dataset": "sales",
+          "field": "users.region",
+          "label": "Region",
+          "default": {
+            "operator": "is",
+            "values": [
+              "EU"
+            ]
+          }
+        },
+        "big": {
+          "type": "number",
+          "suggestedOptions": [
+            {
+              "value": "5"
+            }
+          ],
+          "default": {
+            "operator": "greater_than",
+            "values": [
+              "5"
+            ],
+            "modifier": "day"
+          }
+        }
+      },
+      "dateDrills": {
+        "grain": {
+          "default": "month",
+          "label": "Grain"
+        }
+      },
+      "mappings": [
+        {
+          "kind": "control",
+          "id": "region.kpis.users.region",
+          "from": {
+            "kind": "filter",
+            "name": "region"
+          },
+          "to": {
+            "kind": "query",
+            "name": "kpis"
+          },
+          "field": "users.region"
+        },
+        {
+          "kind": "control",
+          "id": "region.trend.users.region",
+          "from": {
+            "kind": "filter",
+            "name": "region"
+          },
+          "to": {
+            "kind": "query",
+            "name": "trend"
+          },
+          "field": "users.region"
+        },
+        {
+          "kind": "control",
+          "id": "big.kpis.orders.amount",
+          "from": {
+            "kind": "filter",
+            "name": "big"
+          },
+          "to": {
+            "kind": "query",
+            "name": "kpis"
+          },
+          "field": "orders.amount",
+          "aggregation": "sum"
+        },
+        {
+          "kind": "control",
+          "id": "grain.trend.orders.created_at",
+          "from": {
+            "kind": "dateDrill",
+            "name": "grain"
+          },
+          "to": {
+            "kind": "query",
+            "name": "trend"
+          },
+          "field": "orders.created_at"
+        },
+        {
+          "kind": "crossFilter",
+          "id": "trend.kpis",
+          "from": {
+            "kind": "query",
+            "name": "trend"
+          },
+          "to": {
+            "kind": "query",
+            "name": "kpis"
+          }
+        },
+        {
+          "kind": "crossFilter",
+          "id": "kpis.trend",
+          "from": {
+            "kind": "query",
+            "name": "kpis"
+          },
+          "to": {
+            "kind": "query",
+            "name": "trend"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "an empty aggregation on a date drill's mapping",
+    "script": [
+      "{ \"queries\": { \"k\": { \"dataset\": \"sales\", \"aql\": \"x\" } }, \"dateDrills\": { \"g\": { \"appliesTo\": {",
+      "\"k\": { \"field\": \"orders.created_at\", \"aggregation\": \"\" }",
+      "} } } }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a name of 100 characters, the longest it can be",
+    "script": [
+      "{ \"queries\": {",
+      "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "} }"
+    ],
+    "want": "app",
+    "app": {
+      "queries": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+          "dataset": "sales",
+          "aql": "x"
+        }
+      },
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "a name of 101 characters",
+    "script": [
+      "{ \"queries\": {",
+      "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a query whose name has spaces",
+    "script": [
+      "{ \"queries\": {",
+      "\"revenue by month\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a filter whose name has a slash",
+    "script": [
+      "{ \"filters\": {",
+      "\"sales/region\": { \"type\": \"string\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a date drill whose name starts with a digit",
+    "script": [
+      "{ \"dateDrills\": {",
+      "\"1grain\": {}",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "a name in letters outside a to z",
+    "script": [
+      "{ \"queries\": {",
+      "\"tháng\": { \"dataset\": \"sales\", \"aql\": \"x\" }",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an app's name",
+    "script": [
+      "{ \"name\": \"dashboard\" }"
+    ],
+    "want": "app",
+    "app": {
+      "name": "dashboard",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "an app's name with a space",
+    "script": [
+      "{",
+      "\"name\": \"my dashboard\" }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an empty name for the app",
+    "script": [
+      "{",
+      "\"name\": \"\" }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "one after an SVG whose title is empty",
+    "html": [
+      "<svg><title/><path/></svg>",
+      "<script type=\"application/anfra-app\">{\"title\": \"D\"}</script>"
+    ],
+    "want": "app",
+    "app": {
+      "title": "D",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "one in an SVG",
+    "html": [
+      "<svg>",
+      "<script type=\"application/anfra-app\">{\"title\": \"D\"}</script>",
+      "</svg>"
+    ],
+    "want": "error",
+    "line": 2,
+    "page": "app",
+    "app": {
+      "title": "D",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "one the page has only as text of an SVG, beside another",
+    "html": [
+      "<svg><![CDATA[>",
+      "<script type=\"application/anfra-app\">{\"title\": \"hidden\"}</script>",
+      "]]><style>",
+      "<script type=\"application/anfra-app\">{\"title\": \"D\"}</script>",
+      "</style></svg>"
+    ],
+    "want": "error",
+    "line": 2,
+    "page": "app",
+    "app": {
+      "title": "D",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "one in HTML that breaks out of an SVG",
+    "html": [
+      "<svg><p><title/></svg>",
+      "<script type=\"application/anfra-app\">{\"title\": \"hidden\"}</script>",
+      "<!--</title>",
+      "<script type=\"application/anfra-app\">{\"title\": \"D\"}</script>",
+      "-->"
+    ],
+    "want": "error",
+    "line": 2,
+    "page": "app",
+    "app": {
+      "title": "D",
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "a script that is never closed",
+    "html": [
+      "<script type=\"application/anfra-app\">{}"
+    ],
+    "want": "error",
+    "line": 1,
+    "page": "app",
+    "app": {
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  }
+]

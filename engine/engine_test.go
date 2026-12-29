@@ -2,12 +2,11 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
-	"github.com/holistics/anfra/internal/sdkscript/sdkscripttest"
 	"github.com/holistics/anfra/shared/apikit"
-	"github.com/holistics/anfra/shared/jsonkit"
 
 	"github.com/holistics/anfra/engine"
 )
@@ -110,6 +109,23 @@ func TestConnectRequiresBothURLs(t *testing.T) {
 	}
 }
 
+func TestManagedRepoReportsEachWriteFailure(t *testing.T) {
+	r, err := engine.ManagedRepo("sales", "sales@"+strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []engine.RepoFile{{Path: "a.aml"}, {Path: "b.aml"}}
+	results := r.WriteFiles(files)
+	if len(results) != len(files) {
+		t.Fatalf("results = %+v", results)
+	}
+	for i, result := range results {
+		if result.Path != files[i].Path || !errors.Is(result.Err, engine.RepoWriteFailed) {
+			t.Errorf("result %d = %+v", i, result)
+		}
+	}
+}
+
 func TestOpenRepoResolvesIdentity(t *testing.T) {
 	r := engine.OpenRepo(t.TempDir())
 	if r.ID() == "" {
@@ -151,44 +167,21 @@ func TestRefsNameTheirOps(t *testing.T) {
 	}
 }
 
-// AppDeclarationReader runs a definition against the datasets it's given, with nothing else: a
-// query on one of them is declared, and one on a dataset they don't have throws, as in a browser.
-func TestAppDeclarationReaderReadsAgainstTheDatasetsGiven(t *testing.T) {
-	reader, err := engine.NewAppDeclarationReader(sdkscripttest.Load(t, sdkscripttest.Declaration))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// As a host has them from show's answer.
-	var datasets []engine.ShowDataset
-	if err := jsonkit.Unmarshal([]byte(`[{"kind": "dataset", "fqn": "sales", "name": "sales", "models": [{
-		"fqn": "orders", "name": "orders",
-		"fields": [{"fqn": "orders.amount", "name": "amount", "role": "dimension", "type": "number"}]
-	}]}]`), &datasets); err != nil {
-		t.Fatal(err)
-	}
+// A host tells from what it reads of a definition whether it declares no app, declares one with a
+// mistake, or declares one.
+func TestReadDataApp(t *testing.T) {
+	const good = `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": "x" } } }</script>`
 
-	got, err := reader.Read(context.Background(), []byte(`<script>
-const app = Anfra.createApp({});
-app.createQuery('total', { dataset: 'sales', aql: 'orders | select(orders.amount)' });
-</script>`), datasets)
-	if err != nil {
-		t.Fatal(err)
+	none := engine.ReadDataApp([]byte(`<script>Anfra.createApp()</script>`))
+	if none.Declared() != nil || len(none.DeclarationMistakes()) != 0 {
+		t.Errorf("no app declaration: %+v, %+v", none.Declared(), none.DeclarationMistakes())
 	}
-	if !got.Complete() || len(got.Apps) != 1 {
-		t.Fatalf("declaration: %+v", got)
+	broken := engine.ReadDataApp([]byte("<p></p>\n" + strings.Replace(good, `"aql"`, `"AQL"`, 1)))
+	if mistakes := broken.DeclarationMistakes(); broken.Declared() != nil || len(mistakes) != 1 || mistakes[0].Line != 2 {
+		t.Errorf("a broken one: %+v, %+v, want one mistake on line 2", broken.Declared(), mistakes)
 	}
-	if queries, _ := got.Apps[0]["queries"].(map[string]any); queries["total"] == nil {
-		t.Fatalf("queries: %+v", got.Apps[0]["queries"])
-	}
-
-	got, err = reader.Read(context.Background(), []byte(`<script>
-const app = Anfra.createApp({});
-app.createQuery('total', { dataset: 'missing', aql: 'orders | select(orders.amount)' });
-</script>`), datasets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Complete() || got.Problems[0].Kind != engine.AppDeclarationScriptError {
-		t.Errorf("a query on a dataset not given: %+v, want a script error", got)
+	whole := engine.ReadDataApp([]byte(good))
+	if d := whole.Declared(); d == nil || d.Queries["q"].AQL != "x" || len(whole.DeclarationMistakes()) != 0 {
+		t.Errorf("a good one: %+v, %+v", d, whole.DeclarationMistakes())
 	}
 }

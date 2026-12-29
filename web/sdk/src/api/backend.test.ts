@@ -77,7 +77,7 @@ it("names exactly the semantic types the API answers", () => {
 describe('coreApiBackend', () => {
   it('runs a query as core.query, streamed, the Query Input passed through, and answers it the way the SDK takes it', async () => {
     const { client, sent } = api(asStream(answered, true));
-    const result = await coreApiBackend(client).submitQuery(request, signal);
+    const result = await coreApiBackend(client, { dataApp: null }).submitQuery(request, signal);
     expect(sent).toEqual([{
       url: 'http://host/api/core.query',
       body: {
@@ -103,7 +103,7 @@ describe('coreApiBackend', () => {
   it('answers the input the query ran with: the one sent, with the seeds the server generated', async () => {
     const seeds = { referenceTime: '2026-11-12T09:41:27.123Z' };
     const { client } = api(asStream({ ...answered, input: { ...request.input, timezone: 'Asia/Ho_Chi_Minh', seeds } }));
-    const result = await coreApiBackend(client).submitQuery(request, signal);
+    const result = await coreApiBackend(client, { dataApp: null }).submitQuery(request, signal);
     expect(result.input).toEqual({ ...request.input, seeds });
   });
 
@@ -111,10 +111,10 @@ describe('coreApiBackend', () => {
   // neither sends no cache, so the repo's default applies.
   it('sends the duration, refresh and a later page\'s bound as the cache\'s options', async () => {
     const { client, sent } = api(asStream(answered), asStream(answered), asStream(answered), asStream(answered));
-    await coreApiBackend(client).submitQuery({ ...request, bustCache: true }, signal);
-    await coreApiBackend(client).submitQuery({ ...request, minCachedAt: '2026-11-16T09:30:00.123Z' }, signal);
-    await coreApiBackend(client).submitQuery({ ...request, cacheDuration: '5m', minCachedAt: '2026-11-16T09:30:00.123Z' }, signal);
-    await coreApiBackend(client).submitQuery(request, signal);
+    await coreApiBackend(client, { dataApp: null }).submitQuery({ ...request, bustCache: true }, signal);
+    await coreApiBackend(client, { dataApp: null }).submitQuery({ ...request, minCachedAt: '2026-11-16T09:30:00.123Z' }, signal);
+    await coreApiBackend(client, { dataApp: null }).submitQuery({ ...request, cacheDuration: '5m', minCachedAt: '2026-11-16T09:30:00.123Z' }, signal);
+    await coreApiBackend(client, { dataApp: null }).submitQuery(request, signal);
     expect(sent.map(({ body }) => (body as { cache?: unknown }).cache)).toEqual([
       { refresh: true },
       { min_cached_at: '2026-11-16T09:30:00.123Z' },
@@ -128,7 +128,7 @@ describe('coreApiBackend', () => {
   it('answers what the cache did: a hit, read when it was cached', async () => {
     const cache = { key: 'k1:abc', hit: true, cached_at: '2026-11-16T09:30:00.123+07:00', expires_at: '2026-11-16T10:30:00.123+07:00' };
     const { client } = api(asStream({ ...answered, cache }));
-    const result = await coreApiBackend(client).submitQuery(request, signal);
+    const result = await coreApiBackend(client, { dataApp: null }).submitQuery(request, signal);
     expect(result.debug).toMatchObject({
       fromCache: true,
       executedAt: new Date('2026-11-16T02:30:00.123Z'),
@@ -139,7 +139,7 @@ describe('coreApiBackend', () => {
   it('answers what the cache did: a query that ran without it, and why', async () => {
     const warning = { code: 'cache_unavailable', message: "The query ran without the cache, because the cache isn't working." };
     const { client } = api(asStream({ ...answered, cache: { key: 'k1:abc', hit: false, warning } }));
-    const result = await coreApiBackend(client).submitQuery(request, signal);
+    const result = await coreApiBackend(client, { dataApp: null }).submitQuery(request, signal);
     expect(result.debug?.fromCache).toBe(false);
     expect(result.debug?.cache).toEqual({ key: 'k1:abc', hit: false, warning });
   });
@@ -152,14 +152,14 @@ describe('coreApiBackend', () => {
       { type: 'summary', row_count: 0, has_more: true, pivot: { rows: 120, columns: 14 }, timings: { steps: [], end_ms: 1 } },
       { type: 'end', status: 'succeeded' },
     ));
-    const result = await coreApiBackend(client).submitQuery(request, signal);
+    const result = await coreApiBackend(client, { dataApp: null }).submitQuery(request, signal);
     expect(result.meta).toMatchObject({ hasMore: true, pivot: { rows: 120, columns: 14 } });
   });
 
   it("fails a query whose columns come without their types, which a Data App decides by", async () => {
     const { semantic_type: _, ...untyped } = answered.columns[0];
     const { client } = api(asStream({ ...answered, columns: [untyped] }));
-    await expect(coreApiBackend(client).submitQuery(request, signal)).rejects.toMatchObject({
+    await expect(coreApiBackend(client, { dataApp: null }).submitQuery(request, signal)).rejects.toMatchObject({
       code: 'internal_server_error',
       scope: 'server',
       message: "The server answered column 'status' without its types (semantic_type, arrow_type, db_type), "
@@ -184,7 +184,7 @@ describe('coreApiBackend', () => {
 
     it('is sent unpaged, and gathered into every row', async () => {
       const { client, sent } = api(streamed(...events, { type: 'end', status: 'succeeded' }));
-      const result = await coreApiBackend(client).submitQuery(unpaged, signal);
+      const result = await coreApiBackend(client, { dataApp: null }).submitQuery(unpaged, signal);
       expect((sent[0].body as { input: object }).input).not.toHaveProperty('pagination');
       expect(sent[0].accept).toBe('application/x-ndjson');
       expect(result).toMatchObject({
@@ -198,7 +198,7 @@ describe('coreApiBackend', () => {
     it('fails as its end says, as an error response would', async () => {
       const failed = { type: 'end', status: 'failed', error: { code: 'result_too_large', scope: 'user', status: 422, message: 'Too many rows.', request_id: 'req_1' } };
       const { client } = api(streamed(...events.slice(0, 7), failed));
-      const err = await coreApiBackend(client).submitQuery(unpaged, signal).catch((e) => e);
+      const err = await coreApiBackend(client, { dataApp: null }).submitQuery(unpaged, signal).catch((e) => e);
       expect(err).toBeInstanceOf(DataAppError);
       expect(err).toMatchObject({
         code: 'result_too_large', scope: 'user', status: 422, message: 'Too many rows.', requestId: 'req_1',
@@ -207,20 +207,20 @@ describe('coreApiBackend', () => {
 
     it('fails with a transport error on a line that is not an event', async () => {
       const { client } = api({ events: `${JSON.stringify(events[0])}\n<html>Bad gateway</html>\n` });
-      const err = await coreApiBackend(client).submitQuery(unpaged, signal).catch((e) => e);
+      const err = await coreApiBackend(client, { dataApp: null }).submitQuery(unpaged, signal).catch((e) => e);
       expect(err).toMatchObject({ code: 'connection_failed', scope: 'server' });
       expect(err.message).toMatch(/not one of its events/);
     });
 
     it('fails when the stream is cut before its end', async () => {
       const { client } = api(streamed(...events.slice(0, 7)));
-      const err = await coreApiBackend(client).submitQuery(unpaged, signal).catch((e) => e);
+      const err = await coreApiBackend(client, { dataApp: null }).submitQuery(unpaged, signal).catch((e) => e);
       expect(err).toMatchObject({ code: 'connection_failed', scope: 'server' });
     });
 
     it('fails as an error response when refused before it starts', async () => {
       const { client } = api(fail(422, { code: 'validation_failed', scope: 'user', message: 'Invalid.', details: { violations: [{ field: 'dataset', message: 'Unknown dataset.' }] } }));
-      const err = await coreApiBackend(client).submitQuery(unpaged, signal).catch((e) => e);
+      const err = await coreApiBackend(client, { dataApp: null }).submitQuery(unpaged, signal).catch((e) => e);
       expect(err).toMatchObject({ code: 'validation_failed', scope: 'user', message: 'dataset: Unknown dataset.' });
       expect(err.details).toEqual({ violations: [{ field: 'dataset', message: 'Unknown dataset.' }] });
     });
@@ -238,26 +238,26 @@ describe('coreApiBackend', () => {
     ['a server that cannot be reached', new TypeError('fetch failed'), 'connection_failed', 'server', 'The server could not be reached: fetch failed'],
   ])('fails %s', async (_name, answer, code, scope, message) => {
     const { client } = api(answer as Answer);
-    const err = await coreApiBackend(client).submitQuery(request, signal).catch((e) => e);
+    const err = await coreApiBackend(client, { dataApp: null }).submitQuery(request, signal).catch((e) => e);
     expect(err).toBeInstanceOf(DataAppError);
     expect(err).toMatchObject({ code, scope, message });
   });
 
   it('answers no executed SQL when the server leaves it out for the reader', async () => {
     const { client } = api(asStream({ ...answered, sql: '' }));
-    const result = await coreApiBackend(client).submitQuery(request, signal);
+    const result = await coreApiBackend(client, { dataApp: null }).submitQuery(request, signal);
     expect(result.debug).not.toHaveProperty('executedSql');
   });
 
   it("carries the request's id, for the server's log", async () => {
     const { client } = api(fail(500, { code: 'internal_server_error', scope: 'server', message: 'Broke.', request_id: 'req_9' }));
-    const err = await coreApiBackend(client).submitQuery(request, signal).catch((e) => e);
+    const err = await coreApiBackend(client, { dataApp: null }).submitQuery(request, signal).catch((e) => e);
     expect(err).toMatchObject({ code: 'internal_server_error', requestId: 'req_9' });
   });
 
   it('lets an abort through as it is', async () => {
     const { client } = api(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-    await expect(coreApiBackend(client).submitQuery(request, signal)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(coreApiBackend(client, { dataApp: null }).submitQuery(request, signal)).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   describe('lineage', () => {
@@ -274,13 +274,13 @@ describe('coreApiBackend', () => {
     it('traces as core.lineage, sending the request and answering the answer as they are', async () => {
       const { client, sent } = api(ok(traced));
       const request = { targets: [{ parent: 'orders', child: 'amount' }], limit: 5, offset: 10 };
-      await expect(coreApiBackend(client).lineage!(request, signal)).resolves.toEqual(traced);
+      await expect(coreApiBackend(client, { dataApp: null }).lineage!(request, signal)).resolves.toEqual(traced);
       expect(sent).toEqual([{ url: 'http://host/api/core.lineage', body: request }]);
     });
 
     it("maps the API's error to the SDK's", async () => {
       const { client } = api(fail(503, { code: 'anfra.sidecar_unavailable', scope: 'Server', message: 'this command requires the anfra-node sidecar' }));
-      await expect(coreApiBackend(client).lineage!({ targets: [{ parent: 'orders', child: 'amount' }] }, signal)).rejects.toMatchObject({ code: 'anfra.sidecar_unavailable', scope: 'server' });
+      await expect(coreApiBackend(client, { dataApp: null }).lineage!({ targets: [{ parent: 'orders', child: 'amount' }] }, signal)).rejects.toMatchObject({ code: 'anfra.sidecar_unavailable', scope: 'server' });
     });
   });
 
@@ -303,7 +303,7 @@ describe('coreApiBackend', () => {
 
     it("are one distinct-values query, narrowed for a text field by what the reader typed", async () => {
       const { client, sent } = api(asStream({ ...answered, result: { fields: ['value'], records: [['paid'], [null], [{ x: 1 }], [3], [true]] } }));
-      const values = await coreApiBackend(client, { datasets }).fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: ' pa ' }, signal);
+      const values = await coreApiBackend(client, { datasets, dataApp: null }).fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: ' pa ' }, signal);
       expect(sent[0].body).toEqual({
         query: 'explore { dimensions { value: orders.status } }',
         dataset: 'sales',
@@ -318,20 +318,20 @@ describe('coreApiBackend', () => {
 
     it('do not narrow a field that is not text', async () => {
       const { client, sent } = api(asStream({ ...answered, result: { fields: ['value'], records: [] } }));
-      await coreApiBackend(client, { datasets }).fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'amount', q: '12' }, signal);
+      await coreApiBackend(client, { datasets, dataApp: null }).fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'amount', q: '12' }, signal);
       expect((sent[0].body as { input: { filters: unknown[] } }).input.filters).toEqual([]);
     });
 
     it('run only for a field the dataset defines, since it is spliced into AQL', async () => {
       const { client, sent } = api();
-      await expect(coreApiBackend(client, { datasets }).fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'x } } drop', q: '' }, signal))
+      await expect(coreApiBackend(client, { datasets, dataApp: null }).fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'x } } drop', q: '' }, signal))
         .rejects.toMatchObject({ code: 'invalid_request', scope: 'client' });
       expect(sent).toEqual([]);
     });
 
     it("run for a plain name in a dataset the reader can't see, and for nothing else in it", async () => {
       const { client, sent } = api(asStream({ ...answered, result: { fields: ['value'], records: [] } }));
-      const backend = coreApiBackend(client, { datasets: { hr: { id: 'hr', name: 'hr', data_models: [], metrics: [], permissions: { read: 'none' } } } });
+      const backend = coreApiBackend(client, { datasets: { hr: { id: 'hr', name: 'hr', data_models: [], metrics: [], permissions: { read: 'none' } } }, dataApp: null });
       await backend.fieldSuggestions({ dataset: 'hr', model: 'shop.staff', field: 'team', q: '' }, signal);
       expect((sent[0].body as { query: string }).query).toBe('explore { dimensions { value: shop.staff.team } }');
       await expect(backend.fieldSuggestions({ dataset: 'hr', model: 'staff', field: 'x } } drop', q: '' }, signal)).rejects.toMatchObject({ code: 'invalid_request' });
@@ -349,19 +349,19 @@ describe('coreApiBackend', () => {
     it("says which Data App a stamped query, export or filter's suggestions come from", async () => {
       const { client, sent } = api(asStream(answered), link, asStream({ ...answered, result: { fields: ['value'], records: [] } }));
       const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
-      await backend.submitQuery(request, signal, { app: 1, query: 'byStatus', id: 3, variant: 'underlying' });
-      await backend.exportQuery!(exportRequest, signal, { app: 0, query: 'byStatus' });
-      await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '', filter: { app: 0, name: 'status' } }, signal);
+      await backend.submitQuery(request, signal, { app: 'builder', query: 'byStatus', id: 3, variant: 'underlying' });
+      await backend.exportQuery!(exportRequest, signal, { app: '', query: 'byStatus' });
+      await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '', filter: { app: '', name: 'status' } }, signal);
       expect(sent.map((s) => (s.body as { call_origin?: unknown }).call_origin)).toEqual([
-        { data_app: { id: 'apps/sales.html', app: 1, query: 'byStatus' } },
-        { data_app: { id: 'apps/sales.html', app: 0, query: 'byStatus' } },
-        { data_app: { id: 'apps/sales.html', app: 0, filter: 'status' } },
+        { data_app: { id: 'apps/sales.html', app: 'builder', query: 'byStatus' } },
+        { data_app: { id: 'apps/sales.html', query: 'byStatus' } },
+        { data_app: { id: 'apps/sales.html', filter: 'status' } },
       ]);
     });
 
     it('names the Data App even for a call nothing stamps, and is left out only without one', async () => {
       const { client, sent } = api(asStream(answered), asStream(answered), asStream({ ...answered, result: { fields: ['value'], records: [] } }), link, ok({ results: [] }));
-      await coreApiBackend(client, { datasets }).submitQuery(request, signal, { app: 0, query: 'byStatus' });
+      await coreApiBackend(client, { datasets, dataApp: null }).submitQuery(request, signal, { app: '', query: 'byStatus' });
       const backend = coreApiBackend(client, { datasets, dataApp: { id: 'apps/sales.html' } });
       await backend.submitQuery(request, signal);
       await backend.fieldSuggestions({ dataset: 'sales', model: 'orders', field: 'status', q: '' }, signal);
@@ -390,7 +390,7 @@ describe('coreApiBackend', () => {
         row_count: 2,
         expires_at: '2026-10-13T10:00:00Z',
       }));
-      const link = await coreApiBackend(client).exportQuery!(exportRequest, signal);
+      const link = await coreApiBackend(client, { dataApp: null }).exportQuery!(exportRequest, signal);
       expect(sent).toEqual([{
         url: 'http://host/api/core.query.export',
         body: {
@@ -413,7 +413,7 @@ describe('coreApiBackend', () => {
 
     it('sends a run\'s bound, so the file is no older than the result on screen', async () => {
       const { client, sent } = api(ok({ url: 'u', filename: 'f.csv', format: 'csv', row_count: 2, expires_at: '2026-10-13T10:00:00Z' }));
-      await coreApiBackend(client).exportQuery!({ ...exportRequest, minCachedAt: '2026-11-16T09:30:00.123Z' }, signal);
+      await coreApiBackend(client, { dataApp: null }).exportQuery!({ ...exportRequest, minCachedAt: '2026-11-16T09:30:00.123Z' }, signal);
       expect((sent[0].body as { cache?: unknown }).cache).toEqual({ min_cached_at: '2026-11-16T09:30:00.123Z' });
     });
 
@@ -422,7 +422,7 @@ describe('coreApiBackend', () => {
         url: 'u', filename: 'f.csv', format: 'csv', row_count: 2, expires_at: '2026-10-13T10:00:00Z',
         cache: { key: 'k1:abc', hit: true, cached_at: '2026-11-16T09:30:00.123Z', expires_at: '2026-11-16T10:30:00.123Z' },
       }));
-      const link = await coreApiBackend(client).exportQuery!(exportRequest, signal);
+      const link = await coreApiBackend(client, { dataApp: null }).exportQuery!(exportRequest, signal);
       expect(link.cache).toEqual({ key: 'k1:abc', hit: true, cachedAt: new Date('2026-11-16T09:30:00.123Z'), expiresAt: new Date('2026-11-16T10:30:00.123Z') });
     });
 
@@ -433,7 +433,7 @@ describe('coreApiBackend', () => {
           code: 'validation_failed', scope: 'client', message: 'invalid', details: { violations: [{ field: 'filename', message: 'a file name cannot hold control characters' }] },
         }),
       );
-      const backend = coreApiBackend(client);
+      const backend = coreApiBackend(client, { dataApp: null });
       await expect(backend.exportQuery!(exportRequest, signal)).rejects.toMatchObject({ code: 'exports_unavailable', scope: 'server', status: 500 });
       await expect(backend.exportQuery!(exportRequest, signal)).rejects.toThrow(/filename: a file name cannot hold control characters/);
     });
