@@ -141,7 +141,7 @@ ds.Settings["pool_max_idle"] = 2
 ds.Settings["pool_idle_timeout_s"] = 600 // 10 minutes
 ```
 
-[configs.md](configs.md#a-data-sources-connection-pool) lists the settings, with their allowed ranges and defaults. To keep no connections open for a data source, set `pool_enabled` to `false`.
+[configs.md](configs.md#a-data-sources-connection-pool) lists the settings, with their allowed ranges and defaults. To keep no connections open for a data source, set `pool_enabled` to `false`. That's already the default for DuckDB files ([why](configs.md#duckdb-files)).
 
 If your users can edit these settings, check them against tighter limits of your own when they save, because the connections are held in a canal-query they share. The engine only checks its own wider ranges, when a query runs.
 

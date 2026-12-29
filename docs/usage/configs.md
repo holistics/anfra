@@ -34,7 +34,7 @@ data_sources:
 
 | Setting | Effect | Allowed | Default |
 |---|---|---|---|
-| `pool_enabled` | Whether to keep connections open between queries. `false` opens a connection for each query and closes it afterwards ([below](#turning-the-pool-off)). | `true` or `false` | `true` |
+| `pool_enabled` | Whether to keep connections open between queries. `false` opens a connection for each query and closes it afterwards ([below](#turning-the-pool-off)). | `true` or `false` | `true`, or `false` for `type: duckdb` ([why](#duckdb-files)) |
 | `pool_max_total` | The most connections the pool holds, in use and idle. This doesn't limit how many queries run at once: when all of them are in use, a query opens a connection of its own and closes it afterwards. | `1` to `100` | `10` |
 | `pool_max_idle` | The most unused connections to keep open. The pool never keeps more than `pool_max_total`, so raise that too if you go above it. | `1` to `50` | `5` |
 | `pool_idle_timeout_s` | How long a connection may stay unused before it's closed. | `60` (1 minute) to `86400` (1 day) | `3600` (1 hour) |
@@ -54,6 +54,30 @@ If the warehouse shouldn't have any idle connections, set `pool_enabled: false`:
 ```
 
 Each query then waits for a new connection, and the other pool settings have no effect. The setting applies from the next query. Connections that are already in the pool stay open until they pass their idle timeout, so restart `anfra serve` to close them now.
+
+#### DuckDB files
+
+A `type: duckdb` data source has its pool off by default, because an idle connection keeps the DuckDB file open. While it's open:
+
+- Other programs, such as a dbt run, can't write to the file, even if anfra opens it with `access_mode=read_only`.
+- If the file is replaced by a new one, queries can keep reading the old one.
+- The data that queries have read stays in memory, up to DuckDB's own memory limit.
+
+The pool doesn't save memory for queries that run at the same time. DuckDB itself shares the data it has read between all the connections one canal-query has open to a file, with the pool on or off. Each query's own work, such as grouping or sorting, takes memory of its own either way.
+
+With the pool off, a query that starts while no other is using the file opens it again, and reads what it needs from disk again. If nothing else writes to the file or replaces it while `anfra serve` runs, turn the pool on for faster queries:
+
+```yaml
+data_sources:
+  shop:
+    type: duckdb
+    connection:
+      path: /data/shop.duckdb
+    settings:
+      pool_enabled: true
+```
+
+An in-memory DuckDB (no `path`, or `:memory:`) is never pooled, whatever the settings say. MotherDuck (`type: motherduck`) has its pool on by default, like other warehouses.
 
 ### `config.yml`
 

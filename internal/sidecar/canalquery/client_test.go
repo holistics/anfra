@@ -63,7 +63,7 @@ func streaming(t *testing.T, lines ...string) (*Client, *map[string]any) {
 	return NewClient(srv.URL, false).ForTenant("org_1"), &sent
 }
 
-// A pooling client pools a query, except an unpooled one, or one on an
+// A pooling client told to pool does, except an unpooled query, or one on an
 // in-memory DuckDB, whose every connection is a database of its own.
 func TestPoolOptions(t *testing.T) {
 	canal := NewClient("http://canal", true)
@@ -84,7 +84,7 @@ func TestPoolOptions(t *testing.T) {
 		{"duckdb", map[string]any{"path": ":memory:?threads=4"}, false, false},
 		{"duckdb", map[string]any{"path": "?threads=4"}, false, false},
 	} {
-		got := canal.poolFor(Statement{DBType: tc.dbtype, DBConfig: tc.dbconfig, Unpooled: tc.unpooled})
+		got := canal.poolFor(Statement{DBType: tc.dbtype, DBConfig: tc.dbconfig, Unpooled: tc.unpooled, Pool: PoolSettings{Enabled: ptr(true)}})
 		if got["enabled"] != tc.pooled {
 			t.Errorf("%s %v, unpooled %v: pool %v, want enabled=%v", tc.dbtype, tc.dbconfig, tc.unpooled, got, tc.pooled)
 		}

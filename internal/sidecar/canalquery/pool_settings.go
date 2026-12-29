@@ -15,8 +15,9 @@ import (
 // set, and is another source's to say (Or), or else the default. canal-query
 // applies all but Enabled to a pool it creates, not to one it already has.
 type PoolSettings struct {
-	// Enabled is whether connections are kept between queries, true by default.
-	// True doesn't pool what is never pooled otherwise (poolFor).
+	// Enabled is whether connections are kept between queries: true by default,
+	// except on a DuckDB file (pooledByDefault). True doesn't pool what is never
+	// pooled otherwise (poolFor).
 	Enabled *bool
 	// MaxTotal is the most connections a pool holds, in use and idle: 10 by
 	// default, as the monolith's. It doesn't cap the warehouse's connections: a
@@ -59,16 +60,33 @@ func (s PoolSettings) Or(fallback PoolSettings) PoolSettings {
 	return s
 }
 
-// withDefaults is s with each setting it doesn't have at anfra's default.
-func (s PoolSettings) withDefaults() PoolSettings {
-	enabled := true
+// pooledByDefault is whether a data source of dbtype is pooled when nothing says.
+//
+// A DuckDB file isn't. All its connections share one DuckDB instance, open until
+// the last closes, so even one idle connection keeps the file locked against
+// other processes' writes, and the data it read in memory. A pool never idle
+// long enough to close also goes on answering from a file since replaced by
+// another. Opening a local file costs little next to that.
+//
+// Nor would a pool save memory for concurrent queries: a pooled connection serves
+// one query at a time. What they share, they share unpooled too, through DuckDB's
+// instance cache: its Go driver has one a process, keyed by the file's path, so
+// opening a file already open joins its instance.
+//
+// MotherDuck is a type of its own ("motherduck"), and is pooled.
+func pooledByDefault(dbtype string) bool { return dbtype != "duckdb" }
+
+// withDefaults is s with each setting it doesn't have at anfra's default for a
+// data source of dbtype.
+func (s PoolSettings) withDefaults(dbtype string) PoolSettings {
+	enabled := pooledByDefault(dbtype)
 	s = s.Or(PoolSettings{Enabled: &enabled, MaxTotal: 10, MaxIdle: 5, IdleTimeout: time.Hour})
 	return s.Or(PoolSettings{EvictionInterval: min(15*time.Minute, s.IdleTimeout)})
 }
 
-// options is s as canal-query's pool_options.
-func (s PoolSettings) options() map[string]any {
-	s = s.withDefaults()
+// options is s as canal-query's pool_options, for a data source of dbtype.
+func (s PoolSettings) options(dbtype string) map[string]any {
+	s = s.withDefaults(dbtype)
 	if !*s.Enabled {
 		return map[string]any{"enabled": false}
 	}
