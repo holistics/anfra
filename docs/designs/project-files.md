@@ -229,7 +229,14 @@ The CLI uses the file rule to pick the files to publish, and Cloud uses it to ch
 
 ### The solution: the CLI and Cloud must use the same rule
 
-Each version of the file rule gets a number. Today's rule is `1`, and the new one is `2`. If the CLI and Cloud have different numbers, pull and publish stop, and say which side to update.
+We add a new field, `project_files_version`, to the API between the CLI and Cloud. It says which version of the file rule each side uses. The new rule is `2`. Today's CLI and Cloud don't have the field, so a missing field means the old rule.
+
+| Where | Who sends it | Who checks it |
+|---|---|---|
+| Publish request, and the request that lists files for a pull | CLI | Cloud |
+| Status response | Cloud | CLI |
+
+If the two sides don't match, pull and publish stop, and say which side to update:
 
 | CLI | Cloud | Pull and publish |
 |---|---|---|
