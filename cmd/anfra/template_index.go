@@ -49,8 +49,9 @@ func newTemplateIndexCmd() *cobra.Command {
 			"tag, named after the tag with each _ written __, each / written _-, each @ written _v and each +\n" +
 			"written _p, since an asset's name keeps only letters, digits, and . - _: retail/ecommerce-overview@1.2.0\n" +
 			"is the asset retail_-ecommerce-overview_v1.2.0.tar.gz. The index lists its URL and the hash of\n" +
-			"the template's files, which add checks the tarball against. The tarball is built from the tag, as\n" +
-			"GitHub's archive of the tag would hold the template: --tarballs writes them into a folder, to\n" +
+			"the template's files, which add checks the tarball against. A release the committed index.json\n" +
+			"already lists is kept as listed. Each other release's tarball is built from its tag, as GitHub's\n" +
+			"archive of the tag would hold the template: --tarballs writes them into a folder, to\n" +
 			"upload.\n\n" +
 			"Per template the index has the manifest's keys, its rank in featured.json, its latest release and\n" +
 			"when it was made, the files of each part with their sizes, the datasets each app lists, whether its\n" +
@@ -117,11 +118,16 @@ func buildIndex(ctx context.Context, repo, id, tarballs string) (templates.Index
 	if err != nil {
 		return idx, res, err
 	}
+	published, err := publishedIndex(repo)
+	if err != nil {
+		return idx, res, err
+	}
 	for _, dir := range dirs {
 		if dir == "." {
 			continue
 		}
-		releases, err := templateReleases(repo, dir, id, strings.Fields(tags), tarballs)
+		tid := id + "/" + dir
+		releases, err := templateReleases(repo, dir, id, strings.Fields(tags), tarballs, published.Templates[tid].Releases)
 		if err != nil {
 			return idx, res, err
 		}
@@ -129,7 +135,6 @@ func buildIndex(ctx context.Context, repo, id, tarballs string) (templates.Index
 			res.Unreleased = append(res.Unreleased, dir)
 			continue
 		}
-		tid := id + "/" + dir
 		latest := releases[len(releases)-1]
 		tag := dir + "@" + latest.Version
 		entry, err := releasedEntry(ctx, repo, dir, tag)
@@ -147,14 +152,41 @@ func buildIndex(ctx context.Context, repo, id, tarballs string) (templates.Index
 	return idx, res, nil
 }
 
+// publishedIndex is the index.json committed at the checkout's HEAD: the
+// one add reads, whose releases' tarballs are uploaded. It is empty when
+// none is committed.
+func publishedIndex(repo string) (templates.Index, error) {
+	var idx templates.Index
+	if _, err := git(repo, "cat-file", "-e", "HEAD:index.json"); err != nil {
+		return idx, nil
+	}
+	body, err := git(repo, "show", "HEAD:index.json")
+	if err != nil {
+		return idx, err
+	}
+	if err := jsonkit.Unmarshal([]byte(body), &idx); err != nil {
+		return idx, fmt.Errorf("the committed index.json can't be read: %w", err)
+	}
+	return idx, nil
+}
+
 // templateReleases are the releases of the template in dir, from tags,
-// oldest first, each a release asset on GitHub of the repo id. Each tarball
-// is written into tarballs, unless it is "".
-func templateReleases(repo, dir, id string, tags []string, tarballs string) ([]templates.Release, error) {
+// oldest first, each a release asset on GitHub of the repo id. A release
+// published lists is kept as it is listed, since a release's line is
+// written once. Each other release's tarball is written into tarballs,
+// unless it is "".
+func templateReleases(repo, dir, id string, tags []string, tarballs string, published []templates.Release) ([]templates.Release, error) {
 	prefix := dir + "@"
 	var releases []templates.Release
 	for _, tag := range tags {
-		if _, ok := releasedVersion(tag, prefix); !ok {
+		version, ok := releasedVersion(tag, prefix)
+		if !ok {
+			continue
+		}
+		if i := slices.IndexFunc(published, func(p templates.Release) bool {
+			return p.Version == version && p.Hash != "" && p.Tarball != ""
+		}); i >= 0 {
+			releases = append(releases, published[i])
 			continue
 		}
 		release, asset, tarball, err := buildRelease(repo, dir, id, tag)
@@ -322,7 +354,8 @@ func releasedEntry(ctx context.Context, repo, dir, tag string) (templates.IndexE
 // gitTar is git's tar of dir at rev, a tag or a commit, its paths under
 // prefix.
 func gitTar(repo, dir, prefix, rev string) ([]byte, error) {
-	args := []string{"archive", "--format=tar", "--prefix=" + prefix, rev}
+	// Line endings are pinned, so the files don't follow this machine's git config.
+	args := []string{"-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=tar", "--prefix=" + prefix, rev}
 	if dir != "." {
 		args = append(args, "--", dir)
 	}

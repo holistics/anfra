@@ -193,6 +193,64 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	}
 }
 
+func TestTemplateIndexKeepsThePublishedReleases(t *testing.T) {
+	sidecartest.NeedCanal(t)
+	repo := publishedRepo(t)
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "templates")
+	gitIn(t, repo, "tag", overview+"@1.0.0")
+	indexed := func(tarballs string) templates.Index {
+		t.Helper()
+		if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates", "--tarballs", tarballs, "--json"); code != 0 {
+			t.Fatalf("index failed: %s", stderr)
+		}
+		var idx templates.Index
+		if err := jsonkit.Unmarshal([]byte(readFile(t, repo, "index.json")), &idx); err != nil {
+			t.Fatal(err)
+		}
+		return idx
+	}
+	const id = "acme/anfra-templates/" + overview
+	idx := indexed(t.TempDir())
+
+	// A release's line is written once: the committed index.json lists
+	// 1.0.0 with a hash, and indexing again mustn't replace it.
+	const listed = "h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	entry := idx.Templates[id]
+	entry.Releases[0].Hash = listed
+	idx.Templates[id] = entry
+	body, err := jsonkit.MarshalIndent(idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(repo, "index.json"), string(body)+"\n")
+	gitIn(t, repo, "add", "index.json")
+	gitIn(t, repo, "commit", "-q", "-m", "index.json for "+overview+"@1.0.0")
+	manifest := filepath.Join(repo, overview, "manifest.json")
+	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/manifest.json"), "E-commerce Overview", "Shop Overview", 1))
+	gitIn(t, repo, "commit", "-q", "-am", "1.1.0")
+	gitIn(t, repo, "tag", overview+"@1.1.0")
+
+	tarballs := t.TempDir()
+	releases := indexed(tarballs).Templates[id].Releases
+	if len(releases) != 2 || releases[0].Hash != listed {
+		t.Fatalf("releases %+v, want 1.0.0 kept as committed", releases)
+	}
+	if _, err := os.Stat(filepath.Join(tarballs, "ecommerce-overview_v1.0.0.tar.gz")); !os.IsNotExist(err) {
+		t.Errorf("index wrote 1.0.0's tarball to upload again (%v)", err)
+	}
+	if _, err := os.Stat(filepath.Join(tarballs, "ecommerce-overview_v1.1.0.tar.gz")); err != nil {
+		t.Errorf("index didn't write 1.1.0's tarball to upload: %v", err)
+	}
+
+	// A machine whose git converts line endings reads the same files.
+	gitIn(t, repo, "config", "core.autocrlf", "true")
+	if again := indexed(t.TempDir()).Templates[id].Releases[1].Hash; again != releases[1].Hash {
+		t.Errorf("with core.autocrlf=true, 1.1.0's hash is %s, want %s", again, releases[1].Hash)
+	}
+}
+
 // serveGitHub stands in for GitHub over TLS, for the CLI's fetcher: files
 // answers each path, as it is under raw.githubusercontent.com,
 // codeload.github.com or github.com.
