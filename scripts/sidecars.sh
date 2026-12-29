@@ -23,6 +23,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 dir="$PWD/.sidecars"
 
+# What a program's file name ends in: Windows runs none without it.
+exe=
+case "$(uname -s)" in MINGW* | MSYS*) exe=.exe ;; esac
+
 # name, manifest key, GitHub repo, the variables naming your own binary and a running one (- for
 # none), the suffix of the release asset to prefer (- for none). anfra-canal has no URL: a
 # running canal-query (ANFRA_CANAL_QUERY_URL) is only one of its services.
@@ -76,6 +80,7 @@ target() {
   case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
+  MINGW* | MSYS*) os=windows ;; # Git Bash
   *) echo "no sidecar releases for $(uname -s)" >&2; exit 1 ;;
   esac
   case "$(uname -m)" in
@@ -91,11 +96,12 @@ download() {
   command -v gh >/dev/null || { echo "downloading $name needs gh (https://cli.github.com), logged in as an account that can read $repo" >&2; exit 1; }
   asset="$name-$(target)"
   [ "$variant" = - ] || asset+=$variant
+  asset+=$exe
   echo "Downloading $asset from $repo's release $tag ..."
   mkdir -p "$dir"
   tmp=$(mktemp -d "$dir/.download.XXXXXX")
   if [ "$variant" != - ] && ! gh release download -R "$repo" "$tag" -p "$asset" -D "$tmp" 2>/dev/null; then
-    asset="$name-$(target)"
+    asset="$name-$(target)$exe"
     echo "$tag has none: downloading $asset instead ..."
   fi
   if [ ! -e "$tmp/$asset" ] && ! gh release download -R "$repo" "$tag" -p "$asset" -D "$tmp"; then
@@ -105,7 +111,12 @@ download() {
   fi
   chmod +x "$tmp/$asset"
   if [ "$(uname -s)" = Darwin ]; then xattr -d com.apple.quarantine "$tmp/$asset" 2>/dev/null || true; fi
-  mv -f "$tmp/$asset" "$dir/$name"
+  # Windows' anfra-canal loads DuckDB from this DLL, by this name, in its own folder.
+  if [ -n "$exe" ] && [ "$name" = anfra-canal ]; then
+    gh release download -R "$repo" "$tag" -p "$name-$(target)-duckdb.dll" -D "$tmp"
+    mv -f "$tmp/$name-$(target)-duckdb.dll" "$dir/duckdb.dll"
+  fi
+  mv -f "$tmp/$asset" "$dir/$name$exe"
   rm -rf "$tmp"
 }
 
@@ -125,8 +136,8 @@ for s in "${sidecars[@]}"; do
   *) if bin_dir=$(cd "$(dirname "$bin")" 2>/dev/null && pwd); then bin=$bin_dir/$(basename "$bin"); fi ;;
   esac
   own=
-  [ -z "$bin" ] || [ "$bin" = "$dir/$name" ] || own=1
-  bin=${bin:-$dir/$name}
+  [ -z "$bin" ] || [ "$bin" = "$dir/$name$exe" ] || own=1
+  bin=${bin:-$dir/$name$exe}
   tag=$(pin "$key")
   want=${tag##*-v}
 
@@ -143,7 +154,7 @@ for s in "${sidecars[@]}"; do
   fi
   [ "${ANFRA_SIDECAR_SKIP_VERSION_CHECK:-}" != 1 ] || continue
   if [ -n "$own" ]; then shown=$bin fix="Rebuild it, or unset $bin_var for the pinned release"
-  else shown=.sidecars/$name fix="Run \`make sidecars\` to replace it"; fi
+  else shown=.sidecars/$name$exe fix="Run \`make sidecars\` to replace it"; fi
   have=$(version_of "$bin")
   [ "$have" = "$want" ] || failed+=("$name: $shown is ${have:-a version from before --version}, not $want. $fix")
   [ "$name" = anfra-canal ] || continue

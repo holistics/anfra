@@ -254,6 +254,44 @@ jobs:
           GH_TOKEN: ${{ secrets.ANFRA_DIST_TOKEN }}
         run: scripts/sidecars.sh fetch
       - run: make ci-sidecars
+
+  # The sidecars' own tests, against the real ones, on Windows: that they start, answer, stop and
+  # restart there. No Postgres, which needs Docker: the sidecars job's queries cover it. Skipped
+  # for a fork's pull request, as the sidecars job is.
+  sidecars-windows:
+    needs: changes
+    if: >-
+      needs.changes.outputs.sidecars == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: blacksmith-4vcpu-windows-2025
+    steps:
+      - name: Check files out with LF, or bash can't run the scripts
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Download the pinned sidecars
+        shell: bash
+        env:
+          # Only this step gets it, as in the sidecars job.
+          GH_TOKEN: ${{ secrets.ANFRA_DIST_TOKEN }}
+        run: scripts/sidecars.sh fetch
+      - name: go test, the sidecars' packages
+        shell: bash
+        env:
+          ANFRA_NODE_BIN: ${{ github.workspace }}\.sidecars\anfra-node.exe
+          ANFRA_CANAL_BIN: ${{ github.workspace }}\.sidecars\anfra-canal.exe
+          ANFRA_TEST_REQUIRE_SIDECARS: "1"
+        run: go test -count=1 ./internal/sidecar/...
+
+  # The sidecars area passed when it passed on Linux and on Windows, as go-passed.
+  sidecars-passed:
+    needs: [changes, sidecars, sidecars-windows]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/record-pass
         with:
           area: sidecars
@@ -469,7 +507,7 @@ jobs:
   # Single required status check: green only when every needed job succeeded.
   # Handles skipped-but-required jobs (re-actors/alls-green).
   ci_passed:
-    needs: [changes, commitlint, lint, go, windows, sidecars, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review]
+    needs: [changes, commitlint, lint, go, windows, sidecars, sidecars-windows, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -479,7 +517,7 @@ jobs:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: commitlint, lint, go, windows, sidecars, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review
+          allowed-skips: commitlint, lint, go, windows, sidecars, sidecars-windows, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review
 
   # On a push to main, once every check passed on the pushed commit: tag the rc or release when
   # the push changed manifest.yml's version (tag_and_release.yml). So an rc is tagged only on a
