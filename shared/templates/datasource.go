@@ -1,0 +1,163 @@
+package templates
+
+import (
+	"bytes"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// DataSource is a data source as data_sources.yml writes it.
+type DataSource struct {
+	Name string
+	// Entry is the YAML under its name, with keys in order of name, so two
+	// entries that say the same have the same bytes.
+	Entry []byte
+}
+
+// ParseDataSources reads the data sources of a data_sources.yml, or of its
+// .example, in order of name.
+func ParseDataSources(content []byte) ([]DataSource, error) {
+	var file struct {
+		DataSources map[string]any `yaml:"data_sources"`
+	}
+	if err := yaml.Unmarshal(content, &file); err != nil {
+		return nil, err
+	}
+	sources := make([]DataSource, 0, len(file.DataSources))
+	for _, name := range slices.Sorted(maps.Keys(file.DataSources)) {
+		var b bytes.Buffer
+		enc := yaml.NewEncoder(&b)
+		enc.SetIndent(2)
+		if err := enc.Encode(file.DataSources[name]); err != nil {
+			return nil, err
+		}
+		_ = enc.Close()
+		sources = append(sources, DataSource{Name: name, Entry: b.Bytes()})
+	}
+	return sources, nil
+}
+
+// AddDataSources is content, a data_sources.yml or its .example, with
+// sources added at the end of its data sources. The rest of it, comments
+// included, keeps its bytes.
+func AddDataSources(content []byte, sources []DataSource) ([]byte, error) {
+	if len(sources) == 0 {
+		return content, nil
+	}
+	lines := strings.SplitAfter(string(content), "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) > 0 && !strings.HasSuffix(lines[len(lines)-1], "\n") {
+		lines[len(lines)-1] += "\n"
+	}
+	start, end, indent := dataSourcesBlock(lines)
+	if indent == "" {
+		indent = "  "
+	}
+	var added []string
+	for _, ds := range sources {
+		added = append(added, indent+ds.Name+":\n")
+		for _, l := range strings.SplitAfter(strings.TrimSuffix(string(ds.Entry), "\n"), "\n") {
+			added = append(added, indent+indent+strings.TrimSuffix(l, "\n")+"\n")
+		}
+	}
+	switch {
+	case start < 0:
+		lines = append(append(lines, "data_sources:\n"), added...)
+	default:
+		lines[start] = "data_sources:\n"
+		lines = slices.Insert(lines, end, added...)
+	}
+	out := []byte(strings.Join(lines, ""))
+	if _, err := ParseDataSources(out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RemoveDataSourcesOf is content, a data_sources.yml or its .example,
+// without the data sources whose connection's path is one of files, and
+// their names. The rest of it keeps its bytes.
+func RemoveDataSourcesOf(content []byte, files []string) ([]byte, []string, error) {
+	sources, err := ParseDataSources(content)
+	if err != nil {
+		return nil, nil, err
+	}
+	var names []string
+	for _, ds := range sources {
+		if file := dataSourcePath(ds); file != "" && slices.Contains(files, file) {
+			names = append(names, ds.Name)
+		}
+	}
+	if len(names) == 0 {
+		return content, nil, nil
+	}
+	lines := strings.SplitAfter(string(content), "\n")
+	start, end, indent := dataSourcesBlock(lines)
+	var kept []string
+	kept = append(kept, lines[:start+1]...)
+	removing := false
+	for _, l := range lines[start+1 : end] {
+		if key, ok := strings.CutPrefix(l, indent); ok && key != "" && key[0] != ' ' && key[0] != '#' && key[0] != '\n' {
+			name, _, _ := strings.Cut(key, ":")
+			removing = slices.Contains(names, strings.TrimSpace(name))
+		}
+		if !removing {
+			kept = append(kept, l)
+		}
+	}
+	kept = append(kept, lines[end:]...)
+	return []byte(strings.Join(kept, "")), names, nil
+}
+
+// dataSourcePath is the file ds's connection.path names, before its ?, and
+// cleaned, so ./data/x.duckdb is data/x.duckdb, or "" when it names none.
+func dataSourcePath(ds DataSource) string {
+	var entry struct {
+		Connection struct {
+			Path string `yaml:"path"`
+		} `yaml:"connection"`
+	}
+	if yaml.Unmarshal(ds.Entry, &entry) != nil {
+		return ""
+	}
+	file, _, _ := strings.Cut(entry.Connection.Path, "?")
+	if file == "" {
+		return ""
+	}
+	return path.Clean(file)
+}
+
+// dataSourcesBlock finds the top-level data_sources key among lines: its
+// line, the line after its block, and the indent of the names in it. start
+// is -1 when there is none.
+func dataSourcesBlock(lines []string) (start, end int, indent string) {
+	start = slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "data_sources:") })
+	if start < 0 {
+		return -1, len(lines), ""
+	}
+	end = len(lines)
+	for i := start + 1; i < len(lines); i++ {
+		l := lines[i]
+		trimmed := strings.TrimLeft(l, " ")
+		if trimmed == "" || trimmed == "\n" || trimmed[0] == '#' {
+			continue
+		}
+		if trimmed == l {
+			end = i
+			break
+		}
+		if indent == "" {
+			indent = l[:len(l)-len(trimmed)]
+		}
+	}
+	for end > start+1 && strings.TrimSpace(lines[end-1]) == "" {
+		end--
+	}
+	return start, end, indent
+}
