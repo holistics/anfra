@@ -207,6 +207,8 @@ func TestCheckFindsEachProblemAtItsFileAndLine(t *testing.T) {
 		{"data without modeling", withoutModeling, templates.Error, "example-data", 0, "data without modeling"},
 		{"nothing shipped", map[string]string{"manifest.json": explorer["manifest.json"], "preview.png": "png"}, templates.Error, "apps", 0, "ships nothing"},
 		{"no data source", edit(t, map[string]string{".anfra/data_sources.yml": ""}), templates.Error, ".anfra/data_sources.yml", 0, "no data source for it"},
+		{"data sources under another key", edit(t, map[string]string{".anfra/data_sources.yml": strings.Replace(readFixture(t, ".anfra/data_sources.yml"), "data_sources:", "datasources:", 1)}), templates.Error, ".anfra/data_sources.yml", 0, "declares no data source"},
+		{"no data sources declared", edit(t, map[string]string{".anfra/data_sources.yml": "data_sources: {}\n"}), templates.Error, ".anfra/data_sources.yml", 0, "declares no data source"},
 		{"data sources that don't read", edit(t, map[string]string{".anfra/data_sources.yml": "data_sources: [\n"}), templates.Error, ".anfra/data_sources.yml", 0, "don't read"},
 		{"no anfra-datasets", edit(t, map[string]string{app: inApp(t, `<meta name="anfra-datasets" content="ecommerce">`, "")}), templates.Error, app, 0, `has no <meta name="anfra-datasets">`},
 		{"a query on a dataset the modeling lacks", edit(t, map[string]string{app: inApp(t, "\"dataset\": \"ecommerce\",\n", "\"dataset\": \"shop\",\n")}), templates.Error, app, 9, `queries.byMonth uses the dataset "shop"`},
@@ -252,6 +254,7 @@ func TestCheckRefusesWhatAddRefusesWithItsMessage(t *testing.T) {
 		"a stray file":   {"notes/todo.md": "x"},
 		"a dot folder":   {"models/.git/config": "x"},
 		"case twins":     {"apps/Overview.html": cleanApp},
+		"no data source": {".anfra/data_sources.yml": "data_sources: {}\n"},
 		"foreign source": {"datasets/ecommerce/returns.dataset.aml": strings.Replace(readFixture(t, "datasets/ecommerce/returns.dataset.aml"), "data_source_name: 'ecommerce'", "data_source_name: 'warehouse'", 1)},
 	}
 	for name, set := range cases {

@@ -203,6 +203,10 @@ func checkParts(t Template, shipped Parts) []Finding {
 		out.add(Error, DataSourcesFile, 0, "the data sources don't read: %v", err)
 		return out
 	}
+	if len(sources) == 0 {
+		out.add(Error, DataSourcesFile, 0, "the template ships data, and its .anfra/data_sources.yml declares no data source for it. List one under data_sources:")
+		return out
+	}
 	lines := dataSourceLines(content)
 	for _, ds := range sources {
 		for _, msg := range dataSourceProblems(t, ds) {

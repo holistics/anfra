@@ -41,11 +41,12 @@ type ownDataset struct {
 
 // readOwnModeling compiles t's modeling as Apply does (checkTemplateModeling),
 // then shows it in full. It answers nil, with a finding when the modeling
-// fails the compile, and nil alone when t's data source is checkParts' to
-// report.
+// fails the compile, and nil alone when t's data sources don't read or one
+// of them is refused, which checkParts reports. With no data source the
+// modeling is compiled against none, as Apply would.
 func (c Checker) readOwnModeling(ctx context.Context, t Template) (*ownModeling, []Finding, error) {
 	sources, err := ParseDataSources(t.Files[DataSourcesFile])
-	if err != nil || len(sources) == 0 {
+	if err != nil {
 		return nil, nil, nil
 	}
 	for _, ds := range sources {
