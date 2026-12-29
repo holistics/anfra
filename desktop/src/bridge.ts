@@ -23,6 +23,14 @@ export type WindowState =
   /** `openDataApp` is the path of the Data App that shows, under the project's apps/. Without one, the user hasn't picked one yet. */
   | { view: 'project', project: Project, dataApps: CatalogEntry[], openDataApp?: string };
 
+/** Whether the app has its own copy of the agent. `bytes` is the size of the download. */
+export type AgentInstallState =
+  | { state: 'missing', bytes: number }
+  | { state: 'downloading', received: number, bytes: number }
+  | { state: 'unpacking' }
+  | { state: 'failed', problem: string, bytes: number }
+  | { state: 'installed' };
+
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
 
