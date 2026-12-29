@@ -21,15 +21,17 @@ var (
 	eventFolderWritable = logkit.DefineEvent("sidecar.folder_writable", "Other users may be able to replace the sidecars' binaries: making their folder writable by anfra's user only failed.", "path", "error")
 )
 
-// Binary returns a path to a sidecar's executable, to ask for before each start.
-// A release embeds it, and Unpack writes it to anfra's folder; a build from
-// source embeds nothing, and takes it from the environment variable env.
+// Binary returns a path to a sidecar's executable, to ask for before each start:
+// the environment variable env's, when set, or else the embedded one, which
+// Unpack writes to anfra's folder. A build from source embeds nothing, so needs env.
 func Binary(ctx context.Context, cfg Config, embedded *EmbeddedBinary, env string) (string, error) {
-	if len(embedded.data) > 0 {
-		return embedded.Unpack(ctx, cfg)
-	}
+	// env wins even over an embedded binary: anfra-node's LGPL lets users run
+	// a release with an anfra-node they rebuilt (its notices say how).
 	if path := os.Getenv(env); path != "" {
 		return path, nil
+	}
+	if len(embedded.data) > 0 {
+		return embedded.Unpack(ctx, cfg)
 	}
 	return "", fmt.Errorf("this build of anfra doesn't include %[1]s. Set %[2]s to the path of %[1]s's binary", embedded.name, env)
 }

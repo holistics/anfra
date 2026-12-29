@@ -230,7 +230,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(update, updateCheck)
 	root.AddCommand(agent, skills, initCmd, newExperimentalCmd())
 	root.AddCommand(publish, newPullCmd(), newAuthCmd())
-	root.AddCommand(newLogsCmd())
+	root.AddCommand(newLogsCmd(), newLicensesCmd())
 	core := appCommands(root) // ping, query, … generated from the registry
 	root.AddCommand(core...)
 	addTaskFlag(root)

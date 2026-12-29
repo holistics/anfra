@@ -42,6 +42,12 @@ If you changed a store's SQL (`queries.sql`, or a migration in `migrations/`), r
 scripts/sqlc.sh generate
 ```
 
+If you changed dependencies (`go.mod`, `pnpm-lock.yaml`), regenerate anfra's third-party notices, and commit what changed in `third_party_notices/`:
+
+```sh
+pnpm notices:generate
+```
+
 ## Commit messages
 
 commitlint checks every commit, in a git hook and in CI. One bad commit fails CI, and fixing it means rewriting history, so get each message right when you commit.

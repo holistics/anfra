@@ -68,6 +68,7 @@ Plans for work being built: the steps, their order, and where each stands.
 | [anfra on Windows](implementations/windows.md) | Native Windows across anfra, canal and holistics-core: the decisions, where each piece stands, what's left, and the release order. |
 | [restarting a sidecar](implementations/sidecar-restarts.md) | The steps to build sidecar restarts: the settings, the shared `ProcessSupervisor`, the three sidecars, the binary's lock, the error, `anfra status` and the docs. |
 | [the trace sample](implementations/observability-trace-sample.md) | The data source, model, dataset and AQL questions for reading anfra's traces, until the sample repo ships. |
+| [third-party notices](implementations/third-party-notices.md) | Every release's third-party license notices, across anfra, canal and holistics-core: each repo writes the notices for what it builds, anfra joins and embeds them, and `anfra licenses` prints them. The decisions, where each piece stands, and the order it ships in. |
 
 ## Todos
 
