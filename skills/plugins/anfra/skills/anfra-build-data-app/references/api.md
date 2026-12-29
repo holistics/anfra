@@ -142,8 +142,8 @@ the page can't: there the last one wins.
 `setCondition`, `setGrain`, `setSort`, `setPageSize`, `select` and `fetchMore` work as in any app. A
 value known only at runtime goes in through a control, with `setCondition`. For chart variants ("by
 region", "by product"), declare a query for each and show one: `app.execute()` runs them all. "View
-underlying data" and "Break down" aren't offered in a declared app, since the queries they run
-aren't ones it declares.
+underlying data" isn't offered in a declared app and `query.breakdown.open()` throws, since the
+queries they run aren't ones it declares.
 
 ### Both in one page
 
@@ -343,7 +343,6 @@ attribute each.
 | `data-anfra-control="<name>"` | any element | The same, for a filter or date drill. A control lives in a block like a query does: its own block when it stands alone, or the block of the chart it belongs to. |
 | `data-anfra-annotations="<kinds>"` | an element marked `data-anfra-query` | The annotation kinds the chart draws (`mark line`), or `off`. The SDK shows a badge for the kinds left out. See [annotations.md](annotations.md). |
 | `data-anfra-slots="<slots>"` | an element marked `data-anfra-query` | What each dimension does in the chart (`x: month; series?: split`), so plugins can tell. See [Slots](#slots). |
-| `data-anfra-breakdown="off"` | an element marked `data-anfra-query` | Leaves Break down out of this chart's right-click menu. See [plugins/breakdown.md](plugins/breakdown.md). |
 | `data-anfra-render="skip"` | any element | Left out of every [picture](plugins/render.md), with what it holds: a download button, a spinner. |
 
 - Names are the ones the queries, filters and date drills are declared with. For an app with

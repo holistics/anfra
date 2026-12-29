@@ -31,9 +31,9 @@ const descriptor: DatasetDescriptor = {
 
 const aql = 'explore {\n  dimensions { place: users.country }\n  measures { total: sum(orders.amount) }\n}';
 
-/** `slots` are the chart's, or `off` for no Break down. */
+/** `slots` are the chart's. */
 function setup (slots?: string, name = 'revenue', text = aql) {
-  document.body.innerHTML = `<section data-anfra-block="chart"><div id="chart" data-anfra-query="${name}"${slots === undefined ? '' : ` data-anfra-${slots === 'off' ? 'breakdown' : 'slots'}="${slots}"`}>bar</div></section>`;
+  document.body.innerHTML = `<section data-anfra-block="chart"><div id="chart" data-anfra-query="${name}"${slots === undefined ? '' : ` data-anfra-slots="${slots}"`}>bar</div></section>`;
   const runs: BackendQueryRequest[] = [];
   const frame = testFrame({
     setups: [['breakdown', setupBreakdown]],
@@ -65,7 +65,6 @@ function setup (slots?: string, name = 'revenue', text = aql) {
 
 const settle = async () => { for (let i = 0; i < 6; i += 1) await flush(); };
 const uiRoot = () => document.querySelector('[data-anfra-layer] [data-part="anfra-ui"]')?.shadowRoot;
-const entries = () => [...(uiRoot()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
 const content = () => uiRoot()?.querySelector('[role="dialog"] .content')?.shadowRoot
   ?? [...(uiRoot()?.querySelectorAll('.content') ?? [])].map((el) => el.shadowRoot).find(Boolean);
 const byTestId = (id: string) => [...(content()?.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`) ?? [])];
@@ -79,11 +78,7 @@ function rightClick (query: ReturnType<typeof setup>['query'], row: Record<strin
 }
 
 async function openPopover (query: ReturnType<typeof setup>['query']) {
-  rightClick(query, { place: 'x', total: '10' });
-  await settle();
-  const entry = entries().find((item) => item.textContent === 'Break down');
-  expect(entry).toBeDefined();
-  entry!.click();
+  await query.breakdown!.open();
   await settle();
 }
 
@@ -238,18 +233,11 @@ describe('Break down', () => {
     expect(byTestId('breakdown-remove')).toHaveLength(1);
   });
 
-  it('isn\'t offered in an app from Anfra.loadApp(), which can run only the AQL it declares', async () => {
+  it('can\'t be opened in an app from Anfra.loadApp(), which can run only the AQL it declares', async () => {
     const { app, query } = setup(undefined, 'declared');
     await app.execute();
     app.markDeclared();
-    expect(rightClick(query, { place: 'x', total: '10' }).defaultPrevented).toBe(false);
     await expect(query.breakdown!.open(document.body)).rejects.toThrow('in an app from Anfra.loadApp()');
-  });
-
-  it('is left out for a chart that turns it off', async () => {
-    const { app, query } = setup('off');
-    await app.execute();
-    expect(rightClick(query, { place: 'x', total: '10' }).defaultPrevented).toBe(false);
   });
 
   it('starts over when the definition changes the query\'s AQL itself', async () => {
@@ -310,13 +298,21 @@ describe('Break down', () => {
     expect(JSON.stringify(filtered)).toContain('"x"');
   });
 
-  it('is left out for a query with no breakdown, such as a KPI', async () => {
-    const { app } = setup();
-    // Its own name: the frames of earlier tests still listen, and know a query named revenue.
-    const kpi = app.createQuery('kpi', { dataset: 'sales', aql: 'explore { measures { total: sum(orders.amount) } }' });
-    document.getElementById('chart')!.setAttribute('data-anfra-query', 'kpi');
+  it('is on no menu: only the definition\'s button opens it', async () => {
+    const { app, query } = setup(undefined, 'unlisted');
     await app.execute();
-    expect(rightClick(kpi, { total: '10' }).defaultPrevented).toBe(false);
+    expect(rightClick(query, { place: 'x', total: '10' }).defaultPrevented).toBe(false);
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    document.querySelector('[data-anfra-block]')!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('says so for a query with no breakdown, such as a KPI', async () => {
+    const { app } = setup();
+    const kpi = app.createQuery('kpi', { dataset: 'sales', aql: 'explore { measures { total: sum(orders.amount) } }' });
+    await app.execute();
+    await openPopover(kpi);
+    expect(content()?.textContent).toContain('This query has no breakdown.');
   });
 
   describe('query.breakdown.open, from a button of the definition\'s', () => {

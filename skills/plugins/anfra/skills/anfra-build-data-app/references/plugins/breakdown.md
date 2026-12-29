@@ -8,13 +8,11 @@ a reload undoes it too. Nothing on the chart says it changed, so its
 [split the chart or add columns](#let-readers-split-a-chart-or-add-columns).
 
 **It works only in an app made with `Anfra.createApp()`.** An app from `Anfra.loadApp()` can run only
-the AQL it declares, and a swap changes it. There, no menu offers **Break down**, and
-`query.breakdown.open()` throws. So when the agreed design has breakdown, make the app
+the AQL it declares, and a swap changes it, so `query.breakdown.open()` throws there. So when the agreed design has breakdown, make the app
 [imperative](../api.md#imperative-anfracreateapp). When it doesn't, don't switch modes for it:
 declare a query for each variant the reader needs.
 
-A right-click on the chart's block offers **Break down** without any code. Readers rarely find it
-there, so give the charts it is for a button.
+**Readers reach it only from a button you add.** Without one, a chart has no breakdown.
 
 ## The button
 
@@ -76,12 +74,7 @@ slot, and the reader is offered only those: `data-anfra-slots="x(date): month"`.
 
 Read an axis title, a table header and a tooltip from the label too. Don't decide anything from the alias or
 from particular values (a map that expects countries, a color per status) without a fallback for
-values you don't know. Where a chart can't have one, give it no button, and take Break down off its
-right-click menu:
-
-```html
-<div id="map" data-anfra-query="byCountry" data-anfra-breakdown="off"></div>
-```
+values you don't know. Where a chart can't have one, give it no button.
 
 A date that a date drill is mapped to (`mapControl(drill, query, { field })`) can't be swapped,
 because the drill needs that field.

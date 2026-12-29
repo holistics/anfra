@@ -1,9 +1,9 @@
 /**
- * `breakdown`'s frame half: `query.breakdown`, for the definition's own "Break down" button, and "Break
- * down" on a point's menu and a block's. Each opens a popover over the query's breakdowns: change one to another field,
- * and step back and forward through what the reader changed. A chart that declares its slots
- * (`data-anfra-slots`) also says where one can be added or removed, and which kinds of field it
- * draws, and its changed columns are named for their fields. Each change
+ * `breakdown`'s frame half: `query.breakdown`, for the definition's own "Break down" button, the only
+ * way in. It opens a popover over the query's breakdowns: change one to another field, and step back
+ * and forward through what the reader changed. A chart that declares its slots (`data-anfra-slots`)
+ * also says where one can be added or removed, and which kinds of field it draws, and its changed
+ * columns are named for their fields. Each change
  * is applied to the query (./apply.ts) and runs it again, so the definition's chart redraws as for
  * any new result. Nothing is saved: a reload shows the query as its definition wrote it. The
  * plugin draws nothing on the chart: what changed, and the way back, are in the popover, which its
@@ -15,9 +15,6 @@ import type { Query } from '../../app/query';
 import type { Opened } from '../../app/menu';
 import { markersFor } from '../../app/structure';
 import { ValidationError } from '../../common/errors';
-import { findApp } from '../../common/names';
-import type { MenuTarget, NodeTarget } from '../../common/menu';
-import type { StructureNode } from '../../common/types';
 import { applyChanges } from './apply';
 import {
   addOf, appliedAql, breakdownsOf, changeNote, changeTo, DATE_DRILLED, exploreAliases, fieldRefsIn, newHistory, openingsIn,
@@ -29,27 +26,12 @@ interface Body {
   view: (root: ShadowRoot, panel: BreakdownPanel) => () => void;
 }
 
-/** The attribute a definition sets to `off` on a query's element, to leave Break down out of its menus. */
-export const BREAKDOWN_ATTRIBUTE = 'data-anfra-breakdown';
-
-const LABEL = 'Break down';
-
 interface Kept {
   history: History;
   aql?: string;
   dataset: string;
   /** The breakdowns as written, read before the first change: a formula's label is its result column's, which a change replaces. */
   written?: Breakdown[];
-}
-
-/** The query a block draws: the first query node in it. */
-function queryIn (node: StructureNode): { app: string, name: string } | undefined {
-  if (node.kind === 'query' && node.name !== undefined) return { app: node.app ?? '', name: node.name };
-  for (const child of node.children) {
-    const found = queryIn(child);
-    if (found) return found;
-  }
-  return undefined;
 }
 
 export default function setup (kernel: FrameKernel): void {
@@ -69,10 +51,6 @@ export default function setup (kernel: FrameKernel): void {
     histories.set(query, { history, aql, dataset });
     return history;
   };
-
-  /** Whether an element drawing the query turns Break down off: for all of them, since they share its result. */
-  const turnedOff = (app: App, query: Query): boolean => markersFor(kernel.window.document, 'query', app.name, query.name)
-    .some((marker) => marker.getAttribute(BREAKDOWN_ATTRIBUTE)?.trim() === 'off');
 
   /** The `model.field`s the app's other queries on the same dataset use: what the picker ranks up. */
   const relatedFields = (app: App, query: Query): Set<string> => {
@@ -118,16 +96,6 @@ export default function setup (kernel: FrameKernel): void {
     if (changed) [query, ...filtered].forEach((each) => { void each.execute(); });
     listeners.get(query)?.forEach((listener) => listener());
   }
-
-  /**
-   * Whether the reader can do anything here: a query with no breakdown (a KPI) has none to change,
-   * and an app from `Anfra.loadApp()` can run only the AQL it declares, which a change rewrites.
-   */
-  const enabledOn = (app: App, query: Query): boolean => {
-    if (app.isDeclared || turnedOff(app, query)) return false;
-    const breakdowns = breakdownsIn(app, query, appliedAql(historyOf(query)));
-    return breakdowns.length > 0 || openingsOf(query, breakdowns).length > 0;
-  };
 
   const reset = (app: App, query: Query) => commit(app, query, newHistory(historyOf(query).original));
 
@@ -175,7 +143,7 @@ export default function setup (kernel: FrameKernel): void {
     };
   }
 
-  async function open (app: App, query: Query, anchor: NodeTarget | Element | { x: number, y: number }, onClose?: () => void): Promise<Opened> {
+  async function open (app: App, query: Query, anchor: Element | { x: number, y: number }, onClose?: () => void): Promise<Opened> {
     const body = await kernel.body<Body>();
     return kernel.popover({
       anchor,
@@ -220,37 +188,13 @@ export default function setup (kernel: FrameKernel): void {
     pressed = openedFrom && event.composedPath().includes(openedFrom.element) ? openedFrom.element : undefined;
   }, true);
 
-  kernel.menuItem({
-    id: 'open',
-    target: 'rows',
-    entries: (target: MenuTarget) => {
-      if (target.kind !== 'rows') return [];
-      const app = findApp(kernel.sdk.apps, target.app);
-      const query = app?.queries[target.query];
-      if (!app || !query || !enabledOn(app, query)) return [];
-      return [{ label: LABEL, run: () => open(app, query, target.at ?? target.node ?? { x: 16, y: 16 }) }];
-    },
-  });
-
-  kernel.menuItem({
-    id: 'block',
-    target: 'node',
-    entries: (target: MenuTarget) => {
-      if (target.kind !== 'node') return [];
-      const ref = queryIn(target.node);
-      const app = ref && findApp(kernel.sdk.apps, ref.app);
-      const query = ref && app?.queries[ref.name];
-      if (!app || !query || !enabledOn(app, query)) return [];
-      return [{ label: LABEL, run: () => open(app, query, target) }];
-    },
-  });
-
   // query.breakdown: for a definition that offers breakdown from its own button.
   kernel.provideOnQuery((query: Query) => ({
     /** Opens the breakdown popover under a button, which closes it again; at a point; or at the element marked for the query. */
     open: async (at?: Element | { x: number, y: number }): Promise<void> => {
       const app = kernel.sdk.apps.find((candidate) => candidate.queries[query.name] === query);
       if (!app) return;
+      // Such an app can run only the AQL it declares, which a change rewrites.
       if (app.isDeclared) {
         throw new ValidationError(
           `query.breakdown.open can't be used on query '${query.name}', which is in an app from Anfra.loadApp(): such an app can `
