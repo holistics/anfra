@@ -4,7 +4,8 @@ set -euo pipefail
 # Writes the third-party notices one target's anfra embeds, which `anfra
 # licenses` prints: a title, then each folder of third_party_notices/, anfra's
 # own, anfra-canal's and anfra-node's, the same for every target: its
-# index.txt, then each license file under a line naming its path. The release
+# index.txt, under a heading for the sidecars', then each license file under a
+# line naming its path. The release
 # runs it; scripts/notices.sh writes those folders.
 #
 #   scripts/join-notices.sh linux-x64 0.40.0 internal/licenses/files/THIRD_PARTY_NOTICES.txt
@@ -33,11 +34,16 @@ banner() {
   printf '\n================================================================================\n%s\n================================================================================\n\n' "$1"
 }
 title="anfra $version ($target) third-party notices"
+# anfra's list follows the title, which names it; each sidecar's part is headed
+# by its name and the version its folder was copied at.
+heading() { # <folder>
+  echo "$1 $(sed "s/^$1-v//" "$dir/$1/VERSION")"
+}
 {
   echo "$title"
   echo "${title//?/=}"
   for folder in anfra anfra-canal anfra-node; do
-    banner "$folder/index.txt"
+    if [ "$folder" = anfra ]; then echo; else banner "$(heading "$folder")"; fi
     cat "$dir/$folder/index.txt"
     (cd "$dir" && find "$folder" -type f ! -name index.txt ! -name VERSION | LC_ALL=C sort) | while read -r file; do
       banner "$file"
