@@ -24,27 +24,27 @@ Holistics keeps a chart's settings as a document with slots (`x_axis`, `series`,
 
 **On a chart that declares no slots, the name stays.** `country: customers.country` becomes `country: customers.city`, so a chart that reads `row.country` keeps drawing, now with cities. That is why the swap works on every chart with no work from the author. In the result, the column's `label` ("City") and its real field (`customers.city`) follow the swap, and cross-filters go by the real field. The old name shows in the AQL and in Inspect, which says "By City instead of Country" beside it.
 
-Either way, the reader can see the old name where the author typed it into the page: a title such as "Top countries", a hint, a fixed axis title. The [stale-title tag](#what-the-reader-sees) covers that.
+Either way, the reader can see the old name where the author typed it into the page: a title such as "Top countries", a hint, a fixed axis title. Nothing on the chart corrects it, so the skill teaches titles that follow the column (decision 4).
 
 ## Decisions
 
 Settled in a design review on 2026-12-25. Each says whether it is built.
 
-1. **Every chart gets the swap, with no work from the author.** Anything more, adding or removing breakdowns, needs the author to opt in. Most Data Apps are written by agents, so "the author opts in" means the `anfra-build-data-app` skill teaches it once.
+1. **Every chart gets the swap, with no work from the author.** It is on the chart's right-click menu, and a button for it is the author's to add (decision 12). Anything more, adding or removing breakdowns, needs the author to opt in. Most Data Apps are written by agents, so "the author opts in" means the `anfra-build-data-app` skill teaches it once.
 2. **Adding and removing need the chart's slots.** They were deferred at first, then designed with the slot contract, which replaced the proof of concept's `data-anfra-breakdown="N"`. *Built.*
-3. **Any field can take any breakdown's place.** Changed on 2026-12-29. At first a swap offered only fields of the same kind (text and true/false, dates, or numbers), so that it never broke a chart. That hid most of the dataset from the reader, and authors had to opt in to each kind. Now the default is open, and the author narrows it for a chart that can draw only some kinds, by listing them in its [slot](#adding-and-removing-slots): `x(date): month`. Fields of other kinds are then greyed out, with the reason. The cost: a chart whose code assumes a kind (a time axis, a date formatter) can draw a swap badly until its author handles the others, lists the kinds, or turns Break down off. The tag's Reset takes the reader back. The rule is one function (`acceptedKinds`). *Built.*
-4. **Stale titles get a tag, and the skill teaches titles that follow the breakdown.** The plugin pins a small tag on the chart while a breakdown is swapped: "By City instead of Country · Reset". It says what the changes come to, not each step. It sits on the element's bottom edge, clear of the title and of the annotations badge at the top right. While that edge is below the window, it sits at the window's. It lives in the plugin layer, as the badge does, so a download's picture leaves it out. The skill teaches building titles from the column's label (`` `Top ${query.column('country').label}` ``). Letting an author whose title already follows turn the tag off isn't built. *Built.*
+3. **Any field can take any breakdown's place.** Changed on 2026-12-29. At first a swap offered only fields of the same kind (text and true/false, dates, or numbers), so that it never broke a chart. That hid most of the dataset from the reader, and authors had to opt in to each kind. Now the default is open, and the author narrows it for a chart that can draw only some kinds, by listing them in its [slot](#adding-and-removing-slots): `x(date): month`. Fields of other kinds are then greyed out, with the reason. The cost: a chart whose code assumes a kind (a time axis, a date formatter) can draw a swap badly until its author handles the others, lists the kinds, or turns Break down off. The popover's Reset takes the reader back. The rule is one function (`acceptedKinds`). *Built.*
+4. **The plugin draws nothing on a changed chart, and the skill teaches titles that follow the breakdown.** Changed on 2026-12-29. At first it pinned a small tag on the chart, "By City instead of Country · Reset", for titles that still name the old field. But it lay over the app's own design, as the plugin's button did (decision 12). What changed, and Reset, are in the popover. The skill teaches building titles from the column's label (`` `Top ${query.column('country').label}` ``). The cost: a title the author typed can name the old field with nothing on the chart to say so. *Built.*
 5. **A swap lasts until the page reloads.** Nothing is saved. The plugin's state is the query's original AQL plus a list of changes, small enough to write out as text, so a host can save it later: appserve in the page's link, a platform per user or as saved views. Saving stays out of core, which keeps no users or history ([philosophy.md](philosophy.md)). *Built.*
 6. **For now the plugin rewrites the AQL text, behind one function.** The decided target is a Query Input entry, `input.dimensions` (below), applied by anfra-node before the query compiles. Only that function (`applyChanges`, in `apply.ts`) changes when the target lands. *Built.*
 7. **When the definition changes the query itself** (`query.update` with new AQL, or a new dataset), the reader's swaps are cleared. Keeping the swaps that still apply is possible later, and simpler once swaps are Query Input entries keyed by column. *Built.*
 8. **A swap clears the selection on that chart**, and the plugin reruns the charts it cross-filtered, now unfiltered. A filter must stay visible, and undoable, on the chart it came from, and after a swap that chart no longer shows the selected values. Today the clearing follows from rewriting the AQL: the SDK drops a query's selection when its AQL changes. Once swaps go through the Query Input, the AQL stays the same, so the plugin must clear the selection itself. *Built.*
-9. **Break down appears on every chart whose query groups by a field** in `explore { dimensions { } }`. Not on a query with no dimensions (the KPIs), not on a pivot query (`rows { }` / `columns { }`) yet, and a date breakdown with a drill mapped to it shows locked. `data-anfra-breakdown="off"` hides it. `off` is reserved: whatever the attribute says later, `off` means no Break down. *Built.*
+9. **Break down appears on every chart whose query groups by a field** in `explore { dimensions { } }`. Not on a query with no dimensions (the KPIs), not on a pivot query (`rows { }` / `columns { }`) yet, and a date breakdown with a drill mapped to it shows locked. `data-anfra-breakdown="off"` leaves it out of the menus. `off` is reserved: whatever the attribute says later, `off` means no Break down. *Built.*
 10. **On by default**, since the change that built decisions 3 and 4, so no repo gets the unchecked swap. A repo turns it off with `apps.plugins.breakdown.enabled: false`. *Built.*
 
 Settled on 2026-12-28, against the [design mock-up](#the-design-mock-up):
 
 11. **The picker looks like the mock-up's, and a breakdown changes the chart in place.** It doesn't open separate charts in a popover, as the mock-up's code does. A click on a field applies it, with no checkboxes, since a swap replaces one field with one field. *Built.*
-12. **A "Break down" button shows on the chart under the pointer.** The mock-up puts it in the chart's header, but the plugin can't know where an app's header is. So the button straddles the top right edge of the chart's element, where it covers little of the app, and needs nothing from the author. A tap brings it on a touch screen. An element under 160 by 80 pixels gets none, since a title or a number can be marked with a query too. `data-anfra-breakdown="off"` hides it with the rest. *Built.*
+12. **The app draws the "Break down" button, and the plugin gives it `query.breakdown.open(button)`.** Changed on 2026-12-29. This is how `export` works: a plugin adds an API, and the author decides where its control goes and what it looks like, as the mock-up puts it in the chart's header. At first the plugin drew a button on the chart under the pointer, which needed nothing from the author. But it lay over the app's own design, on charts whose author hadn't thought about it. The popover opens under the button, and pressing the button again closes it. On a chart with no button, a right-click still offers Break down. *Built.*
 13. **Keys (`id`, `order_id`) are left out of the picker**, whatever their type, unless the query groups by one already. Only text keys were at first; number keys joined them once numbers could be picked everywhere. *Built.*
 
 ## The target: `input.dimensions`
@@ -80,16 +80,15 @@ This changes the core API's contract (regenerate it and the SDK's types), and th
 
 ## What the reader sees
 
-"Break down" is a button on the chart under the pointer. It is also on the menu of a chart's point (`query.menu`) and of a block that draws a query. It opens a popover:
+"Break down" is on the menu of a chart's point (`query.menu`) and of a block that draws a query, and on the app's own button where its author adds one. It opens a popover:
 
 - **Current breakdown**: one field box per breakdown, which opens the picker to swap it. Remove and add buttons too, where the chart's slots allow them.
 - **The picker**, headed "Break down by" ("Change Category to" when the query has several breakdowns) and the dataset's name: a search box, suggested fields, then every model's visible dimensions, text first, then true/false, then dates. A field the query names already is greyed out, except a date, which may be wanted at another grain. Where the chart's slot lists the kinds it takes, fields of other kinds are greyed out too, listed last, with the reason (decision 3).
 - **History**: Back, Forward and Reset breakdown, and the list of changes, newest first. A click on one goes to that step.
-- **The tag** on the chart while a breakdown is swapped, with its own Reset. A click on it opens the popover (decision 4).
 
 Suggestions score each pickable field by how near its model is to the breakdown's, through the dataset's active relationships (100 at its own model, 20 less each join away), plus 120 when another query of the app on the same dataset uses it. At most five. Fewer than two are not shown.
 
-The definition can offer it from its own button too: `query.breakdown.open()`, `query.breakdown.reset()` and `query.breakdown.changes`.
+The definition's API is `query.breakdown`: `open(button)`, `reset()` and `changes`.
 
 ## The rules
 
@@ -112,7 +111,6 @@ What breakdown does with them:
 - **Add.** An empty `series?` can be filled: the popover offers "Split by", and the chart reads the new breakdown with `query.column('split')`, the name its slot gives. `rows+` always takes one more: "Add breakdown", under a free column name.
 - **Remove.** A breakdown can go when its slot is `series?`, or `rows+` with another left in it. Never the last one, never a locked one, and never one that the rest of the query names, such as in its `sorts`, since the query would fail without it.
 - **Only some kinds.** A slot that lists kinds takes only those, for a swap and for a new breakdown: `x(category date)`. Without a list it takes any field (decision 3).
-- **The tag** says what was added in the chart's terms: "Split by Status".
 
 Two rules came from trying it on the sample app:
 
@@ -145,19 +143,17 @@ These parts are left out for now, because they need several fields picked at onc
 
 Three parts could be taken but aren't, for now:
 
-- The count on the button: the tag already says what changed.
+- The count on the button: the button is the app's, which can read `query.breakdown.changes`.
 - The (i) with the chart's filters and settings: the chart is in view, and the plugin doesn't know settings such as its type.
 - Leaving number fields out: any field can be picked (decision 3).
 
-The mock-up has no design for what only a swap needs: the tag, the greyed-out fields and their reason, the locked breakdown, the history, and choosing among several breakdowns. Those are ours, in the same style.
+The mock-up has no design for what only a swap needs: the greyed-out fields and their reason, the locked breakdown, the history, and choosing among several breakdowns. Those are ours, in the same style.
 
 Separate charts could still come later, beside the swap ("explore by other fields"). What that would have to answer first: how the plugin knows the chart's type, measures, sort and number formats, which the mock-up writes by hand.
 
 ## Not built yet
 
-- Hiding the hover button on a chart whose author opens the popover from a button of their own (`query.breakdown.open()`).
 - `input.dimensions` in anfra-node. An entry's `field` would then need a grain beside it, for a category swapped to a date.
-- Letting an author turn the stale-title tag off, for a title that follows the breakdown.
 - Drill down from a point: filter to the point's values and break down by a new field.
 - Curated breakdown groups and per-dataset settings, configured by the modeler.
 - Choosing the grain of a date breakdown. The picker has none to choose: a date keeps the grain it replaces, or is grouped by month.

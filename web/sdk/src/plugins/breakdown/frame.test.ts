@@ -149,7 +149,7 @@ describe('Break down', () => {
     expect(exploreDimensions(query.declaration.aql)).toEqual([{ alias: 'status', expression: 'orders.status' }]);
   });
 
-  it('splits a chart by a field in its series, says so on the tag, and takes it back', async () => {
+  it('splits a chart by a field in its series, and takes it back', async () => {
     const { app, query } = setup('x: place; series?: split');
     await app.execute();
     await openPopover(query);
@@ -163,7 +163,7 @@ describe('Break down', () => {
       { alias: 'status', expression: 'orders.status' },
     ]);
     expect(query.column('split')?.name).toBe('status');
-    expect(tagNotes()).toEqual(['Split by Status']);
+    expect(query.readerChange?.note).toBe('Split by Status');
     // One series only, and the axis can't go.
     expect(byTestId('breakdown-add')).toEqual([]);
     expect(byTestId('breakdown-remove').map((el) => el.getAttribute('aria-label'))).toEqual(['Remove Status']);
@@ -171,7 +171,7 @@ describe('Break down', () => {
     byTestId('breakdown-remove')[0].click();
     await settle();
     expect(exploreDimensions(query.declaration.aql)).toEqual([{ alias: 'place', expression: 'users.country' }]);
-    expect(tagNotes()).toEqual([]);
+    expect(query.readerChange).toBeUndefined();
   });
 
   it('names a changed column for its field in a chart with slots, with its sorts, and the rows still answer to the old name', async () => {
@@ -266,34 +266,20 @@ describe('Break down', () => {
     byTestId('breakdown-option').find((el) => el.textContent === 'City' && !el.hasAttribute('disabled'))!.click();
     await settle();
   };
-  const tagRoot = () => document.querySelector('[data-anfra-layer] [data-part="breakdown"]')?.shadowRoot;
-  const tagNotes = () => [...(tagRoot()?.querySelectorAll('[data-testid="breakdown-tag-note"]') ?? [])].map((el) => el.textContent);
-
-  it('tags a changed chart with what it shows, and Reset on the tag takes both back', async () => {
+  it('draws nothing on a changed chart: Reset is in the popover', async () => {
     const { app, query } = setup();
     await app.execute();
     await swapToCity(query);
-    expect(tagNotes()).toEqual(['By City instead of Country']);
+    const chart = document.getElementById('chart')!;
+    chart.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300);
+    chart.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    await settle();
+    expect(document.querySelector('[data-anfra-layer] [data-part="breakdown"]')?.shadowRoot?.childElementCount ?? 0).toBe(0);
 
-    tagRoot()!.querySelector<HTMLElement>('[data-testid="breakdown-tag-reset"]')!.click();
+    byTestId('breakdown-reset')[0].click();
     await settle();
     expect(query.declaration.aql).toBe(aql);
-    expect(tagNotes()).toEqual([]);
-  });
-
-  it('tags the chart again when the page draws its element anew, and drops the tag with the definition\'s own change', async () => {
-    const { app, query } = setup();
-    await app.execute();
-    await swapToCity(query);
-    const first = tagRoot()!.querySelector('[data-testid="breakdown-tag"]');
-    document.getElementById('chart')!.outerHTML = '<div id="chart" data-anfra-query="revenue">bar</div>';
-    await settle();
-    expect(tagNotes()).toEqual(['By City instead of Country']);
-    expect(tagRoot()!.querySelector('[data-testid="breakdown-tag"]')).not.toBe(first);
-
-    query.update({ aql: aql.replace('sum(', 'avg(') });
-    await settle();
-    expect(tagNotes()).toEqual([]);
+    expect(query.breakdown!.changes).toEqual([]);
   });
 
   it('clears a selection made in the chart, and reruns the queries it filtered without it', async () => {
@@ -325,65 +311,69 @@ describe('Break down', () => {
     expect(rightClick(kpi, { total: '10' }).defaultPrevented).toBe(false);
   });
 
-  describe('the button on the chart under the pointer', () => {
-    // Each test has its own query name: the frames of earlier tests still listen.
-    const buttons = () => [...(tagRoot()?.querySelectorAll<HTMLButtonElement>('[data-testid="breakdown-trigger"]') ?? [])];
-    const sized = (element: Element, width: number, height: number) => { element.getBoundingClientRect = () => new DOMRect(0, 0, width, height); };
-    const point = async (element: Element) => {
-      element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+  describe('query.breakdown.open, from a button of the definition\'s', () => {
+    const buttonFor = (query: ReturnType<typeof setup>['query']) => {
+      const button = document.createElement('button');
+      button.addEventListener('click', () => { void query.breakdown!.open(button); });
+      document.body.append(button);
+      return button;
+    };
+    const press = async (element: Element) => {
+      element.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+      (element as HTMLElement).click();
       await settle();
     };
+    const isOpen = () => byTestId('breakdown-field').length > 0;
 
-    it('comes with the pointer, opens the popover, closes it again, and goes', async () => {
-      const { app } = setup(undefined, 'buttonA');
+    it('opens the popover, closes it when pressed again, and opens it once more', async () => {
+      const { app, query } = setup(undefined, 'ownA');
       await app.execute();
-      const chart = document.getElementById('chart')!;
-      sized(chart, 400, 300);
-      await point(chart);
-      expect(buttons().map((el) => el.textContent)).toEqual(['Break down']);
-
-      buttons()[0].click();
-      await settle();
-      expect(byTestId('breakdown-field').map((el) => el.textContent)).toEqual(['UsersCountry']);
-      expect(buttons()[0].getAttribute('aria-expanded')).toBe('true');
-
-      // It stays while its popover is open, wherever the pointer goes.
-      await point(document.body);
-      expect(buttons()).toHaveLength(1);
-
-      const button = buttons()[0];
-      button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+      const button = buttonFor(query);
+      const seen: boolean[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        await press(button);
+        seen.push(isOpen());
+      }
+      expect(seen).toEqual([true, false, true]);
+      // A key press on it is a click with no pointer.
       button.click();
       await settle();
-      expect(byTestId('breakdown-field')).toEqual([]);
-      expect(buttons()).toEqual([]);
+      expect(isOpen()).toBe(false);
+      button.click();
+      await settle();
+      expect(isOpen()).toBe(true);
     });
 
-    it('is left out for an element too small to be a chart, and for a chart that turns it off', async () => {
-      const { app } = setup(undefined, 'buttonB');
+    it('opens again after a press elsewhere closed it, and from another button in its place', async () => {
+      const { app, query } = setup(undefined, 'ownB');
       await app.execute();
-      const chart = document.getElementById('chart')!;
-      sized(chart, 400, 20);
-      await point(chart);
-      expect(buttons()).toEqual([]);
-
-      sized(chart, 400, 300);
-      chart.setAttribute('data-anfra-breakdown', 'off');
-      await point(chart);
-      expect(buttons()).toEqual([]);
+      const [first, second] = [buttonFor(query), buttonFor(query)];
+      await press(first);
+      await press(document.body);
+      expect(isOpen()).toBe(false);
+      await press(first);
+      expect(isOpen()).toBe(true);
+      await press(second);
+      expect(isOpen()).toBe(true);
+      await press(first);
+      expect(isOpen()).toBe(true);
     });
 
-    it('leaves the tag in place as it comes and goes', async () => {
-      const { app, query } = setup(undefined, 'buttonC');
+    it('opens clear of the button, and goes with it', async () => {
+      const { app, query } = setup(undefined, 'ownD');
       await app.execute();
-      await swapToCity(query);
-      const chart = document.getElementById('chart')!;
-      sized(chart, 400, 300);
-      await point(chart);
-      expect(tagNotes()).toEqual(['By City instead of Country']);
-      await point(document.body);
-      expect(buttons()).toEqual([]);
-      expect(tagNotes()).toEqual(['By City instead of Country']);
+      const button = buttonFor(query);
+      button.getBoundingClientRect = () => new DOMRect(200, 100, 80, 28);
+      await press(button);
+      const popover = uiRoot()!.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(popover.style.left).toBe('200px');
+      expect(parseFloat(popover.style.top)).toBeGreaterThanOrEqual(128);
+
+      button.remove();
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((resolve) => { requestAnimationFrame(resolve); });
+      expect(isOpen()).toBe(false);
     });
+
   });
 });

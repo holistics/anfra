@@ -237,7 +237,7 @@ attribute each.
 | `data-anfra-control="<name>"` | any element | The same, for a filter or date drill. A control lives in a block like a query does: its own block when it stands alone, or the block of the chart it belongs to. |
 | `data-anfra-annotations="<kinds>"` | an element marked `data-anfra-query` | The annotation kinds the chart draws (`mark line`), or `off`. The SDK shows a badge for the kinds left out. See [annotations.md](annotations.md). |
 | `data-anfra-slots="<slots>"` | an element marked `data-anfra-query` | What each dimension does in the chart (`x: month; series?: split`), so plugins can tell. See [Slots](#slots). |
-| `data-anfra-breakdown="off"` | an element marked `data-anfra-query` | The reader can't swap the field this chart groups by. See [plugins/breakdown.md](plugins/breakdown.md). |
+| `data-anfra-breakdown="off"` | an element marked `data-anfra-query` | Leaves Break down out of this chart's right-click menu. See [plugins/breakdown.md](plugins/breakdown.md). |
 | `data-anfra-render="skip"` | any element | Left out of every [picture](plugins/render.md), with what it holds: a download button, a spinner. |
 
 - Names are the ones given to `createQuery`, `createFilter` and `createDateDrill`. In a file that

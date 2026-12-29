@@ -1,12 +1,36 @@
 # Plugin: breakdown
 
-Where the host installed the `breakdown` plugin, a chart under the pointer gets a **Break down**
-button at its top right edge (its right-click menu has the item too). There a reader can swap the
-field its query groups by for any other field of the dataset: Country for City, or for Order Date.
-You write nothing for it. It works on every query that groups by a field
-in `explore { dimensions { } }`, and a tag on the chart says what changed ("By City instead of
-Country"). A reload undoes it. On a chart written for it, the reader can also
+From the `breakdown` plugin: the reader swaps the field a chart groups by for any other field of
+the dataset, such as Country for City or for Order Date. It works on every query that groups by a
+field in `explore { dimensions { } }`. The popover lists what the reader changed and has the reset, and
+a reload undoes it too. Nothing on the chart says it changed, so its
+[title must follow the swap](#write-charts-that-stay-right-after-a-swap). On a chart written for it, the reader can also
 [split the chart or add columns](#let-readers-split-a-chart-or-add-columns).
+
+A right-click on the chart's block offers **Break down** without any code. Readers rarely find it
+there, so give the charts it is for a button.
+
+## The button
+
+Put a **Break down** button in the chart's header, before its download control, styled as the app's
+other buttons. The plugin is there only where the host installed it, so the button starts hidden:
+
+```html
+<button type="button" data-breakdown="byCountry" data-anfra-render="skip" aria-haspopup="dialog" hidden>Break down</button>
+```
+
+```js
+const queries = { byCountry, byCategory };
+document.querySelectorAll('[data-breakdown]').forEach((button) => {
+  const query = queries[button.dataset.breakdown];
+  button.hidden = !Anfra.plugins.has('breakdown');
+  button.addEventListener('click', () => query.breakdown.open(button));
+});
+```
+
+`open(button)` opens the popover under the button, and pressing it again closes it. Leave the button
+off a chart that can't take a swap: a KPI, which groups by nothing, or a chart whose only field has a
+date drill mapped to it.
 
 ## Write charts that stay right after a swap
 
@@ -46,7 +70,8 @@ slot, and the reader is offered only those: `data-anfra-slots="x(date): month"`.
 
 Read an axis title, a table header and a tooltip from the label too. Don't decide anything from the alias or
 from particular values (a map that expects countries, a color per status) without a fallback for
-values you don't know. Where a chart can't have one, turn the swap off:
+values you don't know. Where a chart can't have one, give it no button, and take Break down off its
+right-click menu:
 
 ```html
 <div id="map" data-anfra-query="byCountry" data-anfra-breakdown="off"></div>
@@ -54,9 +79,6 @@ values you don't know. Where a chart can't have one, turn the swap off:
 
 A date that a date drill is mapped to (`mapControl(drill, query, { field })`) can't be swapped,
 because the drill needs that field.
-
-The button goes on the element marked `data-anfra-query`, so mark the chart's whole panel, or at
-least its drawing area. An element smaller than 160 by 80 pixels gets no button.
 
 ## Let readers split a chart, or add columns
 
@@ -111,7 +133,7 @@ It is `undefined` on a host without the plugin, so use `query.breakdown?.`.
 
 | Member | What it does |
 | --- | --- |
-| `open(at?)` | Opens the breakdown popover at the query's element, or at a point `{ x, y }`: for a button of your own. |
+| `open(at?)` | Opens the breakdown popover under `at`: your button, which closes it when pressed again, or a point `{ x, y }`. Without `at`, at the query's element. |
 | `reset()` | Takes the query back to the AQL you wrote, and reruns it. |
 | `changes` | What the reader changed, oldest first: `{ kind, name, expression, label, description }`, where `kind` is `change`, `add` or `remove`, and `name` the column as your AQL or its slot named it. |
 

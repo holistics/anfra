@@ -223,7 +223,7 @@ describe('what a chart\'s slots allow', () => {
     expect(kindRule({ kind: 'add', opening })).toBe('The chart can only add a date field here');
   });
 
-  it('is told in the tag as what it does to the chart', () => {
+  it('is told as what it does to the chart', () => {
     expect(changeNote(placedIn(chart, one.breakdowns, one.query), placedIn(chart, two.breakdowns, two.query))).toBe('Split by Status');
     expect(changeNote(placedIn(table, one.breakdowns, one.query), placedIn(table, two.breakdowns, two.query))).toBe('Also by Status');
   });

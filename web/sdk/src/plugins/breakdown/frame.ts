@@ -1,19 +1,19 @@
 /**
- * `breakdown`'s frame half: "Break down" on the chart under the pointer, on a point's menu and on a
- * block's, which opens a popover over the query's breakdowns: change one to another field,
+ * `breakdown`'s frame half: `query.breakdown`, for the definition's own "Break down" button, and "Break
+ * down" on a point's menu and a block's. Each opens a popover over the query's breakdowns: change one to another field,
  * and step back and forward through what the reader changed. A chart that declares its slots
  * (`data-anfra-slots`) also says where one can be added or removed, and which kinds of field it
  * draws, and its changed columns are named for their fields. Each change
  * is applied to the query (./apply.ts) and runs it again, so the definition's chart redraws as for
- * any new result, and a tag on the chart says what it shows now. Nothing is saved: a reload shows
- * the query as its definition wrote it. The popover, the button and the tag are drawn by the
- * plugin's body.
+ * any new result. Nothing is saved: a reload shows the query as its definition wrote it. The
+ * plugin draws nothing on the chart: what changed, and the way back, are in the popover, which its
+ * body draws.
  */
 import type { FrameKernel } from '../../app/kernel';
 import type { App } from '../../app/app';
 import type { Query } from '../../app/query';
-import { LAYER_ATTRIBUTE } from '../../app/layer';
-import { ATTR, markersFor, parseRef } from '../../app/structure';
+import type { Opened } from '../../app/menu';
+import { markersFor } from '../../app/structure';
 import type { MenuTarget, NodeTarget } from '../../common/menu';
 import type { StructureNode } from '../../common/types';
 import { applyChanges } from './apply';
@@ -21,26 +21,16 @@ import {
   addOf, appliedAql, breakdownsOf, changeNote, changeTo, DATE_DRILLED, exploreAliases, fieldRefsIn, newHistory, openingsIn,
   pickerOptions, placedIn, redone, removalOf, undone, withChange, type Breakdown, type Change, type History, type Opening,
 } from './model';
-import type { Tag } from './tag';
-import type { Trigger } from './trigger';
 import type { BreakdownPanel, PanelState } from './view';
 
 interface Body {
   view: (root: ShadowRoot, panel: BreakdownPanel) => () => void;
-  tags: (root: ShadowRoot, list: readonly Tag[]) => void;
-  trigger: (root: ShadowRoot, input: Trigger | undefined) => void;
 }
 
-/** The attribute a definition sets to `off` on a query's element, for no Break down on that query. */
+/** The attribute a definition sets to `off` on a query's element, to leave Break down out of its menus. */
 export const BREAKDOWN_ATTRIBUTE = 'data-anfra-breakdown';
 
 const LABEL = 'Break down';
-
-/** The popover's width (./view.ts), for opening it with its right edge on the button's. */
-const WIDTH = 320;
-
-/** The least an element is to get the button: a title or a number marked with the query is no chart. */
-const CHART = { width: 160, height: 80 };
 
 interface Kept {
   history: History;
@@ -125,7 +115,6 @@ export default function setup (kernel: FrameKernel): void {
     }
     if (changed) [query, ...filtered].forEach((each) => { void each.execute(); });
     listeners.get(query)?.forEach((listener) => listener());
-    scheduleTags();
   }
 
   /** Whether the reader can do anything here: a query with no breakdown (a KPI) has none to change. */
@@ -181,11 +170,11 @@ export default function setup (kernel: FrameKernel): void {
     };
   }
 
-  async function open (appIndex: number, query: Query, anchor: NodeTarget | { x: number, y: number }, onClose?: () => void): Promise<void> {
+  async function open (appIndex: number, query: Query, anchor: NodeTarget | Element | { x: number, y: number }, onClose?: () => void): Promise<Opened | undefined> {
     const app = kernel.sdk.apps[appIndex];
-    if (!app) return;
+    if (!app) return undefined;
     const body = await kernel.body<Body>();
-    await kernel.popover({
+    return kernel.popover({
       anchor,
       side: 'bottom',
       dismiss: 'outside',
@@ -197,140 +186,38 @@ export default function setup (kernel: FrameKernel): void {
     });
   }
 
-  /** The tags on the page now: one on each element of each query the reader changed. */
-  function tagsNow (): Tag[] {
-    return kernel.sdk.apps.flatMap((app, appIndex) => Object.values(app.queries).flatMap((query) => {
-      if (!histories.has(query)) return [];
-      const history = historyOf(query);
-      if (!history.applied.length) return [];
-      const note = changeNote(histories.get(query)?.written ?? [], breakdownsIn(app, query, appliedAql(history)));
-      if (!note) return [];
-      return markersFor(kernel.window.document, 'query', appIndex, query.name).map((element): Tag => ({
-        element, note, onOpen: (at) => { open(appIndex, query, at).catch(failed); }, onReset: () => reset(app, query),
-      }));
-    }));
-  }
-
-  const failed = (err: unknown) => (kernel.window as Window & typeof globalThis).console?.error('anfra: the breakdown plugin failed:', err);
-
-  let tagsScheduled = false;
-  let shown: Tag[] = [];
-  let observer: MutationObserver | undefined;
-
-  async function drawTags (): Promise<void> {
-    tagsScheduled = false;
-    if (!shown.length && !tagsNow().length) return;
-    const body = await kernel.body<Body>();
-    // Read after the wait: the reader may have reset meanwhile.
-    const list = tagsNow();
-    // While a chart has a tag, the page is watched: an element drawn again later gets its tag back.
-    const { MutationObserver: Observer } = kernel.window as Window & typeof globalThis;
-    if (list.length && !observer && typeof Observer === 'function') {
-      observer = new Observer(scheduleTags);
-      observer.observe(kernel.window.document.documentElement, {
-        subtree: true, childList: true, attributes: true, attributeFilter: [ATTR.query],
-      });
-    } else if (!list.length) {
-      observer?.disconnect();
-      observer = undefined;
-    }
-    // The same tags stay as they are, so one a reader is on keeps its focus.
-    if (list.length === shown.length && list.every((tag, i) => tag.element === shown[i].element && tag.note === shown[i].note)) return;
-    shown = list;
-    body.tags(kernel.layer(), list);
-  }
-
-  function scheduleTags (): void {
-    if (tagsScheduled) return;
-    tagsScheduled = true;
-    queueMicrotask(() => { drawTags().catch(failed); });
-  }
-
   const located = (appIndex: number, name: string): Query | undefined => kernel.sdk.apps[appIndex]?.queries[name];
 
-  /** A chart the button can be on. */
-  interface Chart { element: Element, appIndex: number, query: Query }
+  /** The definition's button whose popover is open, or opening. */
+  let openedFrom: { element: Element, close: () => void } | undefined;
+  /** That button, while the pointer is down on it: the press closes the popover before its click comes. */
+  let pressed: Element | undefined;
 
-  /** The chart the pointer is on, the one whose popover the button opened, and the one it is drawn on. */
-  let pointed: Chart | undefined;
-  let opened: Chart | undefined;
-  let buttonOn: { chart: Chart, isOpen: boolean } | undefined;
-  /** The query whose popover was open when the pointer last went down. */
-  let pressedWhileOpen: Query | undefined;
-
-  /** The innermost element around `from` drawing a query the reader can break down, if it is a chart's size. */
-  function chartAround (from: Element | null): Chart | undefined {
-    for (let element = from?.closest(`[${ATTR.query}]`); element; element = element.parentElement?.closest(`[${ATTR.query}]`)) {
-      const { width, height } = element.getBoundingClientRect();
-      if (width < CHART.width || height < CHART.height) continue;
-      for (const token of (element.getAttribute(ATTR.query) ?? '').split(/\s+/)) {
-        const ref = parseRef(token);
-        const app = ref && kernel.sdk.apps[ref.app];
-        const query = ref && located(ref.app, ref.name);
-        if (ref && app && query && enabledOn(app, ref.app, query)) return { element, appIndex: ref.app, query };
-      }
+  /** Open the popover beside a button of the definition's; or close it, when it is open from there. */
+  async function toggleFrom (element: Element, appIndex: number, query: Query): Promise<void> {
+    const closedByPress = pressed === element;
+    pressed = undefined;
+    if (openedFrom?.element === element) {
+      openedFrom.close();
+      return;
     }
-    return undefined;
+    if (closedByPress) return;
+    const from = { element, close: () => {} };
+    openedFrom = from;
+    const gone = () => { if (openedFrom === from) openedFrom = undefined; };
+    try {
+      const popover = await open(appIndex, query, element, gone);
+      if (popover) from.close = popover.close;
+    } catch (err) {
+      gone();
+      throw err;
+    }
   }
 
-  async function drawButton (): Promise<void> {
-    if (!pointed && !opened && !buttonOn) return;
-    const body = await kernel.body<Body>();
-    // Read after the wait: the pointer may have moved on.
-    const chart = opened ?? pointed;
-    const isOpen = chart !== undefined && chart === opened;
-    if (chart?.element === buttonOn?.chart.element && chart?.query === buttonOn?.chart.query && isOpen === (buttonOn?.isOpen ?? false)) return;
-    buttonOn = chart && { chart, isOpen };
-    body.trigger(kernel.layer(), chart && {
-      element: chart.element,
-      open: isOpen,
-      badge: chart.query.annotations.length > 0,
-      onPress: ({ right, bottom }) => {
-        // The press was outside the popover, which closed it: it doesn't open it again.
-        if (pressedWhileOpen === chart.query) return;
-        opened = chart;
-        const close = () => {
-          if (opened === chart) opened = undefined;
-          updateButton();
-        };
-        open(chart.appIndex, chart.query, { x: right - WIDTH, y: bottom }, close).then(updateButton, (err: unknown) => {
-          close();
-          failed(err);
-        });
-      },
-    });
-  }
-
-  function updateButton (): void {
-    drawButton().catch(failed);
-  }
-
-  const { document: doc } = kernel.window;
-  // A tap is a pointer too, so on a touch screen the button comes with a tap on the chart.
-  doc.addEventListener('pointerover', (event) => {
-    const target = event.target as Element | null;
-    // On the button, or anything else plugins draw: the chart under it stays the one pointed at.
-    if (typeof target?.closest !== 'function' || target.closest(`[${LAYER_ATTRIBUTE}]`)) return;
-    pointed = chartAround(target);
-    updateButton();
-  });
-  doc.documentElement.addEventListener('pointerleave', (event) => {
-    if (event.pointerType === 'touch') return;
-    pointed = undefined;
-    updateButton();
-  });
   // Added before the popover's own listener, which it adds as it opens, so this runs before it closes.
-  doc.addEventListener('pointerdown', () => { pressedWhileOpen = opened?.query; }, true);
-
-  // The definition may change or remove a query the reader changed: its tag goes.
-  kernel.onApp((app) => {
-    app.subscribe(scheduleTags);
-    app.onRemoved(() => {
-      scheduleTags();
-      pointed = undefined;
-      updateButton();
-    });
-  });
+  kernel.window.document.addEventListener('pointerdown', (event) => {
+    pressed = openedFrom && event.composedPath().includes(openedFrom.element) ? openedFrom.element : undefined;
+  }, true);
 
   kernel.menuItem({
     id: 'open',
@@ -359,13 +246,17 @@ export default function setup (kernel: FrameKernel): void {
 
   // query.breakdown: for a definition that offers breakdown from its own button.
   kernel.provideOnQuery((query: Query) => ({
-    /** Opens the breakdown popover at the element marked for the query, or at a point. */
-    open: (at?: { x: number, y: number }) => {
+    /** Opens the breakdown popover under a button, which closes it again; at a point; or at the element marked for the query. */
+    open: async (at?: Element | { x: number, y: number }): Promise<void> => {
       const appIndex = kernel.sdk.apps.findIndex((app) => app.queries[query.name] === query);
-      if (appIndex < 0) return Promise.resolve();
+      if (appIndex < 0) return;
+      if (at && 'getBoundingClientRect' in at) {
+        await toggleFrom(at, appIndex, query);
+        return;
+      }
       const marker = markersFor(kernel.window.document, 'query', appIndex, query.name)[0];
       const rect = marker?.getBoundingClientRect();
-      return open(appIndex, query, at ?? (rect ? { x: rect.left, y: rect.bottom } : { x: 16, y: 16 }));
+      await open(appIndex, query, at ?? (rect ? { x: rect.left, y: rect.bottom } : { x: 16, y: 16 }));
     },
     /** Undoes every change the reader made, back to the query as the definition wrote it. */
     reset: () => {

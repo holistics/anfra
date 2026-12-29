@@ -257,7 +257,7 @@ export function kindRule (purpose: PickerPurpose): string | undefined {
 }
 
 /**
- * What the reader's changes come to, for the tag on the chart: `By City instead of Country`. It
+ * What the reader's changes come to, as Inspect shows it: `By City instead of Country`. It
  * compares the query's breakdowns as written with those it has now, so going to City and back says
  * nothing. Undefined when they are the same.
  */

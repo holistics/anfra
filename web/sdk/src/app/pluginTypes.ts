@@ -55,7 +55,8 @@ export interface AnfraPlugins {
   inspect: Record<never, never>;
   /**
    * `query.breakdown`: the reader's changes to the dimensions the query groups by, from the
-   * breakdown popover. `open()` opens it from your own button, at the query's element or a point;
+   * breakdown popover. `open(button)` opens it under your own button, and closes it when pressed
+   * again; without one it opens at a point you give, or at the query's element;
    * `reset()` takes the query back to the AQL you wrote; `changes` are those applied, oldest first.
    */
   breakdown: { query: QueryBreakdown };
@@ -74,7 +75,7 @@ export interface BreakdownChange {
 
 /** `query.breakdown`. */
 export interface QueryBreakdown {
-  open: (at?: { x: number, y: number }) => Promise<void>;
+  open: (at?: Element | { x: number, y: number }) => Promise<void>;
   reset: () => void;
   readonly changes: readonly BreakdownChange[];
 }
