@@ -1,6 +1,6 @@
 # App templates
 
-`shared/templates` fetches a template, recommends how its names map onto a repo's, and applies that mapping. It reads text and writes nothing, so the CLI and a platform each do their own I/O. The product design is anfra-os' `docs/cdd/app-templates.md`.
+`shared/templates` fetches a template, recommends how its names map onto a repo's, and applies that mapping. It also checks a template for its author and says what the index tells of it. It reads text and writes nothing, so the CLI and a platform each do their own I/O. The product design is anfra-os' `docs/cdd/app-templates.md`.
 
 ## A template
 
@@ -77,11 +77,30 @@ What it doesn't stop:
 
 `AddDataSources` and `RemoveDataSourcesOf` edit `data_sources.yml` line by line, and refuse a file whose other entries that would change, such as one in flow style.
 
+## Check and the index
+
+`Checker.Check` checks a template in a templates repo before it is released. It reads the apps' declarations and names blocks as text, as the mapper does, and runs no app. Each finding has a file, a line and a severity: an error fails the check, a warning doesn't.
+
+- **What add refuses** fails it with add's message: the paths, the limits (`fileProblems`), the data source, and compile A of the modeling, each with the same error text.
+- **The template's own modeling** is compiled once, staged in a temporary folder under its own repo ID, and read with aml.show for its datasets, models, fields and metrics. A model named like a dataset-level metric is an error, since a bare name in AQL can't tell one from the other.
+- **An app declaration**: its AQL must be between backticks and read with `aql.references` under AQL v2. Each query validates against the template's dataset (`aql.validate`), and its compiled SQL's outer columns must each be a column the query aliases, so a column add would rename with its field can't slip through. A name the query defines (a column, const, metric, dimension, function or parameter) must not be one the dataset has, unless it's a column that reads that very field, `revenue: revenue`. A filter's or date drill's fields must be the dataset's.
+- **A names block**: its datasets, models and fields must be the modeling's.
+- **`anfra-datasets`** must list exactly the datasets the declaration and the block name.
+- **Without modeling**, an app holds no declaration or names block, and its `anfra-datasets` is `content=""`: nothing would have the names, and add gives an explorer the user's datasets.
+- **An app with a template block** came from an install, and is an error.
+- **Warnings**: an app with neither a declaration nor a names block, which add can't map; a `model.field` or `dataset: '…'` of the template in an app's code, which add doesn't rewrite; a metric the apps use that the manifest doesn't describe, and a described field no app uses.
+
+`Checker.Entry` is what the index says of a template: its manifest's keys, its parts with each app's datasets, and its models. The fields, models, values and datasets come from the declarations and names blocks only, and a text dimension's samples from the template's data. An app of a template with modeling that has neither is marked `unmappable`. `shared/templates/index.schema.json` is the index's schema.
+
 ## The CLI
 
-`anfra template add` and `anfra template remove` (`cmd/anfra/template*.go`) do the I/O around the package.
+`anfra template add` and `anfra template remove` (`cmd/anfra/template*.go`) do the I/O around the package, and `init`, `new`, `check`, `index` and `release` are the author's tools.
 
 - **add** takes `owner/repo/path[@version|#commit]`, or a folder: an argument that starts with `.`, `/` or `~` is a folder. Only an official release installs without `--untrusted`, and with it add warns. It plans against the repo's catalog (`anfra show`, and `query` for values), then asks in a terminal, takes the recommendations with `--yes`, or else refuses unless the flags (`--dataset`, `--model`, `--field`, `--value`, `--mapping`) give every name. `--plan` writes the plan and nothing else. A dataset with no target, or a name given that the repo doesn't have, is refused before anything is written.
 - **Writing** goes through an `os.Root` of the repo: each file is created, never overwritten, a reused file's bytes are checked again, and a failure takes back every file and folder written. So a file that appeared since the plan, or a folder linked out of the repo, writes nothing.
 - **What's left to fix** is listed with the app and line, in order: names a filter or date drill uses, since the app doesn't open until they're fixed, then queries, then names in code. A query that defines a name the dataset also has, unless it reads it as `revenue: revenue`, is listed too, since one can be read in place of the other. `anfra validate` lists the same from the apps alone, and an explorer that doesn't list some of the repo's datasets.
 - **remove** takes an install ID, an app, a folder holding one install's apps, or for an install with no app, its template at a version. It deletes each app whose bytes are still the template's, and keeps an edited one or one with a copy. Its modeling and data go only once confirmed in a terminal or with `--modeling`, after the template is fetched again at its commit; when it can't be, they're kept with a warning. A template installed from a folder with no app has no name remove takes, since its folder can't be read again, so add's hint says to delete its files by hand.
+- **check** takes template folders, finds the templates repo above each (`featured.json` or `.git`), and runs `Check` with anfra-node. It adds an error when git ignores the template's `data_sources.yml`, since a release ships what the tag holds.
+- **index** reads each template at its latest release tag, `<folder>@<version>`, on the checked-out history, stages it in a temporary folder with its data source pointed at the staged data, and runs `Entry` with canal-query for the samples. It rebuilds each tarball from the tag byte for byte, names it after the tag (`_`→`__`, `/`→`_-`, `@`→`_v`, `+`→`_p`), and writes its SHA-256 and the full commit.
+- **init** writes a templates repo: `featured.json`, a README and a GitHub Actions workflow. **new** adds a template folder; with `--example`, the sample project's modeling and data and a declarative dashboard kept in `cmd/anfra/templaterepo/example/`.
+- **release** checks the template, commits its version, tags and pushes, uploads the tarball to the tag's GitHub Release, then commits the index, in that order, so the index never lists a tarball that isn't there.
