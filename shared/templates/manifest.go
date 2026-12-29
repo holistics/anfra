@@ -1,13 +1,19 @@
 package templates
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
+
+	"golang.org/x/mod/semver"
+
+	"github.com/holistics/anfra/shared/jsonkit"
 )
 
 // manifestFile is the template's manifest, which its author writes.
@@ -43,6 +49,50 @@ type Meaning struct {
 	Synonyms    []string `json:"synonyms,omitempty"`
 	// Values are what each value the apps compare the field with means.
 	Values map[string]string `json:"values,omitempty"`
+}
+
+// categories are the gallery's tabs.
+var categories = []string{"dashboard", "report", "analysis", "tool"}
+
+// readManifest reads t's manifest, whether it reads at all, and what is
+// wrong with it.
+func readManifest(t Template) (Manifest, bool, []Finding) {
+	content, ok := t.Files[manifestFile]
+	if !ok {
+		return Manifest{}, false, []Finding{{File: manifestFile, Severity: Error, Message: "the template has no manifest.json"}}
+	}
+	var m Manifest
+	if err := jsonkit.UnmarshalReadStrict(bytes.NewReader(content), &m); err != nil {
+		return Manifest{}, false, []Finding{{File: manifestFile, Severity: Error, Message: fmt.Sprintf("manifest.json isn't valid: %v", err)}}
+	}
+	var out []Finding
+	bad := func(field, msg string) {
+		out = append(out, Finding{File: manifestFile, Field: field, Severity: Error, Message: msg})
+	}
+	if strings.TrimSpace(m.Title) == "" {
+		bad("title", "the manifest has no title, which the gallery shows")
+	}
+	if strings.TrimSpace(m.Description) == "" {
+		bad("description", "the manifest has no description, which the gallery shows")
+	}
+	if !semver.IsValid("v"+m.Version) || strings.ContainsAny(m.Version, "-+") || strings.Count(m.Version, ".") != 2 {
+		bad("version", fmt.Sprintf("version %q isn't a release version, such as 1.2.0", m.Version))
+	}
+	if m.MinAnfraVersion != "" && !semver.IsValid("v"+m.MinAnfraVersion) {
+		bad("min_anfra_version", fmt.Sprintf("min_anfra_version %q isn't a version, such as 0.4.0", m.MinAnfraVersion))
+	}
+	if !slices.Contains(categories, m.Category) {
+		bad("category", fmt.Sprintf("category %q isn't one of %s", m.Category, strings.Join(categories, ", ")))
+	}
+	for _, a := range m.Apps {
+		if _, ok := t.Files[a]; !ok || appName(a) == "" {
+			bad("apps", fmt.Sprintf("apps lists %s, which isn't an app of the template, an .html file under apps/", a))
+		}
+	}
+	if len(m.Network) > 0 {
+		bad("network", "network must be empty. A template that adds an origin would make an Analyst's publish fail, since only an Admin can change apps.allow_origins. Load libraries from jsDelivr, which the SDK allows")
+	}
+	return m, true, out
 }
 
 // ReadLocalTemplate reads the template in dir, a folder on disk, as an install
