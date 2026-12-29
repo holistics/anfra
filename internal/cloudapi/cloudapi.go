@@ -234,6 +234,15 @@ type PublishOut struct {
 	// were shared, and the shared folders it left with no file in them: their
 	// shares went with them.
 	SharesRemoved []RemovedShares `json:"shares_removed"`
+	// Warnings are what the server says the publisher should know of the
+	// publish, in its own words. A server from before them leaves them out.
+	Warnings []Warning `json:"warnings"`
+}
+
+// Warning is a problem that didn't stop a call, as the server words it.
+type Warning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // RemovedShares is a shared dataset, Data App or folder that a publish
