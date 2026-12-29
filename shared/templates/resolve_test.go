@@ -64,6 +64,7 @@ func TestResolveClassifiesTheTemplateAgainstTheRepo(t *testing.T) {
 		"models/customers.model.aml":        customersModel,
 		"datasets/crm.dataset.aml":          crmDataset,
 		"models/ecommerce/orders.model.aml": string(tpl.Files["models/ecommerce/orders.model.aml"]),
+		"example-data/ecommerce.duckdb":     string(tpl.Files["example-data/ecommerce.duckdb"]),
 		templates.DataSourcesFile:           warehouseSources,
 	})
 	if err != nil {
@@ -74,7 +75,7 @@ func TestResolveClassifiesTheTemplateAgainstTheRepo(t *testing.T) {
 		"models/ecommerce/returns.model.aml":       templates.New,
 		"datasets/ecommerce/ecommerce.dataset.aml": templates.New,
 		"datasets/ecommerce/returns.dataset.aml":   templates.New,
-		"example-data/ecommerce.duckdb":            templates.New,
+		"example-data/ecommerce.duckdb":            templates.Reused,
 	}
 	got := statuses(res)
 	if len(got) != len(want) {
@@ -103,6 +104,22 @@ func TestResolveClashesWithWhatTheRepoHas(t *testing.T) {
 		"a path in another case": {
 			files: map[string]string{"models/ecommerce/Orders.model.aml": "// ours\n"},
 			file:  "models/ecommerce/orders.model.aml", says: "Orders.model.aml",
+		},
+		"the repo's own data at a data file's path": {
+			files: map[string]string{"example-data/ecommerce.duckdb": "the user's own data"},
+			file:  "example-data/ecommerce.duckdb", says: "other content",
+		},
+		"a data file in another case": {
+			files: map[string]string{"example-data/Ecommerce.duckdb": "the user's own data"},
+			file:  "example-data/ecommerce.duckdb", says: "example-data/Ecommerce.duckdb",
+		},
+		"a data folder in another case": {
+			files: map[string]string{"Example-Data/ecommerce.duckdb": "the user's own data"},
+			file:  "example-data/ecommerce.duckdb", says: "Example-Data/ecommerce.duckdb",
+		},
+		"a file in place of a folder": {
+			files: map[string]string{"example-data": "not a folder"},
+			file:  "example-data/ecommerce.duckdb", says: "example-data isn't a folder",
 		},
 		"a model of the same name": {
 			files: map[string]string{"models/legacy/refunds.model.aml": strings.ReplaceAll(customersModel, "customers", "ecommerce_returns")},

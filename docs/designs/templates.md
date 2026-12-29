@@ -17,7 +17,7 @@ A template is a folder with a `manifest.json`: apps under `apps/`, and optionall
   - **A**, in `Apply`: the template's modeling alone. It must compile with no problem, so it names nothing of the repo's, and each of its datasets must query the template's own data source.
   - **B**, in `Resolve`: the repo as it is.
   - **C**, in `Resolve`: a copy of the repo's AML files, dot folders and `node_modules` included, with the template's laid over it, under the repo's ID. C must give B's problems, B's datasets as they are, and A's as they are. So a template can't fill a name a broken dataset of the repo is missing, or change what a dataset of the repo compiles to.
-- **`Resolve`** sets an install's modeling, data and data sources against the repo: new, reused (the same bytes at the same path) or a clash, which the caller refuses. A file clashes when the repo has other content at its path, or the same path in another case, or when it defines a model or dataset that B has in another file.
+- **`Resolve`** sets an install's modeling, data and data sources against the repo: new, reused (the same bytes at the same path) or a clash, which the caller refuses. A file clashes when the repo has other content at its path, or the same path in another case or Unicode form, or a file where the path has a folder, or when it defines a model or dataset that B has in another file. Resolve reads the repo's folder at each path itself, so a `.duckdb` file of the user's counts as much as their AML.
 
 ## What is mapped
 

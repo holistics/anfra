@@ -21,11 +21,9 @@ import (
 type Repo struct {
 	// ID is the repo's ID, as anfra-node names it.
 	ID string
-	// Dir is the repo's folder, which Resolve compiles.
+	// Dir is the repo's folder, which Resolve reads at the changeset's paths
+	// and compiles.
 	Dir string
-	// Files are the repo's AML files and its apps' HTML, and its files at a
-	// changeset's paths, by slash-separated path.
-	Files map[string][]byte
 	// DataSources is the repo's data_sources.yml.
 	DataSources []byte
 }
@@ -70,10 +68,6 @@ type Resolution struct {
 // modeling laid over it, under its own ID, and Resolve fails unless the
 // modeling only adds its own datasets (checkOverlay).
 func (m Mapper) Resolve(ctx context.Context, cs Changeset, repo Repo) (Resolution, error) {
-	byName := map[string]string{}
-	for p := range repo.Files {
-		byName[sameName(p)] = p
-	}
 	var res Resolution
 	clashed := false
 	for _, p := range slices.Sorted(maps.Keys(cs.Files)) {
@@ -81,14 +75,26 @@ func (m Mapper) Resolve(ctx context.Context, cs Changeset, repo Repo) (Resolutio
 			continue
 		}
 		r := Resolved{Name: p, Status: New}
-		existing, ok := repo.Files[p]
+		found, err := onDisk(repo.Dir, p)
+		if err != nil {
+			return Resolution{}, fmt.Errorf("read your repo's %s: %w", p, err)
+		}
 		switch {
-		case ok && bytes.Equal(existing, cs.Files[p]):
-			r.Status = Reused
-		case ok:
-			r.Status, r.Reason = Clash, "the repo's "+p+" has other content"
-		case byName[sameName(p)] != "":
-			r.Status, r.Reason = Clash, "the repo has "+byName[sameName(p)]+", the same name in another case or form"
+		case found == "":
+		case strings.HasPrefix(p, found+"/"):
+			r.Status, r.Reason = Clash, "the repo's "+found+" isn't a folder"
+		case found != p:
+			r.Status, r.Reason = Clash, "the repo has "+found+", the same name in another case or form"
+		default:
+			same, err := holds(filepath.Join(repo.Dir, filepath.FromSlash(p)), cs.Files[p])
+			if err != nil {
+				return Resolution{}, fmt.Errorf("read your repo's %s: %w", p, err)
+			}
+			if same {
+				r.Status = Reused
+			} else {
+				r.Status, r.Reason = Clash, "the repo's "+p+" has other content"
+			}
 		}
 		clashed = clashed || r.Status == Clash
 		res.Files = append(res.Files, r)
@@ -188,36 +194,62 @@ func (m Mapper) resolveModeling(ctx context.Context, cs Changeset, repo Repo, ex
 	return checkOverlay(a, b, c)
 }
 
-// ReadRepo reads the repo at dir as Resolve compares with it: its
-// AML files and the HTML under apps/, outside dot folders and node_modules,
-// and its data_sources.yml, or the committed .example in a clone without it.
-// Its ID is the caller's to set.
-func ReadRepo(dir string) (Repo, error) {
-	r := Repo{Dir: dir, Files: map[string][]byte{}}
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+// onDisk is what the repo at dir has at p, a slash-separated path, in any
+// case or Unicode form, folder by folder: p itself when it's there, else
+// another such path, or a file or a link where p has a folder. "" is nothing.
+func onDisk(dir, p string) (string, error) {
+	segments := strings.Split(p, "/")
+	folders := []string{""}
+	var found []string
+	for i, segment := range segments {
+		var next []string
+		for _, folder := range folders {
+			entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(folder)))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			for _, e := range entries {
+				if sameName(e.Name()) != sameName(segment) {
+					continue
+				}
+				name := path.Join(folder, e.Name())
+				switch {
+				case i == len(segments)-1 || !e.IsDir():
+					found = append(found, name)
+				default:
+					next = append(next, name)
+				}
+			}
 		}
-		if d.IsDir() && p != dir && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules") {
-			return filepath.SkipDir
-		}
-		if d.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if !strings.EqualFold(path.Ext(rel), ".aml") && !repoformat.DataApp(rel) {
-			return nil
-		}
-		r.Files[rel], err = os.ReadFile(p) //nolint:gosec // G304: the repo's own AML and apps
-		return err
-	})
-	if err != nil {
-		return Repo{}, err
+		folders = next
 	}
+	switch {
+	case slices.Contains(found, p):
+		return p, nil
+	case len(found) == 0:
+		return "", nil
+	}
+	return found[0], nil
+}
+
+// holds reports whether the file at f, a regular one, holds content.
+func holds(f string, content []byte) (bool, error) {
+	info, err := os.Lstat(f)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(content)) {
+		return false, err
+	}
+	got, err := os.ReadFile(f) //nolint:gosec // G304: the repo's file at a changeset's path
+	return bytes.Equal(got, content), err
+}
+
+// ReadRepo reads the repo at dir as Resolve compares with it: its
+// data_sources.yml, or the committed .example in a clone without it. Its ID
+// is the caller's to set.
+func ReadRepo(dir string) (Repo, error) {
+	r := Repo{Dir: dir}
 	for _, p := range []string{DataSourcesFile, DataSourcesFile + ".example"} {
 		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
 		if errors.Is(err, fs.ErrNotExist) {
