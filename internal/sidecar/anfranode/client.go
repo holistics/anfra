@@ -112,30 +112,35 @@ var readyWait = 10 * time.Second
 // is kept to say why.
 func (c *Client) WaitReady(ctx context.Context) error {
 	wait := readyWait
-	deadline := time.Now().Add(wait)
+	// Ends a health check that never answers, too.
+	checkCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	last := errors.New("the health check got no answer")
 	for {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/health", nil)
-		resp, last := c.http.Do(req)
-		if last == nil {
+		req, _ := http.NewRequestWithContext(checkCtx, http.MethodGet, c.baseURL+"/health", nil)
+		resp, err := c.http.Do(req)
+		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return nil
 			}
-			last = fmt.Errorf("health check returned %s", resp.Status)
+			err = fmt.Errorf("health check returned %s", resp.Status)
 		}
-		if time.Now().After(deadline) {
-			if c.socketPath == "" {
-				return fmt.Errorf("anfra-node at %s didn't respond within %s: %v", c.baseURL, wait, last)
-			}
-			return fmt.Errorf("anfra-node didn't start within %s", wait)
+		if checkCtx.Err() == nil { // else it failed only because the wait ended
+			last = err
 		}
-		// Give up immediately if the caller is done; otherwise an unreachable
-		// address blocks for the whole deadline.
 		select {
-		case <-ctx.Done():
-			return fmt.Errorf("anfra-node not ready: %w", ctx.Err())
+		case <-checkCtx.Done():
 		case <-time.After(20 * time.Millisecond):
+			continue
 		}
+		if ctx.Err() != nil { // the caller is done, before the deadline
+			return fmt.Errorf("anfra-node not ready: %w", ctx.Err())
+		}
+		if c.socketPath == "" {
+			return fmt.Errorf("anfra-node at %s didn't respond within %s: %v", c.baseURL, wait, last)
+		}
+		return fmt.Errorf("anfra-node didn't start within %s", wait)
 	}
 }
 

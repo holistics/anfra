@@ -375,6 +375,26 @@ func TestWaitReadyNamesTheLastFailure(t *testing.T) {
 	}
 }
 
+// One that takes the health check and never answers it fails at the deadline
+// too, so that a restart of it counts as failed and is tried again.
+func TestWaitReadyEndsACheckThatHangs(t *testing.T) {
+	defer func(w time.Duration) { readyWait = w }(readyWait)
+	readyWait = 50 * time.Millisecond
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := NewClient(srv.URL, false).WaitReady(ctx)
+	want := "canal-query at " + srv.URL + " didn't respond within 50ms: the health check got no answer"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
+	}
+}
+
 // A drop is relayed to canal-lake as its "drop" action, with the keys; an
 // answer other than 200 is an error saying so; no keys, no request.
 func TestDropLakeKeys(t *testing.T) {
