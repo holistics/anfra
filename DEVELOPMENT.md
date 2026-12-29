@@ -68,6 +68,8 @@ pnpm start:desktop
 
 The first start downloads Electron. If it stops with an error about the SUID sandbox, Linux is keeping programs from making their own sandbox, as Ubuntu 24.04 does. Run `pnpm start:desktop --no-sandbox` instead, for development only.
 
+The app runs `bin/anfra` when you have built it (`make build`), else the `anfra` on your PATH. To run another one, set `ANFRA_DESKTOP_ANFRA_BIN` to its path.
+
 - `src/main/` is the main process, which reaches the machine.
 - `src/page/` is the app's page. It uses appserve's components, through `@/`.
 - `src/bridge.ts` lists what the page may ask the main process.
