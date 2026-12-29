@@ -10,6 +10,7 @@ A template is a folder with a `manifest.json`: apps under `apps/`, and optionall
 - **`ReadLocalTemplate`** reads a folder on disk. Its ID is `local:` and the folder's name, so the path never gets into an installed app. It reads regular files only, through an `os.Root`: a symlink is left out, as a release's tarball leaves it out, so a planted link can't copy a file from outside the folder into the repo.
 - **Parts.** Phase 1 installs apps alone, apps with modeling and data, or modeling and data (`Parts.Check`).
 - **A data source** is added only when it has a plain name and nothing but `type: duckdb` and a `connection.path` to a `.duckdb` file of the template, directly under `example-data/`, ending in exactly `?access_mode=read_only&enable_external_access=false`. No other option, setting or `${VAR}`: DuckDB reads its options' names in any case, and the last one set wins, so any other query could turn access back on.
+- **The modeling names only that data source.** Every `data_source_name` in it must be the template's data source by its name in quotes, not a constant. The check reads the text and fails closed, so one in a comment counts too. A template with modeling and no data source can't be installed.
 - **`Resolve`** sets an install's modeling, data and data sources against the repo: new, reused (the same bytes at the same path) or a clash.
 
 ## What is mapped

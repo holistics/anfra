@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -53,7 +54,8 @@ type CodeName struct {
 // Apply installs in's parts of t, and writes nothing. Modeling and data are
 // copied byte for byte at their template paths, with the data source they
 // need, which must be DuckDB on a file of t under example-data/, opened
-// read-only with no access outside it. Apps go in in's folder, each with a
+// read-only with no access outside it, and every data_source_name in the
+// modeling must name it. Apps go in in's folder, each with a
 // block naming the install, the template and the app's file in it.
 //
 // Apps installed alone from a template that ships modeling are mapped: the
@@ -116,7 +118,7 @@ func copyModelingAndData(t Template, parts Parts, cs *Changeset) error {
 			cs.Files[p] = content
 		}
 	}
-	if !parts.Data || t.Files[DataSourcesFile] == nil {
+	if !parts.Data {
 		return nil
 	}
 	sources, err := ParseDataSources(t.Files[DataSourcesFile])
@@ -130,8 +132,38 @@ func copyModelingAndData(t Template, parts Parts, cs *Changeset) error {
 	if len(problems) > 0 {
 		return fmt.Errorf("the template's %s can't be added to your repo: %s", DataSourcesFile, strings.Join(problems, "; "))
 	}
+	if problems := modelingProblems(t, sources); len(problems) > 0 {
+		return fmt.Errorf("the template's modeling can't be added to your repo: %s", strings.Join(problems, "; "))
+	}
 	cs.DataSources = sources
 	return nil
+}
+
+var (
+	dataSourceNameRe = regexp.MustCompile(`\bdata_source_name\b`)
+	// dataSourceNameValueRe is a data_source_name written as a name in quotes.
+	dataSourceNameValueRe = regexp.MustCompile(`^data_source_name\s*:\s*(?:'([A-Za-z_][A-Za-z0-9_]*)'|"([A-Za-z_][A-Za-z0-9_]*)")`)
+)
+
+// modelingProblems is what keeps t's modeling from naming a data source but
+// sources, the ones t adds: every data_source_name must name one of them in
+// quotes, not through a constant. It reads the text, so one in a comment
+// counts too.
+func modelingProblems(t Template, sources []DataSource) []string {
+	var out []string
+	for _, p := range slices.Sorted(maps.Keys(t.Files)) {
+		if !modeling(p) {
+			continue
+		}
+		aml := t.Files[p]
+		for _, at := range dataSourceNameRe.FindAllIndex(aml, -1) {
+			m := dataSourceNameValueRe.FindSubmatch(aml[at[0]:])
+			if m == nil || !slices.ContainsFunc(sources, func(ds DataSource) bool { return ds.Name == string(m[1])+string(m[2]) }) {
+				out = append(out, fmt.Sprintf("%s, line %d, sets a data_source_name that isn't the template's own data source, by its name in quotes", p, 1+bytes.Count(aml[:at[0]], []byte("\n"))))
+			}
+		}
+	}
+	return out
 }
 
 // installedApp is an app as it's installed, without its block, and the part

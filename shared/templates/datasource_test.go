@@ -2,6 +2,7 @@ package templates_test
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -121,5 +122,38 @@ func TestApplyAddsOnlyADataSourceThatOpensItsFileReadOnlyAndAlone(t *testing.T) 
 		if err != nil && !strings.Contains(err.Error(), "can't be added to your repo") {
 			t.Errorf("%s: %v", c.name, err)
 		}
+	}
+}
+
+func TestApplyCopiesOnlyModelingThatQueriesTheTemplatesOwnDataSource(t *testing.T) {
+	const dataset = "datasets/ecommerce/ecommerce.dataset.aml"
+	const model = "models/ecommerce/orders.model.aml"
+	cases := []struct {
+		name, file, from, to string
+		copied               bool
+	}{
+		{"as it is", dataset, "", "", true},
+		{"its name in double quotes", dataset, `'ecommerce'`, `"ecommerce"`, true},
+		{"a dataset on another source", dataset, `'ecommerce'`, `'warehouse'`, false},
+		{"a model on another source", model, `'ecommerce'`, `'warehouse'`, false},
+		{"a constant", dataset, `data_source_name: 'ecommerce'`, `data_source_name: WAREHOUSE`, false},
+		{"in a comment", dataset, "Dataset ecommerce {", "// data_source_name: 'warehouse'\nDataset ecommerce {", false},
+	}
+	for _, c := range cases {
+		tpl := fixture(t, "ecommerce")
+		tpl.Files[c.file] = []byte(strings.Replace(string(tpl.Files[c.file]), c.from, c.to, 1))
+		cs, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}})
+		if (err == nil) != c.copied || (err != nil && !strings.Contains(err.Error(), c.file+", line ")) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if !c.copied && cs.Files != nil {
+			t.Errorf("%s: copied %v", c.name, slices.Sorted(maps.Keys(cs.Files)))
+		}
+	}
+
+	tpl := fixture(t, "ecommerce")
+	delete(tpl.Files, templates.DataSourcesFile)
+	if _, err := (templates.Mapper{}).Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Modeling: true, Data: true}}); err == nil {
+		t.Error("modeling copied without the data source it names")
 	}
 }
