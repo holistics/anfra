@@ -15,7 +15,7 @@ import (
 
 // Template is a template's files at one commit, as a Fetcher returns it.
 type Template struct {
-	// ID is owner/repo[/path], or a LocalTemplate.
+	// ID is owner/repo/path, or a LocalTemplate.
 	ID string
 	// Version is the release fetched: "" for a commit fetched by #ref.
 	Version string

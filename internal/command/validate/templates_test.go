@@ -14,7 +14,7 @@ func TestTemplateReports(t *testing.T) {
 	overview, err := templates.WithAppBlock([]byte(page), templates.AppBlock{
 		Install: "k7f3q9x2", Parts: []string{"apps"},
 		Provenance: templates.Provenance{
-			Template: "acme/sales", File: "apps/overview.html", Hash: templates.Hash([]byte(page)),
+			Template: "acme/anfra-templates/sales", File: "apps/overview.html", Hash: templates.Hash([]byte(page)),
 			Mapping: templates.Mapping{Datasets: map[string]string{"ecommerce": "sales"}},
 		},
 	})

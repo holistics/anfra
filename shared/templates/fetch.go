@@ -67,8 +67,10 @@ func (r Ref) check() error {
 	owner, repo := r.repo()
 	segments := strings.Split(r.ID, "/")
 	switch {
-	case len(segments) < 2 || !ownerRe.MatchString(owner) || !repoRe.MatchString(repo) || repo == "." || repo == "..":
-		return fmt.Errorf("%q isn't a template: write owner/repo[/path], as GitHub names them", r.ID)
+	case len(segments) < 3:
+		return fmt.Errorf("%q isn't a template: write owner/repo/path, the template's folder in its templates repo", r.ID)
+	case !ownerRe.MatchString(owner) || !repoRe.MatchString(repo) || repo == "." || repo == "..":
+		return fmt.Errorf("%q isn't a template: write owner/repo/path, as GitHub names them", r.ID)
 	case slices.ContainsFunc(segments[2:], func(s string) bool { return !segmentRe.MatchString(s) }):
 		return fmt.Errorf("%q isn't a template: its path's names have letters, digits and ._- and don't start with a dot", r.ID)
 	case r.Version != "" && !versionRe.MatchString(r.Version):
@@ -81,7 +83,8 @@ func (r Ref) check() error {
 
 // ParseRef reads a reference as a user writes it: <id> for the latest
 // release, <id>@<version> for a released version, <id>#<ref> for a commit or
-// branch. An ID is owner/repo[/path].
+// branch. An ID is owner/repo/path: a template is a folder in a templates
+// repo, never the repo itself.
 func ParseRef(s string) (Ref, error) {
 	var r Ref
 	id, commit, byCommit := strings.Cut(s, "#")
@@ -89,8 +92,8 @@ func ParseRef(s string) (Ref, error) {
 	r.ID, r.Version, r.Commit = id, version, commit
 	parts := strings.Split(id, "/")
 	switch {
-	case len(parts) < 2 || slices.Contains(parts, ""):
-		return Ref{}, fmt.Errorf("%q isn't a template: write owner/repo[/path], with @<version> or #<commit> after it if you want one", s)
+	case len(parts) < 3 || slices.Contains(parts, ""):
+		return Ref{}, fmt.Errorf("%q isn't a template: write owner/repo/path, with @<version> or #<commit> after it if you want one", s)
 	case byVersion && version == "", byCommit && commit == "":
 		return Ref{}, fmt.Errorf("%q names no version after its @ or # sign", s)
 	case byVersion && byCommit:
@@ -263,13 +266,9 @@ func escapeRef(ref string) string {
 	return strings.Join(segments, "/")
 }
 
-// templatePath is the template's folder within its repo: "" at its root.
+// templatePath is the template's folder within its repo.
 func templatePath(id string) string {
-	parts := strings.SplitN(id, "/", 3)
-	if len(parts) < 3 {
-		return ""
-	}
-	return parts[2]
+	return strings.SplitN(id, "/", 3)[2]
 }
 
 // index is the index.json of ref's repo at gitRef, which at names as the user
@@ -415,10 +414,8 @@ func (r *resetting) Read(p []byte) (int, error) {
 
 // untar reads a repo's archive, as GitHub and git archive write one: every
 // file under one top folder, the commit in the global header's comment. It
-// answers that commit and the template's files under dir (inLayout), by path
-// within it, and refuses any other kind of entry there, or any file a template
-// can't hold. What is beside the template's folders, such as the repo's
-// index.json, a README or the other templates, is left out.
+// answers that commit and the files under dir, by path within it, and refuses
+// any other kind of entry under dir, or any file a template can't hold.
 func untar(body []byte, dir string) (string, map[string][]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
@@ -448,7 +445,7 @@ func untar(body []byte, dir string) (string, map[string][]byte, error) {
 		}
 		_, name, _ := strings.Cut(h.Name, "/")
 		rel, ok := strings.CutPrefix(name, prefix)
-		if !ok || rel == "" || h.Typeflag == tar.TypeDir || !inLayout(rel) {
+		if !ok || rel == "" || h.Typeflag == tar.TypeDir {
 			continue
 		}
 		if err := checkPath(rel); err != nil {
@@ -464,20 +461,6 @@ func untar(body []byte, dir string) (string, map[string][]byte, error) {
 			return "", nil, fmt.Errorf("the template's %s: %w", rel, err)
 		}
 	}
-}
-
-// layoutFolders are the folders at a template's root that its parts install
-// from.
-var layoutFolders = []string{strings.TrimSuffix(appsDir, "/"), "models", "datasets", strings.TrimSuffix(dataDir, "/"), path.Dir(DataSourcesFile)}
-
-// inLayout reports whether p, a path within a template, is where a template
-// keeps its files: its manifest, or under one of layoutFolders.
-func inLayout(p string) bool {
-	top, _, nested := strings.Cut(p, "/")
-	if !nested {
-		return p == manifestFile
-	}
-	return slices.Contains(layoutFolders, top)
 }
 
 // atMost reads r, and fails once it has read more than left bytes.

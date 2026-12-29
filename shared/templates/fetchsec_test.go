@@ -155,12 +155,12 @@ func TestFetchGivesUpOnASlowServer(t *testing.T) {
 func TestFetchRefusesARefOutsideItsPattern(t *testing.T) {
 	for _, ref := range []templates.Ref{
 		{ID: "acme/anfra-templates/../x"},
-		{ID: "-acme/x"},
-		{ID: "acme/x?y"},
-		{ID: "acme/x", Commit: "main/../../evil"},
-		{ID: "acme/x", Commit: "a b"},
-		{ID: "acme/x", Commit: "-flag"},
-		{ID: "acme/x", Version: "1.0/../x"},
+		{ID: "-acme/x/t"},
+		{ID: "acme/x?y/t"},
+		{ID: "acme/x/t", Commit: "main/../../evil"},
+		{ID: "acme/x/t", Commit: "a b"},
+		{ID: "acme/x/t", Commit: "-flag"},
+		{ID: "acme/x/t", Version: "1.0/../x"},
 		{ID: "acme/x/.hidden"},
 	} {
 		if _, err := newServer(t).fetcher(t, "").Fetch(context.Background(), ref); err == nil || !strings.Contains(err.Error(), "isn't") {

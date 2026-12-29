@@ -102,13 +102,18 @@ func TestALocalTemplateRefusesWhatItCantInstall(t *testing.T) {
 
 func TestFetchRefusesATarballWithAFileATemplateCantHold(t *testing.T) {
 	cases := map[string]map[string]string{
-		"a .git file": {"ecommerce/models/.git/config": "[core]"},
-		"a backslash": {`ecommerce/models/..\..\evil.aml`: "x"},
-		"a colon":     {"ecommerce/models/a:b.aml": "x"},
-		"case twins":  {"ecommerce/models/Orders.aml": "a", "ecommerce/models/orders.aml": "b"},
-		"NFC twins":   {"ecommerce/models/caf\u00e9.aml": "a", "ecommerce/models/cafe\u0301.aml": "b"},
-		"a file .AML": {"ecommerce/datasets/hr.AML": "Dataset hr {}"},
-		"a text file": {"ecommerce/datasets/hr.txt": "Dataset hr {}"},
+		"a .git folder":              {"ecommerce/models/.git/config": "[core]"},
+		"a backslash":                {`ecommerce/models/..\..\evil.aml`: "x"},
+		"a colon":                    {"ecommerce/models/a:b.aml": "x"},
+		"case twins":                 {"ecommerce/models/Orders.aml": "a", "ecommerce/models/orders.aml": "b"},
+		"NFC twins":                  {"ecommerce/models/caf\u00e9.aml": "a", "ecommerce/models/cafe\u0301.aml": "b"},
+		"a file .AML":                {"ecommerce/datasets/hr.AML": "Dataset hr {}"},
+		"a text file":                {"ecommerce/datasets/hr.txt": "Dataset hr {}"},
+		"a README":                   {"ecommerce/README.md": "# ecommerce"},
+		"a folder no part installs":  {"ecommerce/notes/todo.txt": ""},
+		"a template in the template": {"ecommerce/cohorts/manifest.json": "{}", "ecommerce/cohorts/apps/x.html": "<!doctype html>"},
+		"a .git file":                {"ecommerce/.git": "gitdir: ../.git"},
+		"an oversized preview":       {"ecommerce/preview.png": strings.Repeat("x", 2<<20)},
 	}
 	for name, extra := range cases {
 		s := newServer(t)
@@ -121,25 +126,13 @@ func TestFetchRefusesATarballWithAFileATemplateCantHold(t *testing.T) {
 	}
 }
 
-func TestALocalTemplateLeavesOutWhatIsBesideItsFolders(t *testing.T) {
-	for _, git := range []string{"a .git file", "a .git folder"} {
+func TestALocalTemplateSkipsItsOwnGitAlone(t *testing.T) {
+	plant := func(t *testing.T, files map[string]string) string {
 		dir := filepath.Join(t.TempDir(), "ecommerce")
 		if err := os.CopyFS(dir, os.DirFS("testdata/ecommerce")); err != nil {
 			t.Fatal(err)
 		}
-		beside := map[string]string{
-			"index.json":              "{}",
-			"README.md":               "# templates",
-			".github/workflows/x.yml": "on: push",
-			"cohorts/manifest.json":   "{}",
-			"cohorts/apps/x.html":     "<!doctype html>",
-		}
-		if git == "a .git file" {
-			beside[".git"] = "gitdir: ../.git/worktrees/ecommerce"
-		} else {
-			beside[".git/config"] = "[core]\n\tfsmonitor = touch pwned\n"
-		}
-		for p, content := range beside {
+		for p, content := range files {
 			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -147,18 +140,33 @@ func TestALocalTemplateLeavesOutWhatIsBesideItsFolders(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		tpl, err := templates.ReadLocalTemplate(dir)
+		return dir
+	}
+	want, err := templates.ReadTemplate(os.DirFS("testdata/ecommerce"), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, git := range map[string]map[string]string{
+		"a .git file":   {".git": "gitdir: ../.git/worktrees/ecommerce"},
+		"a .git folder": {".git/config": "[core]\n\tfsmonitor = touch pwned\n"},
+		"a .GIT folder": {".GIT/config": "[core]\n"},
+	} {
+		tpl, err := templates.ReadLocalTemplate(plant(t, git))
 		if err != nil {
-			t.Fatalf("%s: %v", git, err)
+			t.Fatalf("%s: %v", name, err)
 		}
-		want := []string{
-			".anfra/data_sources.yml", "apps/mixed.html", "apps/overview.html", "apps/refunds.html", "apps/returns.html",
-			"datasets/ecommerce/ecommerce.dataset.aml", "datasets/ecommerce/returns.dataset.aml",
-			"example-data/ecommerce.duckdb", "manifest.json",
-			"models/ecommerce/orders.model.aml", "models/ecommerce/returns.model.aml",
+		if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, slices.Sorted(maps.Keys(want.Files))) {
+			t.Errorf("%s: files = %v", name, got)
 		}
-		if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, want) {
-			t.Errorf("%s: files = %v", git, got)
+	}
+	for name, stray := range map[string]map[string]string{
+		"a README":                   {"README.md": "# ecommerce"},
+		"a templates repo's index":   {"index.json": "{}"},
+		"a .github folder":           {".github/workflows/x.yml": "on: push"},
+		"a template in the template": {"cohorts/manifest.json": "{}", "cohorts/apps/x.html": "<!doctype html>"},
+	} {
+		if tpl, err := templates.ReadLocalTemplate(plant(t, stray)); err == nil {
+			t.Errorf("%s: read %v", name, slices.Sorted(maps.Keys(tpl.Files)))
 		}
 	}
 }

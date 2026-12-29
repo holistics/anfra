@@ -23,14 +23,14 @@ func TestParseRef(t *testing.T) {
 	for in, want := range map[string]templates.Ref{
 		"acme/anfra-templates/ecommerce":       {ID: "acme/anfra-templates/ecommerce"},
 		"acme/anfra-templates/ecommerce@1.2.0": {ID: "acme/anfra-templates/ecommerce", Version: "1.2.0"},
-		"acme/cohort-retention#main":           {ID: "acme/cohort-retention", Commit: "main"},
+		"acme/anfra-templates/cohorts#main":    {ID: "acme/anfra-templates/cohorts", Commit: "main"},
 		"acme/anfra-templates/a/b#9f1c2e0":     {ID: "acme/anfra-templates/a/b", Commit: "9f1c2e0"},
 	} {
 		if got, err := templates.ParseRef(in); err != nil || got != want {
 			t.Errorf("ParseRef(%q) = %+v, %v; want %+v", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "ecommerce", "acme/", "acme/x@", "acme/x#", "acme/x@1.0#main"} {
+	for _, in := range []string{"", "ecommerce", "acme/", "acme/x", "acme/x#main", "acme/x/", "acme/x/t@", "acme/x/t#", "acme/x/t@1.0#main"} {
 		if _, err := templates.ParseRef(in); err == nil {
 			t.Errorf("ParseRef(%q) is no error", in)
 		}
@@ -200,7 +200,7 @@ func TestFetchGetsTheLatestReleaseFromTheIndex(t *testing.T) {
 	if _, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce", Version: "9.0.0"}); err == nil {
 		t.Error("fetched a version the index doesn't list")
 	}
-	if _, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/nope"}); err == nil {
+	if _, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/nope"}); err == nil {
 		t.Error("fetched a template the index doesn't list")
 	}
 }
@@ -299,53 +299,32 @@ func TestFetchByRefReadsTheIndexAtThatRef(t *testing.T) {
 	}
 }
 
-func TestFetchLeavesOutWhatIsBesideASubfolderTemplatesFolders(t *testing.T) {
+func TestFetchRefusesATemplateAtItsReposRoot(t *testing.T) {
+	s := newServer(t)
+	s.setTarball(t, map[string]string{"manifest.json": "{}", "apps/overview.html": "<!doctype html>"})
+	for _, ref := range []templates.Ref{{ID: "acme/anfra-templates"}, {ID: "acme/anfra-templates", Commit: "main"}} {
+		if tpl, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), ref); err == nil || !strings.Contains(err.Error(), "owner/repo/path") {
+			t.Errorf("Fetch(%+v) = %v, %v; want an error asking for owner/repo/path", ref, slices.Sorted(maps.Keys(tpl.Files)), err)
+		}
+	}
+}
+
+func TestFetchReadsATemplateAndItsPreviewFromItsFolderAlone(t *testing.T) {
 	s := newServer(t)
 	s.setTarball(t, map[string]string{
+		"index.json":                   "{}",
+		"README.md":                    "# templates",
+		".github/workflows/x.yml":      "on: push",
+		"cohorts/manifest.json":        "{}",
 		"ecommerce/manifest.json":      "{}",
-		"ecommerce/apps/overview.html": "<!doctype html>",
-		"ecommerce/README.md":          "# ecommerce",
 		"ecommerce/preview.png":        "png",
-		"ecommerce/notes/todo.txt":     "",
+		"ecommerce/apps/overview.html": "<!doctype html>",
 	})
 	tpl, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"apps/overview.html", "manifest.json"}) {
+	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"apps/overview.html", "manifest.json", "preview.png"}) {
 		t.Errorf("files = %v", got)
-	}
-}
-
-func TestFetchReadsATemplateAtItsReposRoot(t *testing.T) {
-	s := newServer(t)
-	root := "acme/anfra-templates"
-	s.index = func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"templates": {%q: {"latest": "1.0.0", "releases": [{"version": "1.0.0", "commit": %q, "tarball": "https://github.com/%s/releases/download/1.2.0/t.tar.gz", "sha256": %q}]}}}`, root, commit, root, s.sha256)
-	}
-	s.setTarball(t, map[string]string{
-		"index.json":              "{}",
-		"featured.json":           "[]",
-		"README.md":               "# templates",
-		"preview.png":             "png",
-		".github/workflows/x.yml": "on: push",
-		"cohorts/manifest.json":   "{}",
-		"manifest.json":           "{}",
-		"apps/overview.html":      "<!doctype html>",
-	})
-	for _, ref := range []templates.Ref{{ID: root}, {ID: root, Commit: "main"}} {
-		tpl, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), ref)
-		if err != nil {
-			t.Fatalf("Fetch(%+v) = %v", ref, err)
-		}
-		if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"apps/overview.html", "manifest.json"}) {
-			t.Errorf("Fetch(%+v) files = %v", ref, got)
-		}
-	}
-
-	s.setTarball(t, map[string]string{"index.json": "{}", "manifest.json": "{}", "apps/notes.txt": ""})
-	_, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: root})
-	if err == nil || !strings.Contains(err.Error(), "apps/notes.txt") {
-		t.Errorf("Fetch() = %v, want apps/notes.txt refused", err)
 	}
 }
