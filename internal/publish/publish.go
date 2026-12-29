@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -56,9 +55,9 @@ type Options struct {
 type Env struct {
 	// ErrOut is where progress and questions go, for a person at a terminal.
 	ErrOut io.Writer
-	// Warn says a problem that doesn't stop the publish, by its code; nil says
-	// nothing.
-	Warn func(code, message string)
+	// Warn says a problem that doesn't stop the publish, by its code, with the
+	// lines it lists, if any; nil says nothing.
+	Warn func(code, message string, details ...string)
 	// OrgName is an org's name, as its login knows it; nil, or "": unknown.
 	OrgName func(cloudapi.Org) string
 	Ask     Prompt
@@ -174,7 +173,7 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	if err != nil {
 		return Result{}, err
 	}
-	settings, err := loadOrgSettings(ctx, client)
+	settings, err := loadOrgSettings(ctx, client, status)
 	if err != nil {
 		return Result{}, err
 	}
@@ -252,6 +251,9 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	p.Step("Publishing %s to %s…", selected, org)
 	in.Base = sc.base
 	in.WithConfig = settings.supported
+	if settings.views && in.Base != "" {
+		in.View = sc.view
+	}
 	res, err := client.Publish(ctx, in)
 	if again, ok := cloudapi.Missing(err); ok {
 		// Uploaded, then collected before this publish named it: once more.
@@ -267,7 +269,7 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	if err != nil {
 		return Result{}, err
 	}
-	sc.record(org, res.Revision)
+	sc.record(org, res.Revision, oids)
 
 	ref := OrgRef{URL: org.String()}
 	if env.OrgName != nil {
@@ -275,12 +277,13 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	}
 	shown := cmp.Or(ref.Name, ref.URL)
 	out := Result{Org: ref, Revision: res.Revision, Changed: res.Changed, Replaced: res.Replaced, Files: len(files),
-		DataSourcesCreated: append([]string{}, t.created...), Pulled: pulled}
+		SharesRemoved: append([]cloudapi.RemovedShares{}, res.SharesRemoved...), DataSourcesCreated: append([]string{}, t.created...), Pulled: pulled}
 	if res.Changed {
 		out.Message = fmt.Sprintf("Published %d files to %s, as revision %s.", len(files), shown, res.Revision)
 	} else {
 		out.Message = fmt.Sprintf("Nothing changed: %s is already published to %s.", res.Revision, shown)
 	}
+	warnOfSharesRemoved(t, res.SharesRemoved)
 	warnOfGit(ctx, t, dir)
 	t.Hint("Open it at %s.", org)
 	out.Hints = t.hints
@@ -342,7 +345,7 @@ func (u uploader) upload(ctx context.Context, oids []string) error {
 	}
 	for _, oid := range oids {
 		path := byOID[oid]
-		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
+		content, err := workdir.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
 		if err != nil {
 			return err
 		}

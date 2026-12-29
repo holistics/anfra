@@ -49,6 +49,11 @@ export interface QueryUpdate {
   sort?: readonly QuerySort[];
 }
 
+function assertPageSize (name: string, pageSize: number, how: Giving): void {
+  if (Number.isInteger(pageSize) && pageSize >= 1) return;
+  throw new ValidationError(`${gave(`Query '${name}'`, 'pageSize', pageSize, how)}, but it must be a whole number of at least 1.`, name);
+}
+
 /**
  * What `createQuery` and `update` check of a declaration. `how` is how its settings were given:
  * declared by `createQuery`, or set by `update`.
@@ -57,10 +62,7 @@ export function assertDeclaration (name: string, declaration: QueryDeclaration, 
   if (!declaration.aql?.trim()) {
     throw new ValidationError(`Query '${name}' ${how} no AQL.`, name);
   }
-  const { pageSize } = declaration;
-  if (pageSize !== undefined && !(Number.isInteger(pageSize) && pageSize >= 1)) {
-    throw new ValidationError(`${gave(`Query '${name}'`, 'pageSize', pageSize, how)}, but it must be a whole number of at least 1.`, name);
-  }
+  if (declaration.pageSize !== undefined) assertPageSize(name, declaration.pageSize, how);
   assertCacheDuration(declaration.cache?.duration, `Query '${name}'`, 'cache.duration', name, how);
 }
 
@@ -226,6 +228,16 @@ export class Query extends Observable {
   }
 
   /**
+   * Changes how many rows a page has, for a "rows per page" picker: a whole number of at least 1.
+   * Runs nothing: the next `app.execute()` gets the first page at the new size, with the sort kept.
+   */
+  setPageSize (pageSize: number): void {
+    this.assertLive();
+    assertPageSize(this.name, pageSize, 'sets');
+    if (pageSize !== this.pageSize) this.app.setPageSize(this, pageSize);
+  }
+
+  /**
    * Takes this query out of its app: its control mappings and cross-filters go with it, a run in
    * flight is aborted, a selection made in it is cleared, and its name is free again. The queries
    * it cross-filtered rerun without it at the next `app.execute()`. Every method of it throws from
@@ -354,10 +366,6 @@ export class Query extends Observable {
       declaration: this.declaration,
       conditions,
       selection: this.app.selectionConditionsFor(this.name, phase),
-      // Separate from `selection`, and not optional: a selection sent as one expression leaves
-      // `conditions` empty, so without this every such selection has the same signature as the
-      // next one and the query is never re-run.
-      selectionExpression: this.app.selectionExpressionFor(this.name, phase),
       sort: this._sort,
       inputDefaults: this.app.queryInputDefaults,
       page: this._page,

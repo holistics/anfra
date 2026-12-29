@@ -26,6 +26,27 @@ pulled or published, unless their changes are already here.
    (`settings_change_forbidden`), ask the user whether to undo the change, or to keep it on their
    machine only by moving it to `.anfra/config.local.yml`. Don't move it without asking: it changes
    what they run with.
+6. **The user may not be allowed to change everything.** `publish_changes_forbidden` lists each change
+   they don't have access for, and the access it needs. Nothing was published. Show them the list, and
+   ask whether to undo those changes, or to have someone with that access publish them. Don't undo
+   anything without asking. A change can be one they didn't make, such as a Data App that now queries
+   another dataset. The message says so, and what to ask for.
+
+7. **The user may be able to read only part of the repo.** The pull's hints say so. Then an error that
+   something doesn't exist can mean that it's in a folder they can't read. Don't recreate it. Tell the
+   user, and suggest they ask for access to that folder. A conflict on a file they can no longer read
+   means they lost access to it: ask them what to do with their changes. `files_not_pulled` names files
+   that differ from the org's version, which they haven't pulled. Run `anfra pull`. If that doesn't bring
+   them, the user can't read their folders. Tell them to ask for access, or to have someone who has it
+   publish those files. Don't delete the files: in a git repo, that would delete them for the team.
+8. **Removing a shared dataset or Data App removes its shares,** and so does leaving no file in a
+   shared folder. That includes renaming or moving it. The `shares_removed` warning lists each one,
+   and whom it was shared with when the user can see that. The publish has already happened, so
+   tell the user which shares went. If they renamed or moved one, they need to share it again under
+   its new name, which only someone who manages its access can do. Restoring the old name doesn't bring the shares back. Admins can find the
+   removed shares in the org's audit log. To keep a shared folder that has nothing in it yet, leave
+   a file in it that defines nothing: an `.aml` file holding only comments, such as
+   `shared/README.aml`. A `.gitkeep` doesn't count.
 
 ## Which workflow
 

@@ -16,6 +16,8 @@ References, read when a step needs them:
   the default look.** Creative and own-design builds skip it.
 - [references/api.md](references/api.md): every SDK call, the result shape, the plugins, errors.
   **Read it before writing any code; do not invent APIs.**
+- [references/readers.md](references/readers.md): how an app lists the datasets it uses, and how it
+  keeps working for a reader who has access to only some of them. **Read it before writing the file.**
 - [references/plugins/](references/plugins/): one file per built-in plugin beyond `core`
   ([export](references/plugins/export.md), [render](references/plugins/render.md),
   [lineage](references/plugins/lineage.md), [breakdown](references/plugins/breakdown.md)). Read one only when the agreed design uses that plugin,
@@ -64,6 +66,8 @@ because the user corrects a written guess in one reply.
    another kind: an explorer, a catalog, a lineage view, a detail lookup, an ops list.
 2. **Reader and decision:** who opens the page, when, and what they do after reading it ("GMs, at
    the Monday meeting: which hotel needs a push this week"). The moment sets the default period.
+   For an app that will be published to an org, also say which datasets it needs: everyone who opens
+   it needs access to them ([references/readers.md](references/readers.md)).
 3. **The lead**, on a KPI or monitoring page: the one number the decision turns on, and what it is
    compared with. Other kinds have no lead, so don't invent one. Lead with the control or view the
    reader came for.
@@ -77,9 +81,24 @@ because the user corrects a written guess in one reply.
 The plan comes before the queries because it decides them. A comparison in the lead needs its
 own measure, and a breakdown its own query.
 
-Then write the declaration list: every `createQuery` (dataset, dimensions, measures),
-`createFilter`, `createDateDrill`, `mapControl` and `mapCrossFilter`, with real field names, how
-each query renders (chart or table; default ECharts 6 from jsDelivr, as in the example), and which
+Pick the app's **mode** from the plan. Don't ask the user about it, and say in the list which it is:
+
+- **Declarative**, the default: every query is known when you write the page. Filters, date drills,
+  cross-filters, sorting, paging and a fixed set of chart variants (one query each) all fit. The app
+  is written out as data in one `<script type="application/anfra-app">`, which `anfra validate`
+  checks line by line, and `Anfra.loadApp()` loads it.
+- **Imperative**, when readers build their own charts or change what a chart groups by
+  ([breakdown](references/plugins/breakdown.md)), or a query's AQL depends on what they pick or on
+  an earlier result: code makes the app with `Anfra.createApp()`.
+- **Mixed**, when one page has a fixed dashboard and a builder beside it: it declares the dashboard,
+  makes the builder in code, and says so in a `<meta>` ([references/api.md](references/api.md#both-in-one-page)).
+- Ask only when the choice changes what the user gets, in their terms: "Should readers be able to
+  build their own charts, or only filter these?"
+- An existing app keeps its mode, unless the user asks to convert it.
+
+Then write the declaration list: the mode, the datasets the app uses, every query (dataset,
+dimensions, measures), filter and date drill, the queries each control applies to and every
+cross-filter, with real field names, how each query renders (chart or table; default ECharts 6 from jsDelivr, as in the example), and which
 blocks, if any, the reader can download from, one line each with its formats (`trend: CSV`). List
 a download only when the user asked for one, or propose one where it plainly helps (a detail
 table's data) and let them decide; none is the default. Leave pictures (PNG, PDF) to the host,
@@ -166,12 +185,14 @@ anfra applies to the query's `explore { }` before it runs.
   in `query.result.rows`, and what `sorts` and `setSort` name. Never name an alias after a model
   (`orders: orders | count(orders.id)`), because the alias then hides the model from the query's
   other measures.
-- **No limit.** Paging is the SDK's (`pageSize`, `fetchMore`). A query without `pageSize` gets
+- **No limit for paging.** Paging is the SDK's (`pageSize`, `setPageSize`, `fetchMore`), and `pageSize`
+  is only the size a page starts at. To cap the rows a reader can get (a top 10), write
+  `limit: 10` in the AQL. A query without `pageSize` gets
   every row, up to the server's maximum, past which it fails rather than truncating. The 10,000
   rows `anfra query` stops at are that command's page, not a cap on apps.
 - **Nothing a reader changes goes in the AQL text.** Static conditions go in `filters` or
-  `having`; a reader's choice is a control (`createFilter` + `mapControl`), never a string built
-  into the query.
+  `having`; a reader's choice is a control applied to the query, never a string built
+  into it.
 
 Run each query before it goes in the app, so a mistake surfaces here rather than in a frame:
 
@@ -193,9 +214,17 @@ Leave out `child` to trace a whole model or dataset: `[{"parent":"<dataset fqn>"
 
 One self-contained `.html` file in `apps/` (subfolders group apps in the list), with a `<title>` the
 list shows. `apps/sales/overview.html` opens at `/apps/sales/overview`. Follow the example's
-skeleton: declare everything, `subscribe` a render function, `execute()`, then wire controls and
-clicks to set state and `execute()` again. Keep its two layers apart: the look (styles, markup,
+skeleton: the app declaration above the script that calls `Anfra.loadApp()`, `subscribe` a render
+function, `execute()`, then wire controls and clicks to set state and `execute()` again. An
+imperative app declares everything in that script instead, with `createApp()`.
+[references/api.md](references/api.md#app) has both. Keep its two layers apart: the look (styles, markup,
 chart theme) and the SDK wiring. Lay the page out in the plan's order.
+
+List every dataset the app uses in its `<head>`, by fqn, separated by spaces:
+`<meta name="anfra-datasets" content="ecommerce finance">`. The app can't use one that isn't there
+([references/readers.md](references/readers.md)).
+
+No script may throw as the page loads, because nothing after the error in that script runs.
 
 Delete what the plan doesn't use from the example, markup and script together. Script left without
 its markup throws on `null` before `execute()`, so the page shows skeletons forever. Markup left
@@ -203,8 +232,8 @@ without its script is a control that does nothing. Replace the example's header 
 line on the page's purpose and the plan's decisions (the lead, the defaults, what was left out), so
 the next change starts there.
 
-An app whose reader builds what it shows (a chart builder, a dashboard builder) edits and removes
-its queries, controls and edges as the reader works: name each with a stable id, never a title,
+An app whose reader builds what it shows (a chart builder, a dashboard builder) is imperative. It edits
+and removes its queries, controls and edges as the reader works: name each with a stable id, never a title,
 and see [Changing the app while it runs](references/api.md#changing-the-app-while-it-runs).
 
 The frame is a **sandbox** (`allow-scripts` only, opaque origin) under a **content policy**. Write
@@ -226,6 +255,8 @@ for it:
   crossorigin="anonymous"`, as in the example, so a library changed at its CDN fails to load
   rather than runs beside the reader's data. jsDelivr shows a file's hash on its page; otherwise
   `curl -s <url> | openssl dgst -sha384 -binary | openssl base64 -A` gives what follows `sha384-`.
+  In PowerShell: `$f = New-TemporaryFile; Invoke-WebRequest -UseBasicParsing <url> -OutFile $f;
+  [Convert]::ToBase64String([Security.Cryptography.SHA384]::Create().ComputeHash([IO.File]::ReadAllBytes($f)))`.
   Load fonts from `@fontsource` on jsDelivr, as the example does, rather than Google Fonts' CSS,
   which differs per browser and so cannot be hashed.
 - **A library may load after the SDK's first notification.** Load any library a render function
@@ -291,8 +322,10 @@ warnings and errors reach `anfra serve`'s log): working from the log alone, run 
 ## 5. Run and check it
 
 First run `anfra validate` and fix every `data_app` warning it reports: a file referenced beside the
-app (every `src`, `href` and CSS `url()` must be `https://`, `data:` or a `#` fragment), or a CDN
-script or stylesheet without `integrity`.
+app (every `src`, `href` and CSS `url()` must be `https://`, `data:` or a `#` fragment), a CDN
+script or stylesheet without `integrity`, or a mistake in the app declaration, with its line: its
+format, a dataset that isn't listed, a field that doesn't exist, or AQL that fails its check. It
+doesn't read the queries that code makes.
 
 ```sh
 anfra status               # is a server already running for this repo, and where?

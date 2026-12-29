@@ -35,6 +35,8 @@ func TestQueryRunChecks(t *testing.T) {
 		{"a sort direction that is not one", "query", `{"query":"q","dataset":"d","input":{"sorts":[{"field":"f","direction":"up"}]}}`, apperr.InvalidRequest, "input.sorts[0].direction", "invalid"},
 		{"a filter with no operator", "query", `{"query":"q","dataset":"d","input":{"filters":[{"field":"f","values":[]}]}}`, apperr.InvalidRequest, "input.filters[0].operator", "required"},
 		{"a filter with no values", "query", `{"query":"q","dataset":"d","input":{"filters":[{"field":"f","operator":"is_null"}]}}`, apperr.InvalidRequest, "input.filters[0].values", "required"},
+		{"an or filter whose filter has no operator", "query", `{"query":"q","dataset":"d","input":{"filters":[{"or":[{"filters":[{"field":"f","values":[]}]}]}]}}`, apperr.InvalidRequest, "input.filters[0].or[0].filters[0].operator", "required"},
+		{"an or filter with a field", "query", `{"query":"q","dataset":"d","input":{"filters":[{"field":"f","or":[{"filters":[{"field":"f","operator":"is_null","values":[]}]}]}]}}`, apperr.InvalidRequest, "input.filters[0].field", "unknown"},
 		{"a type show does not know", "show", `{"type":"aml.model","fqn":"orders"}`, apperr.InvalidRequest, "type", "invalid"},
 		{"input on query.validate", "query.validate", `{"query":"q","dataset":"d","input":{}}`, apperr.InvalidRequest, "input", "unknown"},
 	} {

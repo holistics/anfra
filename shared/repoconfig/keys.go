@@ -140,10 +140,9 @@ func (e *UnknownKeyError) Error() string {
 	return fmt.Sprintf("%s The settings %s are %s. If a newer anfra added it, update anfra (`anfra update`).", msg, where, prose(e.Known))
 }
 
-// unknownKey is the error for k, which has no setting: t is the mapping it's
-// in, so its keys are what k may have meant.
-func unknownKey(file string, line int, k Key, t reflect.Type) *UnknownKeyError {
-	known := yamlNames(t)
+// unknownKey is the error for k, which has no setting: known are the keys the
+// mapping it's in has.
+func unknownKey(file string, line int, k Key, known []string) *UnknownKeyError {
 	return &UnknownKeyError{File: file, Line: line, Key: k, Near: didYouMean(k.last(), known), Known: known}
 }
 

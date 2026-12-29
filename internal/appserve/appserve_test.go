@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -21,8 +22,9 @@ func repo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"apps/sales.html":           "<html><head><title> Sales &amp; Returns </title></head></html>",
+		"apps/sales.html":           "<html><head><title> Sales &amp; Returns </title><meta name=\"anfra-datasets\" content=\"sales hr\"></head></html>",
 		"apps/untitled.html":        "<html></html>",
+		"apps/static.html":          `<meta name="anfra-datasets" content="">`,
 		"apps/team/overview.html":   "<title>Team</title>",
 		"apps/team/logo.png":        "png",
 		"apps/empty/notes.txt":      "not a Data App",
@@ -53,8 +55,11 @@ func get(h http.Handler, path string) *httptest.ResponseRecorder {
 // else its file name; folders without Data Apps, and dot-entries, left out.
 func TestCatalog(t *testing.T) {
 	got, _ := jsonkit.Marshal(Catalog(repo(t)))
+	// A Data App's datasets are what it lists: none, for one that lists none, and left out for one
+	// with no list at all.
 	want := `[{"kind":"folder","path":"team","name":"team","children":[{"kind":"app","path":"team/overview.html","label":"Team"}]},` +
-		`{"kind":"app","path":"sales.html","label":"Sales & Returns"},{"kind":"app","path":"untitled.html","label":"untitled.html"}]`
+		`{"kind":"app","path":"sales.html","label":"Sales & Returns","datasets":["hr","sales"]},` +
+		`{"kind":"app","path":"static.html","label":"static.html","datasets":[]},{"kind":"app","path":"untitled.html","label":"untitled.html"}]`
 	if string(got) != want {
 		t.Errorf("catalog =\n  %s\nwant\n  %s", got, want)
 	}
@@ -63,12 +68,25 @@ func TestCatalog(t *testing.T) {
 	}
 }
 
+// symlink makes newname a symlink to oldname, and reports whether it could:
+// Windows lets only administrators, or developer mode, make one, and then what
+// needs it isn't checked, which the test log says.
+func symlink(t *testing.T, oldname, newname string) bool {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Logf("no symlinks here (%v): what needs %s isn't checked", err, filepath.Base(newname))
+			return false
+		}
+		t.Fatal(err)
+	}
+	return true
+}
+
 // A file under apps/ is served sandboxed, never sniffed; nothing outside apps/, nothing hidden.
 func TestFiles(t *testing.T) {
 	dir := repo(t)
-	if err := os.Symlink(filepath.Join(dir, ".anfra", "data_sources.yml"), filepath.Join(dir, "apps", "leak.html")); err != nil {
-		t.Fatal(err)
-	}
+	symlink(t, filepath.Join(dir, ".anfra", "data_sources.yml"), filepath.Join(dir, "apps", "leak.html"))
 	s := New(Options{RepoDir: dir})
 
 	w := get(s, "/appserve/files/team/overview.html")
@@ -85,12 +103,10 @@ func TestFiles(t *testing.T) {
 		t.Errorf("a file a definition refers to: %d", w.Code)
 	}
 	// A repo reached through a symlink (macOS's /var, say) serves its files all the same.
-	link := filepath.Join(t.TempDir(), "repo")
-	if err := os.Symlink(dir, link); err != nil {
-		t.Fatal(err)
-	}
-	if w := get(New(Options{RepoDir: link}), "/appserve/files/sales.html"); w.Code != http.StatusOK {
-		t.Errorf("through a symlinked repo: %d", w.Code)
+	if link := filepath.Join(t.TempDir(), "repo"); symlink(t, dir, link) {
+		if w := get(New(Options{RepoDir: link}), "/appserve/files/sales.html"); w.Code != http.StatusOK {
+			t.Errorf("through a symlinked repo: %d", w.Code)
+		}
 	}
 	for _, path := range []string{
 		"/appserve/files/../.anfra/data_sources.yml",

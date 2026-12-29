@@ -7,13 +7,16 @@ var (
 	eventCommandFailed = logkit.DefineEvent("command.failed",
 		"A command run here failed: its code, its scope and its whole chain, at its scope's level.",
 		"command", "code", "scope", "internal_code", "error")
-	eventTelemetryFailed = logkit.DefineEvent("telemetry.failed",
-		"OpenTelemetry failed, such as an export to a collector that is down.",
-		"error")
+	eventObservabilityFailed = logkit.DefineEvent("observability.failed",
+		"Recording traces failed, such as an export to a collector that is down. Logged once in a while, not on every failure.",
+		"error", "endpoint", "hint")
 
 	eventServeListening = logkit.DefineEvent("serve.listening",
-		"anfra serve is listening.",
-		"url")
+		"anfra serve is listening, and what it restricts its callers to (--restrict-to), if anything.",
+		"url", "restrict_to")
+	eventServeRemovedEnv = logkit.DefineEvent("serve.removed_env",
+		"An environment variable this anfra no longer reads is set, so it has no effect. The hint names what replaces it.",
+		"env", "hint")
 	eventServeExposed = logkit.DefineEvent("serve.exposed",
 		"anfra serve listens beyond loopback, with no authentication.",
 		"addr", "hint")

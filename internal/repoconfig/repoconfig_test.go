@@ -3,6 +3,7 @@ package repoconfig
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -303,5 +304,23 @@ func TestReadLocalRefuses(t *testing.T) {
 	_, err = Read(writeRepo(t, "query:\n  default:\n    cache:\n      duration: 2h\n", "query:\n  cache:\n    max_duration: 1h\n"))
 	if err == nil || !strings.Contains(err.Error(), ".anfra/config.yml with .anfra/config.local.yml: query.default.cache.duration is 2h") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// A block added to a file saved on Windows (CRLF) is CRLF too: the file keeps
+// its line ending, as an editor does; an LF file stays LF.
+func TestEditConfigStringKeepsLineEnding(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("config.yml keeps CRLF on Windows only")
+	}
+	for _, eol := range []string{"\r\n", "\n"} {
+		in := "# Our settings" + eol + "query:" + eol + "  cache:" + eol + "    enabled: true" + eol
+		got, err := editString([]byte(in), "org", "url", "https://x/o/a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := in + "org:" + eol + "  url: https://x/o/a" + eol; string(got) != want {
+			t.Errorf("%q: got %q, want %q", eol, got, want)
+		}
 	}
 }

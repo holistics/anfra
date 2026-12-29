@@ -32,7 +32,7 @@ func TestConformsToTheServersContract(t *testing.T) {
 		{cloudapi.OpStatus, empty{}, cloudapi.StatusOut{}, nil},
 		{cloudapi.OpListMissingBlobs, cloudapi.ListMissingBlobsIn{}, cloudapi.ListMissingBlobsOut{}, nil},
 		{cloudapi.OpCreateBlobs, cloudapi.CreateBlobsIn{}, cloudapi.CreateBlobsOut{}, nil},
-		{cloudapi.OpPublish, cloudapi.PublishIn{}, cloudapi.PublishOut{}, []string{cloudapi.CodeBlobsMissing, cloudapi.CodeRepoInvalid, cloudapi.CodeBaseOutdated, cloudapi.CodeSettingsChangeForbidden}},
+		{cloudapi.OpPublish, cloudapi.PublishIn{}, cloudapi.PublishOut{}, []string{cloudapi.CodeBlobsMissing, cloudapi.CodeRepoInvalid, cloudapi.CodeBaseOutdated, cloudapi.CodeSettingsChangeForbidden, cloudapi.CodePublishChangesForbidden}},
 		{cloudapi.OpListFiles, cloudapi.ListFilesIn{}, cloudapi.ListFilesOut{}, nil},
 		{cloudapi.OpGetBlobs, cloudapi.GetBlobsIn{}, cloudapi.GetBlobsOut{}, []string{cloudapi.CodeRateLimited}},
 		{cloudapi.OpListDataSources, empty{}, cloudapi.ListDataSourcesOut{}, []string{cloudapi.CodeForbidden}},
@@ -83,10 +83,12 @@ func TestConformsToTheServersContract(t *testing.T) {
 			}
 			// The details the client reads, wherever an op answers them.
 			for code, typ := range map[string]reflect.Type{
-				cloudapi.CodeBlobsMissing: reflect.TypeOf(cloudapi.MissingBlobs{}),
-				cloudapi.CodeBaseOutdated: reflect.TypeOf(cloudapi.LiveRevision{}),
-				cloudapi.CodeRateLimited:  reflect.TypeOf(cloudapi.RetryAfter{}),
-				cloudapi.CodeUnavailable:  reflect.TypeOf(cloudapi.RetryAfter{}),
+				cloudapi.CodeSettingsChangeForbidden: reflect.TypeOf(cloudapi.RefusedSettings{}),
+				cloudapi.CodePublishChangesForbidden: reflect.TypeOf(cloudapi.RefusedChanges{}),
+				cloudapi.CodeBlobsMissing:            reflect.TypeOf(cloudapi.MissingBlobs{}),
+				cloudapi.CodeBaseOutdated:            reflect.TypeOf(cloudapi.LiveRevision{}),
+				cloudapi.CodeRateLimited:             reflect.TypeOf(cloudapi.RetryAfter{}),
+				cloudapi.CodeUnavailable:             reflect.TypeOf(cloudapi.RetryAfter{}),
 			} {
 				if body, ok := errs[code]; ok {
 					for _, p := range spec.read(dig(body, "properties", "details"), typ, code+".details") {

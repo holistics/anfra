@@ -13,10 +13,16 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/command/task"
 	"github.com/holistics/anfra/internal/logging"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/querycache"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/internal/sidecar/canallake"
+	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/shared/telemetry"
 )
 
 // Version prints the anfra version and, given the version of the anfra skills
@@ -31,8 +37,8 @@ var Version = command.Define(command.Def[VersionInput, VersionResult]{
 	ReadOnly: true,
 	Check:    checkVersion,
 	// No Needs: pure metadata, spawns nothing.
-	Run: func(_ context.Context, cc command.CommandContext, in VersionInput) (VersionResult, error) {
-		return runVersion(cc, in, time.Now()), nil
+	Run: func(ctx context.Context, cc command.CommandContext, in VersionInput) (VersionResult, error) {
+		return runVersion(ctx, cc, in, time.Now()), nil
 	},
 })
 
@@ -50,7 +56,7 @@ func checkVersion(in VersionInput) error {
 	return nil
 }
 
-func runVersion(cc command.CommandContext, in VersionInput, now time.Time) VersionResult {
+func runVersion(ctx context.Context, cc command.CommandContext, in VersionInput, now time.Time) VersionResult {
 	r := VersionResult{Version: meta.Version}
 	if cc.Update != nil {
 		r.Update = cc.Update()
@@ -64,6 +70,7 @@ func runVersion(cc command.CommandContext, in VersionInput, now time.Time) Versi
 			known = cc.Skills()
 		}
 		r.Skills, r.Hints = compareSkills(in.Skills, known, now, r.Hints)
+		r.Instructions = task.Instructions(ctx)
 	}
 	return r
 }
@@ -115,14 +122,21 @@ var Status = command.Define(command.Def[command.NoInput, StatusResult]{
 	// server) then honestly reports not_running instead of starting the
 	// sidecars just to declare them healthy.
 	Run: func(ctx context.Context, cc command.CommandContext, _ command.NoInput) (StatusResult, error) {
-		r := StatusResult{Repo: repoStatus(cc.Repo), Server: checkStatus(ctx, cc.Clients)}
+		r := StatusResult{Repo: repoStatus(cc.Repo)}
+		var sidecars map[string]sidecar.Supervised
+		if cc.Server != nil {
+			sidecars = cc.Server.Sidecars
+		}
+		r.Server = checkStatus(ctx, cc.Clients, sidecars)
 		if s := cc.Server; s != nil {
-			r.Server.URL, r.Server.InstanceID, r.Server.Version = s.URL, s.InstanceID, s.Version
+			r.Server.URL, r.Server.InstanceID, r.Server.Version, r.Server.StartedAt = s.URL, s.InstanceID, s.Version, inSeconds(s.StartedAt)
 		}
 		if r.Server.State == StateDegraded && r.Repo.Logs != "" {
 			r.Hints = append(r.Hints, "Run `anfra logs` to see why "+r.Server.Sidecars.failing()+" answering.")
 		}
+		r.Hints = append(r.Hints, r.Server.Sidecars.stoppedHints()...)
 		r.Cache, r.Hints = cacheStatus(ctx, cc.QueryCache, r.Hints)
+		r.Observability, r.Hints = observabilityOf(cc, r.Repo.Logs, r.Hints)
 		return r, nil
 	},
 	Valid: func(r StatusResult) bool { return r.Server.State == StateHealthy },
@@ -151,6 +165,10 @@ type VersionResult struct {
 	Skills *SkillsResult `json:"skills,omitempty"`
 	// Hints are what to act on, for an agent to follow; absent when nothing is.
 	Hints []string `json:"hints,omitempty"`
+	// Instructions are apart from Hints because the skills' session hook passes
+	// every hint on as something to tell the user, not to do. Only with the
+	// skills version, which an agent gives at the start of its session.
+	Instructions []string `json:"instructions,omitempty" doc:"what an agent does throughout its session, because of how this repo is set up. Given only with the skills version, and absent when there is nothing to do."`
 }
 
 // SkillsResult is the anfra skills in use against the latest known.
@@ -171,6 +189,9 @@ type StatusResult struct {
 	Server ServerStatus `json:"server"`
 	// Cache is the repo's caches; absent when the host keeps none.
 	Cache *CacheStatus `json:"cache,omitempty" doc:"the repo's caches, read without changing them. Absent when the server keeps none."`
+	// Observability is where the command's anfra, the server's when one runs, records
+	// each command's trace; absent when the host doesn't say.
+	Observability *command.ObservabilityInfo `json:"observability,omitempty" pretty:"Observability (Experimental)"`
 	// Hints are left to the host: the CLI adds its own, such as where to see
 	// the repo's publishing.
 	Hints []string `json:"hints,omitempty" doc:"what to do next, if any"`
@@ -203,13 +224,79 @@ type RepoStatus struct {
 }
 
 // ServerStatus is the warm server's state and, when it is running, where it is,
-// its version and its sidecars' health.
+// its version and its sidecars' status.
 type ServerStatus struct {
-	State      State          `json:"state" enum:"healthy,degraded,not_running"`
-	URL        string         `json:"url,omitempty"`
-	InstanceID string         `json:"instance_id,omitempty"`
-	Version    string         `json:"version,omitempty"`
-	Sidecars   *SidecarHealth `json:"sidecars,omitempty"`
+	State      State           `json:"state" enum:"healthy,degraded,not_running"`
+	URL        string          `json:"url,omitempty"`
+	InstanceID string          `json:"instance_id,omitempty"`
+	Version    string          `json:"version,omitempty"`
+	StartedAt  time.Time       `json:"started_at,omitzero" doc:"when the server started. The sidecars' restarts are counted from then."`
+	Sidecars   *SidecarsStatus `json:"sidecars,omitempty"`
+}
+
+// SidecarsStatus is the status of each of the server's sidecars.
+type SidecarsStatus struct {
+	Node       NodeStatus    `json:"node" doc:"anfra-node, which compiles AML and AQL"`
+	CanalQuery SidecarStatus `json:"canal-query" doc:"canal-query, which runs queries"`
+	// CanalLake being down doesn't degrade the server: queries still run, uncached.
+	CanalLake *SidecarStatus `json:"canal-lake,omitempty" doc:"canal-lake, which stores the query cache's results. Queries still run without it, uncached. Absent until a cached query first needs it."`
+}
+
+// SidecarStatus is a sidecar's health, and its restarts.
+type SidecarStatus struct {
+	Health string `json:"health" doc:"\"ok\" when the sidecar works. \"restarting\": it exited, and anfra is starting it again. \"stopped\": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. \"unavailable\": the server has no connection to it. Otherwise, the error it gave."`
+	SidecarRestarts
+}
+
+// SidecarRestarts is how a sidecar that anfra runs has fared since the server
+// started: zero if it never exited, and for one that anfra doesn't run.
+type SidecarRestarts struct {
+	Restarts int              `json:"restarts,omitzero" doc:"how many times anfra has tried to start the sidecar again since the server started, failed attempts included. Absent if it never exited."`
+	LastExit *SidecarLastExit `json:"last_exit,omitempty" doc:"the last time the sidecar exited unexpectedly since the server started. Absent if it never did."`
+}
+
+// SidecarLastExit is when and how a sidecar last exited.
+type SidecarLastExit struct {
+	At       time.Time `json:"at"`
+	ExitCode int       `json:"exit_code" doc:"the exit code of the sidecar's process. If a signal killed it, 128 plus the signal's number, such as 137 for SIGKILL, which often means that the machine ran out of memory."`
+}
+
+// NodeStatus is anfra-node's health, its restarts, and its pool of worker
+// processes.
+type NodeStatus struct {
+	SidecarStatus
+	Pool *NodePool `json:"pool,omitempty" doc:"anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer."`
+}
+
+// NodePool is anfra-node's pool of worker processes at one moment.
+type NodePool struct {
+	Status     string `json:"status" enum:"ready,stopping" doc:"ready, or stopping while the pool shuts down"`
+	MaxWorkers int    `json:"max_workers" doc:"the most worker processes the pool runs. It starts one, and more as requests wait for a worker."`
+	Workers    int    `json:"workers" doc:"the worker processes running"`
+	Busy       int    `json:"busy" doc:"how many of the workers run a request"`
+	Queued     int    `json:"queued" doc:"the requests waiting for a free worker"`
+}
+
+// observabilityOf is where the host records traces, and hints adding what to do
+// when observability is failing: where to send them, and the log file, logs, that holds
+// the failed exports (absent for a managed repo).
+func observabilityOf(cc command.CommandContext, logs string, hints []string) (*command.ObservabilityInfo, []string) {
+	if cc.Observability == nil {
+		return nil, hints
+	}
+	t := cc.Observability()
+	if t != nil && t.State == command.ObservabilityFailing {
+		hint := fmt.Sprintf("Observability is failing: %s doesn't accept connections, so traces are lost. "+
+			"Start the observability stack or collector there, or set %s=0 to turn observability off.", t.Endpoint, telemetry.EnabledVar)
+		if logs != "" {
+			hint += " Failed exports are logged in " + logs + "."
+		}
+		hints = append(hints, hint)
+	}
+	if t != nil {
+		hints = append(hints, t.Hints...)
+	}
+	return t, hints
 }
 
 // State is the warm server's state.
@@ -224,20 +311,14 @@ const (
 	StateNotRunning State = "not_running"
 )
 
-// SidecarHealth is each sidecar's health: "ok" or the error message.
-type SidecarHealth struct {
-	Node       string `json:"node"`
-	CanalQuery string `json:"canal-query"`
-}
-
 // failing names the sidecars that don't answer, with their verb: "anfra-node
 // isn't", "canal-query isn't", or both "aren't".
-func (h *SidecarHealth) failing() string {
+func (s *SidecarsStatus) failing() string {
 	var names []string
-	if h.Node != "ok" {
+	if s.Node.Health != healthOK {
 		names = append(names, "anfra-node")
 	}
-	if h.CanalQuery != "ok" {
+	if s.CanalQuery.Health != healthOK {
 		names = append(names, "canal-query")
 	}
 	if len(names) == 2 {
@@ -246,29 +327,104 @@ func (h *SidecarHealth) failing() string {
 	return strings.Join(names, "") + " isn't"
 }
 
+// stoppedHints say what to do about each sidecar that anfra won't start again.
+func (s *SidecarsStatus) stoppedHints() []string {
+	if s == nil {
+		return nil
+	}
+	var hints []string
+	for _, sc := range []struct {
+		name   string
+		status *SidecarStatus
+	}{{anfranode.Name, &s.Node.SidecarStatus}, {canalquery.Name, &s.CanalQuery}, {canallake.Name, s.CanalLake}} {
+		if sc.status != nil && sc.status.Health == string(sidecar.HealthStopped) {
+			hints = append(hints, sc.name+" stays down until `anfra serve` is restarted. Fix what makes it exit first, or it will exit again.")
+		}
+	}
+	return hints
+}
+
 // checkStatus reports the warm server's health. status spawns no sidecars, so in
 // one-shot mode (no warm server) both clients are nil → not_running; under a
-// warm server the clients are live and get health-checked.
-func checkStatus(ctx context.Context, c command.Clients) ServerStatus {
+// warm server the clients are live and get health-checked. sidecars are the
+// server's (command.ServerInfo.Sidecars).
+func checkStatus(ctx context.Context, c command.Clients, sidecars map[string]sidecar.Supervised) ServerStatus {
 	if c.Node == nil && c.CanalQuery == nil {
 		return ServerStatus{State: StateNotRunning}
 	}
-	sc := &SidecarHealth{Node: "ok", CanalQuery: "ok"}
-	if c.Node == nil {
-		sc.Node = "unavailable"
-	} else if _, err := c.Node.Ping(ctx); err != nil {
-		sc.Node = err.Error()
+	node := NodeStatus{SidecarStatus: SidecarStatus{Health: "unavailable"}}
+	if c.Node != nil {
+		node.SidecarStatus = sidecarStatus(sidecars[anfranode.Name], func() error {
+			_, err := c.Node.Ping(ctx)
+			return err
+		})
+		if node.Health == healthOK {
+			node.Pool = nodePool(ctx, c.Node)
+		}
 	}
-	if c.CanalQuery == nil {
-		sc.CanalQuery = "unavailable"
-	} else if err := c.CanalQuery.Health(ctx); err != nil {
-		sc.CanalQuery = err.Error()
+	canal := SidecarStatus{Health: "unavailable"}
+	if c.CanalQuery != nil {
+		canal = sidecarStatus(sidecars[canalquery.Name], func() error { return c.CanalQuery.Health(ctx) })
 	}
 	state := StateHealthy
-	if sc.Node != "ok" || sc.CanalQuery != "ok" {
+	if node.Health != healthOK || canal.Health != healthOK {
 		state = StateDegraded
 	}
-	return ServerStatus{State: state, Sidecars: sc}
+	s := &SidecarsStatus{Node: node, CanalQuery: canal}
+	if lake := sidecars[canallake.Name]; lake != nil {
+		if r, ok := lake.Status(); ok {
+			s.CanalLake = &SidecarStatus{Health: string(r.Health), SidecarRestarts: restartsOf(r)}
+		}
+	}
+	return ServerStatus{State: state, Sidecars: s}
+}
+
+const healthOK = string(sidecar.HealthOK)
+
+// sidecarStatus is a sidecar's status, check being its health check. s is nil
+// when the host says nothing of it.
+func sidecarStatus(s sidecar.Supervised, check func() error) SidecarStatus {
+	// Before the status: a check that fails because the sidecar just exited waits
+	// for the exit to be known, so the status then says so.
+	err := check()
+	st := SidecarStatus{Health: healthOK}
+	if err != nil {
+		st.Health = err.Error()
+	}
+	if s == nil {
+		return st
+	}
+	r, ok := s.Status()
+	if !ok {
+		return st
+	}
+	if r.Health != sidecar.HealthOK {
+		st.Health = string(r.Health)
+	}
+	st.SidecarRestarts = restartsOf(r)
+	return st
+}
+
+// inSeconds is t as status shows it: in UTC, without fractions of a second.
+func inSeconds(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
+
+func restartsOf(r sidecar.Status) SidecarRestarts {
+	out := SidecarRestarts{Restarts: r.Restarts}
+	if r.LastExit != nil {
+		out.LastExit = &SidecarLastExit{At: inSeconds(r.LastExit.At), ExitCode: r.LastExit.Code}
+	}
+	return out
+}
+
+// nodePool is anfra-node's pool, or nil when it has none, or doesn't say: its
+// health is Ping's to report.
+func nodePool(ctx context.Context, n *anfranode.Client) *NodePool {
+	info, err := n.Info(ctx)
+	if err != nil || info.Pool == nil {
+		return nil
+	}
+	p := info.Pool
+	return &NodePool{Status: p.Status, MaxWorkers: p.MaxWorkers, Workers: p.Workers, Busy: p.Busy, Queued: p.Queued}
 }
 
 // repoStatus is r's id and, for a local repo, its log file.

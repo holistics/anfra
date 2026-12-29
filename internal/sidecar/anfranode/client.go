@@ -6,11 +6,14 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/holistics/anfra/internal/connector"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar"
@@ -31,18 +34,22 @@ type Client struct {
 
 // NewClientUnix dials a host-spawned sidecar over its Unix socket.
 func NewClientUnix(socketPath string) *Client {
-	return &Client{
-		baseURL:    "http://unix",
-		socketPath: socketPath,
-		http: &http.Client{
-			Transport: &http.Transport{
-				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-					var d net.Dialer
-					return d.DialContext(ctx, "unix", socketPath)
-				},
-			},
+	c := &Client{baseURL: "http://unix", socketPath: socketPath}
+	return c.WithTransport(&http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socketPath)
 		},
-	}
+	})
+}
+
+// WithTransport is the client sending its requests over transport, such as one
+// whose requests wait for an anfra-node that is being restarted. Its HTTP client
+// is a new one, so anything that wraps the HTTP client has to come after.
+func (c *Client) WithTransport(transport http.RoundTripper) *Client {
+	t := *c
+	t.http = &http.Client{Transport: transport}
+	return &t
 }
 
 // NewClientHTTP connects to an anfra-node reachable over TCP, e.g. a
@@ -105,30 +112,35 @@ var readyWait = 10 * time.Second
 // is kept to say why.
 func (c *Client) WaitReady(ctx context.Context) error {
 	wait := readyWait
-	deadline := time.Now().Add(wait)
+	// Ends a health check that never answers, too.
+	checkCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	last := errors.New("the health check got no answer")
 	for {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/health", nil)
-		resp, last := c.http.Do(req)
-		if last == nil {
+		req, _ := http.NewRequestWithContext(checkCtx, http.MethodGet, c.baseURL+"/health", nil)
+		resp, err := c.http.Do(req)
+		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return nil
 			}
-			last = fmt.Errorf("health check returned %s", resp.Status)
+			err = fmt.Errorf("health check returned %s", resp.Status)
 		}
-		if time.Now().After(deadline) {
-			if c.socketPath == "" {
-				return fmt.Errorf("anfra-node at %s didn't respond within %s: %v", c.baseURL, wait, last)
-			}
-			return fmt.Errorf("anfra-node didn't start within %s", wait)
+		if checkCtx.Err() == nil { // else it failed only because the wait ended
+			last = err
 		}
-		// Give up immediately if the caller is done; otherwise an unreachable
-		// address blocks for the whole deadline.
 		select {
-		case <-ctx.Done():
-			return fmt.Errorf("anfra-node not ready: %w", ctx.Err())
+		case <-checkCtx.Done():
 		case <-time.After(20 * time.Millisecond):
+			continue
 		}
+		if ctx.Err() != nil { // the caller is done, before the deadline
+			return fmt.Errorf("anfra-node not ready: %w", ctx.Err())
+		}
+		if c.socketPath == "" {
+			return fmt.Errorf("anfra-node at %s didn't respond within %s: %v", c.baseURL, wait, last)
+		}
+		return fmt.Errorf("anfra-node didn't start within %s", wait)
 	}
 }
 
@@ -272,6 +284,32 @@ func Violation(err error, args ArgMap) (apperr.Violation, bool) {
 	return apperr.Violation{}, false
 }
 
+// timeoutHeader is how long anfra-node lets a request run on its worker, in
+// milliseconds. Without it, anfra-node stops the request after its own default,
+// 2 minutes, which is less than some commands may take.
+const timeoutHeader = "anfra-timeout-ms"
+
+// timeoutMargin is how much longer than the caller's deadline anfra-node may run
+// a request. The caller gives up at its deadline, which stops the request, and
+// says so in its own words: anfra-node's timeout must not come first.
+const timeoutMargin = 5 * time.Second
+
+// maxTimeout is the longest timeout anfra-node takes.
+const maxTimeout = math.MaxInt32 * time.Millisecond
+
+// setTimeoutHeader lets the request run until its context's deadline, and leaves
+// anfra-node its default when there is none.
+func setTimeoutHeader(req *http.Request) {
+	deadline, ok := req.Context().Deadline()
+	if !ok {
+		return
+	}
+	// Capped before the margin is added: a deadline as far as a duration goes
+	// would otherwise overflow.
+	timeout := min(max(time.Until(deadline), 0), maxTimeout-timeoutMargin) + timeoutMargin
+	req.Header.Set(timeoutHeader, strconv.FormatInt(timeout.Milliseconds(), 10))
+}
+
 // Call invokes a JSON-RPC method and unmarshals the result into out (if non-nil).
 func (c *Client) Call(ctx context.Context, method string, params any, out any) error {
 	body, err := jsonkit.Marshal(rpcRequest{JSONRPC: "2.0", ID: 1, Method: method, Params: params})
@@ -283,6 +321,7 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 		return err
 	}
 	req.Header.Set("content-type", "application/json")
+	setTimeoutHeader(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return sidecar.Unreachable(ctx, Name, fmt.Errorf("rpc %s: %w", method, err))
@@ -291,7 +330,11 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 
 	var rpcResp rpcResponse
 	if err := jsonkit.UnmarshalRead(resp.Body, &rpcResp); err != nil {
-		return fmt.Errorf("decode %s response: %w", method, err)
+		err = fmt.Errorf("decode %s response: %w", method, err)
+		if exited, ok := sidecar.Exited(ctx, Name, err); ok {
+			return exited
+		}
+		return err
 	}
 	if rpcResp.Error != nil {
 		// Left as anfra-node answered it: what a public error means is the
@@ -304,10 +347,43 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 	return nil
 }
 
-// Ping is the liveness check.
+// Ping is the liveness check. It doesn't wait for an anfra-node that is being
+// restarted.
 func (c *Client) Ping(ctx context.Context) (map[string]any, error) {
 	var res map[string]any
-	err := c.Call(ctx, "ping", nil, &res)
+	err := c.Call(sidecar.WithoutWait(ctx), "ping", nil, &res)
+	return res, err
+}
+
+// Info is what anfra-node reports about itself: its process and, when it runs
+// requests in worker processes, its pool of them.
+type Info struct {
+	PID int `json:"pid"`
+	// Pool is absent when anfra-node runs every request in its main process
+	// (ANFRA_WORKERS=0), and from a release from before the pool.
+	Pool *PoolInfo `json:"pool,omitempty"`
+}
+
+// PoolInfo is anfra-node's pool of worker processes at one moment.
+type PoolInfo struct {
+	// Status is "ready", or "stopping" while the pool shuts down.
+	Status string `json:"status"`
+	// MaxWorkers is the most worker processes the pool runs. It starts one,
+	// and more as requests wait.
+	MaxWorkers int `json:"maxWorkers"`
+	// Workers is the worker processes running, and Busy how many of them run
+	// a request.
+	Workers int `json:"workers"`
+	Busy    int `json:"busy"`
+	// Queued is the requests waiting for a free worker.
+	Queued int `json:"queued"`
+}
+
+// Info asks anfra-node about itself. Its main process answers, so it answers
+// while every worker is busy. As Ping, it doesn't wait for a restart.
+func (c *Client) Info(ctx context.Context) (Info, error) {
+	var res Info
+	err := c.Call(sidecar.WithoutWait(ctx), "info", nil, &res)
 	return res, err
 }
 
@@ -361,7 +437,7 @@ type Seeds struct {
 // compiles. The core API passes it through in these names, amql's and the Anfra
 // SDK's: anfra-node checks the values (an operator, a grain).
 type QueryTransforms struct {
-	Filters    []QueryFilter    `json:"filters,omitempty" doc:"conditions on fields, ANDed with the query's own filters"`
+	Filters    []QueryFilter    `json:"filters,omitempty" doc:"conditions on fields, and groups of them in an or, ANDed with the query's own filters"`
 	Conditions []QueryCondition `json:"conditions,omitempty" doc:"AQL conditions ANDed with the query's own filters"`
 	Sorts      []QuerySort      `json:"sorts,omitempty" doc:"sorts by result column, replacing the query's own"`
 	DateDrills []QueryDateDrill `json:"dateDrills,omitempty" doc:"grain changes on date fields. The fields keep their column names."`
@@ -370,14 +446,6 @@ type QueryTransforms struct {
 // IsZero reports transforms that change nothing: none of each.
 func (t QueryTransforms) IsZero() bool {
 	return len(t.Filters) == 0 && len(t.Conditions) == 0 && len(t.Sorts) == 0 && len(t.DateDrills) == 0
-}
-
-type QueryFilter struct {
-	Field       string `json:"field" doc:"model.field for a dataset field, or the name of a dataset metric"`
-	Operator    string `json:"operator" doc:"the operator, such as is, contains, between, last"`
-	Values      []any  `json:"values" doc:"the operator's values, empty for an operator that takes none. Write a number as a string, such as \"9007199254740993\", because a JSON number may have lost digits and is refused. Write a date or text as a string too, and a truefalse value as true or false."`
-	Modifier    string `json:"modifier,omitempty" doc:"the date unit of a relative operator, such as day"`
-	Aggregation string `json:"aggregation,omitempty" doc:"the aggregation to apply to the field before filtering, such as sum"`
 }
 
 type QueryCondition struct {
@@ -439,6 +507,12 @@ type CompileOptions struct {
 	// Monday for relative dates, so anfra always sets it.
 	WeekStartDay  string `json:"weekStartDay,omitempty"`
 	UseV2Compiler bool   `json:"useV2Compiler"`
+	// AllowAdhocSqlPassthroughFunctions lets the query itself call a SQL
+	// passthrough function (sql_text, agg_number, ...); false refuses each call
+	// as an invalid query. Those inside the dataset's metrics and its models'
+	// fields run either way. anfra-node defaults it to true, so it is always
+	// sent, and false, the zero value, is the safe one.
+	AllowAdhocSqlPassthroughFunctions bool `json:"allowAdhocSqlPassthroughFunctions"`
 }
 
 type CompileToSQLResult struct {
@@ -461,6 +535,26 @@ type CompileToSQLResult struct {
 	// compiles a page as LIMIT/OFFSET of pageSize rows.
 	RowPage   *RowPage   `json:"rowPage,omitempty"`
 	PivotPage *PivotPage `json:"pivotPage,omitempty"`
+	// Compiler is what compiled the query. Empty from an anfra-node that doesn't
+	// say.
+	Compiler Compiler `json:"compiler,omitzero"`
+}
+
+// Compiler is the build of anfra-node that compiled a query. Its versions are
+// empty when that isn't known.
+type Compiler struct {
+	Versions CompilerVersions `json:"versions"`
+}
+
+// CompilerVersions are the versions of a build of anfra-node, and of the packages
+// in it that decide what a query compiles to. Each is dev when run from source.
+type CompilerVersions struct {
+	// AnfraNode is the build's own version, such as 0.26.0. It changes with every
+	// release, so it covers the others. They don't cover anfra-node's own code.
+	AnfraNode string `json:"anfraNode"`
+	AML       string `json:"aml"`    // the AML parser and compiler
+	AMLStd    string `json:"amlStd"` // AML's standard library
+	AMQL      string `json:"amql"`   // the AQL compiler
 }
 
 // ExploreColumn is one column of a query's answer: the key its values come back
@@ -480,7 +574,16 @@ type ExploreColumn struct {
 	// Type is the AMQL type the type checker gives the column's expression
 	// (number, text, date, ...), not the type its field declares: a count of a
 	// text field is a number. Absent from an anfra-node before 0.4.0.
-	Type string `json:"type,omitempty"`
+	Type      string           `json:"type,omitempty"`
+	Transform *ColumnTransform `json:"transform,omitempty" doc:"the function of its field a dimension shows. Absent when it shows the field itself."`
+}
+
+// ColumnTransform is the function of its field a column shows, when it doesn't
+// show the field itself. Kind says which function, so a reader can refuse a
+// kind it doesn't know rather than take the column for its field.
+type ColumnTransform struct {
+	Kind  string `json:"kind" enum:"date_trunc" doc:"which function. \"date_trunc\": the field truncated to a date grain, as date_trunc(field, 'month') or field | month() writes it. Refuse a kind you don't know."`
+	Grain string `json:"grain,omitempty" doc:"for date_trunc, the grain, such as month, from the grains a date drill takes"`
 }
 
 // CompileToSQL compiles an AQL query against a dataset into dialect SQL.
@@ -589,11 +692,13 @@ func (c *Client) ValidateAQL(ctx context.Context, req CompileToSQLRequest) (Vali
 }
 
 // CatalogIngestRequest mirrors anfra-node's catalog.ingest params: the
-// catalog's context, and optionally the one context source to ingest.
-// anfra-node owns source parsing and ingestion internals.
+// catalog's context, optionally the one context source to ingest, and the
+// data sources whose warehouses the catalog holds. anfra-node owns source
+// parsing and ingestion internals.
 type CatalogIngestRequest struct {
-	Context CatalogContext `json:"context"`
-	Source  string         `json:"source,omitempty"`
+	Context     CatalogContext      `json:"context"`
+	Source      string              `json:"source,omitempty"`
+	DataSources []CatalogDataSource `json:"dataSources,omitempty"`
 }
 
 // CatalogContext is the repo a catalog call is about, as anfra-node needs it:
@@ -607,6 +712,14 @@ type CatalogIngestRequest struct {
 type CatalogContext struct {
 	RepoRef
 	CanalQueryBaseURL string `json:"canalQueryBaseUrl"`
+}
+
+// CatalogDataSource is a data source the catalog is built from: its name,
+// dbtype and schema snapshot, without its connection.
+type CatalogDataSource struct {
+	Name     string                   `json:"name"`
+	DBType   string                   `json:"dbtype"`
+	Snapshot connector.SchemaSnapshot `json:"snapshot"`
 }
 
 // CatalogContextOf is r's catalog context, its context sources reached through

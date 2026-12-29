@@ -18,6 +18,7 @@ import type {
   QueryInput,
   QueryStamp,
 } from '../../../common/types';
+import { findApp } from '../../../common/names';
 import { copyStamp } from '../../../common/endpoint';
 import type { CallContext } from '../../../host/plugin';
 
@@ -248,7 +249,7 @@ export function createRequestLog ({ limit = 200, previewRows = 20 }: RecordOptio
 
 /** A query a request is attributed to. */
 export interface QueryRef {
-  app: number;
+  app: string;
   name: string;
   /** Which query of that name; absent from an older frame's stamp. */
   id?: number;
@@ -266,7 +267,7 @@ export function queryOf (entry: Pick<RequestEntry, 'stamp'>): QueryRef | undefin
  * both sides say, with the same id. A query removed and created again by its name is another one.
  */
 export function isCurrent (ref: QueryRef, apps: readonly InspectedApp[]): boolean {
-  const queries = apps[ref.app]?.queries ?? {};
+  const queries = findApp(apps, ref.app)?.queries ?? {};
   if (!Object.hasOwn(queries, ref.name)) return false;
   const { id } = queries[ref.name]!;
   return ref.id === undefined || id === undefined || ref.id === id;
@@ -274,7 +275,7 @@ export function isCurrent (ref: QueryRef, apps: readonly InspectedApp[]): boolea
 
 /** A query its app removed, and the requests it made, newest first. */
 export interface RemovedQuery {
-  app: number;
+  app: string;
   name: string;
   requests: { entry: RequestEntry }[];
 }

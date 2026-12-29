@@ -12,7 +12,7 @@ import type {
 import type { FrameKernel } from './kernel';
 import type { Query } from './query';
 import { ATTR, markersFor } from './structure';
-import { withSuggestion } from './suggest';
+import { withSuggestion } from '../common/suggest';
 
 /** Where an element declares what each dimension of its query does in its chart. */
 export const SLOTS_ATTRIBUTE = 'data-anfra-slots';
@@ -107,7 +107,7 @@ function declaredOn (element: Element): SlotDeclaration[] | undefined {
  * they share its result, so a column added for one reaches them all. Undefined when they don't, or
  * when none declares any.
  */
-export function declaredSlots (doc: Document, app: number, query: string): readonly SlotDeclaration[] | undefined {
+export function declaredSlots (doc: Document, app: string, query: string): readonly SlotDeclaration[] | undefined {
   const [first, ...rest] = markersFor(doc, 'query', app, query).map(declaredOn);
   if (!first) return undefined;
   const same = JSON.stringify(first);
@@ -129,7 +129,7 @@ export function filledSlots (slots: readonly SlotDeclaration[], query: Query): S
 }
 
 /** What is wrong with the slots on an element marked for a query, in words, for its node in the structure. */
-export function slotProblems (doc: Document, element: Element, app: number, query: Query): string[] {
+export function slotProblems (doc: Document, element: Element, app: string, query: Query): string[] {
   const text = element.getAttribute(SLOTS_ATTRIBUTE);
   if (text === null) {
     return markersFor(doc, 'query', app, query.name).some((other) => other.hasAttribute(SLOTS_ATTRIBUTE))
@@ -175,8 +175,7 @@ export function installSlotWarnings (kernel: FrameKernel): void {
       landed.forEach(({ result }) => checked.add(result!));
       // After the definition's own listeners, which may draw the element on this result.
       queueMicrotask(() => landed.filter((query) => !query.isRemoved).forEach((query) => {
-        const index = kernel.sdk.apps.indexOf(app);
-        const problems = markersFor(doc, 'query', index, query.name).flatMap((element) => slotProblems(doc, element, index, query));
+        const problems = markersFor(doc, 'query', app.name, query.name).flatMap((element) => slotProblems(doc, element, app.name, query));
         problems.map((problem) => `[anfra-sdk] The chart of '${query.name}': ${problem}`).filter((line) => !said.has(line)).forEach((line) => {
           said.add(line);
           (kernel.window as Window & typeof globalThis).console?.warn(line);

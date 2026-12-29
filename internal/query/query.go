@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/repo"
@@ -180,6 +181,10 @@ type Source struct {
 	// UseV2Compiler compiles and type-checks with the AQL v2 compiler instead of
 	// v1 (repoconfig.UseV2Compiler).
 	UseV2Compiler bool
+	// DataPerms are the invocation's: a governed caller's query may call no SQL
+	// passthrough function of its own, since no rule can be applied to the SQL
+	// it passes through.
+	DataPerms dataperm.Set
 }
 
 // CompileRequest builds the sidecar compile request for a (dataset, aql) against
@@ -196,7 +201,10 @@ func CompileRequest(ctx context.Context, src Source, dataset, aql string) (anfra
 		DatasetFqn:  dataset,
 		AQL:         aql,
 		DataSources: anfranode.CompileDataSources(dialects),
-		Options:     &anfranode.CompileOptions{UseV2Compiler: src.UseV2Compiler},
+		Options: &anfranode.CompileOptions{
+			UseV2Compiler:                     src.UseV2Compiler,
+			AllowAdhocSqlPassthroughFunctions: !src.DataPerms.Governed(),
+		},
 	}, nil
 }
 
@@ -233,6 +241,9 @@ func Compile(ctx context.Context, node *anfranode.Client, src Source, dataset, a
 	res, err := node.CompileToSQL(ctx, req)
 	if err == nil {
 		return res, nil
+	}
+	if _, formal := err.(*apperr.Error); formal {
+		return anfranode.CompileToSQLResult{}, err // such as sidecar_exited: wrapping it would hide its code
 	}
 	err = fmt.Errorf("compile AQL for dataset %q: %w", dataset, err)
 	if d, ok := anfranode.DetailsOf[anfranode.QueryDiagnostics](err, anfranode.QueryInvalid); ok {
@@ -354,14 +365,19 @@ func stream(ctx context.Context, canal *canalquery.Client, ds datasource.DataSou
 }
 
 // on is st run on ds: with its connection, which data_sources.yml must give, and
-// its settings, if any; unpooled if ds is.
+// its settings, if any, its pool's included; unpooled if ds is.
 func on(ds datasource.DataSource, st canalquery.Statement) (canalquery.Statement, error) {
 	if ds.Connection == nil {
 		return st, fmt.Errorf("data source %q is missing `connection` in data_sources.yml", ds.Name)
 	}
+	pool, dbSetting, err := canalquery.SplitPoolSettings(ds.Settings)
+	if err != nil {
+		return st, fmt.Errorf("data source %q: %w", ds.Name, err)
+	}
 	st.DBConfig = ds.Connection
-	st.DBSetting = ds.Settings
+	st.DBSetting = dbSetting
 	st.Unpooled = ds.Unpooled
+	st.Pool = pool
 	return st, nil
 }
 

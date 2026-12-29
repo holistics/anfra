@@ -1,6 +1,7 @@
 package repoformat
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -69,5 +70,96 @@ func TestCheckApp(t *testing.T) {
 func TestCheckAppClean(t *testing.T) {
 	if issues := CheckApp([]byte(`<title>T</title><p>hi`)); len(issues) != 0 {
 		t.Errorf("CheckApp = %v, want none", issues)
+	}
+}
+
+// A Data App's datasets are what its <meta> lists, and nothing that only looks like one.
+func TestAppDatasets(t *testing.T) {
+	for name, c := range map[string]struct {
+		html     string
+		want     []string
+		unlisted bool
+	}{
+		"listed": {`<head><meta name="anfra-datasets" content="sales bigquery_cost"></head>`, []string{"bigquery_cost", "sales"}, false},
+		"across lines, twice, and self-closed": {
+			"<META NAME='Anfra-Datasets' content='\n  sales\n  hr.people\n  sales\n' />", []string{"hr.people", "sales"}, false,
+		},
+		"in several":    {`<meta name="anfra-datasets" content="sales"><meta name="anfra-datasets" content="hr">`, []string{"hr", "sales"}, false},
+		"an empty list": {`<meta name="anfra-datasets" content=" ">`, nil, false},
+		"no content":    {`<meta name="anfra-datasets">`, nil, false},
+		"no list":       {`<meta name="description" content="sales"><script>app.createQuery('q', { dataset: 'sales' })</script>`, nil, true},
+		"in a comment":  {`<!-- <meta name="anfra-datasets" content="sales"> -->`, nil, true},
+		"in a script":   {`<script>document.write('<meta name="anfra-datasets" content="sales">')</script>`, nil, true},
+		"beside an app declaration": {
+			`<meta name="anfra-datasets" content="sales"><script type="application/anfra-app">{ "queries": { "q": { "dataset": "hr", "aql": "x" } } }</script>`,
+			[]string{"sales"}, false,
+		},
+		"beside a broken app declaration": {
+			`<meta name="anfra-datasets" content="sales"><script type="application/anfra-app">{ "queries": { "q": { "dataset": "hr" </script>`,
+			[]string{"sales"}, false,
+		},
+		"in an app declaration": {
+			`<script type="application/anfra-app">{ "title": "<meta name='anfra-datasets' content='hr'>", "queries": { "q": { "dataset": "hr", "aql": "x" } } }</script>`,
+			nil, true,
+		},
+		"an empty file": {``, nil, true},
+	} {
+		if got := AppDatasets([]byte(c.html)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+		if _, listed := AppDatasetList([]byte(c.html)); listed == c.unlisted {
+			t.Errorf("%s: listed = %v, want %v", name, listed, !c.unlisted)
+		}
+	}
+}
+
+// Only mixed is a mode to write. Anything else does nothing, which is worth a warning.
+func TestAppIsMixed(t *testing.T) {
+	for html, want := range map[string]struct {
+		mixed bool
+		line  int // of the warning, or 0
+	}{
+		`<meta name="anfra-app-mode" content="mixed">`:                    {true, 0},
+		"\n<META NAME='Anfra-App-Mode' CONTENT=' Mixed ' />":              {true, 0},
+		"\n<meta name=\"anfra-app-mode\" content=\"strict\">":             {false, 2},
+		`<meta name="anfra-app-mode">`:                                    {false, 1},
+		`<!-- <meta name="anfra-app-mode" content="mixed"> -->`:           {false, 0},
+		`<script>'<meta name="anfra-app-mode" content="mixed">'</script>`: {false, 0},
+		`<title>mixed</title>`:                                            {false, 0},
+	} {
+		mixed, issues := AppIsMixed([]byte(html))
+		if mixed != want.mixed || (len(issues) > 0) != (want.line > 0) || len(issues) > 0 && issues[0].Line != want.line {
+			t.Errorf("%s: %v, %v, want %+v", html, mixed, issues, want)
+		}
+	}
+}
+
+func TestLoadAppIssue(t *testing.T) {
+	const declared = "<script type=\"application/anfra-app\">{}</script>\n"
+	const load = "<script>\nconst app = Anfra.loadApp();\n</script>\n"
+	for _, c := range []struct {
+		name, html string
+		line       int
+	}{
+		{"declared above", declared + load, 0},
+		{"declared below", load + declared, 2},
+		{"a module runs after the whole page", `<script type="module">Anfra.loadApp()</script>` + declared, 0},
+		{"a later script loads it", "<script>// Anfra.loadApp() comes later</script>" + declared + load, 0},
+		{"a script that doesn't run", `<script type="text/plain">Anfra.loadApp()</script>` + declared, 0},
+		{"no app declaration", load, 2},
+		{"no app declaration for a module", `<script type="module">Anfra.loadApp()</script>`, 1},
+		{"a misspelled type", strings.Replace(declared, "-app", "_app", 1) + load, 3},
+		{"an app built in code", "<script>Anfra.createApp()</script>", 0},
+		{"no call", declared, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := 0
+			if issue := LoadAppIssue([]byte(c.html)); issue != nil {
+				got = issue.Line
+			}
+			if got != c.line {
+				t.Errorf("line %d, want %d", got, c.line)
+			}
+		})
 	}
 }

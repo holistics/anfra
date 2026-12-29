@@ -8,7 +8,6 @@
 package update
 
 import (
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -75,18 +74,29 @@ type Release struct {
 	AssetURL string // where this platform's asset downloads
 }
 
-// assetName maps the running platform to its release asset name (anfra-<target>),
-// matching build_release.yml's per-target output. Windows is not built yet.
+// installCommand installs anfra by hand, for when an update can't.
+func installCommand() string {
+	if runtime.GOOS == "windows" {
+		return "irm https://anfra.ai/install.ps1 | iex"
+	}
+	return "curl -fsSL https://anfra.ai/install.sh | bash"
+}
+
+// assetName maps the running platform to its release asset's file name,
+// matching build_release.yml's: anfra-<target>.gz, gzipped for transport, or on
+// Windows anfra-windows-x64.zip, what Windows opens with a double-click.
 func assetName() (string, error) {
 	switch runtime.GOOS + "/" + runtime.GOARCH {
 	case "linux/amd64":
-		return "anfra-linux-x64", nil
+		return "anfra-linux-x64.gz", nil
 	case "linux/arm64":
-		return "anfra-linux-arm64", nil
+		return "anfra-linux-arm64.gz", nil
 	case "darwin/amd64":
-		return "anfra-darwin-x64", nil
+		return "anfra-darwin-x64.gz", nil
 	case "darwin/arm64":
-		return "anfra-darwin-arm64", nil
+		return "anfra-darwin-arm64.gz", nil
+	case "windows/amd64":
+		return "anfra-windows-x64.zip", nil
 	default:
 		return "", clierr.Precondition("There's no anfra release build for %s/%s.", runtime.GOOS, runtime.GOARCH)
 	}
@@ -117,13 +127,10 @@ var checkUpdateStep = appstep.Define(clierr.NS, "check_update", appstep.Public("
 func Latest(ctx context.Context) (_ *Release, err error) {
 	ctx, span := apptracing.Start(ctx, checkUpdateStep)
 	defer span.End(&err)
-	base, err := assetName()
+	want, err := assetName()
 	if err != nil {
 		return nil, err
 	}
-	// Release binaries are published gzip-compressed for transport (see the
-	// compression plan); Apply decompresses on the way in.
-	want := base + ".gz"
 	page := fmt.Sprintf("%s/%s/releases/latest", webBase, repoSlug)
 	resp, err := noRedirect(ctx, http.MethodGet, page)
 	if err != nil {
@@ -225,6 +232,11 @@ func canonicalVersion(v string) string {
 // If progress is non-nil, download progress is rendered to it (a single, in-place
 // updated line); pass nil for a silent download (agents/CI).
 func Apply(ctx context.Context, r *Release, progress io.Writer) error {
+	return applyTo(ctx, r, progress, "")
+}
+
+// applyTo is Apply, replacing the binary at target ("": the running one).
+func applyTo(ctx context.Context, r *Release, progress io.Writer, target string) error {
 	resp, err := get(ctx, r.AssetURL, downloadTimeout)
 	if err != nil {
 		return clierr.Unreachablef(clierr.GitHub, err, "download %s: %v", r.Tag, err)
@@ -233,20 +245,20 @@ func Apply(ctx context.Context, r *Release, progress io.Writer) error {
 	if resp.StatusCode != http.StatusOK {
 		return clierr.Unreachablef(clierr.GitHub, nil, "download %s: GitHub returned %s", r.Tag, resp.Status)
 	}
-	// Progress tracks the compressed bytes actually transferred; gzip.Reader then
-	// decompresses to the real binary for the self-replace (embed stays uncompressed).
+	// Progress tracks the compressed bytes actually transferred; unpack then
+	// gives the real binary for the self-replace (embed stays uncompressed).
 	var src io.Reader = resp.Body
 	if progress != nil {
 		src = &progressReader{r: resp.Body, total: resp.ContentLength, w: progress}
 	}
-	gz, err := gzip.NewReader(src)
+	bin, err := unpack(r, src)
 	if err != nil {
-		return fmt.Errorf("decompress %s: %w", r.Tag, err)
+		return err
 	}
-	defer gz.Close()
-	if err := selfupdate.Apply(gz, selfupdate.Options{}); err != nil {
+	defer bin.Close()
+	if err := selfupdate.Apply(bin, selfupdate.Options{TargetPath: target, OldSavePath: oldSavePath(target)}); err != nil {
 		if rerr := selfupdate.RollbackError(err); rerr != nil {
-			return fmt.Errorf("Couldn't replace this anfra (%v), or put it back (%v). Reinstall it with `curl -fsSL https://anfra.ai/install.sh | bash`.", err, rerr) //nolint:staticcheck // ST1005: the whole message, shown as it is
+			return fmt.Errorf("Couldn't replace this anfra (%v), or put it back (%v). Reinstall it with `%s`.", err, rerr, installCommand()) //nolint:staticcheck // ST1005: the whole message, shown as it is
 		}
 		if errors.Is(err, fs.ErrPermission) {
 			return clierr.Precondition("Can't replace this anfra: %v. Update it as the user that installed it.", err)
@@ -255,6 +267,14 @@ func Apply(ctx context.Context, r *Release, progress io.Writer) error {
 	}
 	return nil
 }
+
+// readCloser is an unpacked binary that closes what it's read from too.
+type readCloser struct {
+	io.Reader
+	close func() error
+}
+
+func (r readCloser) Close() error { return r.close() }
 
 // progressReader wraps the download stream and renders a single, carriage-return
 // updated progress line as bytes flow through. It redraws only when the whole

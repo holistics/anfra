@@ -58,12 +58,12 @@ describe('Lineage', () => {
     const { root, trace } = await lineage();
     expect(trace).toHaveBeenCalledTimes(1);
     expect(trace.mock.calls[0][0].targets).toEqual([{ parent: 'orders', child: 'region' }, { parent: 'sales', child: 'revenue' }]);
-    for (const id of ['control:0/region', 'block:trend', 'query:0/revenue', 'dimension:orders.region', 'metric:sales.revenue', 'dataset:sales', 'model:orders', 'table:shop/public.orders']) {
+    for (const id of ['control:/region', 'block:trend', 'query:/revenue', 'dimension:orders.region', 'metric:sales.revenue', 'dataset:sales', 'model:orders', 'table:shop/public.orders']) {
       expect(card(root, id), id).not.toBeNull();
     }
-    expect(card(root, 'control:0/region')?.querySelector('.lvalue')?.textContent).toContain('is EU');
+    expect(card(root, 'control:/region')?.querySelector('.lvalue')?.textContent).toContain('is EU');
     expect(card(root, 'model:orders')?.querySelector('.chips')?.textContent).toBe('region');
-    expect(root.querySelector('[data-edge="query:0/revenue->metric:sales.revenue"]')).not.toBeNull();
+    expect(root.querySelector('[data-edge="query:/revenue->metric:sales.revenue"]')).not.toBeNull();
   });
 
   it("pins a card's path on click, dimming the rest, and lets go on a second click", async () => {
@@ -79,7 +79,7 @@ describe('Lineage', () => {
 
   it('outlines a pinned query on the page', async () => {
     const { root, harness } = await lineage();
-    card(root, 'query:0/revenue')!.click();
+    card(root, 'query:/revenue')!.click();
     expect(harness.posted).toContainEqual({ type: 'anfra:event', name: 'anfra.highlight', payload: '0.0' });
   });
 
@@ -100,7 +100,7 @@ describe('Lineage', () => {
     preset.value = 'interaction';
     preset.dispatchEvent(new Event('change'));
     expect(card(root, 'model:orders')).toBeNull();
-    expect(card(root, 'control:0/region')).not.toBeNull();
+    expect(card(root, 'control:/region')).not.toBeNull();
   });
 
   it("focuses on a card's path, until let go", async () => {
@@ -114,9 +114,9 @@ describe('Lineage', () => {
 
   it('locates a card on the page, and shows it in Structure', async () => {
     const { root, harness } = await lineage();
-    card(root, 'query:0/revenue')!.querySelector<HTMLElement>('[data-testid="card-locate"]')!.click();
+    card(root, 'query:/revenue')!.querySelector<HTMLElement>('[data-testid="card-locate"]')!.click();
     expect(harness.posted).toContainEqual({ type: 'anfra:event', name: 'anfra.locate', payload: { node: '0.0' } });
-    card(root, 'query:0/revenue')!.querySelector<HTMLElement>('[data-testid="card-structure"]')!.click();
+    card(root, 'query:/revenue')!.querySelector<HTMLElement>('[data-testid="card-structure"]')!.click();
     expect(harness.mounted.panel.tab).toBe('inspect.structure');
     expect(harness.mounted.panel.selection).toBe('0.0');
   });
@@ -129,7 +129,7 @@ describe('Lineage', () => {
   it('pins again when the selection changes, and says when nothing it holds is drawn', async () => {
     const { root, harness } = await lineage();
     harness.mounted.panel.select('0.1');
-    expect(card(root, 'control:0/region')?.classList.contains('selected')).toBe(true);
+    expect(card(root, 'control:/region')?.classList.contains('selected')).toBe(true);
     // The second `trend` block holds nothing the canvas draws.
     harness.mounted.panel.select('1');
     expect(byTestId(root, 'lineage-missed')).not.toBeNull();
@@ -157,21 +157,21 @@ describe('Lineage', () => {
 
   it('opens a large view of the same canvas, keeping the pin when it closes', async () => {
     const { root } = await lineage();
-    card(root, 'query:0/revenue')!.click();
+    card(root, 'query:/revenue')!.click();
     byTestId(root, 'lineage-expand')!.click();
     const large = byTestId<HTMLDialogElement>(root, 'lineage-expanded')!;
     expect(large.open).toBe(true);
-    expect(large.querySelector('[data-testid="card-query:0/revenue"]')?.classList.contains('selected')).toBe(true);
+    expect(large.querySelector('[data-testid="card-query:/revenue"]')?.classList.contains('selected')).toBe(true);
     byTestId(root, 'lineage-close')!.click();
     expect(large.open).toBe(false);
-    expect(card(root, 'query:0/revenue')?.classList.contains('selected')).toBe(true);
+    expect(card(root, 'query:/revenue')?.classList.contains('selected')).toBe(true);
   });
 
   it('forgets its focus and pin on a query the app removed', async () => {
     const { harness } = await lineage();
     const view = stateOf(harness.mount).view;
-    view.focus = 'query:0/revenue';
-    view.selected = 'control:0/region';
+    view.focus = 'query:/revenue';
+    view.selected = 'control:/region';
     const app = salesApp();
     delete app.queries.revenue;
     delete app.declaration.queries.revenue;

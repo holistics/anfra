@@ -92,6 +92,20 @@ func TestRouted(t *testing.T) {
 	}
 }
 
+// A routed request's span is named by its own method and its route, as
+// OpenTelemetry's HTTP conventions name a server span: a GET as GET.
+func TestRoutedNamesTheSpanByItsMethod(t *testing.T) {
+	spans.Reset()
+	h := httpkit.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpkit.Routed(r.Context(), "", "/mcp")
+		w.WriteHeader(http.StatusOK)
+	}), httpkit.Config{Logger: slog.New(slog.DiscardHandler), Codes: testCodes})
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/mcp", nil))
+	if ended := spans.Ended(); len(ended) != 1 || ended[0].Name() != "GET /mcp" {
+		t.Fatalf("spans = %v, want one, GET /mcp", ended)
+	}
+}
+
 // An error is rendered with its served code's status, Retry-After from its
 // details, and logged at the level its scope sets.
 func TestWriteError(t *testing.T) {
@@ -178,4 +192,24 @@ func TestUnservedCodeFailsClosed(t *testing.T) {
 	if testCodes.Served(busy.Code()) != busy.Code() || testCodes.StatusOf(busy.Code()) != 503 {
 		t.Error("the server's own code is not served with its status")
 	}
+}
+
+// What the op serving a request adds is on its log record; an attribute the
+// record doesn't take from an op is a mistake in the op, which fails it.
+func TestAnnotate(t *testing.T) {
+	_, line := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		httpkit.Annotate(r.Context(), slog.String("data_app", "apps/sales.html"), slog.String("data_app_call", "query/byDept"))
+		httpkit.WriteJSON(w, http.StatusOK, map[string]string{"ok": "yes"})
+	})
+	if line["data_app"] != "apps/sales.html" || line["data_app_call"] != "query/byDept" {
+		t.Errorf("log line = %v", line)
+	}
+	rec, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		httpkit.Annotate(r.Context(), slog.String("user_email", "x"))
+		httpkit.WriteJSON(w, http.StatusOK, map[string]string{"ok": "yes"})
+	})
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("an attribute the record doesn't take: got %d", rec.Code)
+	}
+	httpkit.Annotate(t.Context(), slog.String("data_app", "x")) // outside a request: nothing
 }

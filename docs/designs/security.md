@@ -9,6 +9,17 @@ anfra is local-first: its default user runs it on their own machine, against the
 - **Loopback by default.** It listens on `127.0.0.1` (`defaultAddr` in `cmd/anfra/serve.go`). Choosing another address with `--addr` is the operator's decision; `serve` logs it and prints a warning when the address is not loopback.
 - **Errors show their causes, unless told not to.** By default the `anfra` binary disables error encapsulation (`cmd/anfra/main.go`), so a failure's cause reaches the client, its sidecars' included: on the user's own machine, the operator is the one who can fix it. An `anfra serve` that serves other people should hide them, with `ANFRA_HIDE_ERROR_CAUSES=1`: a cause can carry SQL, database errors, file paths and connection details. A platform embedding the engine keeps apperr's default, which hides causes, and may show them when its callers are its operators (see [errors.md](errors.md)). The setting applies wherever the error shows, a command run at the terminal included. Hidden or shown, every cause is in the log, a failed command's too.
 
+- **Callers can do anything, unless restricted.** By default every caller's queries are ungoverned: SQL runs on the repo's data sources, as does a SQL passthrough function (`sql_text`, `agg_number`, …) written in an AQL query, and every command is served. An `anfra serve` that serves other people runs with `--restrict-to` (or `ANFRA_RESTRICT_TO`), at one of two levels:
+
+  | Level | Callers can |
+  |---|---|
+  | `using-datasets` | Look at and query any dataset, in AQL. |
+  | `using-data-app-datasets` | The same, but only on the datasets the repo's Data Apps use. |
+
+  At either level, callers are governed, so SQL queries and passthrough functions written in a query are refused ([below](#the-engine-makes-no-access-decisions)). Passthrough functions in the repo's models and datasets still run: they are the repo's reviewed code, not a caller's. The server also serves only a list of commands (`cmd/anfra/restrict.go`), so nothing a caller runs deletes or overwrites anything on it (`cache.clean` and `catalog.ingest` are left out), and a new command is refused to restricted callers until someone adds it to the list. `catalog.search` is left out too, since it finds warehouse tables that no dataset uses.
+
+  At `using-data-app-datasets`, the server reads the datasets each Data App lists ([data-apps.md](data-apps.md#the-datasets-an-app-uses)) at startup, and serves only those. A query, `show` or lineage call that names another dataset, or a model outside those datasets, is refused with `dataset_not_served`. `show` of the whole repo answers only those datasets, their models, and the problems in their files. `validate` is left out, since it reports problems in every file. The lists are read once: a change to the Data Apps or the AML takes a restart.
+
 Exposing `serve` beyond loopback, or to people who should not see every dataset, is the operator's job: put it behind their own SSO proxy, or embed the engine in a platform that does access control.
 
 ## Web pages in the operator's own browser
@@ -47,15 +58,16 @@ Under a dev frontend (`ANFRA_APPSERVE_DEV_URL`, maintainers only), pages redirec
 
 Data source credentials live in the repo's `.anfra/data_sources.yml`, or in environment variables it refers to, set in anfra's environment or in `.env` at the repo's root ([environment variables in data sources](data-sources-env.md)).
 
-- `anfra init` creates `data_sources.yml` readable by its owner only, adds it and `.env` to `.gitignore`, and writes a `data_sources.yml.example` without credentials to commit instead (`cmd/anfra/init.go`). A repo whose file holds only references may commit it. anfra doesn't check that it holds no literal credential.
+- `anfra init` creates `data_sources.yml` readable by its owner only (mode `600`; on Windows an access list of the owner alone, nothing inherited: `internal/fileperm`), adds it and `.env` to `.gitignore`, and writes a `data_sources.yml.example` without credentials to commit instead (`cmd/anfra/init.go`). A repo whose file holds only references may commit it. anfra doesn't check that it holds no literal credential.
 - `.env`'s file mode is up to its owner: anfra never creates it. It is read only for the references, never into anfra's own environment or a sidecar's.
 - No error prints a variable's value, `.env`'s text, or JSON a `|fromjson` couldn't read (`internal/datasource`).
 - anfra reads it per call and passes each connection only to canal-query, which runs queries. anfra-node, which compiles them, receives only each source's name and type, for its SQL dialect (`CompileDataSources` in `internal/sidecar/anfranode/client.go`), so credentials never cross into the compiler.
+- The other files only their owner may read are kept so the same way: anfra's logins (`credentials.json`, which anfra also refuses to use when others can read or change it), the console history, `serve.json`, export files and the copy of a DuckDB file publish uploads to MotherDuck. Windows has no file modes, so `internal/fileperm` gives each an owner-only access list there; SYSTEM and Administrators may still read a login file, as root may on Unix.
 - An image built with the repo copied in carries the file, and `.env` if it is there. Such an image is as secret as the credentials, and belongs only in a private registry.
 
 ## The engine makes no access decisions
 
-The engine has no principal, role, policy or tenant. A platform decides whether a caller may run a command, and passes the outcome as `DataPerms`: whether the caller's queries are governed (only through the semantic layer, the repo's rules applied) or ungoverned (raw SQL too). The engine refuses a call whose `DataPerms` nobody decided (`data_perms_missing`), and a governed caller's raw SQL (`data_perms_unenforceable`). `anfra serve` states `Ungoverned`: its one user owns the repo. See [engine.md](engine.md).
+The engine has no principal, role, policy or tenant. A platform decides whether a caller may run a command, and passes the outcome as `DataPerms`: whether the caller's queries are governed (only through the semantic layer, the repo's rules applied) or ungoverned (raw SQL too). The engine refuses a call whose `DataPerms` nobody decided (`data_perms_missing`), a governed caller's raw SQL (`data_perms_unenforceable`), and a SQL passthrough function written in a governed caller's query (an invalid query, as amql reports it): no rule can be applied to SQL the caller wrote. `anfra serve` states `Ungoverned`, since its one user owns the repo, unless it runs with `--restrict-to`, when it states `Governed` with no attributes, since it knows nothing of its callers: a data rule that reads an attribute grants nothing. Which datasets and commands a restricted `serve` allows is its own decision, as a platform's is, made by mounting the ops (`apikit.Mount`) with its own checks. See [engine.md](engine.md).
 
 ## Local state and processes
 

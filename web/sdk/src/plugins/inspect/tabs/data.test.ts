@@ -19,7 +19,7 @@ afterEach(() => {
 
 const REVENUE = { dataset: 'sales', aql: REVENUE_AQL, input: {}, page: 1 };
 
-const cardOf = (root: ShadowRoot, name: string, app = 0) => byTestId(root, `table-${app}/${name}`)?.querySelector<HTMLDetailsElement>('details') ?? null;
+const cardOf = (root: ShadowRoot, name: string, app = '') => byTestId(root, `table-${app}/${name}`)?.querySelector<HTMLDetailsElement>('details') ?? null;
 
 /** Open a card as the reader does, and wait for its body. */
 async function open (card: HTMLDetailsElement | null): Promise<HTMLDetailsElement> {
@@ -131,7 +131,7 @@ describe('Data', () => {
     await harness.frameCall('core.submitQuery', REVENUE, REVENUE_STAMP);
     const first = await harness.tab(DATA_TAB);
     await open(cardOf(first.root, 'revenue'));
-    expect(harness.state.data.open.has('0/revenue')).toBe(true);
+    expect(harness.state.data.open.has('/revenue')).toBe(true);
     first.unmount();
     const { root } = await harness.tab(DATA_TAB);
     expect(cardOf(root, 'revenue')!.open).toBe(true);
@@ -141,7 +141,7 @@ describe('Data', () => {
 
   it('opens and flashes a table a link reveals, once', async () => {
     harness = await inspect({ tab: DATA_TAB });
-    harness.state.reveal(harness.mounted.panel, { table: 'orders', app: 0 });
+    harness.state.reveal(harness.mounted.panel, { table: 'orders', app: '' });
     const first = await harness.tab(DATA_TAB);
     expect(cardOf(first.root, 'orders')!.open).toBe(true);
     await vi.waitFor(() => expect(cardOf(first.root, 'orders')!.classList.contains('flash')).toBe(true));
@@ -150,7 +150,7 @@ describe('Data', () => {
     await Promise.resolve();
     expect(cardOf(root, 'orders')!.classList.contains('flash')).toBe(false);
     // A link followed while the tab is up.
-    harness.state.reveal(harness.mounted.panel, { table: 'revenue', app: 0 });
+    harness.state.reveal(harness.mounted.panel, { table: 'revenue', app: '' });
     expect(cardOf(root, 'revenue')!.open).toBe(true);
     await vi.waitFor(() => expect(cardOf(root, 'revenue')!.classList.contains('flash')).toBe(true));
     expect(cardOf(root, 'orders')!.classList.contains('flash')).toBe(false);
@@ -161,7 +161,7 @@ describe('Data', () => {
     const { root } = await harness.tab(DATA_TAB);
     byTestId(cardOf(root, 'revenue')!, 'show-query')!.click();
     expect(harness.mounted.panel.tab).toBe('inspect.queries');
-    expect(harness.mounted.panel.revealed).toMatchObject({ entity: 'query', app: 0, name: 'revenue' });
+    expect(harness.mounted.panel.revealed).toMatchObject({ entity: 'query', app: '', name: 'revenue' });
   });
 
   it("expands, clears the search from, and flashes the query the panel reveals, again on each reveal", async () => {
@@ -170,12 +170,12 @@ describe('Data', () => {
     const input = byTestId<HTMLInputElement>(root, 'data-search')!;
     input.value = 'rev';
     input.dispatchEvent(new Event('input'));
-    harness.mounted.panel.show(DATA_TAB, { entity: 'query', app: 0, name: 'orders' });
+    harness.mounted.panel.show(DATA_TAB, { entity: 'query', app: '', name: 'orders' });
     expect(input.value).toBe('');
     expect(cardOf(root, 'orders')!.open).toBe(true);
     await vi.waitFor(() => expect(cardOf(root, 'orders')!.classList.contains('flash')).toBe(true));
     cardOf(root, 'orders')!.classList.remove('flash');
-    harness.mounted.panel.show(DATA_TAB, { entity: 'query', app: 0, name: 'orders' });
+    harness.mounted.panel.show(DATA_TAB, { entity: 'query', app: '', name: 'orders' });
     await vi.waitFor(() => expect(cardOf(root, 'orders')!.classList.contains('flash')).toBe(true));
   });
 
@@ -185,7 +185,7 @@ describe('Data', () => {
     delete app.declaration.queries.orders;
     harness = await inspect({ tab: DATA_TAB, snapshot: salesSnapshot([app]) });
     const { root } = await harness.tab(DATA_TAB);
-    harness.mounted.panel.show(DATA_TAB, { entity: 'query', app: 0, name: 'orders' });
+    harness.mounted.panel.show(DATA_TAB, { entity: 'query', app: '', name: 'orders' });
     expect(cardOf(root, 'orders')).toBeNull();
     harness.post(salesSnapshot());
     expect(cardOf(root, 'orders')!.open).toBe(true);
@@ -194,7 +194,7 @@ describe('Data', () => {
 
   it('ignores a control the panel reveals, and a reveal shown at another tab', async () => {
     harness = await inspect({ tab: DATA_TAB });
-    harness.mounted.panel.show('inspect.queries', { entity: 'query', app: 0, name: 'orders' });
+    harness.mounted.panel.show('inspect.queries', { entity: 'query', app: '', name: 'orders' });
     harness.mounted.panel.show(DATA_TAB);
     const { root } = await harness.tab(DATA_TAB);
     await Promise.resolve();
@@ -220,10 +220,10 @@ describe('Data', () => {
   });
 
   it('groups the tables by app when there are several', async () => {
-    harness = await inspect({ tab: DATA_TAB, snapshot: salesSnapshot([salesApp(), salesApp({ title: 'Other' })]) });
+    harness = await inspect({ tab: DATA_TAB, snapshot: salesSnapshot([salesApp(), salesApp({ name: 'other', title: 'Other' })]) });
     const { root } = await harness.tab(DATA_TAB);
     expect([...root.querySelectorAll('.app-title')].map((element) => element.textContent)).toEqual(['App 1 · Sales', 'App 2 · Other']);
-    expect(cardOf(root, 'revenue', 1)).not.toBeNull();
+    expect(cardOf(root, 'revenue', 'other')).not.toBeNull();
   });
 });
 
@@ -241,8 +241,8 @@ describe('toCsv', () => {
   it("shows a table's query in Lineage, when lineage is installed and the query is on the page", async () => {
     harness = await inspect({ tab: 'inspect.data', plugins: [lineagePlugin({ lineage: vi.fn(async () => ({ results: [] })) } as never)] });
     const { root } = await harness.tab('inspect.data');
-    expect(byTestId<HTMLButtonElement>(byTestId(root, 'table-0/orders')!, 'show-in-lineage')?.disabled).toBe(true);
-    byTestId(byTestId(root, 'table-0/revenue')!, 'show-in-lineage')!.click();
+    expect(byTestId<HTMLButtonElement>(byTestId(root, 'table-/orders')!, 'show-in-lineage')?.disabled).toBe(true);
+    byTestId(byTestId(root, 'table-/revenue')!, 'show-in-lineage')!.click();
     expect(harness.mounted.panel.tab).toBe('lineage.lineage');
     expect(harness.mounted.panel.selection).toBe('0.0');
   });

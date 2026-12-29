@@ -30,7 +30,7 @@ Either way, the reader can see the old name where the author typed it into the p
 
 Settled in a design review on 2026-12-25. Each says whether it is built.
 
-1. **Every chart gets the swap, with no work from the author.** It is on the chart's right-click menu, and a button for it is the author's to add (decision 12). Anything more, adding or removing breakdowns, needs the author to opt in. Most Data Apps are written by agents, so "the author opts in" means the `anfra-build-data-app` skill teaches it once.
+1. **Every chart gets the swap, with no work from the author,** in an app its code makes ([not yet in a declared app](#not-in-a-declared-app-yet)). It is on the chart's right-click menu, and a button for it is the author's to add (decision 12). Anything more, adding or removing breakdowns, needs the author to opt in. Most Data Apps are written by agents, so "the author opts in" means the `anfra-build-data-app` skill teaches it once.
 2. **Adding and removing need the chart's slots.** They were deferred at first, then designed with the slot contract, which replaced the proof of concept's `data-anfra-breakdown="N"`. *Built.*
 3. **Any field can take any breakdown's place.** Changed on 2026-12-29. At first a swap offered only fields of the same kind (text and true/false, dates, or numbers), so that it never broke a chart. That hid most of the dataset from the reader, and authors had to opt in to each kind. Now the default is open, and the author narrows it for a chart that can draw only some kinds, by listing them in its [slot](#adding-and-removing-slots): `x(date): month`. Fields of other kinds are then greyed out, with the reason. The cost: a chart whose code assumes a kind (a time axis, a date formatter) can draw a swap badly until its author handles the others, lists the kinds, or turns Break down off. The popover's Reset takes the reader back. The rule is one function (`acceptedKinds`). *Built.*
 4. **The plugin draws nothing on a changed chart, and the skill teaches titles that follow the breakdown.** Changed on 2026-12-29. At first it pinned a small tag on the chart, "By City instead of Country · Reset", for titles that still name the old field. But it lay over the app's own design, as the plugin's button did (decision 12). What changed, and Reset, are in the popover. The skill teaches building titles from the column's label (`` `Top ${query.column('country').label}` ``). The cost: a title the author typed can name the old field with nothing on the chart to say so. *Built.*
@@ -77,6 +77,12 @@ What anfra-node enforces, for every caller (the CLI and agents included, not jus
 A refusal names the entry, such as `input.dimensions[1].field`, as `input.dateDrills[0].field` does today. "Keep at least one breakdown" is a plugin rule. anfra-node allows removing every dimension, which gives one total row.
 
 This changes the core API's contract (regenerate it and the SDK's types), and the transform is anfra-node's, built in `holistics-core`.
+
+## Not in a declared app, yet
+
+An app that writes its declaration as data (`Anfra.loadApp()`, what the skill makes by default) runs only the AQL it declares: the server compares each call's AQL exactly, and refuses any other with `not_declared_in_app` ([app-declaration.md](app-declaration.md#checking-a-call)). A breakdown rewrites the AQL. So Break down isn't on such an app's menus, and `query.breakdown.open()` throws, saying why. `view-underlying-data` is left out there for the same reason.
+
+`input.dimensions` is the way in. The AQL stays as declared, and the server's check then decides which entries of `dimensions` it allows. That needs a rule, such as any field of the query's dataset, or only those the app declares. Until then, an app that needs breakdown makes itself with `Anfra.createApp()`.
 
 ## What the reader sees
 
@@ -153,7 +159,7 @@ Separate charts could still come later, beside the swap ("explore by other field
 
 ## Not built yet
 
-- `input.dimensions` in anfra-node. An entry's `field` would then need a grain beside it, for a category swapped to a date.
+- `input.dimensions` in anfra-node, and what the server allows of it in a [declared app](#not-in-a-declared-app-yet). An entry's `field` would then need a grain beside it, for a category swapped to a date.
 - Drill down from a point: filter to the point's values and break down by a new field.
 - Curated breakdown groups and per-dataset settings, configured by the modeler.
 - Choosing the grain of a date breakdown. The picker has none to choose: a date keeps the grain it replaces, or is grouped by month.

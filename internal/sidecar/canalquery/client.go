@@ -27,7 +27,10 @@ type Client struct {
 	// one reached over TCP.
 	socketPath string
 	http       *http.Client
-	pool       map[string]any // pool_options sent with each query
+	pooling    bool // whether queries run on canal-query's pooled connections
+	// defaultPoolSettings are for what a statement doesn't set, and
+	// overridePoolSettings win over what it does.
+	defaultPoolSettings, overridePoolSettings PoolSettings
 	// tenant is whom the queries run for (ForTenant): canal-query's tenant_id.
 	tenant string
 }
@@ -35,41 +38,48 @@ type Client struct {
 // NewClient builds a client for the canal-query at baseURL. With
 // enablePooling, canal-query reuses DB connections across requests from its
 // process-global pool — which only pays off when canal-query is long-lived
-// (under `anfra serve`); one-shot callers pass false. Sizes mirror the monolith.
-// A connection idle for an hour is evicted, not after canal-query's default of
-// 3 hours: a pool whose data source changed, or went unused, then stops
-// holding the warehouse's connections sooner.
+// (under `anfra serve`); one-shot callers pass false.
+// The pools are as PoolSettings's defaults say, unless WithPoolSettings or a
+// statement says otherwise.
 func NewClient(baseURL string, enablePooling bool) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		http:    &http.Client{},
-		pool:    poolOptions(enablePooling),
+		pooling: enablePooling,
 	}
 }
 
 // NewClientUnix is NewClient for a host-spawned canal-query, dialed over its
 // Unix socket.
 func NewClientUnix(socketPath string, enablePooling bool) *Client {
-	return &Client{
+	c := &Client{
 		baseURL:    "http://unix",
 		socketPath: socketPath,
-		http: &http.Client{
-			Transport: &http.Transport{
-				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-					var d net.Dialer
-					return d.DialContext(ctx, "unix", socketPath)
-				},
-			},
-		},
-		pool: poolOptions(enablePooling),
+		pooling:    enablePooling,
 	}
+	return c.WithTransport(&http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socketPath)
+		},
+	})
 }
 
-func poolOptions(enablePooling bool) map[string]any {
-	if enablePooling {
-		return map[string]any{"enabled": true, "max_total": 10, "max_idle": 5, "min_evictable_idle_s": 60 * 60}
-	}
-	return map[string]any{"enabled": false}
+// WithTransport is the client sending its requests over transport, such as one
+// whose requests wait for a canal-query that is being restarted. Its HTTP client
+// is a new one, so anything that wraps the HTTP client has to come after.
+func (c *Client) WithTransport(transport http.RoundTripper) *Client {
+	t := *c
+	t.http = &http.Client{Transport: transport}
+	return &t
+}
+
+// WithPoolSettings is the client with defaults for what a statement's own Pool
+// doesn't set, and overrides for what it does.
+func (c *Client) WithPoolSettings(defaults, overrides PoolSettings) *Client {
+	p := *c
+	p.defaultPoolSettings, p.overridePoolSettings = defaults, overrides
+	return &p
 }
 
 // BaseURL is where canal-query is, for runtimes that own their own query
@@ -83,9 +93,10 @@ func (c *Client) BaseURL() string {
 	return c.baseURL
 }
 
-// Health does a single /health check (unlike WaitReady, which polls).
+// Health does a single /health check (unlike WaitReady, which polls). It
+// doesn't wait for a canal-query that is being restarted.
 func (c *Client) Health(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/health", nil)
+	req, err := http.NewRequestWithContext(sidecar.WithoutWait(ctx), http.MethodGet, c.baseURL+"/health", nil)
 	if err != nil {
 		return err
 	}
@@ -111,30 +122,35 @@ var readyWait = 15 * time.Second
 // is kept to say why.
 func (c *Client) WaitReady(ctx context.Context) error {
 	wait := readyWait
-	deadline := time.Now().Add(wait)
+	// Ends a health check that never answers, too.
+	checkCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	last := errors.New("the health check got no answer")
 	for {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/health", nil)
-		resp, last := c.http.Do(req)
-		if last == nil {
+		req, _ := http.NewRequestWithContext(checkCtx, http.MethodGet, c.baseURL+"/health", nil)
+		resp, err := c.http.Do(req)
+		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return nil
 			}
-			last = fmt.Errorf("health check returned %s", resp.Status)
+			err = fmt.Errorf("health check returned %s", resp.Status)
 		}
-		if time.Now().After(deadline) {
-			if c.socketPath == "" {
-				return fmt.Errorf("canal-query at %s didn't respond within %s: %v", c.baseURL, wait, last)
-			}
-			return fmt.Errorf("canal-query didn't start within %s", wait)
+		if checkCtx.Err() == nil { // else it failed only because the wait ended
+			last = err
 		}
-		// Give up immediately if the caller is done; otherwise an unreachable
-		// address blocks for the whole deadline.
 		select {
-		case <-ctx.Done():
-			return fmt.Errorf("canal-query not ready: %w", ctx.Err())
+		case <-checkCtx.Done():
 		case <-time.After(50 * time.Millisecond):
+			continue
 		}
+		if ctx.Err() != nil { // the caller is done, before the deadline
+			return fmt.Errorf("canal-query not ready: %w", ctx.Err())
+		}
+		if c.socketPath == "" {
+			return fmt.Errorf("canal-query at %s didn't respond within %s: %v", c.baseURL, wait, last)
+		}
+		return fmt.Errorf("canal-query didn't start within %s", wait)
 	}
 }
 
@@ -155,6 +171,9 @@ type Statement struct {
 	// Unpooled runs st on a connection of its own, closed after it, whatever
 	// the client's pooling.
 	Unpooled bool
+	// Pool is what the data source says of its pool; what it doesn't set is the
+	// client's to say (WithPoolSettings).
+	Pool PoolSettings
 	// LakeKey, when set, also writes the result to canal-lake under this key,
 	// as it streams: its file is <key>.parquet in canal-lake's storage. A key
 	// is written once: canal-lake can't write one twice safely.
@@ -407,15 +426,17 @@ func (c *Client) Execute(ctx context.Context, st Statement) (*Result, error) {
 	return result, nil
 }
 
-// poolFor is the pool_options st is sent with: the client's, except that an
-// unpooled statement, or one on an in-memory DuckDB, is never pooled. Each of
-// an in-memory DuckDB's connections is a database of its own, so a pooled one
-// would carry one query's tables into another's, and canal-query refuses it.
+// poolFor is the pool_options st is sent with, if the client pools: each setting
+// from the client's overrides, else st's own, else the client's defaults, else
+// anfra's for its type. The exceptions: an unpooled statement, or one on an in-memory DuckDB,
+// is never pooled. Each of an in-memory DuckDB's connections is a database of
+// its own, so a pooled one would carry one query's tables into another's, and
+// canal-query refuses it.
 func (c *Client) poolFor(st Statement) map[string]any {
-	if st.Unpooled || st.DBType == "duckdb" && duckdbInMemory(st.DBConfig) {
+	if !c.pooling || st.Unpooled || st.DBType == "duckdb" && duckdbInMemory(st.DBConfig) {
 		return map[string]any{"enabled": false}
 	}
-	return c.pool
+	return c.overridePoolSettings.Or(st.Pool).Or(c.defaultPoolSettings).options(st.DBType)
 }
 
 // duckdbInMemory reports whether a DuckDB dbconfig opens an in-memory database,
@@ -472,6 +493,9 @@ func (c *Client) Stream(ctx context.Context, st Statement, h Handler) error {
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 64*1024*1024) // rows can be large
 	for scanner.Scan() {
+		if scanner.Err() != nil {
+			break // the stream broke: line may be cut short, and isn't canal-query's to answer for
+		}
 		line := bytes.TrimSpace(scanner.Bytes())
 		switch {
 		case len(line) == 0:

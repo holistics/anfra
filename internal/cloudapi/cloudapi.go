@@ -62,6 +62,10 @@ const (
 	// .anfra/config.yml the caller may not change; its details name them
 	// (RefusedSettings). Nothing is published.
 	CodeSettingsChangeForbidden = "settings_change_forbidden"
+	// CodePublishChangesForbidden: a publish changing things in the repo the
+	// caller may not change; its details name each (RefusedChanges), and its
+	// message says them for people. Nothing is published.
+	CodePublishChangesForbidden = "publish_changes_forbidden"
 	// CodeNotFound: no such thing, or, for an op, an older server without it.
 	CodeNotFound = "not_found"
 	// CodeRateLimited: too many calls; its details say how long to wait
@@ -99,6 +103,12 @@ type StatusOut struct {
 	// Limits are read from the root: the server's deprecated publish.limits,
 	// the same values, is for CLIs from before pull.
 	Limits Limits `json:"limits"`
+	// Views is whether the server takes views: with_view on repos.list_files,
+	// revision on repos.get_blobs, and view on repos.publish. A server from
+	// before them leaves it out, and refuses those fields.
+	//
+	// TEMPORARY: it goes once every supported server takes them.
+	Views bool `json:"views"`
 }
 
 // Limits are the server's bounds on the repo ops, which the client batches by.
@@ -157,14 +167,17 @@ type PublishIn struct {
 	Message string `json:"message,omitempty"`
 	// Base is the revision the files were built on: the one last pulled or
 	// published. When it's no longer the published revision, the server
-	// refuses with base_outdated. Empty, the publish replaces whatever is
-	// published.
-	Base string `json:"base,omitempty"`
+	// refuses with base_outdated. The server refuses a publish without one.
+	Base string `json:"base"`
 	// WithConfig says Files hold the repo's settings, .anfra/config.yml: a
 	// file not listed is deleted, the settings too. Without it, the server
 	// refuses the settings file, and keeps the one published. Sent to a server
 	// that has repo_config.get (Client.RepoConfig).
 	WithConfig bool `json:"with_config,omitempty"`
+	// View is the part of Base that the folder holds, as ListFilesOut.View
+	// answered it: a file in it that Files lacks is deleted, and Base's files
+	// outside it are kept. Needs Base. Sent to a server that takes views.
+	View []string `json:"view,omitempty"`
 }
 
 // ListFilesIn names a revision of the org's repo.
@@ -172,16 +185,25 @@ type ListFilesIn struct {
 	Revision string `json:"revision"`
 	// WithConfig lists the repo's settings file with its other files.
 	WithConfig bool `json:"with_config,omitempty"`
+	// WithView lists the files that the caller may read, and answers the view.
+	// Sent to a server that takes views.
+	WithView bool `json:"with_view,omitempty"`
 }
 
 // ListFilesOut is a revision's files, as a publish carries them, by path.
 type ListFilesOut struct {
 	Files []File `json:"files"`
+	// View is the part of the repo that Files are, with WithView: paths, each
+	// covering what's at or under it. "" is the whole repo.
+	View []string `json:"view,omitempty"`
 }
 
 // GetBlobsIn is blob ids to read.
 type GetBlobsIn struct {
 	OIDs []string `json:"oids"`
+	// Revision is the revision whose files the blobs are: only those that the
+	// caller may read are answered. Sent to a server that takes views.
+	Revision string `json:"revision,omitempty"`
 }
 
 // GetBlobsOut is the blobs' content, in the order named, and the ids that
@@ -208,6 +230,34 @@ type PublishOut struct {
 	Revision string    `json:"revision"`
 	Changed  bool      `json:"changed"`
 	Replaced *Replaced `json:"replaced,omitempty"`
+	// SharesRemoved is the datasets and Data Apps the publish removed that
+	// were shared, and the shared folders it left with no file in them: their
+	// shares went with them.
+	SharesRemoved []RemovedShares `json:"shares_removed"`
+}
+
+// RemovedShares is a shared dataset, Data App or folder that a publish
+// removed, and the shares that went with it.
+type RemovedShares struct {
+	Kind   string      `json:"kind" doc:"what was removed: \"dataset\", \"data_app\" or \"folder\". Other kinds may come."`
+	ID     string      `json:"id" doc:"a dataset's name, or a Data App's or folder's path from the repo's root"`
+	Count  int         `json:"count" doc:"how many shares were removed with it"`
+	Shares []GoneShare `json:"shares,omitempty" doc:"the shares removed with it. Absent when you can't manage access to it."`
+}
+
+// GoneShare is a share a publish removed: whom it was with, and what it let
+// them do.
+type GoneShare struct {
+	Recipient Recipient `json:"recipient" doc:"whom it was with"`
+	Action    string    `json:"action" doc:"what it let them do, as kind.action: \"dataset.read\""`
+}
+
+// Recipient is whom a share is with: a member, a role or a team.
+type Recipient struct {
+	Kind string `json:"kind" doc:"\"member\", \"role\" or \"team\". Other kinds may come."`
+	ID   string `json:"id,omitempty" doc:"a member's id"`
+	Key  string `json:"key,omitempty" doc:"a role's or team's key"`
+	Name string `json:"name" doc:"its name"`
 }
 
 // Replaced is a published revision a publish replaced.
@@ -269,6 +319,29 @@ type RefusedSettings struct {
 type RefusedSetting struct {
 	Key        string `json:"key"`
 	Permission string `json:"permission"`
+}
+
+// RefusedChanges are a publish_changes_forbidden's details.
+type RefusedChanges struct {
+	Changes []RefusedChange `json:"changes"`
+}
+
+// RefusedChange is one thing a publish does that its publisher may not do.
+// Resource and On are absent when the publisher may not see what they name.
+type RefusedChange struct {
+	Change     string           `json:"change"`
+	Resource   *RepoResourceRef `json:"resource,omitempty"`
+	Path       string           `json:"path,omitempty"`
+	Parts      []string         `json:"parts,omitempty"`
+	Permission string           `json:"permission"`
+	On         *RepoResourceRef `json:"on,omitempty"`
+	Message    string           `json:"message"`
+}
+
+// RepoResourceRef names something in the org's repo, or a data source it uses.
+type RepoResourceRef struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
 }
 
 // CreateDataSourceIn is a new data source.

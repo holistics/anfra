@@ -8,13 +8,14 @@ import {
 import { useStorage } from '@vueuse/core';
 import CommandPalette, { type PaletteEntry } from '@/components/apps/CommandPalette.vue';
 import DataAppFrame from '@/components/apps/DataAppFrame.vue';
+import AppProblemBanner from '@/components/apps/AppProblemBanner.vue';
 import PluginPanel from '@/components/apps/PluginPanel.vue';
 import {
   AppHeader, AppSidebar, EmptyState, InlineCode, Scrim, SidebarPanel, SidebarPeek, SidebarResizer,
 } from '@/components/shell';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type {
-  DatasetDescriptor, Rendering, ThemeInput, User,
+  Rendering, ThemeInput, User,
 } from '@holistics/anfra-sdk/common';
 import { designTheme } from '@holistics/anfra-sdk/common';
 import type { Command, Host, MountedDataApp } from '@holistics/anfra-sdk/host';
@@ -22,6 +23,8 @@ import { AppIcon } from '@/lib/appIcon';
 import {
   allApps, findApp, folderPaths, pathFromLocation, urlFor, type CatalogEntry,
 } from '@/lib/catalog';
+import { declarationProblem, type AppProblem } from '@/lib/appProblem';
+import { listProblem } from '@/lib/datasetList';
 import { layerOpen } from '@/lib/layers';
 import { commandIcon, overflowMenus } from '@/lib/pluginUI';
 import * as server from '@/lib/server';
@@ -36,13 +39,16 @@ const entries = ref<CatalogEntry[]>([]);
 const loaded = ref(false);
 const loadError = ref<string>();
 const selectedPath = ref(pathFromLocation(window.location.pathname));
-// Bumped to reload the running Data App: its file changed, or the Datasets it was provisioned with.
+// Bumped to reload the running Data App: its file changed, or the AML its datasets are made of.
 const revision = ref(0);
 
 // The server's health (core.status), polled; and the repo's AML problems (core.validate).
 const health = ref<server.Health | 'unknown'>('unknown');
 const amlProblems = ref<server.AmlProblem[]>([]);
 const datasetProblems = ref<server.AmlProblem[]>([]);
+// The repo's datasets, by fqn, to check the open Data App's list against: undefined while they
+// can't be told.
+const datasetNames = ref<string[]>();
 const contextProblems = ref<server.AmlProblem[]>([]);
 const problems = computed(() => [...contextProblems.value, ...amlProblems.value, ...datasetProblems.value]);
 const repoName = ref<string>();
@@ -51,8 +57,6 @@ const watching = ref(false);
 const allowOrigins = ref<string[]>([]);
 const plugins = ref<string[]>([]);
 const appLogs = ref(true);
-// What each Data App is provisioned with; reloaded when the AML changes.
-const datasets = ref<Record<string, DatasetDescriptor>>();
 const frameError = ref<string>();
 // The anfra serving, and a newer release when the server knows of one.
 const version = ref<server.Version>();
@@ -77,15 +81,24 @@ async function loadProblems (): Promise<void> {
   } catch { /* the status says why */ }
 }
 
-async function loadDatasets (): Promise<void> {
+async function loadDatasetProblems (): Promise<void> {
   try {
-    const loaded = await server.datasets();
-    datasets.value = loaded.datasets;
-    datasetProblems.value = loaded.problems;
-    frameError.value = undefined;
-  } catch (err) {
-    frameError.value = `Couldn't load the datasets: ${(err as Error).message}`;
+    datasetProblems.value = await server.datasetProblems();
+  } catch { /* the status says why */ }
+}
+
+async function loadDatasetNames (): Promise<void> {
+  try {
+    datasetNames.value = await server.datasetNames();
+  } catch {
+    datasetNames.value = undefined; // the status says why
   }
+}
+
+/** Reload the running Data App, with its datasets. */
+function reload (): void {
+  frameError.value = undefined;
+  revision.value += 1;
 }
 
 async function loadContext (): Promise<void> {
@@ -102,8 +115,8 @@ async function loadContext (): Promise<void> {
 }
 
 async function refreshAll (): Promise<void> {
-  await Promise.all([loadCatalog(), loadProblems(), loadDatasets(), loadContext()]);
-  revision.value += 1;
+  await Promise.all([loadCatalog(), loadProblems(), loadDatasetProblems(), loadDatasetNames(), loadContext()]);
+  reload();
 }
 
 // The folders that show collapsed, the reader's choice kept (lib/folders.ts).
@@ -156,7 +169,10 @@ const app = shallowRef<MountedDataApp>();
 const panelVersion = ref(0);
 let keptPanel: { tab?: string } | undefined;
 let stopWatching: (() => void) | undefined;
+// The first mistake the open Data App makes in what it declares, said over it.
+const misdeclared = shallowRef<AppProblem>();
 function onAppMounted (host: Host, mounted: MountedDataApp): void {
+  misdeclared.value = undefined;
   stopWatching?.();
   runtime.value = host;
   app.value = mounted;
@@ -164,7 +180,11 @@ function onAppMounted (host: Host, mounted: MountedDataApp): void {
     panelVersion.value += 1;
     keptPanel = mounted.panel.open ? { tab: mounted.panel.tab } : undefined;
   };
-  const stops = [mounted.panel.subscribe(changed), mounted.onCommandsChange(changed)];
+  const stops = [
+    mounted.panel.subscribe(changed),
+    mounted.onCommandsChange(changed),
+    mounted.on('anfra.error', (event) => { misdeclared.value ??= declarationProblem(event); }),
+  ];
   stopWatching = () => stops.forEach((stop) => stop());
   if (keptPanel) mounted.panel.show(keptPanel.tab);
   panelVersion.value += 1;
@@ -174,6 +194,7 @@ function onAppUnmounted (mounted: MountedDataApp): void {
   if (app.value !== mounted) return;
   stopWatching?.();
   stopWatching = undefined;
+  misdeclared.value = undefined;
   app.value = undefined;
 }
 const panelOpen = computed(() => (panelVersion.value, app.value?.panel.open ?? false));
@@ -245,6 +266,8 @@ function startResize (event: PointerEvent): void {
 const loading = ref(false);
 
 const selected = computed(() => (selectedPath.value ? findApp(entries.value, selectedPath.value) : undefined));
+// What's wrong with the datasets the open Data App lists, said over it.
+const listed = computed(() => selected.value && listProblem(selected.value.datasets, datasetNames.value));
 
 async function loadCatalog (): Promise<void> {
   try {
@@ -383,18 +406,20 @@ function onPopState (): void {
 }
 
 // Live reload, when the server has it on: a changed Data App reloads if it is the one open; a
-// changed AML re-validates, and reloads the datasets and the open Data App.
+// changed AML re-validates, and reloads the open Data App with its datasets.
 let events: EventSource | undefined;
 
 function onServerEvent (event: MessageEvent): void {
   const message = JSON.parse(event.data) as server.RepoEvent;
   if (message.type === 'apps') {
     void loadCatalog();
-    if (selected.value && message.paths.includes(selected.value.path)) revision.value += 1;
+    if (selected.value && message.paths.includes(selected.value.path)) reload();
   }
   if (message.type === 'aml') {
     void loadProblems();
-    void loadDatasets().then(() => { revision.value += 1; });
+    void loadDatasetProblems();
+    void loadDatasetNames();
+    reload();
   }
 }
 
@@ -406,7 +431,8 @@ onMounted(async () => {
   narrowQuery.addEventListener('change', onNarrowChange);
   void loadCatalog();
   void loadProblems();
-  void loadDatasets();
+  void loadDatasetProblems();
+  void loadDatasetNames();
   void checkHealth();
   void loadVersion();
   healthTimer = setInterval(() => { void checkHealth(); }, 10_000);
@@ -475,6 +501,8 @@ onBeforeUnmount(() => {
             </SidebarPeek>
           </template>
         </AppHeader>
+        <AppProblemBanner v-if="listed" :problem="listed" />
+        <AppProblemBanner v-if="misdeclared" :problem="misdeclared" />
         <div
           ref="viewerBody"
           class="relative flex min-h-0 flex-1"
@@ -492,10 +520,9 @@ onBeforeUnmount(() => {
           </p>
           <p v-if="selected && frameError" class="m-2 text-danger-default" role="alert" data-testid="frame-error">{{ frameError }}</p>
           <DataAppFrame
-            v-else-if="selected && datasets && reader"
+            v-else-if="selected && reader"
             :key="`${selected.path}#${revision}`"
             :path="selected.path"
-            :datasets="datasets"
             :reader="reader"
             :allow-origins="allowOrigins"
             :plugins="plugins"

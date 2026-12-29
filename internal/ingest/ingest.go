@@ -1,33 +1,55 @@
-// Package ingest is the catalog ingestion use-case layer: it builds the request
-// anfra-node needs to ingest context sources into the local search catalog.
+// Package ingest builds the local search catalog: anfra-node reads the repo's
+// context sources, and ingest gives it each data source's schema.
 package ingest
 
 import (
 	"context"
-	"fmt"
+	"log/slog"
 
-	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/connector"
+	"github.com/holistics/anfra/internal/connector/connectors"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
-	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/shared/logkit"
 )
 
-// Run asks anfra-node to build the repo's catalog. Go owns orchestration
-// (sidecars, which repo, canal endpoint); the Node sidecar owns source parsing
-// and catalog writes.
-func Run(ctx context.Context, node *anfranode.Client, canal *canalquery.Client, r repo.Repo, source string) (string, error) {
-	if node == nil {
-		return "", fmt.Errorf("ingest requires the anfra-node sidecar")
-	}
-	if canal == nil {
-		return "", fmt.Errorf("ingest requires the canal-query sidecar")
+var eventSnapshotSkipped = logkit.DefineEvent("catalog.snapshot_skipped", "A data source's schema snapshot could not be read, so ingest continued without it.", "data_source", "error")
+
+// Request is what an ingest builds the catalog from.
+type Request struct {
+	Context anfranode.CatalogContext
+	// Source is the context source to ingest; every source when empty.
+	Source string
+	// DataSources are the data sources whose schemas the catalog holds.
+	DataSources []DataSource
+}
+
+// DataSource is a data source whose schema the catalog holds, with the RunSQL
+// that fetches it.
+type DataSource struct {
+	Name   string
+	DBType string
+	RunSQL connector.RunSQL
+}
+
+// Run builds the catalog through node, with the schema of each data source
+// anfra has a Connector for. A data source whose schema cannot be read is left
+// out, with a warning.
+func Run(ctx context.Context, node *anfranode.Client, req Request) error {
+	var dataSources []anfranode.CatalogDataSource
+	for _, ds := range req.DataSources {
+		c, ok := connectors.For(ds.DBType)
+		if !ok {
+			continue
+		}
+
+		snapshot, err := connector.FetchSchema(ctx, c, ds.RunSQL)
+		if err != nil {
+			slog.WarnContext(ctx, "Data source left out of the catalog", logkit.EventKey, eventSnapshotSkipped, "data_source", ds.Name, "error", err)
+			continue
+		}
+
+		dataSources = append(dataSources, anfranode.CatalogDataSource{Name: ds.Name, DBType: ds.DBType, Snapshot: snapshot})
 	}
 
-	req := anfranode.CatalogIngestRequest{
-		Context: anfranode.CatalogContextOf(r, canal.BaseURL()),
-		Source:  source,
-	}
-	if err := node.IngestCatalog(ctx, req); err != nil {
-		return "", err
-	}
-	return "ingest complete", nil
+	return node.IngestCatalog(ctx, anfranode.CatalogIngestRequest{Context: req.Context, Source: req.Source, DataSources: dataSources})
 }

@@ -13,9 +13,10 @@ export type AppErrorSource = 'call' | 'app' | 'plugin' | 'host';
  *
  * - `call.query`: a query's run ended in `error`, whether or not the app shows it;
  * - `call.<api>`: a call the app made and left unhandled, named as the app called it
- *   (`call.fetch_more`, `call.export`, `call.load_options`, `call.lineage`; `Anfra.foo.bar()` is
+ *   (`call.fetch_more`, `call.export`, `call.load_suggested_options`, `call.lineage`; `Anfra.foo.bar()` is
  *   `call.foo_bar`);
  * - `app.uncaught`: an uncaught error or unhandled rejection in the frame;
+ * - `app.markup`: a mark on the page (`data-anfra-query`) names its app by position, not by name;
  * - `app.listener`: a `subscribe()` listener threw;
  * - `plugin.uncaught`: a failure the SDK caught to keep the app running (a plugin's setup, answer
  *   or drawing, the menu);

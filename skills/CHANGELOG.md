@@ -1,3 +1,66 @@
+## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
+
+### ⚠ BREAKING CHANGES
+
+* check called query against data app's declared queries
+* identify a app within a page by name instead of index
+
+### Features
+
+* check called query against data app's declared queries ([3538e4c](https://github.com/holistics/anfra/commit/3538e4c7c2cfd13b4555795fbb959723d20661f8))
+* **skills:** write a Data App's declaration as data by default ([cee8b64](https://github.com/holistics/anfra/commit/cee8b64fb0923f7869ca233f2c4a845c1903dc0d))
+
+### Bug Fixes
+
+* **skills:** say how long a name in an app declaration can be ([11607e6](https://github.com/holistics/anfra/commit/11607e6208f200dc16484c43e9e33001f202dd6b))
+
+### Miscellaneous Chores
+
+* identify a app within a page by name instead of index ([4a68158](https://github.com/holistics/anfra/commit/4a6815899b5b655f6e92257151c9b4746e84caf1))
+## [0.30.0](https://github.com/holistics/anfra/compare/v0.29.0...v0.30.0) (2026-12-24)
+
+### Bug Fixes
+
+* inform about folders losing their shares after removal ([9cb6bd5](https://github.com/holistics/anfra/commit/9cb6bd5ed4f2d656e554e44e7394d138cd468305))
+## [0.29.0](https://github.com/holistics/anfra/compare/v0.28.0...v0.29.0) (2026-12-23)
+
+### Features
+
+* show shares_removed warning ([96aeb1f](https://github.com/holistics/anfra/commit/96aeb1fbe32386a06e0b50148aabbd696ce7d277))
+* **skills:** add a skill to set up observability ([8a5d8fc](https://github.com/holistics/anfra/commit/8a5d8fcadeffb6b538a8539fda9f4946e3dd6b16))
+## [0.28.0](https://github.com/holistics/anfra/compare/v0.27.0...v0.28.0) (2026-12-22)
+
+### Features
+
+* **skills:** say how to install and query anfra on windows ([8b3ee2a](https://github.com/holistics/anfra/commit/8b3ee2af9235d3e251b62866b6cd200156cef38c))
+
+### Bug Fixes
+
+* **skills:** read windows paths in the hooks as windows writes them ([7dc8d04](https://github.com/holistics/anfra/commit/7dc8d04fb4032b4f71c35da74e6c292915133540))
+* **skills:** read json-escaped paths in the hooks on windows only ([2efa938](https://github.com/holistics/anfra/commit/2efa938ba5d4f4fc41725199934c87563c7cef44))
+## [0.27.0](https://github.com/holistics/anfra/compare/v0.26.0...v0.27.0) (2026-12-21)
+
+### ⚠ BREAKING CHANGES
+
+* restrict data apps to using declared datasets only
+
+### Features
+
+* **cli:** pull and publish only the part of the repo its member can read ([c48d68f](https://github.com/holistics/anfra/commit/c48d68fb4df0ef2af64d5e9be6af8c094f23c7a2))
+
+### Miscellaneous Chores
+
+* restrict data apps to using declared datasets only ([89c8e78](https://github.com/holistics/anfra/commit/89c8e785eb47f6fc1fd8778c8939a412425e94c0))
+## [0.26.0](https://github.com/holistics/anfra/compare/v0.25.1...v0.26.0) (2026-12-15)
+
+### Features
+
+* **sdk:** deprecate FilterDeclaration.options in favor of suggestedOptions ([c7ca13c](https://github.com/holistics/anfra/commit/c7ca13cd0422aae09398ddcca19798269462d522))
+* **skills:** how to build apps for readers who don't have permission to query datasets ([52bd675](https://github.com/holistics/anfra/commit/52bd67551233c6fcbf2b4e1b0a6112e2e62c04cd))
+
+### Bug Fixes
+
+* **skills:** give the data app example a white page ([f6cf9ce](https://github.com/holistics/anfra/commit/f6cf9cea453a1854fa9bc676070f559800d7e145))
 ## [0.25.1](https://github.com/holistics/anfra/compare/v0.25.0...v0.25.1) (2026-12-09)
 ## [0.25.0](https://github.com/holistics/anfra/compare/v0.24.0...v0.25.0) (2026-12-02)
 

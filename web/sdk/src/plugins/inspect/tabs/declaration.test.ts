@@ -16,12 +16,12 @@ afterEach(() => {
 const TAB = 'inspect.declaration';
 
 /** Open the wiring matrix, as a click on its summary does. */
-async function openWiring (root: ShadowRoot, app = 0): Promise<HTMLElement> {
+async function openWiring (root: ShadowRoot, app = ''): Promise<HTMLElement> {
   const details = root.querySelector<HTMLDetailsElement>(`details[data-key="wiring:${app}"]`)!;
   details.open = true;
   details.dispatchEvent(new Event('toggle'));
   return vi.waitFor(() => {
-    const table = byTestId(root, `wiring-${app}`);
+    const table = byTestId(root, 'wiring-0');
     if (!table) throw new Error('not open yet');
     return table;
   });
@@ -46,7 +46,7 @@ describe('Declaration', () => {
     expect(rows[0]?.querySelector('.mark')?.getAttribute('aria-label')).toBe('warning');
     (rows[0] as HTMLElement).click();
     expect(harness.mounted.panel.tab).toBe('inspect.queries');
-    expect(harness.mounted.panel.revealed).toMatchObject({ entity: 'control', app: 0, name: 'month' });
+    expect(harness.mounted.panel.revealed).toMatchObject({ entity: 'control', app: '', name: 'month' });
   });
 
   it('sets apart the entities a check names, and never a name inside a field', async () => {
@@ -99,7 +99,7 @@ describe('Declaration', () => {
     harness = await inspect({ tab: TAB, snapshot: salesSnapshot([app]) });
     const { root } = await harness.tab(TAB);
     expect(byTestId(root, 'declaration-0')?.textContent).toBe('Nothing declared.');
-    expect(root.querySelector('details[data-key="wiring:0"]')).toBeNull();
+    expect(root.querySelector('details[data-key="wiring:"]')).toBeNull();
   });
 
   it('draws the wiring, collapsed and last, queries down and controls across', async () => {
@@ -107,7 +107,7 @@ describe('Declaration', () => {
     const { root } = await harness.tab(TAB);
     const group = byTestId(root, 'app-0')!;
     const details = group.lastElementChild as HTMLDetailsElement;
-    expect(details.dataset.key).toBe('wiring:0');
+    expect(details.dataset.key).toBe('wiring:');
     expect(details.open).toBe(false);
     const table = await openWiring(root);
     expect([...table.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['query', 'region', 'month', 'cross-filtered by']);
@@ -119,16 +119,16 @@ describe('Declaration', () => {
     expect(byTestId(root, 'wiring-by-orders')?.textContent).toBe('—');
     byTestId(root, 'wiring-query-orders')!.click();
     expect(harness.mounted.panel.tab).toBe('inspect.queries');
-    expect(harness.mounted.panel.revealed).toMatchObject({ entity: 'query', app: 0, name: 'orders' });
+    expect(harness.mounted.panel.revealed).toMatchObject({ entity: 'query', app: '', name: 'orders' });
   });
 
   it('groups by app when there are several', async () => {
-    harness = await inspect({ tab: TAB, snapshot: salesSnapshot([salesApp(), salesApp({ title: 'Ops' })]) });
+    harness = await inspect({ tab: TAB, snapshot: salesSnapshot([salesApp(), salesApp({ name: 'ops', title: 'Ops' })]) });
     const { root } = await harness.tab(TAB);
     expect(byTestId(root, 'app-0')?.querySelector('.app-title')?.textContent).toBe('App 1 · Sales');
     expect(byTestId(root, 'app-1')?.querySelector('.app-title')?.textContent).toBe('App 2 · Ops');
     byTestId(root, 'check-1-0')!.click();
-    expect(harness.mounted.panel.revealed).toMatchObject({ entity: 'control', app: 1, name: 'month' });
+    expect(harness.mounted.panel.revealed).toMatchObject({ entity: 'control', app: 'ops', name: 'month' });
   });
 
   it('names no app with only one', async () => {
@@ -139,25 +139,25 @@ describe('Declaration', () => {
 
   it('flashes a check linked to from elsewhere, once', async () => {
     harness = await inspect({ tab: 'inspect.overview' });
-    harness.state.reveal(harness.mounted.panel, { check: 1, app: 0 });
+    harness.state.reveal(harness.mounted.panel, { check: 1, app: '' });
     expect(harness.mounted.panel.tab).toBe(TAB);
     const { root, unmount } = await harness.tab(TAB);
-    const row = root.querySelector<HTMLElement>('[data-check="0:1"]')!;
+    const row = root.querySelector<HTMLElement>('[data-check=":1"]')!;
     expect(row.classList.contains('flash')).toBe(true);
     unmount();
     const again = await harness.tab(TAB);
-    expect(again.root.querySelector('[data-check="0:1"]')?.classList.contains('flash')).toBe(false);
-    harness.state.reveal(harness.mounted.panel, { check: 0, app: 0 });
-    expect(again.root.querySelector('[data-check="0:0"]')?.classList.contains('flash')).toBe(true);
+    expect(again.root.querySelector('[data-check=":1"]')?.classList.contains('flash')).toBe(false);
+    harness.state.reveal(harness.mounted.panel, { check: 0, app: '' });
+    expect(again.root.querySelector('[data-check=":0"]')?.classList.contains('flash')).toBe(true);
   });
 
   it('flashes a linked check once the frame has drawn it', async () => {
     harness = await inspect({ tab: TAB, snapshot: salesSnapshot([]) });
     const { root } = await harness.tab(TAB);
     expect(byTestId(root, 'declaration-no-apps')).not.toBeNull();
-    harness.state.reveal(harness.mounted.panel, { check: 0, app: 0 });
+    harness.state.reveal(harness.mounted.panel, { check: 0, app: '' });
     harness.post(salesSnapshot());
-    expect(root.querySelector('[data-check="0:0"]')?.classList.contains('flash')).toBe(true);
+    expect(root.querySelector('[data-check=":0"]')?.classList.contains('flash')).toBe(true);
   });
 
   it('waits for the frame', async () => {

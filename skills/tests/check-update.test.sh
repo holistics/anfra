@@ -71,6 +71,18 @@ fake "$newer"
 check "not in an anfra repo: silent" '' "$(run "$tmp/elsewhere")"
 check "not in an anfra repo: anfra not run" '' "$( [ -e "$tmp/ran" ] && echo ran)"
 
+# On Windows, a path's backslashes come JSON-escaped (\\): the hook must read them
+# back, or it never finds the repo. A fake uname says Windows, as Git Bash's does.
+mkdir -p "$tmp/back\\slash/.anfra"
+printf '#!/bin/sh\necho MINGW64_NT-10.0-26100\n' > "$tmp/bin/uname"
+chmod +x "$tmp/bin/uname"
+fake "$newer"
+check "Windows, a path with a backslash: the repo is found" 'anfra 0.5.0 is available' "$(run "$(printf '%s' "$tmp/back\\slash" | sed 's/\\/\\\\/g')")"
+rm -f "$tmp/bin/uname"
+# Linux and macOS take the path as it comes, as before Windows.
+fake "$newer"
+check "Linux and macOS, a path with a backslash: taken as it comes" '' "$(run "$(printf '%s' "$tmp/back\\slash" | sed 's/\\/\\\\/g')")"
+
 rm -f "$tmp/bin/anfra"
 check "anfra not installed: silent" '' "$(run "$tmp/repo")"
 

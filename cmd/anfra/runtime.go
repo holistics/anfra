@@ -12,9 +12,11 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/holistics/anfra/internal/fileperm"
 	"github.com/holistics/anfra/internal/home"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/robustio"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -42,6 +44,9 @@ type runtimeConfig struct {
 	// NoAppLogs is ANFRA_NO_APP_LOGS: the server doesn't log its Data Apps'
 	// reports, which anfra logs says when it finds none.
 	NoAppLogs bool `json:"no_app_logs,omitempty"`
+	// RestrictTo is --restrict-to: what the server limits its callers to, so
+	// the CLI runs its commands itself rather than on it. Empty for nothing.
+	RestrictTo restriction `json:"restrict_to,omitempty"`
 }
 
 func runtimePath(r repo.Local) string { return filepath.Join(r.RuntimeDir(), "serve.json") }
@@ -56,10 +61,10 @@ func writeRuntime(r repo.Local, f runtimeFile) error {
 	}
 	// Written whole, then renamed, so a reader never sees half of it.
 	tmp := runtimePath(r) + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := fileperm.WriteFile(tmp, b); err != nil {
 		return err
 	}
-	return os.Rename(tmp, runtimePath(r))
+	return robustio.Rename(tmp, runtimePath(r))
 }
 
 func readRuntime(path string) (runtimeFile, bool) {

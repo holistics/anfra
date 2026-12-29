@@ -6,15 +6,19 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/holistics/anfra/shared/apperr"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/baggage"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/holistics/anfra/shared/apptracing"
 	"github.com/holistics/anfra/shared/requestid"
+	"github.com/holistics/anfra/shared/telemetry"
 
 	"github.com/holistics/anfra/shared/logkit"
 )
@@ -23,7 +27,16 @@ import (
 // (docs/designs/logs.md).
 var eventRequest = logkit.DefineEvent("http.request",
 	"A request was answered: its outcome, and its error's code and scope if it failed, at the scope's level.",
-	"request_id", "method", "path", "status", "duration", "op", "canceled", "code", "scope", "internal_code", "error")
+	"request_id", "method", "path", "status", "duration", "op", "canceled", "code", "scope", "internal_code", "error",
+	"data_app", "data_app_call")
+
+// annotatable are the attributes of the request's record that the op serving
+// it adds (Annotate), beside the ones the request itself gives:
+//   - data_app: the id of the Data App the call comes from, as its input says;
+//   - data_app_call: what in the Data App it's for: the kind and the name,
+//     after the app's name if it has one, such as query/byDept or
+//     builder/filter/region.
+var annotatable = []string{"data_app", "data_app_call"}
 
 // assignRequestID mints the request's id, returns it in the Request-Id header —
 // so a failure without a body still carries it — and puts it in the context for
@@ -39,14 +52,16 @@ func assignRequestID(next http.Handler) http.Handler {
 // traceRequests starts the request's root span, carrying the request id as
 // h.request.id, so a request id leads to its trace in one query
 // (error_handling.md §The request id). The span is named by its method until
-// the request is routed to an op (setRoute).
+// the request is routed (Routed), then by its method and route.
 //
 // Unless trusted, the endpoint is public: a traceparent from a browser or any
 // other caller starts no trace of ours, since a caller could otherwise choose
-// our trace ids and sampling. It is kept as a link.
-func traceRequests(next http.Handler, trusted bool) http.Handler {
+// our trace ids and sampling. It is kept as a link. Of any caller's baggage,
+// only the members settings allow get in (telemetry.AllowedBaggage): what
+// the caller names itself by on our spans, and sends on to the sidecars.
+func traceRequests(next http.Handler, trusted bool, settings telemetry.Settings) http.Handler {
 	tagged := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		trace.SpanFromContext(r.Context()).SetAttributes(attribute.String("h.request.id", requestid.From(r.Context())))
+		apptracing.SetAttributes(r.Context(), telemetry.RequestID.Is(requestid.From(r.Context())))
 		next.ServeHTTP(w, r)
 	})
 	traced := otelhttp.NewHandler(tagged, "",
@@ -56,31 +71,51 @@ func traceRequests(next http.Handler, trusted bool) http.Handler {
 		// go through here, so both use the route once there is one.
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			if rt, _ := r.Context().Value(routeKey{}).(*string); rt != nil && *rt != "" {
-				return http.MethodPost + " " + *rt
+				return r.Method + " " + *rt
 			}
 			return r.Method
 		}),
 	)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		traced.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routeKey{}, new(string))))
+		if values := r.Header.Values("Baggage"); len(values) > 0 {
+			r = r.Clone(r.Context())
+			r.Header.Del("Baggage")
+			if b, err := baggage.Parse(strings.Join(values, ",")); err == nil {
+				if b = telemetry.AllowedBaggage(b, settings); b.Len() > 0 {
+					r.Header.Set("Baggage", b.String())
+				}
+			}
+		}
+		ctx := context.WithValue(r.Context(), routeKey{}, new(string))
+		traced.ServeHTTP(w, r.WithContext(context.WithValue(ctx, methodKey{}, r.Method)))
 	})
 }
 
-// routeKey holds the route the request was served by, once it is known.
-type routeKey struct{}
+// routeKey holds the route the request was served by, once it is known;
+// methodKey its method, which names the span with it.
+type (
+	routeKey  struct{}
+	methodKey struct{}
+)
 
 // Routed records the operation a request was routed to: op names it on the log
-// line, and route (POST-only, so "/api/<op>" or "/rpc/<name>") names the root span
-// and labels the request's metrics. An unrouted request keeps its method alone,
-// so a stream of junk paths cannot create a span name or metric series each.
+// line, and route, the pattern it matched ("/api/<op>", "/rpc/<name>", "/mcp"),
+// names the root span with the request's method, as OpenTelemetry's HTTP
+// conventions name a server span, and labels the request's metrics. An
+// unrouted request keeps its method alone, so a stream of junk paths cannot
+// create a span name or metric series each.
 func Routed(ctx context.Context, op, route string) {
 	setOp(ctx, op)
 	if rt, _ := ctx.Value(routeKey{}).(*string); rt != nil {
 		*rt = route
 	}
+	method, _ := ctx.Value(methodKey{}).(string)
+	if method == "" {
+		method = http.MethodPost
+	}
 	span := trace.SpanFromContext(ctx)
-	span.SetName(http.MethodPost + " " + route)
-	span.SetAttributes(semconv.HTTPRoute(route))
+	span.SetName(method + " " + route)
+	apptracing.SetAttributes(ctx, telemetry.HTTPRoute.Is(route))
 	if l, ok := otelhttp.LabelerFromContext(ctx); ok {
 		l.Add(semconv.HTTPRoute(route))
 	}
@@ -90,6 +125,7 @@ func Routed(ctx context.Context, op, route string) {
 // filled in as the request is served.
 type entry struct {
 	op       string
+	attrs    []slog.Attr
 	err      error
 	canceled bool
 	unlogged bool
@@ -111,6 +147,23 @@ func setOp(ctx context.Context, name string) {
 func setError(ctx context.Context, err error) {
 	if e := entryOf(ctx); e != nil {
 		e.err = err
+	}
+}
+
+// Annotate adds attrs to the request's log record: what the op serving it read
+// in its input, such as the Data App the call comes from. Each must be one of
+// the record's attributes an op adds (annotatable): another is a mistake in
+// the op, which panics. Outside a request, it does nothing.
+func Annotate(ctx context.Context, attrs ...slog.Attr) {
+	e := entryOf(ctx)
+	if e == nil {
+		return
+	}
+	for _, a := range attrs {
+		if !slices.Contains(annotatable, a.Key) {
+			panic(fmt.Sprintf("httpkit: %q isn't an attribute an op adds to http.request", a.Key))
+		}
+		e.attrs = append(e.attrs, a)
 	}
 }
 
@@ -179,6 +232,7 @@ func logRequests(next http.Handler, logger *slog.Logger) http.Handler {
 		if e.op != "" {
 			attrs = append(attrs, slog.String("op", e.op))
 		}
+		attrs = append(attrs, e.attrs...)
 		level := slog.LevelInfo
 		switch {
 		case e.canceled:

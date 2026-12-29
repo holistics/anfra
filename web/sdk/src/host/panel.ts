@@ -39,10 +39,10 @@ export function checkPicked (payload: unknown): { node: string | null } | undefi
   return { node: payload.node };
 }
 
-/** A query or a control, by its app's index and its name: what a reveal brings into view. */
+/** A query or a control, by its app's name and its name: what a reveal brings into view. */
 export interface RevealTarget {
   entity: 'query' | 'control';
-  app: number;
+  app: string;
   name: string;
 }
 
@@ -59,7 +59,7 @@ export interface Reveal extends RevealTarget {
 /** The key of the first node marked with the entity, if the structure has one. */
 export function entityNode (nodes: readonly StructureNode[], target: RevealTarget): string | undefined {
   for (const node of nodes) {
-    if (node.kind === target.entity && node.name === target.name && (node.app ?? 0) === target.app) return node.key;
+    if (node.kind === target.entity && node.name === target.name && (node.app ?? '') === target.app) return node.key;
     const inner = entityNode(node.children, target);
     if (inner !== undefined) return inner;
   }

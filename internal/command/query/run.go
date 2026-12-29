@@ -15,6 +15,8 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apikit"
 	"github.com/holistics/anfra/shared/apperr"
+	"github.com/holistics/anfra/shared/apptracing"
+	"github.com/holistics/anfra/shared/telemetry"
 )
 
 // MaxPageSize is the most rows a page holds: page_size's maximum, and the page
@@ -35,7 +37,7 @@ type QueryEvent interface{ queryEvent() }
 // QueryCompiled is the SQL the query runs, as soon as it is known.
 type QueryCompiled struct {
 	Type  string      `json:"type" enum:"compiled"`
-	SQL   string      `json:"sql"`
+	SQL   string      `json:"sql,omitempty" doc:"the SQL that ran. Absent when the server leaves it out for a caller who may not see it."`
 	AQL   string      `json:"aql,omitempty" doc:"the final AQL (with the Query Input applied). Absent for a SQL query."`
 	Input *QueryInput `json:"input,omitempty" doc:"the query's input as it runs, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query."`
 }
@@ -50,9 +52,9 @@ type QueryWarehouse struct {
 // QueryHeader is what each column of the result is, once the result's shape is
 // known: before its rows.
 type QueryHeader struct {
-	Type    string   `json:"type" enum:"header"`
-	Columns []Column `json:"columns" doc:"one per field, in order"`
-	Fields  []string `json:"fields"`
+	Type    string              `json:"type" enum:"header"`
+	Columns []QueryResultColumn `json:"columns" doc:"one per field, in order"`
+	Fields  []string            `json:"fields"`
 }
 
 // QueryRecords is a batch of the result's rows, as a page's records are.
@@ -108,6 +110,7 @@ type queryRun struct {
 // data source, a malformed limit: — it refuses here, before any work, as an
 // ordinary error rather than in a stream.
 func newQueryRun(ctx context.Context, cc command.CommandContext, in QueryRequestParams) (QueryRun, error) {
+	named(ctx, in)
 	in, err := in.withRepoDefaults(cc)
 	if err != nil {
 		return QueryRun{}, err
@@ -139,13 +142,29 @@ func newQueryRun(ctx context.Context, cc command.CommandContext, in QueryRequest
 	return QueryRun{Page: r.page, Stream: r.stream}, nil
 }
 
+// named records the query's kind, and its dataset as the data settings allow,
+// on the span as soon as the query is read, so a query that fails before it
+// compiles still says what it asked of which dataset. The query observer
+// records them again once it compiles.
+func named(ctx context.Context, in QueryRequestParams) {
+	kind := "aql"
+	if in.Lang == "sql" {
+		kind = "sql"
+	}
+	var dataset any
+	if kind == "aql" && in.Dataset != "" {
+		dataset = in.Dataset
+	}
+	apptracing.SetAttributes(ctx, telemetry.QueryKind.Is(kind), telemetry.Dataset.Is(dataset))
+}
+
 // sink receives a run's result as it is produced.
 type sink struct {
 	status    func(phase string) error
 	compiled  func(sql, aql string, input *QueryInput) error
 	warehouse func(id string) error
 	scanned   func(bytes int64)
-	header    func(columns []Column, fields []string) error
+	header    func(columns []QueryResultColumn, fields []string) error
 	row       func(canalquery.Row) error
 }
 
@@ -276,14 +295,14 @@ func (r queryRun) execute(ctx context.Context, truncate int, s sink) (_ ran, err
 		return ran{}, err
 	}
 	// What runs, and what describes it: the SQL as written, or as compiled.
-	sql, dataSource := r.in.Query, r.in.DataSource
+	sql, dataSource, dbType := r.in.Query, r.in.DataSource, r.sql.DBType()
 	var (
 		aql, compilerKey, dataset string
 		input                     *QueryInput
 		columns                   []anfranode.ExploreColumn
 	)
 	if compiled != nil {
-		sql, dataSource = compiled.SQL, compiled.DataSource.Name
+		sql, dataSource, dbType = compiled.SQL, compiled.DataSource.Name, compiled.DataSource.DBType
 		aql, compilerKey, dataset = compiled.AQL, compiled.CacheKey, r.in.Dataset
 		input, columns = r.in.Input.filled(compiled.Seeds), compiled.Columns
 	}
@@ -293,7 +312,7 @@ func (r queryRun) execute(ctx context.Context, truncate int, s sink) (_ ran, err
 	if err := s.compiled(sql, aql, input); err != nil {
 		return ran{}, err
 	}
-	o.compiled(ctx, dataSource, dataset, aql, sql)
+	o.compiled(ctx, command.CompiledQuery{DataSource: dataSource, DataSourceType: dbType, Dataset: dataset, AQL: aql, SQL: sql})
 
 	dq, err := r.inDataSource(ctx, compiled)
 	if err != nil {
@@ -331,10 +350,11 @@ func observe(cc command.CommandContext, t *tracker) *observation {
 	return &observation{obs: cc.QueryObserver(), id: command.NewQueryID(), t: t}
 }
 
-// compiled tells the observer the query is about to be sent: from aql, for
-// AQL; sql as written, for SQL.
-func (o *observation) compiled(ctx context.Context, dataSource, dataset, aql, sql string) {
-	o.obs.QueryCompiled(ctx, command.CompiledQuery{ID: o.id, DataSource: dataSource, Dataset: dataset, AQL: aql, SQL: sql})
+// compiled tells the observer the query q, its id aside, is about to be sent:
+// from its AQL, for AQL; its SQL as written, for SQL.
+func (o *observation) compiled(ctx context.Context, q command.CompiledQuery) {
+	q.ID = o.id
+	o.obs.QueryCompiled(ctx, q)
 	o.sent = true
 }
 
@@ -409,7 +429,7 @@ func (r queryRun) page(ctx context.Context) (QueryResult, error) {
 			result.SQL, result.AQL, result.Input = sql, aql, input
 			return nil
 		},
-		header: func(columns []Column, fields []string) error {
+		header: func(columns []QueryResultColumn, fields []string) error {
 			result.Columns, result.Result.Fields = columns, fields
 			return nil
 		},
@@ -458,7 +478,7 @@ func (r queryRun) stream(ctx context.Context, events apikit.Events[QueryEvent]) 
 			return events.Emit(QueryWarehouse{Type: "warehouse_query", ID: id})
 		},
 		scanned: func(bytes int64) { scanned = &bytes },
-		header: func(columns []Column, fields []string) error {
+		header: func(columns []QueryResultColumn, fields []string) error {
 			return events.Emit(QueryHeader{Type: "header", Columns: columns, Fields: fields})
 		},
 		row: func(row canalquery.Row) error {

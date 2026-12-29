@@ -238,6 +238,14 @@ describe('Break down', () => {
     expect(byTestId('breakdown-remove')).toHaveLength(1);
   });
 
+  it('isn\'t offered in an app from Anfra.loadApp(), which can run only the AQL it declares', async () => {
+    const { app, query } = setup(undefined, 'declared');
+    await app.execute();
+    app.markDeclared();
+    expect(rightClick(query, { place: 'x', total: '10' }).defaultPrevented).toBe(false);
+    await expect(query.breakdown!.open(document.body)).rejects.toThrow('in an app from Anfra.loadApp()');
+  });
+
   it('is left out for a chart that turns it off', async () => {
     const { app, query } = setup('off');
     await app.execute();

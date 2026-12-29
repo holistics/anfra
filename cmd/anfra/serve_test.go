@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,12 +18,20 @@ import (
 
 	"github.com/holistics/anfra/internal/app"
 	"github.com/holistics/anfra/internal/appserve"
+	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/command/status"
 	"github.com/holistics/anfra/internal/dataperm"
+	"github.com/holistics/anfra/internal/envflag"
+	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/shared/apikit"
+	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
 	"github.com/holistics/anfra/shared/routine"
 )
@@ -233,6 +243,41 @@ func TestInvokeForwardsAllButCLILocal(t *testing.T) {
 	}
 }
 
+// A server that runs only governed queries would refuse the repo's owner their
+// SQL, so the CLI runs every command itself.
+func TestInvokeRunsHereBesideAGovernedServer(t *testing.T) {
+	t.Setenv("ANFRA_HOME", t.TempDir())
+	h, r := handler(t)
+	var mu sync.Mutex
+	var ops []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.URL.Path, "/api/") {
+			mu.Lock()
+			ops = append(ops, strings.TrimPrefix(req.URL.Path, "/api/"))
+			mu.Unlock()
+		}
+		h.ServeHTTP(w, req)
+	}))
+	defer srv.Close()
+	f := runtimeFile{URL: srv.URL, RepoID: r.ID, RepoDir: r.Dir, InstanceID: "i-1", Version: meta.Version,
+		Config: runtimeConfig{RestrictTo: usingDatasets}}
+	if err := writeRuntime(r, f); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(r.Dir)
+
+	c, ok := app.Find("status")
+	if !ok {
+		t.Fatal("no command status")
+	}
+	if _, err := invoke(context.Background(), c, map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ops) != 0 {
+		t.Errorf("forwarded %v, want none", ops)
+	}
+}
+
 // captureStderr is what fn writes to os.Stderr.
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
@@ -313,6 +358,16 @@ func TestServeApps(t *testing.T) {
 	if w := do(h, http.MethodPost, "/api/core.version", `{}`); w.Code != http.StatusOK {
 		t.Errorf("the core API beside it: %d", w.Code)
 	}
+	if err := os.MkdirAll(filepath.Join(r.Dir, "apps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.Dir, "apps", "sales.html"), []byte(`<meta name="anfra-datasets" content="sales">`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w := do(h, http.MethodPost, "/api/core.query", `{"query": "x", "dataset": "hr", "call_origin": {"data_app": {"id": "apps/sales.html"}}}`); w.Code != http.StatusForbidden ||
+		!strings.Contains(w.Body.String(), `"dataset_not_listed_in_app"`) {
+		t.Errorf("a Data App's query on a dataset it doesn't list: %d %s", w.Code, w.Body)
+	}
 	if w := do(h, http.MethodGet, "/appserve/apps", "", "Host", "evil.example"); w.Code != http.StatusBadRequest {
 		t.Errorf("another host: %d, want the guard's refusal", w.Code)
 	}
@@ -333,6 +388,7 @@ func TestServeFlags(t *testing.T) {
 	}{
 		{nil, serveOptions{}},
 		{[]string{"--no-mcp", "--no-apps", "--no-watch"}, serveOptions{noMCP: true, noApps: true, noWatch: true}},
+		{[]string{"--restrict-to", "using-datasets"}, serveOptions{restrictTo: usingDatasets}},
 	}
 	for _, c := range cases {
 		cmd := newServeCmd()
@@ -343,9 +399,213 @@ func TestServeFlags(t *testing.T) {
 		got.noMCP, _ = cmd.Flags().GetBool("no-mcp")
 		got.noApps, _ = cmd.Flags().GetBool("no-apps")
 		got.noWatch, _ = cmd.Flags().GetBool("no-watch")
+		var err error
+		if got.restrictTo, err = restrictTo(cmd.Flags()); err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
 		if got != c.want {
 			t.Errorf("%v: %+v, want %+v", c.args, got, c.want)
 		}
+	}
+}
+
+// --restrict-to, given, wins over ANFRA_RESTRICT_TO, even empty; without it,
+// the variable decides. A value neither knows is refused, naming where it came
+// from.
+func TestRestrictTo(t *testing.T) {
+	for _, c := range []struct {
+		env     string
+		args    []string
+		want    restriction
+		refused string
+	}{
+		{"", nil, "", ""},
+		{"using-datasets", nil, usingDatasets, ""},
+		{"", []string{"--restrict-to=using-datasets"}, usingDatasets, ""},
+		{"", []string{"--restrict-to=using-data-app-datasets"}, usingDataAppDatasets, ""},
+		{"using-datasets", []string{"--restrict-to="}, "", ""},
+		{"datasets", nil, "", `ANFRA_RESTRICT_TO must be using-datasets or using-data-app-datasets, not "datasets".`},
+		{"", []string{"--restrict-to=datasets"}, "", `--restrict-to must be using-datasets or using-data-app-datasets, not "datasets".`},
+	} {
+		t.Setenv(restrictToEnv, c.env)
+		cmd := newServeCmd()
+		if err := cmd.ParseFlags(c.args); err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
+		got, err := restrictTo(cmd.Flags())
+		if msg := errMessage(err); got != c.want || msg != c.refused {
+			t.Errorf("%s=%q %v: %q, %q, want %q, %q", restrictToEnv, c.env, c.args, got, msg, c.want, c.refused)
+		}
+	}
+}
+
+// errMessage is err's message, as the reader sees it, "" for none.
+func errMessage(err error) string {
+	if e, ok := errors.AsType[*apperr.Error](err); ok {
+		return e.Message
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// A restricted server serves the ops its level's list names, those that
+// exist, and none that deletes or overwrites: the unrestricted one serves them
+// all.
+func TestRestrictedOps(t *testing.T) {
+	all := app.NewRegistry()
+	served := &dataAppDatasets{models: map[string]bool{}, files: map[string]bool{}}
+	for _, c := range []struct {
+		to     restriction
+		served *dataAppDatasets
+		ops    []string
+	}{
+		{usingDatasets, nil, usingDatasetsOps},
+		{usingDataAppDatasets, served, usingDataAppDatasetsOps},
+	} {
+		var want []string
+		for _, name := range c.ops {
+			o, ok := all.Lookup(command.OpName(name))
+			if !ok {
+				t.Errorf("%s lists %s, which isn't an op", c.to, name)
+				continue
+			}
+			if o.Meta().Destructive {
+				t.Errorf("%s lists %s, which may delete or overwrite", c.to, name)
+				continue
+			}
+			want = append(want, command.OpName(name))
+		}
+		var got []string
+		for _, o := range servedRegistry(all, c.to, c.served).Ops() {
+			got = append(got, o.Meta().Name)
+		}
+		slices.Sort(want)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s serves %v, want %v", c.to, got, want)
+		}
+	}
+	if slices.Contains(usingDataAppDatasetsOps, "validate") {
+		t.Error("using-data-app-datasets serves validate, which shows problems in every file")
+	}
+	if slices.Contains(usingDatasetsOps, "search") || slices.Contains(usingDataAppDatasetsOps, "search") {
+		t.Error("a restricted server serves search, which finds warehouse tables no dataset uses")
+	}
+}
+
+// A server restricted to the Data Apps' datasets refuses a call naming another
+// before the op runs, and lets one naming theirs through to the op.
+func TestRestrictedToDataAppDatasets(t *testing.T) {
+	served := newDataAppDatasets(anfranode.ShowRepo{Datasets: []anfranode.ShowDataset{
+		{Fqn: "sales", Name: "sales", Models: []anfranode.ShowModel{{Fqn: "orders"}}},
+		{Fqn: "finance", Name: "finance"},
+	}}, anfranode.ShowRepo{}, [][]string{{"sales"}})
+	reg := servedRegistry(app.NewRegistry(), usingDataAppDatasets, served)
+	rt := app.NewRuntime()
+	cc := command.CommandContext{DataPerms: dataperm.Governed(nil), AllowLocalRepo: true}
+	for _, c := range []struct {
+		op, input string
+		refused   bool
+	}{
+		{"core.query", `{"query": "finance | count()", "dataset": "finance"}`, true},
+		{"core.query", `{"query": "orders | count()", "dataset": "sales"}`, false},
+		{"core.query.compile", `{"query": "x", "dataset": "finance"}`, true},
+		{"core.query.export", `{"query": "x", "dataset": "finance"}`, true},
+		{"core.query.validate", `{"query": "x", "dataset": "finance"}`, true},
+		{"core.query.validate", `{"query": "select 1", "lang": "sql", "data_source": "db"}`, false},
+		{"core.show", `{"fqn": "finance"}`, true},
+		{"core.show", `{"fqn": "sales"}`, false},
+		{"core.lineage", `{"targets": [{"parent": "finance"}]}`, true},
+		{"core.lineage", `{"targets": [{"parent": "orders", "child": "amount"}]}`, false},
+	} {
+		o, ok := reg.Lookup(c.op)
+		if !ok {
+			t.Fatalf("%s: not served", c.op)
+		}
+		_, err := o.Invoke(context.Background(), rt, cc, []byte(c.input))
+		if got := errors.Is(err, clierr.DatasetNotServed); got != c.refused {
+			t.Errorf("%s %s: refused %v (%v), want %v", c.op, c.input, got, err, c.refused)
+		}
+	}
+}
+
+// show answers only the Data Apps' datasets, their models, and the problems in
+// the files that define them.
+func TestDataAppDatasetsTrim(t *testing.T) {
+	full := anfranode.ShowRepo{Datasets: []anfranode.ShowDataset{
+		{Fqn: "sales", Name: "sales", Location: &anfranode.ShowLocation{File: "datasets/sales.dataset.aml"},
+			Models: []anfranode.ShowModel{{Fqn: "orders"}}},
+		{Fqn: "finance", Name: "finance", Location: &anfranode.ShowLocation{File: "datasets/finance.dataset.aml"},
+			Models: []anfranode.ShowModel{{Fqn: "ledger"}}},
+	}}
+	index := anfranode.ShowRepo{Models: []anfranode.ShowIndexEntry{
+		{Fqn: "orders", Location: anfranode.ShowLocation{File: "models/orders.model.aml"}},
+		{Fqn: "ledger", Location: anfranode.ShowLocation{File: "models/ledger.model.aml"}},
+	}}
+	d := newDataAppDatasets(full, index, [][]string{{"sales"}, {"nowhere"}})
+	if d.apps != 1 || d.summary() != "sales (the datasets 1 Data App uses)" {
+		t.Errorf("apps %d, summary %q", d.apps, d.summary())
+	}
+	got := d.trim(anfranode.ShowResult{
+		Object: anfranode.ShowObject{Repo: &anfranode.ShowRepo{Datasets: full.Datasets, Models: index.Models, Digests: &anfranode.ShowDigests{Version: "1"}}},
+		Diagnostics: []anfranode.CompileError{
+			{FilePath: "models/orders.model.aml", Message: "kept"},
+			{FilePath: "models/ledger.model.aml", Message: "dropped"},
+			{Message: "dropped too"},
+		},
+	})
+	if r := got.Object.Repo; len(r.Datasets) != 1 || r.Datasets[0].Fqn != "sales" || len(r.Models) != 1 || r.Models[0].Fqn != "orders" {
+		t.Errorf("trimmed repo: %+v", r)
+	}
+	if got.Object.Repo.Digests != nil {
+		t.Errorf("trimmed digests: %+v, want none", got.Object.Repo.Digests)
+	}
+	if len(got.Diagnostics) != 1 || got.Diagnostics[0].Message != "kept" {
+		t.Errorf("trimmed diagnostics: %+v", got.Diagnostics)
+	}
+}
+
+// The server holds a call from a Data App to the datasets its file lists, whatever the server is
+// restricted to (internal/app's TestACallFromADataApp has the rule's cases).
+func TestServeHoldsADataAppToItsFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "apps", "board.html"), []byte(`<meta name="anfra-datasets" content="sales">`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	served := newDataAppDatasets(anfranode.ShowRepo{Datasets: []anfranode.ShowDataset{{Fqn: "sales", Name: "sales"}, {Fqn: "hr", Name: "hr"}}},
+		anfranode.ShowRepo{}, [][]string{{"sales", "hr"}})
+	cc := command.CommandContext{DataPerms: dataperm.Ungoverned(), AllowLocalRepo: true, Repo: repo.Local{Dir: dir, ID: "r", ConfigDir: filepath.Join(dir, ".anfra")}.Repo()}
+	for name, reg := range map[string]*apikit.Registry[command.CommandContext, command.CommandContext]{
+		"unrestricted": servedRegistry(app.NewRegistry(), "", nil),
+		"restricted":   servedRegistry(app.NewRegistry(), usingDataAppDatasets, served),
+	} {
+		for input, want := range map[string]error{
+			`{"query": "x", "dataset": "hr", "call_origin": {"data_app": {"id": "apps/board.html"}}}`:    errcode.DatasetNotListedInApp,
+			`{"query": "x", "dataset": "sales", "call_origin": {"data_app": {"id": "apps/board.html"}}}`: errcode.SidecarUnavailable, // let through, to an engine with no sidecar
+			`{"query": "x", "dataset": "sales", "call_origin": {"data_app": {"id": "apps/gone.html"}}}`:  apperr.NotFound,
+		} {
+			o, _ := reg.Lookup("core.query")
+			if _, err := o.Invoke(context.Background(), app.NewRuntime(), cc, []byte(input)); !errors.Is(err, want) {
+				t.Errorf("%s: %s: %v, want %v", name, input, err, want)
+			}
+		}
+	}
+}
+
+// Restricting to the Data Apps' datasets needs them served.
+func TestCheckRestriction(t *testing.T) {
+	err := serveOptions{restrictTo: usingDataAppDatasets, noApps: true}.checkRestriction()
+	if want := "--restrict-to=using-data-app-datasets and --no-apps can't be used together, because with no Data Apps " +
+		"served, the server would serve no datasets either."; errMessage(err) != want {
+		t.Errorf("got %q", errMessage(err))
+	}
+	if err := (serveOptions{restrictTo: usingDatasets, noApps: true}).checkRestriction(); err != nil {
+		t.Errorf("using-datasets with --no-apps: %v", err)
 	}
 }
 
@@ -442,6 +702,60 @@ func TestSiteURL(t *testing.T) {
 		if _, err := siteURL(); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
+	}
+}
+
+func TestPoolSettingsFromEnv(t *testing.T) {
+	t.Setenv(overridePoolEnvPrefix+"MAX_IDLE", " 2 ")
+	if got, err := poolSettingsFromEnv(defaultPoolEnvPrefix); err != nil || got != (canalquery.PoolSettings{}) {
+		t.Errorf("defaults: %+v %v, want none: only an override is set", got, err)
+	}
+	if got, err := poolSettingsFromEnv(overridePoolEnvPrefix); err != nil || got != (canalquery.PoolSettings{MaxIdle: 2}) {
+		t.Errorf("overrides: %+v %v, want max idle 2", got, err)
+	}
+	t.Setenv(overridePoolEnvPrefix+"MAX_IDLE", "many")
+	if _, err := poolSettingsFromEnv(overridePoolEnvPrefix); err == nil || !strings.Contains(err.Error(), overridePoolEnvPrefix+"MAX_IDLE must be") {
+		t.Errorf("error %v, want one naming the variable", err)
+	}
+}
+
+// A variable only 0.30.0 read is warned of, with what replaces it.
+func TestWarnsOfRemovedPoolEnvs(t *testing.T) {
+	t.Setenv("ANFRA_CONNECTION_POOL_IDLE_TIMEOUT", "10m")
+	t.Setenv("ANFRA_CONNECTION_POOL_EVICTION_INTERVAL", "")
+	var log strings.Builder
+	warnRemovedPoolEnvs(slog.New(slog.NewTextHandler(&log, nil)))
+	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "ANFRA_CONNECTION_POOL_DEFAULT_IDLE_TIMEOUT_S") {
+		t.Errorf("log %q, want one warning, naming the replacement", got)
+	}
+}
+
+func TestRestartPolicyFromEnv(t *testing.T) {
+	envs := []string{restartMaxAttemptsEnv, restartMaxDelayEnv, restartMaxWaitEnv}
+	for _, env := range append(envs, envflag.SidecarRestartEnabled) {
+		t.Setenv(env, "")
+	}
+	if got, err := restartPolicy(); err != nil || got != sidecar.DefaultRestartPolicy {
+		t.Errorf("unset: %+v %v, want the defaults", got, err)
+	}
+	t.Setenv(restartMaxAttemptsEnv, "0")
+	t.Setenv(restartMaxWaitEnv, " 0s ")
+	want := sidecar.RestartPolicy{MaxDelay: sidecar.DefaultRestartPolicy.MaxDelay}
+	if got, err := restartPolicy(); err != nil || got != want {
+		t.Errorf("got %+v %v, want %+v", got, err, want)
+	}
+	t.Setenv(restartMaxAttemptsEnv, "5")
+	t.Setenv(envflag.SidecarRestartEnabled, "0")
+	if got, err := restartPolicy(); err != nil || got != (sidecar.RestartPolicy{}) {
+		t.Errorf("turned off: %+v %v, want no restarts", got, err)
+	}
+	for _, env := range envs {
+		t.Run(env, func(t *testing.T) {
+			t.Setenv(env, "unlimited")
+			if _, err := restartPolicy(); err == nil || !strings.Contains(err.Error(), env) {
+				t.Errorf("error %v, want one naming %s", err, env)
+			}
+		})
 	}
 }
 

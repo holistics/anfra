@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/holistics/anfra/internal/publish/workdir"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +22,7 @@ import (
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cliui"
 	"github.com/holistics/anfra/internal/cloudapi"
+	"github.com/holistics/anfra/internal/publish/syncstate"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -156,6 +159,29 @@ type server struct {
 	// publish arrives, as if they published in between.
 	race map[string]string
 	base string // the base the last publish named
+	// sharesRemoved is what the next publish that changes something says it
+	// removed, as anfra-cloud does.
+	sharesRemoved []cloudapi.RemovedShares
+	// views is a server that takes views, as anfra-cloud from after them;
+	// readable is then what the member may read, nil for the whole repo.
+	views    bool
+	readable syncstate.View
+	sent     syncstate.View // the view the last publish sent
+}
+
+// view is the member's view, as repos.list_files answers it.
+func (s *server) view() syncstate.View {
+	if s.readable == nil {
+		return syncstate.View{""}
+	}
+	return append(slices.Clone(s.readable), repoformat.ConfigFile)
+}
+
+// give makes readable what the member may read of the repo.
+func (s *server) give(readable ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.readable = append(syncstate.View{}, readable...)
 }
 
 // publishAs publishes files to the org as email, as another member would.
@@ -194,7 +220,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rev := s.rev
 	switch op {
 	case cloudapi.OpStatus:
-		reply(cloudapi.StatusOut{Revision: rev(), PublishedBy: s.by, PublishedAt: time.Now(), Limits: s.limits})
+		reply(cloudapi.StatusOut{Revision: rev(), PublishedBy: s.by, PublishedAt: time.Now(), Limits: s.limits, Views: s.views})
 	case cloudapi.OpListMissingBlobs:
 		var in cloudapi.ListMissingBlobsIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
@@ -218,7 +244,15 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case cloudapi.OpPublish:
 		var in cloudapi.PublishIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
-		s.base = in.Base
+		s.base, s.sent = in.Base, in.View
+		if in.Base == "" { // as anfra-cloud: a publish names what it was built on
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
+		if (in.View != nil) != s.views {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
 		if s.race != nil {
 			s.publishLocked("bob@example.com", s.race)
 			s.race = nil
@@ -232,6 +266,23 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.forget {
 			s.blobs, s.forget = map[string][]byte{}, false
+		}
+		if in.View != nil {
+			// As anfra-cloud: the base's files outside the view are kept.
+			// One sent with other content is refused.
+			for _, f := range s.history[in.Base] {
+				if s.sent.Covers(f.Path) {
+					continue
+				}
+				switch i := slices.IndexFunc(in.Files, func(g cloudapi.File) bool { return g.Path == f.Path }); {
+				case i < 0:
+					in.Files = append(in.Files, f)
+				case in.Files[i].OID != f.OID:
+					refuse(w, http.StatusConflict, "files_not_pulled")
+					return
+				}
+			}
+			slices.SortFunc(in.Files, func(a, b cloudapi.File) int { return strings.Compare(a.Path, b.Path) })
 		}
 		if !in.WithConfig {
 			// As anfra-cloud: the settings file only with with_config, and the
@@ -264,13 +315,28 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		replaced := &cloudapi.Replaced{Revision: rev(), PublishedBy: s.by}
 		s.deployed, s.revision, s.by = in.Files, s.revision+1, &cloudapi.Person{ID: "u1", Email: "ada@example.com"}
 		s.history[rev()] = in.Files
-		reply(cloudapi.PublishOut{Revision: rev(), Changed: true, Replaced: replaced})
+		reply(cloudapi.PublishOut{Revision: rev(), Changed: true, Replaced: replaced, SharesRemoved: s.sharesRemoved})
+		s.sharesRemoved = nil
 	case cloudapi.OpListFiles:
 		var in cloudapi.ListFilesIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
 		files, ok := s.history[in.Revision]
 		if !ok {
 			refuse(w, http.StatusNotFound, "not_found")
+			return
+		}
+		if in.WithView != s.views {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed") // a field it doesn't know, or a client from before views
+			return
+		}
+		if in.WithView {
+			out := cloudapi.ListFilesOut{Files: []cloudapi.File{}, View: s.view()}
+			for _, f := range files {
+				if s.view().Covers(f.Path) {
+					out.Files = append(out.Files, f)
+				}
+			}
+			reply(out)
 			return
 		}
 		listed := []cloudapi.File{}
@@ -284,7 +350,15 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in cloudapi.GetBlobsIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
 		out := cloudapi.GetBlobsOut{Omitted: []string{}}
+		if (in.Revision != "") != s.views {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
 		for _, id := range in.OIDs {
+			if s.views && !slices.ContainsFunc(s.history[in.Revision], func(f cloudapi.File) bool { return f.OID == id && s.view().Covers(f.Path) }) {
+				refuse(w, http.StatusNotFound, "not_found")
+				return
+			}
 			out.Blobs = append(out.Blobs, cloudapi.BlobContent{OID: id, Content: s.blobs[id]})
 		}
 		reply(out)
@@ -347,7 +421,12 @@ func testEnv(ask Prompt) (Env, *bytes.Buffer, *bytes.Buffer) {
 	return Env{
 		ErrOut: &errOut, Ask: ask,
 		// A warning beside the progress, as the command's stderr has them.
-		Warn:     func(code, message string) { fmt.Fprintf(&errOut, "%s: %s\n", code, message) },
+		Warn: func(code, message string, details ...string) {
+			fmt.Fprintf(&errOut, "%s: %s\n", code, message)
+			for _, d := range details {
+				fmt.Fprintf(&errOut, "  %s\n", d)
+			}
+		},
 		Validate: func(context.Context) error { return nil },
 		Credential: func(context.Context, cloudapi.Org) (func(*http.Request) error, error) {
 			return func(r *http.Request) error { r.Header.Set("Authorization", "Bearer dev-token"); return nil }, nil
@@ -467,6 +546,40 @@ func TestPublish(t *testing.T) {
 	}
 	if s.uploads != uploads+1 || len(s.blobs) != 3 {
 		t.Errorf("an edit: %d upload calls, %d blobs; want one more call, one more blob", s.uploads-uploads, len(s.blobs))
+	}
+}
+
+// Line endings alone aren't a change: a folder saved with CRLF publishes
+// nothing more than the LF one did, and an edited CRLF file is sent as LF. A
+// binary file is sent as it is, CRLF bytes included.
+func TestPublishLineEndings(t *testing.T) {
+	if !workdir.ReadsCRLFAsLF {
+		t.Skip("CRLF reads as LF on Windows only (workdir.ReadsCRLFAsLF)")
+	}
+	s, url := newServer(t)
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"models/a.aml": "a\n1\n", "models/b.aml": "b\n"})
+	o := Options{SetOrg: url}
+	if _, _, err := run(t, dir, o, never(t)); err != nil {
+		t.Fatal(err)
+	}
+	uploads := s.uploads
+	write(t, dir, map[string]string{"models/a.aml": "a\r\n1\r\n", "models/b.aml": "b\r\n"})
+	if out, _, err := run(t, dir, o, never(t)); err != nil || !strings.Contains(out, "Nothing changed") || s.uploads != uploads {
+		t.Errorf("saved with CRLF: %q, %v, %d uploads; want nothing changed", out, err, s.uploads-uploads)
+	}
+	pdf := "%PDF-1.7\r\n%\xe2\xe3\xcf\xd3\r\n1 0 obj\r\n" // no zero byte
+	write(t, dir, map[string]string{"models/a.aml": "a\r\n2\r\n", "apps/doc.pdf": pdf})
+	if _, _, err := run(t, dir, o, never(t)); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range s.deployed {
+		if f.Path == "models/a.aml" && string(s.blobs[f.OID]) != "a\n2\n" {
+			t.Errorf("sent %q, want the LF content", s.blobs[f.OID])
+		}
+		if f.Path == "apps/doc.pdf" && string(s.blobs[f.OID]) != pdf {
+			t.Errorf("sent the PDF as %q, want it as it is", s.blobs[f.OID])
+		}
 	}
 }
 
@@ -611,6 +724,57 @@ func TestPublishWithoutBase(t *testing.T) {
 	write(t, dir, map[string]string{"a.aml": "a"})
 	if _, _, err := run(t, dir, Options{SetOrg: url}, never(t)); err != nil {
 		t.Fatalf("with the org's file: %v", err)
+	}
+}
+
+// A publish that removes shared items lists them in one warning, whom each was
+// shared with where the server says, and carries them in its result.
+func TestPublishSaysWhichSharesItRemoved(t *testing.T) {
+	s, url := newServer(t)
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"a.aml": "a"})
+	member := cloudapi.Recipient{Kind: "role", Key: "builtin.member", Name: "Member"}
+	analyst := cloudapi.Recipient{Kind: "role", Key: "builtin.analyst", Name: "Analyst"}
+	s.sharesRemoved = []cloudapi.RemovedShares{
+		{Kind: "data_app", ID: "apps/board.html", Count: 1, Shares: []cloudapi.GoneShare{{Recipient: member, Action: "data_app.read"}}},
+		{Kind: "dataset", ID: "old", Count: 3, Shares: []cloudapi.GoneShare{
+			{Recipient: analyst, Action: "dataset.read"}, {Recipient: member, Action: "dataset.read"},
+			{Recipient: cloudapi.Recipient{Kind: "member", ID: "u2", Name: "Bob"}, Action: "dataset.edit"}}},
+		{Kind: "dataset", ID: "orders", Count: 2},
+		{Kind: "folder", ID: "teams/a", Count: 1, Shares: []cloudapi.GoneShare{{Recipient: member, Action: "folder.read"}}},
+	}
+	removed := s.sharesRemoved
+	env, _, errOut := testEnv(never(t))
+	res, err := Run(context.Background(), dir, Options{SetOrg: url}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "shares_removed: The publish removed 4 shared items, and their 7 shares with them:\n" +
+		"  Data App apps/board.html: Member (role) could read it\n" +
+		"  dataset old: Analyst (role) and Member (role) could read it, Bob (member): dataset.edit\n" +
+		"  dataset orders: 2 shares (but you don't have permission to manage those shares)\n" +
+		"  folder teams/a (now empty): Member (role) could read it\n"
+	if !strings.Contains(errOut.String(), want) {
+		t.Errorf("said:\n%s\nwant:\n%s", errOut, want)
+	}
+	if got := res.(Result).SharesRemoved; !reflect.DeepEqual(got, removed) {
+		t.Errorf("result's shares_removed = %+v", got)
+	}
+
+	s.sharesRemoved = []cloudapi.RemovedShares{{Kind: "dataset", ID: "old", Count: 1}}
+	write(t, dir, map[string]string{"a.aml": "a2"})
+	if _, said, err := run(t, dir, Options{SetOrg: url}, never(t)); err != nil ||
+		!strings.Contains(said, "The publish removed a shared item, and its share with it:\n  dataset old: 1 share (but you don't have permission to manage that share)\n") {
+		t.Errorf("err %v, said:\n%s", err, said)
+	}
+
+	write(t, dir, map[string]string{"a.aml": "a3"})
+	res, err = Run(context.Background(), dir, Options{SetOrg: url}, env)
+	if err != nil || strings.Count(errOut.String(), "shares_removed") != 1 {
+		t.Errorf("err %v, said:\n%s\nwant no more warnings when none were removed", err, errOut)
+	}
+	if got := res.(Result).SharesRemoved; got == nil || len(got) != 0 {
+		t.Errorf("shares_removed = %#v, want empty, not null", got)
 	}
 }
 

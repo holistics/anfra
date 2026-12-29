@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,8 +21,10 @@ import (
 	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/sidecar/anfracanal"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/sidecar/sidecartest"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -36,19 +39,18 @@ import (
 //	docker compose -f docker-compose.dev.yml up -d postgres
 //	ANFRA_NODE_BIN=… ANFRA_CANAL_BIN=… go test ./internal/app -run TestCommandsAgainstRealSidecars
 //
-// or make test-sidecars, against the sidecars manifest.yml pins.
+// or make ci-sidecars, against the sidecars manifest.yml pins.
 //
 // Without the binaries it is skipped.
 func TestCommandsAgainstRealSidecars(t *testing.T) {
-	if os.Getenv("ANFRA_NODE_BIN") == "" || os.Getenv("ANFRA_CANAL_BIN") == "" && os.Getenv("ANFRA_CANAL_QUERY_BIN") == "" {
-		t.Skip("set ANFRA_NODE_BIN and ANFRA_CANAL_BIN to run commands against real sidecars")
-	}
+	sidecartest.NeedNode(t)
+	sidecartest.NeedCanal(t, anfracanal.Query)
 	t.Setenv("HOME", t.TempDir()) // the repo's state, the catalog among it, goes under HOME
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	fixture, err := filepath.Abs("testdata/repo")
-	if err != nil {
+	fixture := t.TempDir()
+	if err := os.CopyFS(fixture, os.DirFS("testdata/repo")); err != nil {
 		t.Fatal(err)
 	}
 	valid := repo.Resolve(fixture).Repo()
@@ -94,6 +96,9 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		{"cache status, a server with no query cache", valid, clients, Request{Command: "cache.status"}, ok, nil},
 		{"cache clean, a server with no query cache", valid, clients, Request{Command: "cache.clean"}, "", errcode.CacheDisabled},
 		{"ingest", valid, clients, Request{Command: "ingest"}, ok, nil},
+		{"sl add, after ingest", valid, clients, Request{Command: "sl.add", Args: map[string]any{"tables": []any{"public.products"}, "data_source": "demo"}}, ok, nil},
+		{"sl update, after ingest", valid, clients, Request{Command: "sl.update", Args: map[string]any{"models": []any{"products"}}}, ok, nil},
+		{"sl update, missing model", valid, clients, Request{Command: "sl.update", Args: map[string]any{"models": []any{"missing_model"}}}, "", apperr.ValidationFailed},
 		{"search, after ingest", valid, clients, Request{Command: "search", Args: map[string]any{"query": []any{"products"}}}, ok, nil},
 		{"lineage, after ingest", valid, clients, Request{Command: "lineage", Args: map[string]any{"targets": []any{map[string]any{"parent": "products", "child": "name"}}}}, ok, nil},
 		{"show, the repo", valid, clients, Request{Command: "show"}, ok, nil},
@@ -101,6 +106,8 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		{"show, a dataset that is not there", valid, clients, Request{Command: "show", Args: map[string]any{"fqn": "nosuch"}}, "", apperr.ValidationFailed},
 		{"validate, valid", valid, clients, Request{Command: "validate"}, ok, nil},
 		{"validate, invalid", broken, clients, Request{Command: "validate"}, invalid, nil},
+		{"task start, observability off", valid, clients, Request{Command: "experimental.observability.task.start", Args: map[string]any{"goal": "how many products are there?"}}, ok, nil},
+		{"task note, observability off", valid, clients, Request{Command: "experimental.observability.task.note", Args: map[string]any{"kind": "finding", "text": "ids are unique"}}, ok, nil},
 	}
 
 	t.Setenv("TMPDIR", t.TempDir())
@@ -166,6 +173,30 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		}
 	})
 
+	// A governed caller's query may call no SQL passthrough function of its own
+	// (its SQL is refused too: args_test.go); an ungoverned caller's may.
+	t.Run("query, governed, no SQL of its own", func(t *testing.T) {
+		governed := command.CommandContext{Clients: clients, TenantID: "local", Repo: valid, AllowLocalRepo: true, DataPerms: dataperm.Governed(nil)}
+		ungoverned := governed
+		ungoverned.DataPerms = dataperm.Ungoverned()
+		passthrough := q("products | select(products.id, upper_name: sql_text('UPPER', products.name))")
+
+		if _, err := Dispatch(ctx, ungoverned, Request{Command: "query", Args: passthrough}); err != nil {
+			t.Errorf("ungoverned, a passthrough function: %v, want it to run", err)
+		}
+		_, err := Dispatch(ctx, governed, Request{Command: "query", Args: passthrough})
+		if d, _ := apperr.DetailsOf(err, query.QueryInvalid); d.Valid || len(d.Diagnostics) == 0 || !strings.Contains(d.Diagnostics[0].Message, "sql_text") {
+			t.Errorf("governed, a passthrough function: got %v, want its diagnostic naming sql_text", err)
+		}
+		res, err := Dispatch(ctx, governed, Request{Command: "query.validate", Args: passthrough})
+		if err != nil || res.Status != StatusInvalid {
+			t.Errorf("governed, validating a passthrough function: %v, %v; want it invalid", res.Status, err)
+		}
+		if _, err := Dispatch(ctx, governed, Request{Command: "query", Args: q("products | select(products.id)")}); err != nil {
+			t.Errorf("governed, AQL: %v, want it to run", err)
+		}
+	})
+
 	// A shaped run answers what ran and what each column is, and only its page.
 	t.Run("query, shaped, its answer", func(t *testing.T) {
 		cc := command.CommandContext{Clients: clients, TenantID: "local", Repo: valid, AllowLocalRepo: true, DataPerms: dataperm.Ungoverned()}
@@ -177,7 +208,7 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		if !strings.Contains(r.AQL, "Widget") || len(r.Result.Records) != 1 {
 			t.Errorf("the input was not applied: aql %q, %d rows", r.AQL, len(r.Result.Records))
 		}
-		want := []querycmd.Column{
+		want := []querycmd.QueryResultColumn{
 			{Name: "name", FieldName: "name", ModelID: "products", Label: r.Columns[0].Label, SemanticType: "text",
 				ArrowType: r.Columns[0].ArrowType, DBType: r.Columns[0].DBType},
 			{Name: "n", FieldName: "id", ModelID: "products", Label: r.Columns[1].Label, IsMeasure: true, Aggregation: "count",
@@ -232,6 +263,50 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		}
 		if len(pivot.Result.Records) <= 2 {
 			t.Errorf("a pivot's page: %d rows, want its header rows and its 2 grid rows' cells", len(pivot.Result.Records))
+		}
+	})
+
+	// What checking a Data App's cross-filters relies on: a column that truncates a date says so.
+	// Without it, the column would pass for one that shows each date itself.
+	t.Run("query, a column by month", func(t *testing.T) {
+		cc := command.CommandContext{Clients: clients, TenantID: "local", Repo: repo.Resolve(datedCopy(t, fixture)).Repo(), AllowLocalRepo: true, DataPerms: dataperm.Ungoverned()}
+		res, err := Dispatch(ctx, cc, Request{Command: "query", Args: map[string]any{"dataset": "ecommerce",
+			"query": "explore { dimensions { day: products.made_at, month: products.made_at | month() } }"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		columns := res.Data.(querycmd.QueryResult).Columns
+		if len(columns) != 2 {
+			t.Fatalf("columns: %+v", columns)
+		}
+		if day := columns[0]; day.FieldName != "made_at" || day.Transform != nil {
+			t.Errorf("day: field %q, transform %+v; want made_at, and none", day.FieldName, day.Transform)
+		}
+		want := &anfranode.ColumnTransform{Kind: "date_trunc", Grain: "month"}
+		if month := columns[1]; month.FieldName != "made_at" || !reflect.DeepEqual(month.Transform, want) {
+			t.Errorf("month: field %q, transform %+v; want made_at, %+v", month.FieldName, month.Transform, want)
+		}
+	})
+
+	// An or filter keeps the rows one of its groups matches whole. Filters on each field apart
+	// would keep all three products.
+	t.Run("query, an or filter", func(t *testing.T) {
+		cc := command.CommandContext{Clients: clients, TenantID: "local", Repo: valid, AllowLocalRepo: true, DataPerms: dataperm.Ungoverned()}
+		group := func(id, name string) map[string]any {
+			return map[string]any{"filters": []any{
+				map[string]any{"field": "products.id", "operator": "is", "values": []any{id}},
+				map[string]any{"field": "products.name", "operator": "is", "values": []any{name}},
+			}}
+		}
+		res, err := Dispatch(ctx, cc, Request{Command: "query", Args: map[string]any{"dataset": "ecommerce",
+			"query": "explore { dimensions { name: products.name } }",
+			"input": map[string]any{"filters": []any{map[string]any{"or": []any{group("1", "Gadget"), group("2", "Widget"), group("3", "Gizmo")}}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := jsonkit.Marshal(res.Data.(querycmd.QueryResult).Result.Records)
+		if want := `[["Gizmo"]]`; string(b) != want {
+			t.Errorf("records = %s, want %s", b, want)
 		}
 	})
 
@@ -369,22 +444,39 @@ func shaped(over map[string]any) map[string]any {
 // one-shot CLI does, for the whole test.
 func startSidecars(ctx context.Context, t *testing.T, r repo.Repo) command.Clients {
 	t.Helper()
+	clients, stop := startSidecarsUntil(ctx, t, r, nil)
+	t.Cleanup(stop)
+	return clients
+}
+
+// startSidecarsUntil is startSidecars, stopping them when stop is called, for
+// a test that needs them stopped before it ends. traceEnv is their tracing
+// variables (sidecar.Config.TraceEnv).
+func startSidecarsUntil(ctx context.Context, t *testing.T, r repo.Repo, traceEnv map[string][]string) (_ command.Clients, stop func()) {
+	t.Helper()
 	local, ok := r.Local()
 	if !ok {
 		t.Fatalf("startSidecars spawns sidecars for a local repo, not %s", r)
 	}
-	cfg := sidecar.Config{RepoID: local.ID, CompileCachePath: filepath.Join(local.CacheDir(), "compile-cache")}
-	node := anfranode.New(cfg)
+	cfg := sidecar.Config{RepoID: local.ID, TraceEnv: traceEnv}
+	node := anfranode.New(cfg, anfranode.Config{CompileCachePath: filepath.Join(local.CacheDir(), "compile-cache")})
 	if err := node.Start(ctx); err != nil {
 		t.Fatalf("start anfra-node: %v", err)
 	}
-	t.Cleanup(func() { node.Close(context.WithoutCancel(ctx)) })
-	canal := canalquery.New(cfg)
+	canal := canalquery.New(cfg, canalquery.Config{})
 	if err := canal.Start(ctx); err != nil {
+		node.Close(context.WithoutCancel(ctx))
 		t.Fatalf("start canal-query: %v", err)
 	}
-	t.Cleanup(func() { canal.Close(context.WithoutCancel(ctx)) })
-	return command.Clients{Node: node.Client(), CanalQuery: canal.Client()}
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			node.Close(context.WithoutCancel(ctx))
+			canal.Close(context.WithoutCancel(ctx))
+		})
+	}
+	t.Cleanup(stop)
+	return command.Clients{Node: node.Client(), CanalQuery: canal.Client()}, stop
 }
 
 // brokenCopy is the fixture plus a model that does not parse.
@@ -395,6 +487,31 @@ func brokenCopy(t *testing.T, fixture string) string {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "broken.model.aml"), []byte("Model broken { type: \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// datedCopy is the fixture with a date on each product, which the warehouse's table has none of.
+func datedCopy(t *testing.T, fixture string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "dated")
+	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "products.model.aml")
+	model, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dated := strings.Replace(string(model), "  table_name:", `  dimension made_at {
+    label: 'Made at'
+    type: 'datetime'
+    definition: @sql timestamp '2026-01-15 10:00:00' + {{ #SOURCE.id }} * interval '1 day';;
+  }
+
+  table_name:`, 1)
+	if err := os.WriteFile(file, []byte(dated), 0o600); err != nil { //nolint:gosec // G703: a copy under the test's TempDir
 		t.Fatal(err)
 	}
 	return dir

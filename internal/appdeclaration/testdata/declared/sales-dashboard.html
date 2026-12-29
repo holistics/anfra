@@ -1,0 +1,81 @@
+<!doctype html>
+<title>Sales Dashboard</title>
+<meta name="anfra-datasets" content="ecommerce">
+  <script type="application/anfra-app">
+  {
+    "title": "Sales Dashboard",
+    "queries": {
+      "kpis": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          measures { revenue: revenue, orders: order_count, aov: revenue / order_count, units: units_sold }
+        }
+      `
+      },
+      "trend": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          dimensions { period: orders.ordered_at | month() }
+          measures { revenue: revenue, orders: order_count }
+          sorts { period asc }
+        }
+      `
+      },
+      "byCategory": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          dimensions { category: products.category }
+          measures { revenue: revenue }
+          sorts { revenue desc }
+        }
+      `
+      },
+      "byCountry": {
+        "dataset": "ecommerce",
+        "aql": `
+        explore {
+          dimensions { country: customers.country }
+          measures { revenue: revenue }
+          sorts { revenue desc }
+        }
+      `
+      }
+    },
+    "filters": {
+      "status": {
+        "dataset": "ecommerce", "field": "orders.status", "label": "Order status",
+        "default": { "operator": "is", "values": ["completed", "shipped"] },
+        "appliesTo": {
+          "kpis": "orders.status",
+          "trend": "orders.status",
+          "byCategory": "orders.status",
+          "byCountry": "orders.status"
+        }
+      },
+      "dates": {
+        "dataset": "ecommerce", "field": "orders.ordered_at", "label": "Order date",
+        "appliesTo": {
+          "kpis": "orders.ordered_at",
+          "trend": "orders.ordered_at",
+          "byCategory": "orders.ordered_at",
+          "byCountry": "orders.ordered_at"
+        }
+      }
+    },
+    "dateDrills": {
+      "grain": { "default": "month", "label": "Grain", "appliesTo": { "trend": "orders.ordered_at" } }
+    },
+    "crossFilters": {
+      "trend": { "kpis": true, "byCategory": true, "byCountry": true },
+      "byCategory": { "kpis": true, "trend": true, "byCountry": true },
+      "byCountry": { "kpis": true, "trend": true, "byCategory": true }
+    }
+  }
+  </script>
+<script>
+  const app = Anfra.loadApp();
+  app.execute();
+</script>

@@ -1,0 +1,3 @@
+# Embedded in the binary (stack.go) and mounted in Linux containers: LF on every system,
+# also where git checks files out with CRLF.
+* text eol=lf

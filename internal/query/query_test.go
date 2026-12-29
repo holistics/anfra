@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/holistics/anfra/internal/dataperm"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -149,6 +150,40 @@ func TestCompileRequestCarriesTheCompiler(t *testing.T) {
 		}
 		if got, ok := wire.Options["useV2Compiler"]; !ok || got != v2 {
 			t.Errorf("v2=%v: wire options.useV2Compiler = %v (present %v)", v2, got, ok)
+		}
+	}
+}
+
+// A governed caller's query may call no SQL passthrough function of its own: no
+// rule applies to the SQL it passes through. It is sent both ways, since
+// anfra-node allows them when told nothing.
+func TestCompileRequestAllowsPassthroughOnlyUngoverned(t *testing.T) {
+	sources := datasource.Set{"demo": {Name: "demo", DBType: "postgresql"}}
+	local := repo.Local{Dir: "/repos/acme/sales", ID: "sales-1a2b3c4d"}.Repo()
+	for name, tc := range map[string]struct {
+		perms dataperm.Set
+		allow bool
+	}{
+		"ungoverned":                {dataperm.Ungoverned(), true},
+		"governed":                  {dataperm.Governed(nil), false},
+		"governed, with attributes": {dataperm.Governed(dataperm.Attributes{"region": "EU"}), false},
+	} {
+		req, err := CompileRequest(context.Background(), Source{Repo: local, DataSources: sources, DataPerms: tc.perms}, "ecommerce", "products | select(products.name)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := jsonkit.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire struct {
+			Options map[string]any `json:"options"`
+		}
+		if err := jsonkit.Unmarshal(raw, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := wire.Options["allowAdhocSqlPassthroughFunctions"]; !ok || got != tc.allow {
+			t.Errorf("%s: wire options.allowAdhocSqlPassthroughFunctions = %v (present %v), want %v", name, got, ok, tc.allow)
 		}
 	}
 }

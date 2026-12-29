@@ -33,23 +33,38 @@ async function json<T> (path: string): Promise<T> {
 
 export const context = () => json<Context>('/appserve/context');
 export const catalog = () => json<CatalogEntry[]>('/appserve/apps');
-/**
- * What each Data App is provisioned with: every dataset that could be loaded. With the problems
- * of the ones that couldn't, or that are incomplete, such as a data source the repo doesn't
- * configure; the files that do not compile are left to `problems`.
- */
-export async function datasets (): Promise<{ datasets: Record<string, DatasetDescriptor>, problems: AmlProblem[] }> {
-  const loaded = await loadDatasets(api);
-  return {
-    datasets: loaded.datasets,
-    problems: loaded.diagnostics.filter((d) => !d.filePath).map((d) => ({ message: d.message })),
-  };
+/** What the Data App at `path` is provisioned with: the datasets it lists. */
+export async function datasets (path: string): Promise<Record<string, DatasetDescriptor>> {
+  return (await loadDatasets(api, undefined, { dataApp: { id: dataAppId(path) } })).datasets;
 }
+
+/**
+ * The problems of the repo's datasets that couldn't be loaded, or that are incomplete, such as a
+ * data source the repo doesn't configure. The files that do not compile are left to `problems`.
+ */
+export async function datasetProblems (): Promise<AmlProblem[]> {
+  const loaded = await loadDatasets(api, undefined, { dataApp: null });
+  return loaded.diagnostics.filter((d) => !d.filePath).map((d) => ({ message: d.message }));
+}
+
+/**
+ * The fqns of the repo's datasets, or undefined while the repo has problems: a dataset that doesn't
+ * compile may then be missing, and a Data App that lists it would be told it isn't a dataset.
+ */
+export async function datasetNames (): Promise<string[] | undefined> {
+  const { data } = await api.POST('/core.show', { body: { detail: 'index' } });
+  if (!data || data.diagnostics.length || data.object.kind !== 'repo') return undefined;
+  return data.object.datasets.map((d) => d.fqn);
+}
+
+/** A Data App's id: its path in the repo. `path` is under apps/. */
+export const dataAppId = (path: string) => `apps/${path}`;
+
+const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 /** A Data App definition, as written. */
 export async function definition (path: string): Promise<string> {
-  const file = path.split('/').map(encodeURIComponent).join('/');
-  const response = await fetch(`/appserve/files/${file}`);
+  const response = await fetch(`/appserve/files/${encoded(path)}`);
   if (!response.ok) throw new Error(`Couldn't read ${path}: the server answered ${response.status}.`);
   return response.text();
 }

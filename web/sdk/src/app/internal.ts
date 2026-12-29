@@ -3,7 +3,7 @@ import type { Mapping } from './mapping';
 import type { Query, QueryUpdate } from './query';
 import type { DatasetIndex } from './validation';
 import type {
-  ExecuteOptions, ExecuteSummary, LocateKind, QueryInputDefaults, Row, SdkFeatures, Selection, SelectionCondition,
+  ExecuteOptions, ExecuteSummary, LocateKind, QueryInputDefaults, Row, SdkFeatures, Selection, SelectionCondition, SelectionOrCondition,
 } from '../common/types';
 
 /**
@@ -11,6 +11,8 @@ import type {
  * never import `app.ts` at runtime.
  */
 export interface AppContext {
+  /** Its name, empty for the app without one: what a stamp names it by. */
+  readonly name: string;
   readonly timezone?: string;
   /** What its queries get in their input when they set none: a timezone and a week start day. */
   readonly queryInputDefaults: QueryInputDefaults;
@@ -25,6 +27,13 @@ export interface AppContext {
   filterDataset (entity: string, declaration: { dataset?: string, field?: string }): DatasetIndex | undefined;
   /** Backs `query.update`: checks the change against the app, then swaps the declaration. */
   updateQuery (query: Query, changes: QueryUpdate): void;
+  /** Backs `query.setPageSize`, with the size checked. */
+  setPageSize (query: Query, pageSize: number): void;
+  /**
+   * Throws when the app was loaded from its app declaration, which code can't change. `call` is what
+   * the code called, and `entity` what it was called on.
+   */
+  assertChangeable (call: string, entity?: string): void;
   /** Backs `remove()` on a query or a control: takes it out, with its edges. */
   removeEntity (entity: Query | Control): void;
   /** Control edges only — cross-filter edges reach a query through the selection instead. */
@@ -36,9 +45,7 @@ export interface AppContext {
    * `Control.condition` / `Control.appliedCondition`: signatures read pending, payloads read
    * applied, and `execute()` commits between the two.
    */
-  selectionConditionsFor (queryName: string, phase: 'pending' | 'applied'): readonly SelectionCondition[];
-  /** The expression form, set instead of the conditions when the collapse would have been lossy. */
-  selectionExpressionFor (queryName: string, phase: 'pending' | 'applied'): string | undefined;
+  selectionConditionsFor (queryName: string, phase: 'pending' | 'applied'): readonly (SelectionCondition | SelectionOrCondition)[];
   /** Replaces the app's selection with these rows of this query. */
   select (query: Query, rows: readonly Row[], fields?: readonly string[]): void;
   /** Runs this query alone, with what is applied, unless that would produce nothing new or `force`. */

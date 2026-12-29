@@ -1,16 +1,17 @@
 import { DataAppError, connectionFailed, invalidRequest } from '../common/errors';
 import type {
   Backend, BackendExportRequest, BackendLineageRequest, BackendQueryRequest, BackendQueryResult, ColumnMeta, ConditionValue,
-  DatasetDescriptor, ExportResult, FieldSuggestionsRequest, LineageResult, QueryCacheResult,
+  DatasetDescriptor, ExportResult, FieldSuggestionsRequest, LineageResult, QueryCacheResult, QueryStamp,
 } from '../common/types';
 import { coreClient, type CoreClient } from './client';
+import { postFromApp, type FromDataApp, type OriginPart, type PostFromApp } from './fromApp';
 import type { components } from './schema';
-import { toSdkError, type ApiErrorBody } from './errors';
 import { readEvents } from './stream';
 
 type QueryRequestParams = components['schemas']['QueryRequestParams'];
-type Column = components['schemas']['Column'];
+type QueryResultColumn = components['schemas']['QueryResultColumn'];
 type QueryExportRequestParams = components['schemas']['QueryExportRequestParams'];
+type DataAppCall = components['schemas']['DataAppCall'];
 type QueryResult = components['schemas']['QueryResult'];
 type CacheOptions = components['schemas']['CacheOptions'];
 type CacheResult = components['schemas']['CacheResult'];
@@ -18,16 +19,36 @@ type QueryEvent = components['schemas']['QueryCompiled'] | components['schemas']
   | components['schemas']['QueryRecords'] | components['schemas']['QuerySummary']
   | components['schemas']['StreamStart'] | components['schemas']['StreamStatus'];
 
+/** Names joined by dots, such as a model's fqn: what may be spliced into AQL unquoted. */
+const IDENTIFIERS = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/;
+
 /** How many values a filter control is offered at most. */
 export const SUGGESTION_LIMIT = 100;
 
 export interface CoreApiBackendOptions {
   /**
    * The datasets the frame was provisioned with. Field suggestions splice a field into AQL, so they
-   * only run for a field one of these defines.
+   * only run for a field one of these defines, or a plain name in one the reader can't see.
    */
   datasets?: Record<string, DatasetDescriptor>;
+  /**
+   * The Data App whose page the backend serves: its id, its path in the repo such as
+   * `apps/sales.html`. Its calls then say where they started (`call_origin.data_app`): the Data App,
+   * which the server holds to the datasets its definition lists and to what it declares, and the app
+   * and the query or filter control each is for, as the frame stamps it. The frame may say anything
+   * there, and gains nothing by it: the server reads what the Data App declares from its file.
+   *
+   * `null` for a backend that serves no Data App: its calls are held to nothing but what the reader
+   * may query.
+   */
+  dataApp: FromDataApp;
 }
+
+/** The app in the Data App that a call is for, by its name: left out for the app without one. */
+const fromApp = (app: string): Pick<DataAppCall, 'app'> => (app ? { app } : {});
+
+/** What a query or an export is for: the query the frame stamped it with, if any. */
+const fromQuery = (stamp: QueryStamp | undefined): OriginPart => (stamp ? { ...fromApp(stamp.app), query: stamp.query } : {});
 
 function isAbort (err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
@@ -39,7 +60,12 @@ function isAbort (err: unknown): boolean {
  */
 export function toQueryRequestParams (request: BackendQueryRequest): QueryRequestParams {
   const cache = toCacheOptions(request);
-  return { query: request.aql, dataset: request.dataset, input: request.input, ...(cache ? { cache } : {}) };
+  return {
+    query: request.aql,
+    dataset: request.dataset,
+    input: request.input,
+    ...(cache ? { cache } : {}),
+  };
 }
 
 /** The cache options a request asks for, or none for the default: the repo's cache duration. */
@@ -84,7 +110,7 @@ export function toExportRequestParams (request: BackendExportRequest): QueryExpo
  * explore that ran, whose every column has them: one without is a server older than this SDK, and
  * a Data App deciding by `typeof` instead would be wrong in silence.
  */
-function toColumns (columns: Column[]): ColumnMeta[] {
+function toColumns (columns: QueryResultColumn[]): ColumnMeta[] {
   return columns.map((column) => {
     const { semantic_type: semanticType, arrow_type: arrowType, db_type: dbType } = column;
     if (semanticType === undefined || arrowType === undefined || dbType === undefined) {
@@ -99,30 +125,15 @@ function toColumns (columns: Column[]): ColumnMeta[] {
   });
 }
 
-/** A call's answer, or the SDK error its failure is. */
-async function callCoreAPI<T> (call: () => Promise<{ data?: T, error?: unknown, response: Response }>): Promise<T> {
-  let result;
-  try {
-    result = await call();
-  } catch (err) {
-    if (isAbort(err)) throw err;
-    throw connectionFailed(`The server could not be reached: ${(err as Error).message}`);
-  }
-  const { data, error, response } = result;
-  if (!data) throw toSdkError(response.status, (error as { error?: ApiErrorBody } | undefined)?.error);
-  return data;
-}
-
 /**
  * A query, streamed (`Accept: application/x-ndjson`), gathered as it arrives into the page's
  * shape: the page with `input.pagination`, and every row without — which one JSON answer, a page, cannot
  * carry. Every query goes this way, so there is one path; the server holds one batch at a time.
  */
-async function runQuery (client: CoreClient, body: QueryRequestParams, signal: AbortSignal): Promise<QueryResult> {
-  const stream = await callCoreAPI(() => client.POST('/core.query', {
-    body, signal, parseAs: 'stream', headers: { Accept: 'application/x-ndjson' },
-  }));
-  if (!stream) throw connectionFailed('The server answered the query with no body.');
+async function runQuery (post: PostFromApp, body: QueryRequestParams, signal: AbortSignal, part?: OriginPart): Promise<QueryResult> {
+  const stream = await post<'/core.query', ReadableStream<Uint8Array>>('/core.query', body, signal, part, {
+    parseAs: 'stream', headers: { Accept: 'application/x-ndjson' },
+  });
   const result: QueryResult = { sql: '', columns: [], result: { fields: [], records: [] }, has_more: false, timings: { steps: [], end_ms: 0 } };
   try {
     await readEvents<QueryEvent>(stream, (event) => {
@@ -159,12 +170,12 @@ async function runQuery (client: CoreClient, body: QueryRequestParams, signal: A
  * `core.query` too, its exports as `core.query.export`, and its lineage as `core.lineage`. The same on
  * every host: `/api` on `anfra serve`, `/api/o/{org}` on anfra-cloud. A host's page uses it; a Data App's frame never does.
  */
-export function coreApiBackend (base: string | CoreClient, options: CoreApiBackendOptions = {}): Backend {
-  const client = typeof base === 'string' ? coreClient(base) : base;
+export function coreApiBackend (base: string | CoreClient, options: CoreApiBackendOptions): Backend {
+  const post = postFromApp(typeof base === 'string' ? coreClient(base) : base, options.dataApp);
 
   return {
-    async submitQuery (request: BackendQueryRequest, signal: AbortSignal): Promise<BackendQueryResult> {
-      const data = await runQuery(client, toQueryRequestParams(request), signal);
+    async submitQuery (request: BackendQueryRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<BackendQueryResult> {
+      const data = await runQuery(post, toQueryRequestParams(request), signal, fromQuery(stamp));
       const values = data.result.records;
       const { pagination } = request.input;
       const cache = data.cache ? toCacheResult(data.cache) : undefined;
@@ -178,7 +189,8 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
         },
         debug: {
           ...(data.aql ? { executedAql: data.aql } : {}),
-          executedSql: data.sql,
+          // Absent when the server leaves it out for this reader.
+          ...(data.sql ? { executedSql: data.sql } : {}),
           fromCache: cache?.hit ?? false,
           timings: {
             steps: data.timings.steps.map((s) => ({ step: s.step, startMs: s.start_ms })),
@@ -200,14 +212,18 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
      * numbers and booleans come back.
      */
     async fieldSuggestions (request: FieldSuggestionsRequest, signal: AbortSignal): Promise<ConditionValue[]> {
-      const model = options.datasets?.[request.dataset]?.data_models.find((m) => m.name === request.model);
-      const field = model?.fields.find((f) => f.name === request.field);
+      const dataset = options.datasets?.[request.dataset];
+      const model = dataset?.data_models.find((m) => m.name === request.model);
+      // A dataset the reader can't see has no fields to check against. The name is spliced into the
+      // query, so it must still be a name.
+      const unseen = dataset?.permissions?.read === 'none' && IDENTIFIERS.test(request.model) && IDENTIFIERS.test(request.field);
+      const field = model?.fields.find((f) => f.name === request.field) ?? (unseen ? { type: 'text' } : undefined);
       if (!field) {
         throw invalidRequest(`Unknown field ${request.model}.${request.field} in dataset ${request.dataset}.`);
       }
       const ref = `${request.model}.${request.field}`;
       const q = request.q.trim();
-      const data = await runQuery(client, {
+      const data = await runQuery(post, {
         query: `explore { dimensions { value: ${ref} } }`,
         dataset: request.dataset,
         input: {
@@ -215,15 +231,15 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
           sorts: [{ field: 'value', direction: 'asc' }],
           pagination: { page: 1, pageSize: SUGGESTION_LIMIT },
         },
-      }, signal);
+      }, signal, request.filter && { ...fromApp(request.filter.app), filter: request.filter.name });
       return data.result.records
         .map((row) => row[0])
         .filter((v): v is ConditionValue => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean');
     },
 
     /** An export as `core.query.export`: the server runs the query to completion, then answers its link. */
-    async exportQuery (request: BackendExportRequest, signal: AbortSignal): Promise<ExportResult> {
-      const link = await callCoreAPI(() => client.POST('/core.query.export', { body: toExportRequestParams(request), signal }));
+    async exportQuery (request: BackendExportRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<ExportResult> {
+      const link = await post('/core.query.export', toExportRequestParams(request), signal, fromQuery(stamp));
       return {
         url: link.url,
         filename: link.filename,
@@ -236,7 +252,7 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
 
     /** Lineage as `core.lineage`, whose answer is the SDK's as it is. */
     lineage (request: BackendLineageRequest, signal: AbortSignal): Promise<LineageResult> {
-      return callCoreAPI(() => client.POST('/core.lineage', { body: request, signal }));
+      return post('/core.lineage', request, signal);
     },
   };
 }

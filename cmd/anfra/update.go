@@ -15,6 +15,7 @@ import (
 	"github.com/holistics/anfra/internal/cliui"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/meta"
+	"github.com/holistics/anfra/internal/proc"
 	"github.com/holistics/anfra/internal/update"
 	"github.com/spf13/cobra"
 
@@ -329,7 +330,7 @@ func spawnDetached(args ...string) {
 	}
 	cmd := exec.Command(exe, args...) //nolint:gosec // fixed args, our own binary
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
-	detachProcess(cmd)
+	proc.Detach(cmd)
 	if err := cmd.Start(); err == nil {
 		_ = cmd.Process.Release()
 	}

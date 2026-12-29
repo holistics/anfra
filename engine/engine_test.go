@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holistics/anfra/internal/sdkscript/sdkscripttest"
 	"github.com/holistics/anfra/shared/apikit"
 
 	"github.com/holistics/anfra/engine"
@@ -110,6 +109,23 @@ func TestConnectRequiresBothURLs(t *testing.T) {
 	}
 }
 
+func TestManagedRepoReportsEachWriteFailure(t *testing.T) {
+	r, err := engine.ManagedRepo("sales", "sales@"+strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []engine.RepoFile{{Path: "a.aml"}, {Path: "b.aml"}}
+	results := r.WriteFiles(files)
+	if len(results) != len(files) {
+		t.Fatalf("results = %+v", results)
+	}
+	for i, result := range results {
+		if result.Path != files[i].Path || !errors.Is(result.Err, engine.RepoWriteFailed) {
+			t.Errorf("result %d = %+v", i, result)
+		}
+	}
+}
+
 func TestOpenRepoResolvesIdentity(t *testing.T) {
 	r := engine.OpenRepo(t.TempDir())
 	if r.ID() == "" {
@@ -151,24 +167,21 @@ func TestRefsNameTheirOps(t *testing.T) {
 	}
 }
 
-// AppDeclarationReader is outside Dispatch, and refuses what Dispatch refuses.
-func TestAppDeclarationReaderRefusesWhatDispatchRefuses(t *testing.T) {
-	reader, err := engine.NewAppDeclarationReader(sdkscripttest.Load(t, sdkscripttest.Declaration))
-	if err != nil {
-		t.Fatal(err)
-	}
-	definition := []byte(`<script>Anfra.createApp({});</script>`)
+// A host tells from what it reads of a definition whether it declares no app, declares one with a
+// mistake, or declares one.
+func TestReadDataApp(t *testing.T) {
+	const good = `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": "x" } } }</script>`
 
-	_, err = reader.Read(context.Background(), engine.Invocation{Repo: engine.OpenRepo(t.TempDir()), AllowLocalRepo: true}, definition)
-	if !errors.Is(err, engine.DataPermsMissing) {
-		t.Errorf("undecided DataPerms: %v", err)
+	none := engine.ReadDataApp([]byte(`<script>Anfra.createApp()</script>`))
+	if none.Declared() != nil || len(none.DeclarationMistakes()) != 0 {
+		t.Errorf("no app declaration: %+v, %+v", none.Declared(), none.DeclarationMistakes())
 	}
-	_, err = reader.Read(context.Background(), engine.Invocation{Repo: engine.OpenRepo(t.TempDir()), DataPerms: engine.Ungoverned()}, definition)
-	if !errors.Is(err, engine.LocalRepoNotAllowed) {
-		t.Errorf("local repo not allowed: %v", err)
+	broken := engine.ReadDataApp([]byte("<p></p>\n" + strings.Replace(good, `"aql"`, `"AQL"`, 1)))
+	if mistakes := broken.DeclarationMistakes(); broken.Declared() != nil || len(mistakes) != 1 || mistakes[0].Line != 2 {
+		t.Errorf("a broken one: %+v, %+v, want one mistake on line 2", broken.Declared(), mistakes)
 	}
-	_, err = reader.Read(context.Background(), engine.Invocation{Repo: engine.OpenRepo(t.TempDir()), AllowLocalRepo: true, DataPerms: engine.Ungoverned()}, definition)
-	if !errors.Is(err, engine.SidecarUnavailable) {
-		t.Errorf("no anfra-node: %v", err)
+	whole := engine.ReadDataApp([]byte(good))
+	if d := whole.Declared(); d == nil || d.Queries["q"].AQL != "x" || len(whole.DeclarationMistakes()) != 0 {
+		t.Errorf("a good one: %+v, %+v", d, whole.DeclarationMistakes())
 	}
 }

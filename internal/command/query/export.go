@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"time"
@@ -33,8 +34,13 @@ var Export = command.Define(command.Def[QueryExportRequestParams, QueryExportRes
 	Needs: func(in QueryExportRequestParams) command.Sidecars {
 		return command.Sidecars{Node: in.Lang != "sql", CanalQuery: true}
 	},
-	Check:  QueryExportRequestParams.check,
-	Errors: []apperr.AnyCode{query.QueryInvalid, errcode.QueryFailed, errcode.DataPermsUnenforceable, errcode.ExportsUnavailable, errcode.RepoSettingsInvalid},
+	Check: QueryExportRequestParams.check,
+	CheckCallOrigin: command.CallOriginChecks[QueryExportRequestParams]{
+		DataApp: func(ctx context.Context, cc command.CommandContext, app *command.CallingApp, in QueryExportRequestParams) error {
+			return in.runInput().checkDataApp(ctx, cc, app, true)
+		},
+	},
+	Errors: append([]apperr.AnyCode{query.QueryInvalid, errcode.QueryFailed, errcode.DataPermsUnenforceable, errcode.ExportsUnavailable, errcode.RepoSettingsInvalid}, appErrors...),
 	Run:    runExport,
 })
 
@@ -48,6 +54,7 @@ type QueryExportRequestParams struct {
 	Format        string              `json:"format,omitempty" enum:"csv" default:"csv" doc:"the file's format"`
 	FormatOptions ExportFormatOptions `json:"format_options,omitempty" doc:"the format's options"`
 	Filename      string              `json:"filename,omitempty" doc:"the file's name, as a download saves it, with the format's extension added when it has none; when unset or blank, the dataset's or data source's name"`
+	CallOrigin    *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request."`
 	Cache         CacheOptions        `json:"cache,omitempty" doc:"how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."`
 }
 
@@ -100,10 +107,14 @@ func (in QueryExportRequestParams) filename(exported, ext string) string {
 
 // runInput is the export's query as query takes it: no page.
 func (in QueryExportRequestParams) runInput() QueryRequestParams {
-	return QueryRequestParams{QueryDefinition: in.QueryDefinition, Input: in.Input, Timezone: in.Timezone, Cache: in.Cache}.normalize()
+	return QueryRequestParams{QueryDefinition: in.QueryDefinition, Input: in.Input, Timezone: in.Timezone, CallOrigin: in.CallOrigin, Cache: in.Cache}.normalize()
 }
 
 func (in QueryExportRequestParams) options() ExportFormatOptions { return in.FormatOptions }
+
+// RequestLogAttrs are what the request's log record says of where the call
+// started (apikit.RequestLogged).
+func (in QueryExportRequestParams) RequestLogAttrs() []slog.Attr { return in.CallOrigin.LogAttrs() }
 
 // streamFunc runs the query, handing its result to h as it arrives: its header,
 // then each row.
@@ -144,7 +155,7 @@ func runExport(ctx context.Context, cc command.CommandContext, in QueryExportReq
 			return QueryExportResult{}, err
 		}
 		name = in.DataSource
-		o.compiled(ctx, in.DataSource, "", "", in.Query)
+		o.compiled(ctx, command.CompiledQuery{DataSource: in.DataSource, DataSourceType: sql.DBType(), SQL: in.Query})
 		st = statement{query: sql.DataSourceQuery}
 	} else {
 		aql, limit, err := in.aql()
@@ -168,7 +179,8 @@ func runExport(ctx context.Context, cc command.CommandContext, in QueryExportReq
 		}
 		name, described = in.Dataset, compiled.Columns
 		p = newPageReading(in.Input.Pagination, &compiled)
-		o.compiled(ctx, compiled.DataSource.Name, in.Dataset, compiled.AQL, compiled.SQL)
+		o.compiled(ctx, command.CompiledQuery{DataSource: compiled.DataSource.Name, DataSourceType: compiled.DataSource.DBType,
+			Dataset: in.Dataset, AQL: compiled.AQL, SQL: compiled.SQL})
 		dq, err := query.InDataSource(ctx, src.DataSources, compiled)
 		if err != nil {
 			return QueryExportResult{}, asQueryFailed(err)

@@ -7,8 +7,12 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"path"
 	"slices"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/shared/apperr"
@@ -68,6 +72,16 @@ func NewClient(org Org, opts ClientOptions) *Client {
 	// jar could otherwise combine browser sessions with the selected bearer.
 	client.Jar = nil
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	// Each call is a span in the command's trace, named for its op, not its URL,
+	// which has the org in it. The trace stays the user's: none of it is sent to
+	// the org's server.
+	rt := client.Transport
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	client.Transport = otelhttp.NewTransport(rt,
+		otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator()),
+		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return "org " + path.Base(r.URL.Path) }))
 	opts.HTTP = &client
 	return &Client{org: org, opts: opts}
 }
@@ -167,26 +181,24 @@ func (c *Client) Publish(ctx context.Context, in PublishIn) (PublishOut, error) 
 	return call[PublishOut](ctx, c, OpPublish, in)
 }
 
-// ListFiles is a revision's files, as paths and blob ids, the repo's settings
-// file among them withConfig.
-func (c *Client) ListFiles(ctx context.Context, revision string, withConfig bool) ([]File, error) {
-	out, err := call[ListFilesOut](ctx, c, OpListFiles, ListFilesIn{Revision: revision, WithConfig: withConfig})
-	return out.Files, err
+// ListFiles is a revision's files, as paths and blob ids.
+func (c *Client) ListFiles(ctx context.Context, in ListFilesIn) (ListFilesOut, error) {
+	return call[ListFilesOut](ctx, c, OpListFiles, in)
 }
 
 // GetBlobs reads blobs' content: one call, within limits.DownloadBlobs. An
 // answer past limits.DownloadBytes leaves some out, in Omitted.
-func (c *Client) GetBlobs(ctx context.Context, oids []string) (GetBlobsOut, error) {
-	return call[GetBlobsOut](ctx, c, OpGetBlobs, GetBlobsIn{OIDs: oids})
+func (c *Client) GetBlobs(ctx context.Context, in GetBlobsIn) (GetBlobsOut, error) {
+	return call[GetBlobsOut](ctx, c, OpGetBlobs, in)
 }
 
-// ReadBlobs reads every blob in oids, in calls within limits, asking again
+// ReadBlobs reads every blob in names, in calls within limits, asking again
 // for what an answer left out.
-func (c *Client) ReadBlobs(ctx context.Context, oids []string, limits Limits) (map[string][]byte, error) {
-	out := make(map[string][]byte, len(oids))
-	for batch := range slices.Chunk(oids, max(limits.DownloadBlobs, 1)) {
+func (c *Client) ReadBlobs(ctx context.Context, names GetBlobsIn, limits Limits) (map[string][]byte, error) {
+	out := make(map[string][]byte, len(names.OIDs))
+	for batch := range slices.Chunk(names.OIDs, max(limits.DownloadBlobs, 1)) {
 		for len(batch) > 0 {
-			got, err := c.GetBlobs(ctx, batch)
+			got, err := c.GetBlobs(ctx, GetBlobsIn{OIDs: batch, Revision: names.Revision})
 			if err != nil {
 				return nil, err
 			}

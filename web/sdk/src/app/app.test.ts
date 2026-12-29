@@ -36,6 +36,20 @@ describe('declaration', () => {
     expect(() => app.createQuery('q', {} as never)).toThrow();
   });
 
+  it("creates queries and filters on a dataset the reader can't see, and runs the app's others", async () => {
+    const stub = stubBackend();
+    const hr = { id: 'hr', name: 'hr', data_models: [], metrics: [], permissions: { read: 'none' as const, can_query: false } };
+    const app = createSdk({ datasets: { sales: salesDataset, hr }, user: testUser, backend: stub.backend }).createApp();
+    const staff = app.createQuery('staff', { dataset: 'hr', aql: 'explore { measures { n: count(staff.id) } }' });
+    const team = app.createFilter('team', { dataset: 'hr', field: 'staff.team' });
+    expect(team.type).toBe('string');
+    app.mapControl(team, staff, { field: 'staff.team' });
+    await monthlyRevenue(app).execute();
+
+    // One the page wasn't given stops it, and the error says where to list it.
+    expect(() => app.createQuery('other', { dataset: 'finance', aql: 'x' })).toThrowError(/Unknown dataset 'finance'\..*<meta name="anfra-datasets"/);
+  });
+
   it('pages only a query that declares a whole-number page size', () => {
     const app = sdk().createApp();
     const aql = 'explore { measures { n: count(orders.id) } }';
@@ -79,8 +93,8 @@ describe('declaration', () => {
     const app = sdk().createApp();
 
     expect(app.createFilter('region', { field: 'users.region' }).isFieldBacked).toBe(true);
-    expect(app.createFilter('label', { type: 'string', options: ['a', 'b'] }).isFieldBacked).toBe(false);
-    expect(app.createFilter('label2', { type: 'string' }).options).toEqual([]);
+    expect(app.createFilter('label', { type: 'string', suggestedOptions: [{ value: 'a' }, { value: 'b' }] }).isFieldBacked).toBe(false);
+    expect(app.createFilter('label2', { type: 'string' }).suggestedOptions).toEqual([]);
   });
 });
 
@@ -154,7 +168,7 @@ describe('mapping', () => {
     expect(() => big.setCondition({ operator: 'is', values: [9007199254740992] }))
       .toThrowError(/give its values as strings.*"9007199254740992", not 9007199254740992/);
     expect(() => big.setCondition({ operator: 'is', values: ['9007199254740993'] })).not.toThrow();
-    expect(() => app.createFilter('tiers', { type: 'number', options: [10, 20] })).toThrowError(/filters numbers/);
+    expect(() => app.createFilter('tiers', { type: 'number', suggestedOptions: [{ value: 10 }, { value: 20 }] })).toThrowError(/filters numbers/);
     expect(() => app.createFilter('first', { type: 'number', default: { operator: 'is', values: [1] } })).toThrowError(/filters numbers/);
     // Another filter's numbers are not a number field's: a relative date's count of periods.
     const recent = app.createFilter('recent', { type: 'date' });
@@ -164,7 +178,7 @@ describe('mapping', () => {
   it('rejects a control that belongs to another app', () => {
     const shared = sdk();
     const a = shared.createApp();
-    const b = shared.createApp();
+    const b = shared.createApp({ name: 'other' });
     const query = monthlyRevenue(a);
     const stray = b.createFilter('region', { field: 'users.region' });
 
@@ -187,6 +201,31 @@ describe('mapping', () => {
     const to = app.createQuery('other', { dataset: 'sales', aql: 'explore { measures { n: 1 } }' });
 
     expect(() => app.mapCrossFilter(from, to)).not.toThrow();
+  });
+});
+
+describe('names', () => {
+  it('refuses a second app without a name, saying how to give it one', () => {
+    const page = sdk();
+    page.createApp();
+    expect(() => page.createApp()).toThrowError(/Anfra\.createApp\(\{ name: 'builder' \}\)/);
+    expect(page.apps).toHaveLength(1);
+    expect(page.createApp({ name: 'builder' }).name).toBe('builder');
+  });
+
+  const refused = ['revenue by month', 'sales/trend', 'sales.trend', '2026_revenue', '_tmp', 'doanh_thu_tháng', 'a'.repeat(101), 'trend\n'];
+
+  it.each(refused)('refuses %j as a name', (name) => {
+    const app = sdk().createApp();
+    const query = { dataset: 'sales', aql: 'explore { measures { n: orders | count() } }' };
+    expect(() => sdk().createApp({ name: name })).toThrowError(/can't be an app's name\. Start with a letter/);
+    expect(() => app.createQuery(name, query)).toThrowError(/can't be the name of a .*Start with a letter/s);
+    expect(() => app.createFilter(name, { type: 'string' })).toThrowError(/Start with a letter/);
+    expect(() => app.createDateDrill(name)).toThrowError(/Start with a letter/);
+  });
+
+  it.each(['revenue', 'byDept', 'revenue_by_month', 'revenue-2026', 'a'.repeat(100)])('takes %j', (name) => {
+    expect(sdk().createApp({ name: name }).createFilter(name, { type: 'string' }).name).toBe(name);
   });
 });
 
@@ -225,9 +264,20 @@ describe('toJSON', () => {
     });
   });
 
+  it('declares its query defaults only when it has them', () => {
+    expect(sdk().createApp({ title: 'Sales' }).toJSON().query).toBeUndefined();
+    expect(sdk().createApp({ query: { default: { input: { weekStartDay: 'sunday' } } } }).toJSON().query)
+      .toEqual({ default: { input: { weekStartDay: 'sunday' } } });
+  });
+
   it('round-trips: rebuilding from JSON produces identical JSON', () => {
     const instance = sdk();
-    const app = instance.createApp({ title: 'Sales', timezone: 'UTC' });
+    const app = instance.createApp({
+      name: 'sales',
+      title: 'Sales',
+      timezone: 'UTC',
+      query: { default: { input: { timezone: 'Asia/Singapore', weekStartDay: 'sunday' }, cache: { duration: '5m' } } },
+    });
     const query = monthlyRevenue(app);
     const byRegion = app.createQuery('byRegion', {
       dataset: 'sales',
@@ -244,7 +294,7 @@ describe('toJSON', () => {
 
     const json = app.toJSON();
 
-    const rebuilt = instance.createApp({ title: json.title, timezone: json.timezone });
+    const rebuilt = sdk().createApp({ name: json.name, title: json.title, timezone: json.timezone, query: json.query });
     Object.entries(json.queries).forEach(([name, declaration]) => rebuilt.createQuery(name, declaration));
     Object.entries(json.filters).forEach(([name, declaration]) => rebuilt.createFilter(name, declaration));
     json.mappings.forEach((edge) => {
@@ -270,8 +320,8 @@ describe('controls', () => {
     const app = createSdk({ datasets: { sales: salesDataset }, user: testUser, backend: stub.backend }).createApp();
     const region = app.createFilter('region', { field: 'users.region', dataset: 'sales' });
 
-    expect(await region.loadOptions()).toEqual(['APAC', 2, true]);
-    expect(region.options).toEqual(['APAC', 2, true]);
+    expect(await region.loadSuggestedOptions()).toEqual([{ value: 'APAC' }, { value: 2 }, { value: true }]);
+    expect(region.suggestedOptions).toEqual([{ value: 'APAC' }, { value: 2 }, { value: true }]);
   });
 
   it('spells the date drill so the author never writes a transform operator', () => {
@@ -353,29 +403,37 @@ describe('environment', () => {
     expect(user.permissions.canViewGeneratedSql).toBe(true);
   });
 
+  it('fills in each dataset\'s permissions, so readers need no defaults of their own', () => {
+    const { datasets } = sdk();
+    expect(datasets.sales.permissions).toEqual({ read: 'full', can_query: true });
+    expect(() => {
+      (datasets.sales.permissions as { can_query: boolean }).can_query = false;
+    }).toThrow();
+  });
+
   it('keeps the user out of the declaration, which is what gets persisted', () => {
     const app = sdk().createApp({ title: 'Sales' });
     expect(app.toJSON()).not.toHaveProperty('user');
   });
 });
 
-describe('loadOptions', () => {
-  it('asks the backend for the field\'s values by dataset, model and field name', async () => {
+describe('loadSuggestedOptions', () => {
+  it('asks the backend for the field\'s values by dataset, model and field name, saying which filter they are for', async () => {
     const stub = stubBackend({ fieldSuggestions: ['APAC', 'EMEA'] });
     const app = createSdk({ datasets: { sales: salesDataset }, user: testUser, backend: stub.backend }).createApp();
     const region = app.createFilter('region', { field: 'users.region' });
 
-    expect(await region.loadOptions('AP')).toEqual(['APAC', 'EMEA']);
+    expect(await region.loadSuggestedOptions('AP')).toEqual([{ value: 'APAC' }, { value: 'EMEA' }]);
     expect(stub.calls).toHaveLength(1);
     expect(stub.calls[0]).toMatchObject({
       method: 'fieldSuggestions',
       // Names, not descriptor ids: the backend resolves the field the same way AQL does.
       request: {
-        dataset: 'sales', model: 'users', field: 'region', q: 'AP',
+        dataset: 'sales', model: 'users', field: 'region', q: 'AP', filter: { app: '', name: 'region' },
       },
     });
     expect(stub.calls[0].signal).toBeInstanceOf(AbortSignal);
-    expect(region.options).toEqual(['APAC', 'EMEA']);
+    expect(region.suggestedOptions).toEqual([{ value: 'APAC' }, { value: 'EMEA' }]);
   });
 
   it('passes the caller\'s signal, so a stale lookup can be cancelled', async () => {
@@ -388,7 +446,7 @@ describe('loadOptions', () => {
     const region = app.createFilter('region', { field: 'users.region' });
     const controller = new AbortController();
 
-    const loading = region.loadOptions('A', controller.signal);
+    const loading = region.loadSuggestedOptions('A', controller.signal);
     controller.abort();
 
     await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
@@ -400,8 +458,42 @@ describe('loadOptions', () => {
     const app = createSdk({ datasets: { sales: salesDataset }, user: testUser, backend: stub.backend }).createApp();
     const aov = app.createFilter('aov', { field: 'aov', type: 'number' });
 
-    expect(await aov.loadOptions()).toEqual([]);
+    expect(await aov.loadSuggestedOptions()).toEqual([]);
     expect(stub.calls).toHaveLength(0);
+  });
+});
+
+describe('a filter\'s deprecated options', () => {
+  it('turns declared `options` into `suggestedOptions`, warning once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const app = sdk().createApp();
+    const status = app.createFilter('status', { type: 'string', options: ['a', 'b'] });
+    app.createFilter('kind', { type: 'string', options: ['x'] });
+    status.update({ options: ['c'] });
+
+    expect(status.suggestedOptions).toEqual([{ value: 'c' }]);
+    expect(status.toJSON()).toEqual({ type: 'string', suggestedOptions: [{ value: 'c' }] });
+    expect(warn.mock.calls.filter(([text]) => String(text).includes('`options`'))).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it('answers values from `options` and `loadOptions()`, as before', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const stub = stubBackend({ fieldSuggestions: ['APAC', 'EMEA'] });
+    const app = createSdk({ datasets: { sales: salesDataset }, user: testUser, backend: stub.backend }).createApp();
+    const region = app.createFilter('region', { field: 'users.region' });
+
+    expect(await region.loadOptions()).toEqual(['APAC', 'EMEA']);
+    expect(region.options).toEqual(['APAC', 'EMEA']);
+    warn.mockRestore();
+  });
+
+  it('refuses both names at once, and suggested options that aren\'t `{ value }` objects', () => {
+    const app = sdk().createApp();
+    expect(() => app.createFilter('a', { type: 'string', options: ['x'], suggestedOptions: [{ value: 'x' }] }))
+      .toThrowError(/both `options` and `suggestedOptions`/);
+    expect(() => app.createFilter('b', { type: 'string', suggestedOptions: ['x'] as never }))
+      .toThrowError(/list of `\{ value \}` objects/);
   });
 });
 

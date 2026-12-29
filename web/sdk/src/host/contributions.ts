@@ -33,6 +33,11 @@ export interface CommandState {
   pressed?: boolean;
   /** Shown as off, with this reason (a tooltip): a command that can't run always says why. */
   disabled?: string;
+  /**
+   * How many errors it has for the reader to see, such as Inspect's since the reader last had its
+   * panel open: shown as a count on the command. Absent, or 0, when there are none.
+   */
+  errors?: number;
 }
 
 /** What a command's `state` gets: the mount it is about, and its panel. */

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json/jsontext"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,9 +15,11 @@ import (
 	localquerycache "github.com/holistics/anfra/internal/querycache/local"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/sidecar/anfracanal"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canallake"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/sidecar/sidecartest"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -32,9 +33,8 @@ import (
 // It needs the sidecars' binaries and the dev warehouse, as
 // TestCommandsAgainstRealSidecars does, and is skipped without them.
 func TestPagesAgainstRealSidecars(t *testing.T) {
-	if os.Getenv("ANFRA_NODE_BIN") == "" || os.Getenv("ANFRA_CANAL_BIN") == "" {
-		t.Skip("set ANFRA_NODE_BIN and ANFRA_CANAL_BIN to page against real sidecars")
-	}
+	sidecartest.NeedNode(t)
+	sidecartest.NeedCanal(t, anfracanal.Query, anfracanal.Lake)
 	t.Setenv("HOME", t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -137,9 +137,9 @@ func TestPagesAgainstRealSidecars(t *testing.T) {
 func pagingContext(ctx context.Context, t *testing.T, r repo.Repo) command.CommandContext {
 	t.Helper()
 	local, _ := r.Local()
-	cfg := sidecar.Config{RepoID: local.ID, CompileCachePath: filepath.Join(t.TempDir(), "compile-cache")}
+	cfg := sidecar.Config{RepoID: local.ID}
 	dir := filepath.Join(t.TempDir(), "query")
-	lake, err := canallake.New(cfg, localquerycache.LakeDir(dir))
+	lake, err := canallake.New(ctx, cfg, localquerycache.LakeDir(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,13 +147,12 @@ func pagingContext(ctx context.Context, t *testing.T, r repo.Repo) command.Comma
 		t.Fatalf("start canal-lake: %v", err)
 	}
 	t.Cleanup(func() { lake.Close(context.WithoutCancel(ctx)) })
-	cfg.CanalLakeSocket = lake.SocketPath()
-	node := anfranode.New(cfg)
+	node := anfranode.New(cfg, anfranode.Config{CompileCachePath: filepath.Join(t.TempDir(), "compile-cache")})
 	if err := node.Start(ctx); err != nil {
 		t.Fatalf("start anfra-node: %v", err)
 	}
 	t.Cleanup(func() { node.Close(context.WithoutCancel(ctx)) })
-	canal := canalquery.New(cfg)
+	canal := canalquery.New(cfg, canalquery.Config{CanalLakeSocket: lake.SocketPath()})
 	if err := canal.Start(ctx); err != nil {
 		t.Fatalf("start canal-query: %v", err)
 	}

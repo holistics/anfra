@@ -14,6 +14,8 @@ import type { App } from '../../app/app';
 import type { Query } from '../../app/query';
 import type { Opened } from '../../app/menu';
 import { markersFor } from '../../app/structure';
+import { ValidationError } from '../../common/errors';
+import { findApp } from '../../common/names';
 import type { MenuTarget, NodeTarget } from '../../common/menu';
 import type { StructureNode } from '../../common/types';
 import { applyChanges } from './apply';
@@ -41,8 +43,8 @@ interface Kept {
 }
 
 /** The query a block draws: the first query node in it. */
-function queryIn (node: StructureNode): { app: number, name: string } | undefined {
-  if (node.kind === 'query' && node.name !== undefined) return { app: node.app ?? 0, name: node.name };
+function queryIn (node: StructureNode): { app: string, name: string } | undefined {
+  if (node.kind === 'query' && node.name !== undefined) return { app: node.app ?? '', name: node.name };
   for (const child of node.children) {
     const found = queryIn(child);
     if (found) return found;
@@ -69,7 +71,7 @@ export default function setup (kernel: FrameKernel): void {
   };
 
   /** Whether an element drawing the query turns Break down off: for all of them, since they share its result. */
-  const turnedOff = (appIndex: number, query: Query): boolean => markersFor(kernel.window.document, 'query', appIndex, query.name)
+  const turnedOff = (app: App, query: Query): boolean => markersFor(kernel.window.document, 'query', app.name, query.name)
     .some((marker) => marker.getAttribute(BREAKDOWN_ATTRIBUTE)?.trim() === 'off');
 
   /** The `model.field`s the app's other queries on the same dataset use: what the picker ranks up. */
@@ -117,9 +119,12 @@ export default function setup (kernel: FrameKernel): void {
     listeners.get(query)?.forEach((listener) => listener());
   }
 
-  /** Whether the reader can do anything here: a query with no breakdown (a KPI) has none to change. */
-  const enabledOn = (app: App, appIndex: number, query: Query): boolean => {
-    if (turnedOff(appIndex, query)) return false;
+  /**
+   * Whether the reader can do anything here: a query with no breakdown (a KPI) has none to change,
+   * and an app from `Anfra.loadApp()` can run only the AQL it declares, which a change rewrites.
+   */
+  const enabledOn = (app: App, query: Query): boolean => {
+    if (app.isDeclared || turnedOff(app, query)) return false;
     const breakdowns = breakdownsIn(app, query, appliedAql(historyOf(query)));
     return breakdowns.length > 0 || openingsOf(query, breakdowns).length > 0;
   };
@@ -170,9 +175,7 @@ export default function setup (kernel: FrameKernel): void {
     };
   }
 
-  async function open (appIndex: number, query: Query, anchor: NodeTarget | Element | { x: number, y: number }, onClose?: () => void): Promise<Opened | undefined> {
-    const app = kernel.sdk.apps[appIndex];
-    if (!app) return undefined;
+  async function open (app: App, query: Query, anchor: NodeTarget | Element | { x: number, y: number }, onClose?: () => void): Promise<Opened> {
     const body = await kernel.body<Body>();
     return kernel.popover({
       anchor,
@@ -181,12 +184,10 @@ export default function setup (kernel: FrameKernel): void {
       closeButton: false,
       onClose,
       // Removing the query closes it: the breakdowns it shows belong to a query that is gone.
-      about: { app: appIndex, query: query.name },
+      about: { app: app.name, query: query.name },
       mount: (root) => body.view(root, panelOf(app, query)),
     });
   }
-
-  const located = (appIndex: number, name: string): Query | undefined => kernel.sdk.apps[appIndex]?.queries[name];
 
   /** The definition's button whose popover is open, or opening. */
   let openedFrom: { element: Element, close: () => void } | undefined;
@@ -194,7 +195,7 @@ export default function setup (kernel: FrameKernel): void {
   let pressed: Element | undefined;
 
   /** Open the popover beside a button of the definition's; or close it, when it is open from there. */
-  async function toggleFrom (element: Element, appIndex: number, query: Query): Promise<void> {
+  async function toggleFrom (element: Element, app: App, query: Query): Promise<void> {
     const closedByPress = pressed === element;
     pressed = undefined;
     if (openedFrom?.element === element) {
@@ -206,8 +207,8 @@ export default function setup (kernel: FrameKernel): void {
     openedFrom = from;
     const gone = () => { if (openedFrom === from) openedFrom = undefined; };
     try {
-      const popover = await open(appIndex, query, element, gone);
-      if (popover) from.close = popover.close;
+      const popover = await open(app, query, element, gone);
+      from.close = popover.close;
     } catch (err) {
       gone();
       throw err;
@@ -224,10 +225,10 @@ export default function setup (kernel: FrameKernel): void {
     target: 'rows',
     entries: (target: MenuTarget) => {
       if (target.kind !== 'rows') return [];
-      const app = kernel.sdk.apps[target.app];
-      const query = located(target.app, target.query);
-      if (!app || !query || !enabledOn(app, target.app, query)) return [];
-      return [{ label: LABEL, run: () => open(target.app, query, target.at ?? target.node ?? { x: 16, y: 16 }) }];
+      const app = findApp(kernel.sdk.apps, target.app);
+      const query = app?.queries[target.query];
+      if (!app || !query || !enabledOn(app, query)) return [];
+      return [{ label: LABEL, run: () => open(app, query, target.at ?? target.node ?? { x: 16, y: 16 }) }];
     },
   });
 
@@ -237,10 +238,10 @@ export default function setup (kernel: FrameKernel): void {
     entries: (target: MenuTarget) => {
       if (target.kind !== 'node') return [];
       const ref = queryIn(target.node);
-      const app = ref && kernel.sdk.apps[ref.app];
-      const query = ref && located(ref.app, ref.name);
-      if (!ref || !app || !query || !enabledOn(app, ref.app, query)) return [];
-      return [{ label: LABEL, run: () => open(ref.app, query, target) }];
+      const app = ref && findApp(kernel.sdk.apps, ref.app);
+      const query = ref && app?.queries[ref.name];
+      if (!app || !query || !enabledOn(app, query)) return [];
+      return [{ label: LABEL, run: () => open(app, query, target) }];
     },
   });
 
@@ -248,15 +249,23 @@ export default function setup (kernel: FrameKernel): void {
   kernel.provideOnQuery((query: Query) => ({
     /** Opens the breakdown popover under a button, which closes it again; at a point; or at the element marked for the query. */
     open: async (at?: Element | { x: number, y: number }): Promise<void> => {
-      const appIndex = kernel.sdk.apps.findIndex((app) => app.queries[query.name] === query);
-      if (appIndex < 0) return;
+      const app = kernel.sdk.apps.find((candidate) => candidate.queries[query.name] === query);
+      if (!app) return;
+      if (app.isDeclared) {
+        throw new ValidationError(
+          `query.breakdown.open can't be used on query '${query.name}', which is in an app from Anfra.loadApp(): such an app can `
+          + 'run only the AQL it declares, and a breakdown changes it. Leave the button off this chart, or make its app with '
+          + 'Anfra.createApp().',
+          query.name,
+        );
+      }
       if (at && 'getBoundingClientRect' in at) {
-        await toggleFrom(at, appIndex, query);
+        await toggleFrom(at, app, query);
         return;
       }
-      const marker = markersFor(kernel.window.document, 'query', appIndex, query.name)[0];
+      const marker = markersFor(kernel.window.document, 'query', app.name, query.name)[0];
       const rect = marker?.getBoundingClientRect();
-      await open(appIndex, query, at ?? (rect ? { x: rect.left, y: rect.bottom } : { x: 16, y: 16 }));
+      await open(app, query, at ?? (rect ? { x: rect.left, y: rect.bottom } : { x: 16, y: 16 }));
     },
     /** Undoes every change the reader made, back to the query as the definition wrote it. */
     reset: () => {

@@ -11,12 +11,11 @@ import {
 import {
   buildExportRequest, buildQuery, buildRequest, pageRequest, runQuery, type SubmitContext,
 } from './execution/submitQuery';
-import { withSuggestion } from './suggest';
+import { withSuggestion } from '../common/suggest';
 import { deriveSelection } from './selection';
 import { openRowsMenu } from './menu';
 import type { RevealRequest } from './reveal';
 import { rowMatches } from './annotations';
-import { exploreDimensions, fieldAtGrain } from './aqlText';
 import type { RowsTarget } from '../common/menu';
 import { applyExtensions, type EntityExtensions } from './extensions';
 import { withChanges } from './changes';
@@ -30,7 +29,6 @@ import type {
   AppDeclaration,
   AppJson,
   DateDrillDeclaration,
-  DateGrain,
   ExecuteOptions,
   ExecuteSummary,
   ExportOptions,
@@ -53,10 +51,12 @@ import type {
   SdkFeatures,
   Selection,
   SelectionCondition,
+  SelectionOrCondition,
   WeekStartDay,
 } from '../common/types';
+import { isName, NAME_RULE } from '../common/names';
 
-const NO_CONDITIONS: readonly SelectionCondition[] = Object.freeze([]);
+const NO_CONDITIONS: readonly (SelectionCondition | SelectionOrCondition)[] = Object.freeze([]);
 
 function isAbort (err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
@@ -117,13 +117,13 @@ function inspectQuery (query: Query): InspectedQuery {
 }
 
 function inspectControl (control: Control): InspectedControl {
-  const { options } = control as { options?: readonly ConditionValue[] };
+  const suggested = control.kind === 'filter' ? (control as Filter).suggestedOptions : [];
   return {
     kind: control.kind,
     condition: { ...control.condition },
     ...(control.appliedCondition ? { appliedCondition: { ...control.appliedCondition } } : {}),
     isDirty: control.isDirty,
-    ...(options ? { options: [...options] } : {}),
+    ...(suggested.length ? { suggestedOptions: suggested.map((option) => ({ ...option })) } : {}),
   };
 }
 
@@ -137,8 +137,7 @@ function inspectSelection (selection: Selection): InspectedSelection {
     source: selection.source,
     fields: [...selection.fields],
     rowCount: selection.rows.length,
-    conditions: selection.conditions.map((condition) => ({ ...condition })),
-    ...(selection.expression ? { expression: selection.expression } : {}),
+    conditions: structuredClone(selection.conditions),
     lossy: selection.lossy,
   };
 }
@@ -150,13 +149,7 @@ function inspectSelection (selection: Selection): InspectedSelection {
  */
 function selectionKey (selection: Selection | undefined): string {
   if (!selection) return 'none';
-  // `expression` belongs here as much as `conditions` do: on the expression path `conditions` is
-  // empty, so two different selections would key identically and the second would look applied.
-  return JSON.stringify({
-    source: selection.source,
-    conditions: selection.conditions,
-    expression: selection.expression,
-  });
+  return JSON.stringify({ source: selection.source, conditions: selection.conditions });
 }
 
 /**
@@ -175,29 +168,13 @@ function toDataAppError (err: unknown, entity: string, failed = 'The query faile
   });
 }
 
-const GRAINS: ReadonlySet<string> = new Set<DateGrain>(['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute']);
-
-/**
- * The grain the AQL groups each date field at (`date_trunc(orders.created_at, 'month')`), as a
- * transformation. A row of such a query is a whole month, so a selection of it is a range. A field
- * grouped at two grains has none: which one a column is drawn at isn't told apart by its field.
- */
-function writtenGrains (aql: string): Record<string, string> {
-  const byField: Record<string, string> = {};
-  const twice = new Set<string>();
-  for (const { expression } of exploreDimensions(aql) ?? []) {
-    const read = fieldAtGrain(expression);
-    if (!read) continue;
-    const field = `${read.model}.${read.field}`;
-    if (field in byField || twice.has(field)) twice.add(field);
-    else if (read.grain && GRAINS.has(read.grain)) byField[field] = `datetrunc ${read.grain}`;
-    else twice.add(field);
-  }
-  twice.forEach((field) => { delete byField[field]; });
-  return byField;
-}
-
 export class App extends Observable implements AppContext {
+  /**
+   * What tells this app from the page's others, `''` unless its declaration sets one. Markup names
+   * an app by it (`data-anfra-query="builder/revenue"`).
+   */
+  readonly name: string;
+
   readonly title?: string;
 
   private _timezone?: string;
@@ -247,6 +224,10 @@ export class App extends Observable implements AppContext {
     private readonly extensions?: EntityExtensions<Query, Control>,
   ) {
     super();
+    if (declaration.name !== undefined && !isName(declaration.name)) {
+      throw new ValidationError(`'${String(declaration.name)}' can't be an app's name. ${NAME_RULE}.`);
+    }
+    this.name = declaration.name ?? '';
     this.title = declaration.title;
     this._timezone = declaration.timezone;
     assertWeekStartDay(declaration.weekStartDay, 'The app', 'weekStartDay');
@@ -283,7 +264,35 @@ export class App extends Observable implements AppContext {
     return this._crossFilters;
   }
 
+  private declared = false;
+
+  /**
+   * @internal Whether it was loaded from its app declaration (`Anfra.loadApp()`): code can't change
+   * it, and the server runs only what it declares.
+   */
+  get isDeclared (): boolean {
+    return this.declared;
+  }
+
+  /** @internal `Anfra.loadApp()`'s, once it has built everything the app declaration declares. */
+  markDeclared (): void {
+    this.declared = true;
+  }
+
+  /** @internal The one refusal that keeps a page from mixing what it declares with what it creates. */
+  assertChangeable (call: string, entity?: string): void {
+    if (!this.declared) return;
+    throw new ValidationError(
+      `${call} can't be used on an app from Anfra.loadApp(), whose queries, controls and mappings are only those its `
+      + '<script type="application/anfra-app"> declares. Change them there. For queries that the page has to build '
+      + 'itself, create a second app beside it with Anfra.createApp(), and add <meta name="anfra-app-mode" '
+      + 'content="mixed"> to the <head>.',
+      entity,
+    );
+  }
+
   createQuery (name: string, declaration: QueryDeclaration): Query {
+    this.assertChangeable('app.createQuery', name);
     this.assertNameFree(name, 'query');
     const query = applyExtensions(new Query(name, this, declaration, this.nextQueryId++), this.extensions?.query);
     this._queries.set(name, query);
@@ -294,6 +303,7 @@ export class App extends Observable implements AppContext {
   }
 
   createFilter (name: string, declaration: FilterDeclaration & { dataset?: string }): Filter {
+    this.assertChangeable('app.createFilter', name);
     this.assertNameFree(name, 'filter');
     const dataset = this.filterDataset(name, declaration);
     const filter = applyExtensions(new Filter(name, this, declaration, dataset, this.backend), this.extensions?.control);
@@ -303,6 +313,7 @@ export class App extends Observable implements AppContext {
   }
 
   createDateDrill (name: string, declaration: DateDrillDeclaration = {}): DateDrillControl {
+    this.assertChangeable('app.createDateDrill', name);
     if (this.features?.dateDrill === false) {
       // Worth failing loudly: with the toggle off the condition still goes on the wire and the
       // server ignores it, so every query succeeds at the declared grain and the control appears
@@ -332,6 +343,7 @@ export class App extends Observable implements AppContext {
     to: Query,
     options: { field: string, aggregation?: FilterAggregation },
   ): Mapping {
+    this.assertChangeable('app.mapControl');
     if (!(from instanceof Control)) {
       throw new ValidationError(
         'mapControl expects a control as its source. To let one query cross-filter another, use '
@@ -382,6 +394,7 @@ export class App extends Observable implements AppContext {
    * never cascades, so `a -> b` and `b -> a` simply means either chart may drive the other.
    */
   mapCrossFilter (from: Query, to: Query): CrossFilter {
+    this.assertChangeable('app.mapCrossFilter');
     if (!(from instanceof Query) || !(to instanceof Query)) {
       throw new ValidationError(
         'mapCrossFilter expects two queries. To let a control condition a query, use '
@@ -426,8 +439,19 @@ export class App extends Observable implements AppContext {
     return edge;
   }
 
-  /** @internal Backs `query.update`: checks the change against the app, then swaps it in. */
+  /** @internal Backs `query.update`. */
   updateQuery (query: Query, changes: QueryUpdate): void {
+    this.assertChangeable('query.update', query.name);
+    this.changeQuery(query, changes);
+  }
+
+  /** @internal Backs `query.setPageSize`: a reader's choice, so an app that was loaded takes it too. */
+  setPageSize (query: Query, pageSize: number): void {
+    this.changeQuery(query, { pageSize });
+  }
+
+  /** Checks a change to a query against the app, then swaps it in. */
+  private changeQuery (query: Query, changes: QueryUpdate): void {
     const previous = query.declaration;
     const declaration = withChanges<QueryDeclaration>(previous, changes, ['dataset', 'aql', 'pageSize', 'cache']);
     assertDeclaration(query.name, declaration, 'sets');
@@ -458,6 +482,7 @@ export class App extends Observable implements AppContext {
 
   /** @internal Backs `remove()` on a query or a control: takes it out, with its edges. */
   removeEntity (entity: Query | Control): void {
+    this.assertChangeable(`${entity.kind}.remove`, entity.name);
     if (entity instanceof Query) {
       if (this._queries.get(entity.name) !== entity) {
         throw new ValidationError(`Query '${entity.name}' belongs to a different app.`, entity.name);
@@ -481,6 +506,7 @@ export class App extends Observable implements AppContext {
 
   /** @internal Backs `remove()` on an edge. */
   removeEdge (edge: Edge): void {
+    this.assertChangeable(edge.kind === 'control' ? 'mapping.remove' : 'crossFilter.remove');
     if (!this.dropEdges((candidate) => candidate === edge)) {
       throw new ValidationError(`Edge '${edge.id}' belongs to a different app.`, edge.from.name);
     }
@@ -593,11 +619,6 @@ export class App extends Observable implements AppContext {
     return this._mappings.filter((mapping) => mapping.to.name === queryName);
   }
 
-  /** The expression form, set only when the structured conditions would have been lossy. */
-  selectionExpressionFor (queryName: string, phase: 'pending' | 'applied'): string | undefined {
-    return this.selectionFor(queryName, phase)?.expression;
-  }
-
   private selectionFor (queryName: string, phase: 'pending' | 'applied'): Selection | undefined {
     const selection = phase === 'pending' ? this._selection : this._appliedSelection;
     if (!selection) return undefined;
@@ -612,7 +633,7 @@ export class App extends Observable implements AppContext {
   selectionConditionsFor (
     queryName: string,
     phase: 'pending' | 'applied',
-  ): readonly SelectionCondition[] {
+  ): readonly (SelectionCondition | SelectionOrCondition)[] {
     const selection = phase === 'pending' ? this._selection : this._appliedSelection;
     if (!selection) return NO_CONDITIONS;
     // The source is never its own target: it keeps every row so the author can dim the ones the
@@ -626,14 +647,14 @@ export class App extends Observable implements AppContext {
   }
 
   /**
-   * The transformation each of this query's fields is currently drawn at: from the date drills
-   * mapped onto it, or else the grain its AQL gives it.
+   * The transformation each of this query's fields is currently drawn at, from the date drills
+   * mapped onto it.
    *
    * `appliedCondition`, not `condition`: a drill the reader has changed but not applied has not
    * rebucketed anything yet, so the rows they are clicking still belong to the applied grain.
    */
-  private grainsOf (query: Query): Record<string, string> {
-    const byField = writtenGrains(query.declaration.aql);
+  private drillTransformations (query: Query): Record<string, string> {
+    const byField: Record<string, string> = {};
 
     this._mappings.forEach((mapping) => {
       if (mapping.to !== query) return;
@@ -675,19 +696,18 @@ export class App extends Observable implements AppContext {
    * cross-filter's, and the annotations plugins set on them (on `measure`'s, when given).
    */
   rowsTarget (query: Query, rows: readonly Row[], fields?: readonly string[], measure?: string): RowsTarget {
-    const derived = deriveSelection(query, rows, fields, this.grainsOf(query));
+    const derived = deriveSelection(query, rows, fields, this.drillTransformations(query));
     const annotations = query.annotations.filter((annotation) => (annotation.kind === 'mark' || annotation.kind === 'focus')
       && (measure === undefined || annotation.anchor.measure === undefined || annotation.anchor.measure === measure)
       && annotation.anchor.rows.some((named) => rows.some((row) => rowMatches(named, row))));
     return {
       kind: 'rows',
-      app: this.index,
+      app: this.name,
       query: query.name,
       rows: [...rows],
       fields: derived?.fields ? [...derived.fields] : [],
       ...(measure !== undefined ? { measure } : {}),
       conditions: derived?.conditions ? [...derived.conditions] : [],
-      ...(derived?.expression ? { expression: derived.expression } : {}),
       ...(annotations.length ? { annotations } : {}),
     };
   }
@@ -703,10 +723,7 @@ export class App extends Observable implements AppContext {
     return buildQuery(
       query,
       this.mappingsTo(query.name),
-      {
-        conditions: this.selectionConditionsFor(query.name, 'applied'),
-        expression: this.selectionExpressionFor(query.name, 'applied'),
-      },
+      { conditions: this.selectionConditionsFor(query.name, 'applied') },
       this.queryInputDefaults,
     );
   }
@@ -716,17 +733,16 @@ export class App extends Observable implements AppContext {
       throw new ValidationError(`Query '${query.name}' belongs to a different app.`, query.name);
     }
 
-    const selection = deriveSelection(query, rows, fields, this.grainsOf(query));
+    const selection = deriveSelection(query, rows, fields, this.drillTransformations(query));
 
     if (selection?.lossy) {
-      // Silence here would show the reader rows they did not pick and look like a data bug. See
-      // docs/adr/0005 for why the wire cannot express what this selection means.
+      // Silence here would show the reader rows they did not pick and look like a data bug.
       // eslint-disable-next-line no-console -- the author needs to see this the first time it happens
       console.warn(
-        `[anfra-sdk] The selection in '${query.name}' filters more broadly than it was made. `
-        + 'Its conditions are combined field by field and ANDed, which cannot express '
-        + '"(A and B) or (C and D)", so the targets will also show combinations that were not '
-        + 'selected. Select within one dimension, or narrow with `fields`, to avoid this.',
+        `[anfra-sdk] The selection in '${query.name}' filters more broadly than it was made, so `
+        + 'its targets also show rows that were not selected. Either its rows have a column the '
+        + 'query computes itself, which the targets have no field for, or a value that a filter '
+        + 'can\'t hold. Pass `fields` to select by the dataset\'s fields only.',
       );
     }
 
@@ -855,10 +871,7 @@ export class App extends Observable implements AppContext {
       const request = buildRequest(
         query,
         this.mappingsTo(query.name),
-        {
-          conditions: this.selectionConditionsFor(query.name, 'applied'),
-          expression: this.selectionExpressionFor(query.name, 'applied'),
-        },
+        { conditions: this.selectionConditionsFor(query.name, 'applied') },
         context,
       );
       const { result, run } = await runQuery(query, request, context.backend, controller.signal, this.stampOf(query));
@@ -907,10 +920,7 @@ export class App extends Observable implements AppContext {
       // back, the query as the app has it applied.
       const request = query.run
         ? pageRequest(query, query.run)
-        : buildRequest(query, this.mappingsTo(query.name), {
-          conditions: this.selectionConditionsFor(query.name, 'applied'),
-          expression: this.selectionExpressionFor(query.name, 'applied'),
-        }, { backend: this.backend, ...this.queryInputDefaults });
+        : buildRequest(query, this.mappingsTo(query.name), { conditions: this.selectionConditionsFor(query.name, 'applied') }, { backend: this.backend, ...this.queryInputDefaults });
       const { result } = await runQuery(query, request, this.backend, controller.signal, this.stampOf(query));
       // A newer run, `remove()` or `update()` took the query over: this page is not its any more.
       if (superseded(query, controller)) return;
@@ -944,10 +954,7 @@ export class App extends Observable implements AppContext {
     const request = buildExportRequest(
       query,
       this.mappingsTo(query.name),
-      {
-        conditions: this.selectionConditionsFor(query.name, 'applied'),
-        expression: this.selectionExpressionFor(query.name, 'applied'),
-      },
+      { conditions: this.selectionConditionsFor(query.name, 'applied') },
       { ...this.queryInputDefaults, title: this.title },
       options,
       // As the result on screen ran, so the file holds what the reader sees.
@@ -955,7 +962,7 @@ export class App extends Observable implements AppContext {
     );
     try {
       // Sent through `kernel.call`, which adds the query's id.
-      return await send(request, options.signal ?? new AbortController().signal, { app: this.index, query: query.name });
+      return await send(request, options.signal ?? new AbortController().signal, { app: this.name, query: query.name });
     } catch (err) {
       if (isAbort(err)) throw err;
       throw toDataAppError(err, query.name, 'The export failed.');
@@ -977,10 +984,15 @@ export class App extends Observable implements AppContext {
         .map(([name, control]) => [name, control.toJSON() as T]),
     );
 
+    const input = Object.keys(this.queryInput).length > 0 ? { input: { ...this.queryInput } } : {};
+    const cache = this.queryCacheDefaultDuration ? { cache: { duration: this.queryCacheDefaultDuration } } : {};
     return {
+      ...(this.name ? { name: this.name } : {}),
       ...(this.title ? { title: this.title } : {}),
       ...(this._timezone ? { timezone: this._timezone } : {}),
       ...(this._weekStartDay ? { weekStartDay: this._weekStartDay } : {}),
+      // What queries use when they set none, so the declaration builds the same app again.
+      ...(input.input || cache.cache ? { query: { default: { ...input, ...cache } } } : {}),
       queries: Object.fromEntries([...this._queries.entries()].map(([name, q]) => [name, q.toJSON()])),
       filters: byKind<FilterDeclaration>('filter'),
       dateDrills: byKind<DateDrillDeclaration>('dateDrill'),
@@ -1002,6 +1014,7 @@ export class App extends Observable implements AppContext {
    */
   toInspectJSON (): InspectedApp {
     return {
+      name: this.name,
       ...(this.title ? { title: this.title } : {}),
       ...(this._timezone ? { timezone: this._timezone } : {}),
       ...(this._weekStartDay ? { weekStartDay: this._weekStartDay } : {}),
@@ -1031,15 +1044,9 @@ export class App extends Observable implements AppContext {
   inspect (entity: 'query' | 'control', name: string, tab?: string): Promise<boolean> {
     if (!this.revealer) return Promise.resolve(false);
     return this.revealer({
-      app: this.index, entity, name, ...(tab !== undefined ? { tab } : {}),
+      app: this.name, entity, name, ...(tab !== undefined ? { tab } : {}),
     });
   }
-
-  /**
-   * @internal This app's index among the frame's apps, which is how a marked element names it
-   * (`data-anfra-query="1/revenue"`); 0 unless set by the instance that created it.
-   */
-  index = 0;
 
   /**
    * Bring an entity's marked elements into view: scroll to the first, show the overlay on all for
@@ -1050,7 +1057,7 @@ export class App extends Observable implements AppContext {
   locate (kind: LocateKind, name: string): boolean {
     const doc = globalThis.document;
     if (!doc) return false;
-    const elements = markersFor(doc, kind, this.index, name);
+    const elements = markersFor(doc, kind, this.name, name);
     if (!elements.length) return false;
     scrollTo(elements[0]);
     overlayFor(doc).flash(elements, {
@@ -1065,7 +1072,7 @@ export class App extends Observable implements AppContext {
 
   /** What a query's calls are stamped with, so the host can show each under its query. */
   private stampOf (query: Query): QueryStamp {
-    return { app: this.index, query: query.name, id: query.id };
+    return { app: this.name, query: query.name, id: query.id };
   }
 
   private assertNameFree (name: string, kind: string): void {

@@ -22,6 +22,7 @@ import { overlayFor, type Overlay } from './overlay';
 import { addExtension } from './extensions';
 import { namedCall, snakeCase } from '../common/runtimeErrors';
 import type { ContentUi, FrameMenuItem, ModalInput, Opened, PopoverInput } from './menu';
+import { findApp } from '../common/names';
 
 /** The kernel's own call: a plugin's frame body (answered by the host runtime). */
 export const BODY_CALL = 'anfra.body';
@@ -158,7 +159,7 @@ function namedMember (member: unknown, api: string): unknown {
  * doesn't show the call under an earlier query of the name. A plugin never handles the id.
  */
 function withQueryId (sdk: Sdk, { app, query, variant }: CallStamp): QueryStamp {
-  const queries = sdk.apps[app]?.queries ?? {};
+  const queries = findApp(sdk.apps, app)?.queries ?? {};
   const id = Object.hasOwn(queries, query) ? queries[query]?.id : undefined;
   return {
     app, query, ...(id !== undefined && { id }), ...(variant !== undefined && { variant }),
@@ -184,8 +185,8 @@ export function createKernel (plugin: string, shared: KernelShared, entities: { 
       return app.requestFor(query);
     },
     slots (query) {
-      const app = sdk.apps.findIndex((candidate) => candidate.queries[query?.name] === query);
-      const slots = app < 0 ? undefined : declaredSlots(win.document, app, query.name);
+      const app = sdk.apps.find((candidate) => candidate.queries[query?.name] === query);
+      const slots = app && declaredSlots(win.document, app.name, query.name);
       return slots && filledSlots(slots, query);
     },
     call: (name, request, signal, stamp) => endpoint.call(name, request ?? null, signal, stamp && withQueryId(sdk, stamp)),

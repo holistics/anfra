@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkTarget } from './menu';
 
 const rows = {
-  kind: 'rows', app: 0, query: 'revenue', rows: [{ region: 'APAC' }], fields: ['region'], conditions: [],
+  kind: 'rows', app: '', query: 'revenue', rows: [{ region: 'APAC' }], fields: ['region'], conditions: [],
 };
 
 describe('checkTarget', () => {
@@ -15,6 +15,11 @@ describe('checkTarget', () => {
     for (const at of [null, 'here', { x: 1 }, { x: '1', y: 2 }, { x: Number.NaN, y: 2 }, [1, 2]]) {
       expect(checkTarget({ ...rows, at })).toBeUndefined();
     }
+  });
+
+  it('keeps a rows target\'s `or` condition', () => {
+    const or = { or: [{ filters: [{ field: 'users.region', operator: 'is', values: ['APAC'] }] }] };
+    expect(checkTarget({ ...rows, conditions: [or] })).toEqual({ ...rows, conditions: [or] });
   });
 
   it('drops what a point carries besides its coordinates', () => {

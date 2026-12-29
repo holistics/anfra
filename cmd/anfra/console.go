@@ -17,6 +17,7 @@ import (
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cliui"
 	"github.com/holistics/anfra/internal/meta"
+	"github.com/holistics/anfra/internal/proc"
 )
 
 // consoleHelp is \?'s answer: where the session is, in full, as the line
@@ -309,6 +310,13 @@ func consoleBadge(s *consoleSession) string {
 // update replaced the one it ran on: it says so, rather than its banner.
 const consoleRestarted = "ANFRA_CONSOLE_RESTARTED"
 
+// restartConsole runs the console again on the anfra now at exe, the path it
+// was started from, in this process's place: the terminal, the folder and the
+// history carry on.
+func restartConsole(exe string) error {
+	return proc.Exec(exe, os.Args, append(os.Environ(), consoleRestarted+"=1"))
+}
+
 // anfraFile is the file the console's anfra was started from: its path, and
 // the file at it then.
 type anfraFile struct {
@@ -324,7 +332,17 @@ func runningAnfra() anfraFile {
 	if err != nil {
 		return anfraFile{}
 	}
+	return anfraFileAt(path)
+}
+
+// anfraFileAt is the file at path now.
+func anfraFileAt(path string) anfraFile {
 	info, _ := os.Stat(path)
+	if info != nil {
+		// On Windows, os.SameFile reads the file's ID by its path on first use;
+		// after an update, that would be the new file's.
+		os.SameFile(info, info)
+	}
 	return anfraFile{path: path, info: info}
 }
 

@@ -27,6 +27,16 @@ const FilePath = repoformat.ConfigFile
 // laid over FilePath's on their machine only: never committed or published.
 const LocalFilePath = ".anfra/config.local.yml"
 
+// ExperimentalKey is the section of either file for what may change, or go, in
+// a minor release.
+const ExperimentalKey = "experimental"
+
+// ObservabilityKey is the section of either file that says where the repo's
+// traces go (internal/experimental/observability). It sets up the anfra that runs on the
+// repo, not the repo, so nothing here reads it, and a platform, which sets up
+// its own tracing, ignores it.
+const ObservabilityKey = ExperimentalKey + ".observability"
+
 // MaxOrigins is the most origins apps.allow_origins may list: each is one more
 // server whose code runs beside readers' query results.
 const MaxOrigins = 20

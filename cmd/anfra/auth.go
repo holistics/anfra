@@ -204,14 +204,17 @@ func loginServer(address string) (origin, hint string, err error) {
 	return origin, hint, nil
 }
 
-// openAuthBrowser passes the authorization URL directly to the platform launcher,
-// never a shell, terminal diagnostic or telemetry event.
+// openAuthBrowser passes the authorization URL directly to the program BROWSER
+// names, or else to the platform launcher: never to a shell, terminal diagnostic
+// or telemetry event. The program inherits anfra's environment.
 func openAuthBrowser(ctx context.Context, raw string) error {
 	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
+	switch browser := os.Getenv("BROWSER"); {
+	case browser != "":
+		cmd = exec.CommandContext(ctx, browser, raw) //nolint:gosec // G702: the program the user named to open links with, given the link as one argument, never through a shell
+	case runtime.GOOS == "darwin":
 		cmd = exec.CommandContext(ctx, "open", raw)
-	case "windows":
+	case runtime.GOOS == "windows":
 		cmd = exec.CommandContext(ctx, "rundll32", "url.dll,FileProtocolHandler", raw)
 	default:
 		cmd = exec.CommandContext(ctx, "xdg-open", raw)

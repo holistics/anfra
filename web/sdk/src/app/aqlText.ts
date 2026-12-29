@@ -1,8 +1,7 @@
 /**
- * The little of a query's AQL text that plugins and selections read: what it declares before its
- * `explore`, the conditions of the explore's own `filters { }`, and the entries of its
- * `dimensions { }`. `breakdown` rewrites those, and its `sorts { }` with them; a selection reads its
- * dates' grains from them. Not a parser (the SDK parses no AQL, docs/adr/0001): a scan that knows
+ * The little of a query's AQL text that plugins read: what it declares before its `explore`, the
+ * conditions of the explore's own `filters { }`, and the entries of its `dimensions { }`, which
+ * `breakdown` rewrites, and its `sorts { }` with them. Not a parser (the SDK parses no AQL, docs/adr/0001): a scan that knows
  * strings, `//` comments, `@(...)` dates and bracket depth, enough to find those blocks and split a
  * block at its commas. What it can't read, it leaves out.
  */

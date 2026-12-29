@@ -18,9 +18,11 @@ import (
 	"github.com/holistics/anfra/internal/cliui"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/errcode"
+	"github.com/holistics/anfra/internal/exports"
 	"github.com/holistics/anfra/internal/pretty"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/repoconfig"
+	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apperr"
@@ -32,14 +34,17 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/holistics/anfra/shared/logkit"
+	sharedtelemetry "github.com/holistics/anfra/shared/telemetry"
 )
 
 // appCommands builds the cobra tree from the registry: one command per
 // registered command.Command, nested by its dotted name ("query.compile" is
 // `query compile`). Flags are generated from each command's args, so a command
 // added to the registry shows up in the CLI automatically — no separate CLI
-// registration to keep in sync.
-func appCommands() []*cobra.Command {
+// registration to keep in sync. A command whose group is one of root's
+// CLI-only commands, such as experimental.observability, goes under it, and so does
+// a group of commands whose own group is.
+func appCommands(root *cobra.Command) []*cobra.Command {
 	byName := map[string]*cobra.Command{}
 	var top []*cobra.Command
 	// A group's command is registered before its subcommands (fewer dots first),
@@ -56,14 +61,25 @@ func appCommands() []*cobra.Command {
 			top = append(top, cc)
 			continue
 		}
-		parent, ok := byName[c.Name()[:i]]
+		group := c.Name()[:i]
+		parent, ok := byName[group]
 		if !ok {
-			short, isGroup := groups[c.Name()[:i]]
+			parent, ok = cliCommand(root, group)
+		}
+		if !ok {
+			short, isGroup := groups[group]
 			if !isGroup {
-				panic("command " + c.Name() + " has no registered group " + c.Name()[:i])
+				panic("command " + c.Name() + " has no registered group " + group)
 			}
-			parent = &cobra.Command{Use: c.Name()[:i], Short: short, Args: cobra.NoArgs}
-			byName[c.Name()[:i]], top = parent, append(top, parent)
+			parent = &cobra.Command{Use: group[strings.LastIndex(group, ".")+1:], Short: short, Args: cobra.NoArgs}
+			byName[group] = parent
+			if j := strings.LastIndex(group, "."); j < 0 {
+				top = append(top, parent)
+			} else if under, ok := cliCommand(root, group[:j]); ok {
+				under.AddCommand(parent)
+			} else {
+				panic("group " + group + " is under " + group[:j] + ", which isn't a CLI command")
+			}
 		}
 		parent.AddCommand(cc)
 	}
@@ -73,7 +89,23 @@ func appCommands() []*cobra.Command {
 // groups are the CLI's groups that are no command of their own, only their
 // subcommands': their one-line help.
 var groups = map[string]string{
-	"cache": "Manage the repo's caches",
+	"cache":                           "Manage the repo's caches",
+	"experimental.observability.task": "Mark your work on each message from your user as a task, so it is evaluated per message",
+	"sl":                              "Work with the repo's semantic layer",
+}
+
+// cliCommand is root's command at the dotted path, such as
+// "experimental.observability", and whether there is one.
+func cliCommand(root *cobra.Command, path string) (*cobra.Command, bool) {
+	cmd := root
+	for name := range strings.SplitSeq(path, ".") {
+		i := slices.IndexFunc(cmd.Commands(), func(c *cobra.Command) bool { return c.Name() == name })
+		if i < 0 {
+			return nil, false
+		}
+		cmd = cmd.Commands()[i]
+	}
+	return cmd, true
 }
 
 func buildCobraCommand(c command.Command) *cobra.Command {
@@ -195,7 +227,7 @@ func buildCobraCommand(c command.Command) *cobra.Command {
 				values[positional.Name] = posArgs[0]
 			}
 		}
-		if err := applyStdin(args, values); err != nil {
+		if err := applyStdin(runCmd.Context(), args, values); err != nil {
 			return err
 		}
 		if err := runCommand(runCmd.Context(), c, values, d); err != nil {
@@ -374,8 +406,10 @@ func groupFlags(args []command.Arg, group string) []string {
 }
 
 // applyStdin fills a stdin arg from piped stdin when it was left unset, so
-// e.g. `cat query.aql | anfra query -d sales` works.
-func applyStdin(args []command.Arg, values map[string]any) error {
+// e.g. `cat query.aql | anfra query -d sales` works. The command's span says
+// stdin was read, not what it held, which the op's input records as inputs
+// say.
+func applyStdin(ctx context.Context, args []command.Arg, values map[string]any) error {
 	for _, a := range args {
 		if !a.Stdin {
 			continue
@@ -391,6 +425,7 @@ func applyStdin(args []command.Arg, values map[string]any) error {
 		if err != nil {
 			return fmt.Errorf("read %s from stdin: %w", a.Name, err)
 		}
+		apptracing.SetAttributes(ctx, sharedtelemetry.CommandStdin.Is(true))
 		if v := strings.TrimSpace(string(data)); v != "" {
 			values[a.Name] = v
 		}
@@ -403,12 +438,9 @@ func applyStdin(args []command.Arg, values map[string]any) error {
 // is one (found through its runtime file), otherwise in this process, spawning
 // only the sidecars it needs.
 //
-// The command is the root of its trace: the op's span is under it, here or on
+// The op's span is under the command's root span (traceCommands), here or on
 // the server, which continues the trace it is sent.
 func runCommand(ctx context.Context, c command.Command, args map[string]any, d delivery) error {
-	ctx, span := tracer.Start(ctx, "anfra "+c.Name())
-	defer span.End()
-
 	body, err := invoke(ctx, c, args)
 	if err != nil {
 		return err
@@ -441,7 +473,9 @@ func invoke(ctx context.Context, c command.Command, args map[string]any) ([]byte
 		return nil, fmt.Errorf("encode args: %w", err)
 	}
 	if srv, ok := findServer(ctx, repo.Resolve(repoDir)); ok {
-		forward := !cliLocal[c.Name()]
+		// A restricted server would refuse this CLI's user, who owns the repo,
+		// what their own runs allow, such as SQL: so they run here.
+		forward := !cliLocal[c.Name()] && srv.Config.RestrictTo == ""
 		warnIfOtherVersion(os.Stderr, srv, forward)
 		if forward {
 			return callServe(ctx, srv.URL, c.Name(), input)
@@ -449,7 +483,12 @@ func invoke(ctx context.Context, c command.Command, args map[string]any) ([]byte
 	}
 
 	var body []byte
-	err = withRepo(ctx, false, func(ctx context.Context, h hostContext) error {
+	host := hostOptions{
+		ShouldLogToStderr: false,
+		ShouldCheckBinary: false,
+		Restart:           sidecar.RestartPolicy{}, // never restarted
+	}
+	err = withRepo(ctx, host, func(ctx context.Context, h hostContext) error {
 		err := func() error {
 			clients, closeSidecars, err := startNeededSidecars(ctx, h, c, input)
 			if err != nil {
@@ -584,8 +623,9 @@ func download(ctx context.Context, link, output string, stdout io.Writer) error 
 	if err != nil {
 		return err
 	}
-	defer src.Close()
-	if err := copyTo(output, src, stdout); err != nil {
+	err = copyTo(output, src, stdout)
+	_ = src.Close() // before the remove: Windows can't remove an open file
+	if err != nil {
 		return err
 	}
 	if f, ok := src.(*os.File); ok {
@@ -618,7 +658,7 @@ func openLink(ctx context.Context, link string) (io.ReadCloser, error) {
 	}
 	switch u.Scheme {
 	case "file":
-		return os.Open(u.Path)
+		return os.Open(exports.FileLinkPath(u))
 	case "http", "https":
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 		if err != nil {
@@ -732,7 +772,7 @@ func startNeededSidecars(ctx context.Context, h hostContext, c command.Command, 
 	}
 
 	if need.Node {
-		node := anfranode.New(h.cfg)
+		node := anfranode.New(h.cfg, h.nodeCfg)
 		if err := startSidecar(ctx, anfranode.Name, node.Start); err != nil {
 			closeAll()
 			return command.Clients{}, nil, err
@@ -741,7 +781,7 @@ func startNeededSidecars(ctx context.Context, h hostContext, c command.Command, 
 		clients.Node = node.Client()
 	}
 	if need.CanalQuery {
-		canal := canalquery.New(h.cfg)
+		canal := canalquery.New(h.cfg, h.canalQueryCfg)
 		if err := startSidecar(ctx, canalquery.Name, canal.Start); err != nil {
 			closeAll()
 			return command.Clients{}, nil, err

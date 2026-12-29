@@ -6,10 +6,13 @@
 import { DataAppError, forbidden, invalidRequest } from '../common/errors';
 import type { BridgeMessage, PluginInfo, Provision } from '../common/bridge';
 import { createEndpoint, type Endpoint } from '../common/endpoint';
+import { resolveDatasets } from '../common/datasets';
 import {
   checkConsoleEvent, checkErrorEvent, createBudget, describeError, type AppErrorEvent,
 } from '../common/runtimeErrors';
-import type { DatasetDescriptor, QueryStamp, User } from '../common/types';
+import type {
+  DatasetDescriptor, QueryStamp, User,
+} from '../common/types';
 import type {
   CallContext, CallDefinition, Caller, CallOptions, EventCheck, HandlerCallOptions, HandlerContext, Middleware, MountContext, Plugin,
 } from './plugin';
@@ -25,6 +28,7 @@ import {
   commandState, installContributions, type Command, type CommandContribution, type CommandState, type Contribution, type Tab,
   type TabContribution,
 } from './contributions';
+import { isAppName } from '../common/names';
 
 /** The kernel's own call: a plugin's frame body, asked for on its first use. */
 export const BODY_CALL = 'anfra.body';
@@ -207,13 +211,13 @@ function checkReveal (request: unknown): { target: RevealTarget, tab?: string } 
     app, entity, name, tab,
   } = (typeof request === 'object' && request !== null ? request : {}) as { app?: unknown, entity?: unknown, name?: unknown, tab?: unknown };
   if (entity !== 'query' && entity !== 'control') throw invalidRequest('Only a query or a control can be revealed.');
-  if (!isIndex(app) || typeof name !== 'string' || !name || name.length > 512) throw invalidRequest(`Name the ${entity} to reveal by its app's index and its name.`);
+  if (!isAppName(app) || typeof name !== 'string' || !name || name.length > 512) throw invalidRequest(`Name the ${entity} to reveal by its app's name and its name.`);
   if (tab !== undefined && (typeof tab !== 'string' || tab.length > 256)) throw invalidRequest("A reveal's tab is a tab's full id, such as 'inspect.data'.");
   return { target: { entity, app, name }, ...(tab !== undefined ? { tab } : {}) };
 }
 
 /**
- * A frame's stamp, if it is one: an app's index, a query's name, and maybe the query's id and the
+ * A frame's stamp, if it is one: an app's name, a query's name, and maybe the query's id and the
  * variant of the query it is. The frame is untrusted.
  */
 function checkStamp (stamp: unknown): QueryStamp | undefined {
@@ -221,7 +225,7 @@ function checkStamp (stamp: unknown): QueryStamp | undefined {
   const {
     app, query, id, variant,
   } = stamp as { app?: unknown, query?: unknown, id?: unknown, variant?: unknown };
-  if (!isIndex(app)) return undefined;
+  if (!isAppName(app)) return undefined;
   if (typeof query !== 'string' || !query || query.length > 512) return undefined;
   if (id !== undefined && !isIndex(id)) return undefined;
   if (variant !== undefined && (typeof variant !== 'string' || !variant || variant.length > 64)) return undefined;
@@ -415,7 +419,7 @@ export function createHost (options: HostOptions): Host {
         frame,
         document: doc,
         user: mountOptions.user,
-        datasets: mountOptions.datasets,
+        datasets: resolveDatasets(mountOptions.datasets),
         call: (name, request, callOptions) => endpoint.call(name, request, callOptions?.signal),
         emit: (name, payload) => endpoint.emit(name, payload),
         on (name, listener) {

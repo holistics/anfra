@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -237,15 +238,68 @@ func TestAMountedRunStreams(t *testing.T) {
 	}
 }
 
-// A run's events and pages pass through as they are, so Answer on an op that
-// runs is refused at startup.
-func TestAnsweringARunIsRefused(t *testing.T) {
+// A run's answer is AnswerRunWith's, and an answer given once AnswerWith's:
+// either on the other kind of op is refused at startup.
+func TestAnsweringARunTakesAnswerRunWith(t *testing.T) {
 	var bound []string
 	m := untyped(&bound)
 	m.Answer = apikit.AnswerWith(func(_ context.Context, _ string, _ any, out countRun) (countRun, error) { return out, nil })
-	mustPanic(t, "runs, and a run's events and pages can't go through Answer", func() {
+	mustPanic(t, "runs, so its answer is AnswerRunWith's", func() {
 		apikit.Mount(newRegistry(), countLibrary(), apikit.Untyped("core.count"), m)
 	})
+	g := mounting(&bound)
+	g.Answer = apikit.AnswerRunWith(func(_ context.Context, _ string, _ greetIn, v any) (any, error) { return v, nil })
+	mustPanic(t, "answers once, so its answer is AnswerWith's", func() {
+		apikit.Mount(newRegistry(), library(), greetRef, g)
+	})
+}
+
+// A run's answer is the host's, for its caller: each of the op's events as it
+// is streamed, and its page when it is read as one, as AnswerRunWith gives
+// them. apikit's own events pass as they are, and an answer of another type
+// ends the run.
+func TestAnsweringARun(t *testing.T) {
+	var bound []string
+	m := untyped(&bound)
+	m.Answer = apikit.AnswerRunWith(func(_ context.Context, caller string, _ any, v any) (any, error) {
+		switch v := v.(type) {
+		case countEvent:
+			v.I *= 10
+			return v, nil
+		case countPage:
+			if caller == "bob" {
+				return "not a page", nil
+			}
+			v.Total = -v.Total
+			return v, nil
+		}
+		return nil, fmt.Errorf("answered a %T", v)
+	})
+	host := newRegistry()
+	host.Group("core", "Mounted.")
+	apikit.Mount(host, countLibrary(), apikit.Untyped("core.count"), m)
+	o, _ := host.Lookup("core.count")
+
+	var ticks []int
+	var others []string
+	err := o.InvokeStream(context.Background(), runtime(), request{user: "ann"}, []byte(`{"n":3}`), func(e any) error {
+		if tick, ok := e.(countEvent); ok {
+			ticks = append(ticks, tick.I)
+		} else {
+			others = append(others, fmt.Sprintf("%T", e))
+		}
+		return nil
+	})
+	if err != nil || !slices.Equal(ticks, []int{0, 10, 20}) || len(others) != 2 {
+		t.Errorf("ticks %v, others %v, err %v; want each tick answered, start and status as they are", ticks, others, err)
+	}
+	page, err := o.Invoke(context.Background(), runtime(), request{user: "ann"}, []byte(`{"n":3}`))
+	if err != nil || page != (countPage{Total: -3}) {
+		t.Errorf("page %v, err %v", page, err)
+	}
+	if _, err := o.Invoke(context.Background(), runtime(), request{user: "bob"}, []byte(`{"n":3}`)); err == nil || !strings.Contains(err.Error(), "must give the same type") {
+		t.Errorf("another type: %v", err)
+	}
 }
 
 // countLibrary is a library registry holding core.count.

@@ -51,6 +51,12 @@ Unlike a CLI-only command, it is a core command: the same op, input and answer o
 
 The list is explicit, in `cmd/anfra` beside `invoke` (`cliLocal`), for the same reason `noNotifyCommands` is (`cmd/anfra/update.go`): where a command runs is the CLI's behaviour, not the command's.
 
+### Beside a restricted server
+
+A server started with `--restrict-to` serves people who may only look at and query datasets: it refuses their SQL, and some commands ([security.md](security.md#the-server-has-no-authentication)). The CLI's user owns the repo, and their own runs allow all of it. Forwarded, their `anfra query --lang sql` or `anfra validate` would be refused. So beside such a server, the CLI forwards nothing and runs every command itself, with its own sidecars, cold. The server records its restriction in its runtime file (`restrict_to`), which is how the CLI knows.
+
+The console starts its own server for its user, so it starts it unrestricted (`--restrict-to=`), whatever `ANFRA_RESTRICT_TO` says.
+
 ## Guidelines
 
 - **Decide first whether it is an op.** A command that acts on this machine or its user (the binary, the repo's files, the agents' config, credentials) is a Cobra command, CLI-only, and never served. Anything else is a core command, served on every door.

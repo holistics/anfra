@@ -49,6 +49,40 @@ export interface DatasetDescriptor {
   }[];
   /** The relationships between its models. */
   relationships?: DatasetRelationship[];
+  /**
+   * What the reader may do with this dataset. Absent means everything; the SDK fills in what is
+   * left out (see `DatasetPermissions`).
+   */
+  permissions?: Partial<DatasetPermissions>;
+}
+
+/**
+ * A dataset as `Anfra.datasets` and plugins see it: the descriptor its host sent, with every
+ * permission filled in.
+ */
+export interface ResolvedDatasetDescriptor extends DatasetDescriptor {
+  permissions: Readonly<DatasetPermissions>;
+}
+
+/**
+ * What a reader may do with a dataset, as hints for what to offer: the backend checks each request
+ * itself.
+ */
+export interface DatasetPermissions {
+  /**
+   * `partial`: the descriptor holds only the models, fields and metrics the app's filters and
+   * control mappings name, and no relationships, so a field it lacks may still exist. A host that
+   * leaves it out gets `full`, and one that sends any other value gets `partial`.
+   *
+   * `none`: the reader may not see what the dataset holds, so the descriptor has only its name. The
+   * app's queries and filters on it can still be created: a field it names isn't checked.
+   */
+  read: 'full' | 'partial' | 'none';
+  /**
+   * False: offer nothing that queries the dataset on its own, beyond the app's own queries. Only a
+   * host's `false` sets it false.
+   */
+  can_query: boolean;
 }
 
 /** A relationship between two of a dataset's models: the field of one that joins to the field of the other. */
@@ -274,14 +308,25 @@ export interface QuerySort {
 export type FilterValueType = 'string' | 'number' | 'date' | 'boolean';
 
 export interface FilterDeclaration {
-  /** Present for a field-backed filter: where options come from. Absent means a manual filter. */
+  /** Present for a field-backed filter: where suggested options come from. Absent means a manual filter. */
   field?: string;
   /** Required for a manual filter; inferred from `field` otherwise. */
   type?: FilterValueType;
-  /** Static option list for a manual filter. Absent or empty means free input. */
+  /**
+   * The values the app's UI offers a reader, such as a dropdown's items. They don't limit the
+   * filter: a reader's condition may hold any value, with any operator. Absent or empty, the UI
+   * offers none, and a field-backed filter can load some with `loadSuggestedOptions()`.
+   */
+  suggestedOptions?: SuggestedOption[];
+  /** @deprecated Use `suggestedOptions`, as `[{ value }]`. `createFilter` and `update` turn this into it. */
   options?: ConditionValue[];
   label?: string;
   default?: Condition;
+}
+
+/** A value the app's UI offers a reader for a filter. An object, so a label can join it later. */
+export interface SuggestedOption {
+  value: ConditionValue;
 }
 
 export interface DateDrillDeclaration {
@@ -290,6 +335,11 @@ export interface DateDrillDeclaration {
 }
 
 export interface AppDeclaration {
+  /**
+   * What tells the app from the page's others. A page with one app needs none. With several, each
+   * has its own, and only one can leave it out. A letter, then letters, digits, `_` and `-`.
+   */
+  name?: string;
   title?: string;
   /**
    * The app's timezone: for its own UI (`app.timezone`), and for its queries unless
@@ -349,6 +399,11 @@ export interface ColumnMeta {
   models?: string[];
   /** A measure's AQL, as the query wrote it. Absent for a dimension. */
   expression?: string;
+  /**
+   * The function of its field a dimension shows, such as `{ kind: 'date_trunc', grain: 'month' }`.
+   * Absent when it shows the field itself. Treat a `kind` you don't know as not the field itself.
+   */
+  transform?: Schemas['ColumnTransform'];
   /**
    * What the column's values mean: decide by it, never by `typeof`. A `number` column's values are
    * strings with every digit (`"9007199254740993"`, `"12345.67"`, `"NaN"`). `unknown` when the
@@ -632,6 +687,16 @@ export interface SelectionCondition {
 }
 
 /**
+ * The rows a reader picked, said exactly: a row matches when it matches any one group, and a group
+ * when it matches each of its conditions, one group per row picked. Derived when conditions field
+ * by field would admit combinations the reader didn't pick: `(APAC, Jan)` and `(EMEA, Feb)` as
+ * `region IN (APAC, EMEA) AND month IN (Jan, Feb)` also admit `(APAC, Feb)`.
+ */
+export interface SelectionOrCondition {
+  or: readonly { filters: readonly SelectionCondition[] }[];
+}
+
+/**
  * What the reader has picked out of one query's results, and the conditions it puts on that
  * query's cross-filter targets.
  *
@@ -649,25 +714,19 @@ export interface Selection {
    * `select` narrowed to. What makes a re-run of the source comparable against `rows`.
    */
   fields: readonly string[];
-  conditions: readonly SelectionCondition[];
   /**
-   * Set instead of `conditions` when the field-by-field collapse would have been lossy: one AQL
-   * condition saying exactly what the reader picked, as an OR over the rows.
-   *
-   * Only reached this way. The structured form is the proven path and stays in charge whenever it
-   * can say what the selection means, which is every single-dimension and every contiguous case.
+   * What the selection puts on each cross-filter target, ANDed: a condition per field, or, when
+   * those would admit combinations the reader didn't pick, one `or` of the rows picked.
    */
-  expression?: string;
+  conditions: readonly (SelectionCondition | SelectionOrCondition)[];
   /**
-   * True when the conditions sent admit rows the reader did not pick, or condition on less than
-   * they picked.
+   * True when the conditions admit rows the reader did not pick.
    *
-   * Two causes, and only one is fixable. A field-by-field collapse over-selects — picking
-   * `(APAC, Jan)` and `(EMEA, Feb)` ANDs to `region IN (APAC, EMEA) AND month IN (Jan, Feb)`,
-   * which also admits `(APAC, Feb)` — and that case is sent as an `expression` instead, so it is
-   * not lossy. What survives is a dropped query-local column: an adhoc field exists only in this
-   * query's result, so no condition of any shape can name it in the target. Reported rather than
-   * hidden, because otherwise it reads as a data bug.
+   * Mostly because a column was dropped: a column the query computes itself (an adhoc column)
+   * exists only in its result, so no condition can name it in a target, which then shows every
+   * value of it. Reported rather than hidden, because otherwise it reads as a data bug. Rarely,
+   * because a picked value can't be sent as a condition's value, so the conditions fall back to one
+   * per field, which admit combinations the reader didn't pick.
    */
   lossy: boolean;
 }
@@ -716,9 +775,13 @@ export interface CrossFilterJson {
 export type MappingJson = ControlMappingJson | CrossFilterJson;
 
 export interface AppJson {
+  /** Absent for the app without a name. */
+  name?: string;
   title?: string;
   timezone?: string;
   weekStartDay?: WeekStartDay;
+  /** As `createApp` took it. Absent when the app declares no `query.default`. */
+  query?: AppDeclaration['query'];
   queries: Record<string, QueryDeclaration>;
   filters: Record<string, FilterDeclaration>;
   dateDrills: Record<string, DateDrillDeclaration>;
@@ -761,7 +824,7 @@ export type StructureKind = 'container' | 'block' | LocateKind;
 
 /**
  * One node of the structure. A container or block has an `id`; a query or control node has the
- * entity's `app` index and `name`. `key` is the node's index path in the tree (`0.2.1`), what a
+ * entity's `name`, and the name of its `app`, empty for the app without one. `key` is the node's index path in the tree (`0.2.1`), what a
  * host uses to point at it; it is stable while the tree is unchanged.
  */
 export interface StructureNode {
@@ -769,7 +832,7 @@ export interface StructureNode {
   kind: StructureKind;
   id?: string;
   label?: string;
-  app?: number;
+  app?: string;
   name?: string;
   /** What is wrong with this node's markup, in words. Reported, never thrown. */
   problems: string[];
@@ -791,7 +854,7 @@ export interface InspectedStructure {
 /** What a host asks a frame to locate: a node of the structure, or an entity wherever it is drawn. */
 export type LocateTarget =
   | { node: string }
-  | { app: number, kind: LocateKind, name: string };
+  | { app: string, kind: LocateKind, name: string };
 
 export interface InspectedQuery {
   /** Which query of its name, as its calls are stamped; absent from an older frame. */
@@ -820,21 +883,22 @@ export interface InspectedControl {
   /** What the query last ran with, absent before the first execution. */
   appliedCondition?: Condition;
   isDirty: boolean;
-  /** Field-backed filters only, and only once loaded. */
-  options?: ConditionValue[];
+  /** A filter's suggested options: its declared ones, or the last ones it loaded. */
+  suggestedOptions?: SuggestedOption[];
 }
 
 export interface InspectedSelection {
   source: string;
   fields: readonly string[];
   rowCount: number;
-  conditions: readonly SelectionCondition[];
-  expression?: string;
+  conditions: readonly (SelectionCondition | SelectionOrCondition)[];
   /** Surfaced here because it otherwise only ever reaches a `console.warn`. */
   lossy: boolean;
 }
 
 export interface InspectedApp {
+  /** Empty for the app without a name. */
+  name: string;
   title?: string;
   timezone?: string;
   weekStartDay?: WeekStartDay;
@@ -864,10 +928,12 @@ export interface BackendFilter {
   aggregation?: FilterAggregation;
 }
 
-/**
- * An AQL condition applied on top of the query: the escape hatch for a cross-filter selection the
- * ANDed `filters` cannot express, such as `(A and B) or (C and D)`. Generated, never author-written.
- */
+/** A filter a row matches when it matches any group, and a group when it matches each of its filters. */
+export interface BackendOrFilter {
+  or: { filters: BackendFilter[] }[];
+}
+
+/** An AQL condition applied on top of the query. The SDK sends none: a plugin may. */
 export type BackendCondition = Schemas['QueryCondition'];
 
 /** A reader's sort, naming a result column. Replaces the query's own `sorts` when present. */
@@ -886,7 +952,7 @@ export interface BackendDateDrill {
  */
 export interface QueryInput {
   /** What reaches the query: mapped controls and the selection, ANDed on top of its AQL. */
-  filters: BackendFilter[];
+  filters: (BackendFilter | BackendOrFilter)[];
   conditions: BackendCondition[];
   /** The reader's sort, replacing the AQL's own. */
   sorts: BackendSort[];
@@ -1025,6 +1091,11 @@ export interface FieldSuggestionsRequest {
   field: string;
   /** What the reader has typed so far; empty for the first page of options. */
   q: string;
+  /**
+   * The filter control the suggestions are for: its app's name, and its name. The frame's word, as a stamp is: for showing and logging the call under its filter, never
+   * for deciding what it may do.
+   */
+  filter?: { app: string, name: string };
 }
 
 /** What `Anfra.lineage()` takes besides its targets. Every option is optional. */
@@ -1064,11 +1135,11 @@ export type LineageCard = Schemas['DiagramCard'];
 
 /**
  * The query a call is for, as the frame stamps it: a query's run or page (`core.submitQuery`), or its
- * export (`export.query`). The app's index among the frame's apps and the query's name. The frame's
+ * export (`export.query`). The app's name and the query's name. The frame's
  * word: for showing a call under its query, never for deciding what the call may do.
  */
 export interface QueryStamp {
-  app: number;
+  app: string;
   query: string;
   /**
    * Which query of that name: a query removed and created again under its name has a new id. Absent
@@ -1104,7 +1175,7 @@ export interface Backend {
    * Export a query's whole result as a file, and answer its link once the file is ready. Optional:
    * the `export` plugin needs it.
    */
-  exportQuery? (request: BackendExportRequest, signal: AbortSignal): Promise<ExportResult>;
+  exportQuery? (request: BackendExportRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<ExportResult>;
   /**
    * Trace fields through the catalog: what each is built from. Optional: the `lineage` plugin
    * needs it.

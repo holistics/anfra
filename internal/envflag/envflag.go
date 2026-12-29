@@ -11,11 +11,13 @@ package envflag
 import (
 	"fmt"
 	"os"
+
+	"github.com/holistics/anfra/shared/telemetry"
 )
 
 // The switches. Each is off by default, but LogStderr, which is on for
-// `anfra serve`, and QueryCacheEnabled, which defaults to the repo's setting
-// (OnOr).
+// `anfra serve`, SidecarRestartEnabled, which is on, and QueryCacheEnabled, which
+// defaults to the repo's setting (OnOr).
 const (
 	LogStderr        = "ANFRA_LOG_STDERR"
 	SidecarStdout    = "ANFRA_SIDECAR_STDOUT"
@@ -26,19 +28,24 @@ const (
 	// QueryCacheEnabled is query.cache.enabled for this process, whatever the
 	// repo sets: 0 turns the query cache off, 1 on. Unset leaves the repo's.
 	QueryCacheEnabled = "ANFRA_QUERY_CACHE_ENABLED"
+	// SidecarRestartEnabled is whether `anfra serve` restarts a sidecar that
+	// exits, and has requests wait meanwhile.
+	SidecarRestartEnabled = "ANFRA_SIDECAR_RESTART_ENABLED"
 )
 
-var all = []string{LogStderr, SidecarStdout, NoUpdateNotifier, AutoUpdate, HideErrorCauses, NoAppLogs, QueryCacheEnabled}
+var all = []string{LogStderr, SidecarStdout, NoUpdateNotifier, AutoUpdate, HideErrorCauses, NoAppLogs, QueryCacheEnabled, SidecarRestartEnabled}
 
 // Validate refuses a switch set to anything but 1 or 0, naming it and the value
-// it has. Call it once, before anything reads a switch.
+// it has, and a telemetry setting set to a value it doesn't take
+// (telemetry.InvalidSettingError). Call it once, before anything reads one.
 func Validate() error {
 	for _, name := range all {
 		if _, err := parse(name); err != nil {
 			return err
 		}
 	}
-	return nil
+	_, err := telemetry.Resolve(os.Getenv)
+	return err
 }
 
 // On reports whether the switch is on: 1. Unset, empty, 0, or (after Validate

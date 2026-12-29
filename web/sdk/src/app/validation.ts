@@ -1,7 +1,8 @@
 import { FILTER_AGGREGATIONS, type FilterAggregation } from '../common/aggregations';
 import { ValidationError } from '../common/errors';
-import { suggest, withSuggestion } from './suggest';
-import type { Aggregation, DatasetDescriptor, WeekStartDay } from '../common/types';
+import { suggest, withSuggestion } from '../common/suggest';
+import type { Aggregation, ResolvedDatasetDescriptor, WeekStartDay } from '../common/types';
+import { isName, NAME_RULE } from '../common/names';
 
 export interface ResolvedField {
   /**
@@ -16,19 +17,35 @@ export interface ResolvedField {
 }
 
 
+/**
+ * A field of a dataset the reader can't see, as its reference says it: taken as text, since nothing
+ * says its type. Refusing it would stop the app's script, and with it what the app does on the
+ * datasets the reader does have.
+ */
+function uncheckedField (reference: string): ResolvedField {
+  const dot = reference.lastIndexOf('.');
+  const fieldName = reference.slice(dot + 1);
+  return {
+    ...(dot === -1 ? {} : { modelName: reference.slice(0, dot) }),
+    fieldName,
+    isMetric: dot === -1,
+    type: 'text',
+    label: fieldName,
+  };
+}
 
 /**
  * Indexes one dataset's fields so validation is a lookup rather than a scan, and so we have a
  * candidate list to draw typo suggestions from.
  */
 export class DatasetIndex {
-  readonly descriptor: DatasetDescriptor;
+  readonly descriptor: ResolvedDatasetDescriptor;
 
   private readonly fields = new Map<string, ResolvedField>();
 
   readonly references: string[];
 
-  constructor (descriptor: DatasetDescriptor) {
+  constructor (descriptor: ResolvedDatasetDescriptor) {
     this.descriptor = descriptor;
 
     descriptor.data_models.forEach((model) => {
@@ -61,13 +78,19 @@ export class DatasetIndex {
   resolve (reference: string, entity: string): ResolvedField {
     const field = this.fields.get(reference);
     if (field) return field;
+    if (this.descriptor.permissions.read === 'none') return uncheckedField(reference);
 
+    const message = withSuggestion(
+      `Unknown field '${reference}' on dataset '${this.descriptor.name}'.`,
+      reference,
+      this.references,
+    );
+    // A field a partial descriptor lacks may exist, and be left out for this reader.
     throw new ValidationError(
-      withSuggestion(
-        `Unknown field '${reference}' on dataset '${this.descriptor.name}'.`,
-        reference,
-        this.references,
-      ),
+      this.descriptor.permissions.read === 'partial'
+        ? `${message} This page has only the fields of '${this.descriptor.name}' that the app's filters and `
+          + 'control mappings name, so the field may exist but be left out.'
+        : message,
       entity,
     );
   }
@@ -81,12 +104,10 @@ export function resolveDataset (
   const dataset = datasets[uname];
   if (dataset) return dataset;
 
+  const message = withSuggestion(`Unknown dataset '${uname}'.`, uname, Object.keys(datasets));
   throw new ValidationError(
-    withSuggestion(
-      `Unknown dataset '${uname}'.`,
-      uname,
-      Object.keys(datasets),
-    ),
+    `${message} A page gets only the datasets it lists, so if '${uname}' exists, add it to the page's `
+      + '<meta name="anfra-datasets" content="…">.',
     entity,
   );
 }
@@ -118,6 +139,9 @@ export function assertUniqueName (
 ): void {
   if (!name) {
     throw new ValidationError(`A ${kind} needs a name.`);
+  }
+  if (!isName(name)) {
+    throw new ValidationError(`'${name}' can't be the name of a ${kind}. ${NAME_RULE}.`, name);
   }
   for (const existing of taken) {
     if (existing === name) {

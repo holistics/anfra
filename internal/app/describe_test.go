@@ -58,7 +58,8 @@ func TestDescribeIsDerivedAndTheAPIView(t *testing.T) {
 	// nothing, doesn't.
 	for name, args := range map[string][]ArgSpec{
 		"query": slices.Concat(want, []ArgSpec{input("The answer returns it as the query ran: send it back with the same query to get the same answer again.")}, deprecated,
-			[]ArgSpec{{Name: "cache", Type: command.ArgObject, Usage: "how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."}}),
+			[]ArgSpec{{Name: "call_origin", Type: command.ArgObject, Usage: "where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request."},
+				{Name: "cache", Type: command.ArgObject, Usage: "how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."}}),
 		"query.compile": slices.Concat(want, []ArgSpec{input("The answer returns it as the query compiled: send it back with the same query to get the same SQL again.")}, deprecated),
 	} {
 		if got := byName[name].Args; !reflect.DeepEqual(got, args) {
@@ -89,7 +90,7 @@ func TestDescribeIsDerivedAndTheAPIView(t *testing.T) {
 	if got, want := byName["version"].ErrorCodes, []apperr.Code{errcode.DataPermsMissing, apperr.ValidationFailed.Code()}; !reflect.DeepEqual(got, want) {
 		t.Errorf("version can fail with %v, want %v", got, want)
 	}
-	for _, c := range []apperr.Code{errcode.SidecarUnavailable, query.QueryInvalid.Code()} {
+	for _, c := range []apperr.Code{errcode.SidecarUnavailable, errcode.SidecarExited.Code(), query.QueryInvalid.Code()} {
 		if !slices.Contains(byName["query"].ErrorCodes, c) {
 			t.Errorf("query cannot fail with %s", c)
 		}
@@ -121,6 +122,9 @@ func TestSpecsAgreeWithTheSchema(t *testing.T) {
 		for _, a := range s.Args {
 			if a.Required {
 				valid[a.Name] = "x"
+				if len(a.Enum) > 0 {
+					valid[a.Name] = a.Enum[0]
+				}
 			}
 		}
 		for _, g := range s.ExactlyOne {

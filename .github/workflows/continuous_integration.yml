@@ -7,8 +7,8 @@
 #
 # Each job reads an area of the repo (scripts/ci-areas.sh says which files):
 #
-# - A job whose result depends on its files alone (lint, go, sdk-scripts, api, web, skills,
-#   manifest) records its pass as an artifact, passed-<area>-<hash>, and skips
+# - A job whose result depends on its files alone (lint, go, sidecars, api, web,
+#   skills, manifest) records its pass as an artifact, passed-<area>-<hash>, and skips
 #   when its area's hash already passed. So a pull request merged by rebase, the
 #   same files as a new commit, passes on main without running again, and a docs
 #   change runs none of them.
@@ -59,8 +59,10 @@ jobs:
       lint_hash: ${{ steps.files.outputs.lint_hash }}
       go: ${{ steps.files.outputs.go }}
       go_hash: ${{ steps.files.outputs.go_hash }}
-      sdk-scripts: ${{ steps.files.outputs.sdk-scripts }}
-      sdk-scripts_hash: ${{ steps.files.outputs.sdk-scripts_hash }}
+      sidecars: ${{ steps.files.outputs.sidecars }}
+      sidecars_hash: ${{ steps.files.outputs.sidecars_hash }}
+      observability-stack: ${{ steps.files.outputs.observability-stack }}
+      observability-stack_hash: ${{ steps.files.outputs.observability-stack_hash }}
       api: ${{ steps.files.outputs.api }}
       api_hash: ${{ steps.files.outputs.api_hash }}
       web: ${{ steps.files.outputs.web }}
@@ -119,6 +121,12 @@ jobs:
               echo "$area=true" >> "$GITHUB_OUTPUT"
             fi
           done
+      - name: Say that a fork's pull request skips the sidecars job
+        if: >-
+          steps.files.outputs.sidecars == 'true' && github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::notice title=The sidecars job is skipped::A fork's pull request can't download the sidecars, so the tests against them don't run here. To run them before merging, a maintainer can review this branch and push it to $GITHUB_REPOSITORY."
       - id: base
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -167,8 +175,8 @@ jobs:
           area: lint
           hash: ${{ needs.changes.outputs.lint_hash }}
 
-  # Tidy, the generated SQL code (sqlc at the version tools/go.mod pins), vet, build, the Go tests
-  # but those that run the SDK's scripts, which sdk-scripts runs: this job needs no Node.
+  # Tidy, the generated SQL code (sqlc at the version tools/go.mod pins), vet, build, the Go tests:
+  # this job needs no Node.
   go:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -182,33 +190,130 @@ jobs:
         run: go version
       - run: go mod download
       - run: make ci-go
+
+  # go test on Windows, for the packages whose code differs there: the sidecars'
+  # processes, logins, publish and pull's files, exports, anfra's folder, update.
+  # Not the whole module: nobody develops anfra on Windows, so this guards what
+  # Windows users run, without making every test Windows-proof. Beside go, on the
+  # same area: go's pass is recorded only once both passed (go-passed).
+  windows:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: blacksmith-4vcpu-windows-2025
+    env:
+      # Tests run anfra's commands, whose background update check would start the
+      # test program again.
+      ANFRA_NO_UPDATE_NOTIFIER: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: go test, the packages with Windows logic
+        shell: bash
+        run: |
+          go test -count=1 \
+            ./internal/sidecar/... ./internal/cliauth ./cmd/anfra ./internal/publish/... \
+            ./internal/exports ./internal/home ./internal/update ./internal/fileperm ./internal/robustio \
+            ./internal/appserve ./internal/dataapp ./internal/cliui ./internal/pretty ./internal/filelock \
+            ./internal/agents ./internal/repoconfig ./internal/motherduck ./internal/port \
+            ./internal/proc
+
+  # The go area passed when it passed on Linux and on Windows: a later run with the
+  # same files skips both.
+  go-passed:
+    needs: [changes, go, windows]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/record-pass
         with:
           area: go
           hash: ${{ needs.changes.outputs.go_hash }}
 
-  # The Go tests that run the SDK's scripts (its declaration bundle), with the scripts built: the
-  # Go reader and the SDK agree, whichever side changed.
-  sdk-scripts:
+  # The Go tests against the real sidecars, at the releases manifest.yml pins, and a seeded
+  # Postgres: anfra-node and anfra-canal do what anfra expects of them.
+  #
+  # Not on a fork's pull request, which gets no secrets, so can't download the sidecars. Its
+  # change is checked on main once merged (docs/designs/ci.md).
+  sidecars:
     needs: changes
-    if: needs.changes.outputs.sdk-scripts == 'true'
+    if: >-
+      needs.changes.outputs.sidecars == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0; the version is package.json's packageManager
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - name: Download the pinned sidecars
+        env:
+          # It reads holistics-core and canal, their private source included, so the step that
+          # runs the tests doesn't get it. build_release.yml says what it is.
+          GH_TOKEN: ${{ secrets.ANFRA_DIST_TOKEN }}
+        run: scripts/sidecars.sh fetch
+      - run: make ci-sidecars
+
+  # The sidecars' own tests, against the real ones, on Windows: that they start, answer, stop and
+  # restart there. No Postgres, which needs Docker: the sidecars job's queries cover it. Skipped
+  # for a fork's pull request, as the sidecars job is.
+  sidecars-windows:
+    needs: changes
+    if: >-
+      needs.changes.outputs.sidecars == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: blacksmith-4vcpu-windows-2025
+    steps:
+      - name: Check files out with LF, or bash can't run the scripts
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: make ci-sdk-scripts
+          go-version-file: go.mod
+      - name: Download the pinned sidecars
+        shell: bash
+        env:
+          # Only this step gets it, as in the sidecars job.
+          GH_TOKEN: ${{ secrets.ANFRA_DIST_TOKEN }}
+        run: scripts/sidecars.sh fetch
+      - name: go test, the sidecars' packages
+        shell: bash
+        env:
+          ANFRA_NODE_BIN: ${{ github.workspace }}\.sidecars\anfra-node.exe
+          ANFRA_CANAL_BIN: ${{ github.workspace }}\.sidecars\anfra-canal.exe
+          ANFRA_TEST_REQUIRE_SIDECARS: "1"
+        run: go test -count=1 ./internal/sidecar/...
+
+  # The sidecars area passed when it passed on Linux and on Windows, as go-passed.
+  sidecars-passed:
+    needs: [changes, sidecars, sidecars-windows]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/record-pass
         with:
-          area: sdk-scripts
-          hash: ${{ needs.changes.outputs.sdk-scripts_hash }}
+          area: sidecars
+          hash: ${{ needs.changes.outputs.sidecars_hash }}
+
+  # The observability stack's compose file, as `anfra experimental observability init` writes it, on
+  # Docker: it starts, and a span anfra exports lands in its ClickHouse
+  # (docs/designs/observability.md).
+  observability-stack:
+    needs: changes
+    if: needs.changes.outputs.observability-stack == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - run: make ci-observability-stack
+      - uses: ./.github/actions/record-pass
+        with:
+          area: observability-stack
+          hash: ${{ needs.changes.outputs.observability-stack_hash }}
 
   # The core API's contract: the committed api/openapi.yaml is what the registry
   # publishes. See scripts/openapi.sh.
@@ -402,7 +507,7 @@ jobs:
   # Single required status check: green only when every needed job succeeded.
   # Handles skipped-but-required jobs (re-actors/alls-green).
   ci_passed:
-    needs: [changes, commitlint, lint, go, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review]
+    needs: [changes, commitlint, lint, go, windows, sidecars, sidecars-windows, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -412,7 +517,7 @@ jobs:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: commitlint, lint, go, sdk-scripts, api, api-breaking, web, manifest, release, skills, dependency-review
+          allowed-skips: commitlint, lint, go, windows, sidecars, sidecars-windows, observability-stack, api, api-breaking, web, manifest, release, skills, dependency-review
 
   # On a push to main, once every check passed on the pushed commit: tag the rc or release when
   # the push changed manifest.yml's version (tag_and_release.yml). So an rc is tagged only on a

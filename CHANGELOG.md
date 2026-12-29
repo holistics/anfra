@@ -1,3 +1,191 @@
+## [0.31.0-rc.2](https://github.com/holistics/anfra/compare/v0.31.0-rc.1...v0.31.0-rc.2) (2026-12-28)
+
+### Build
+
+* bump anfra-node to 0.26.0 and anfra-canal to 1.4.0 ([649cbe8](https://github.com/holistics/anfra/commit/649cbe81d89e2f2dea80e83c580b6bb1ccb529bf))
+## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
+
+### ⚠ BREAKING CHANGES
+
+* **engine:** clean up
+* check called query against data app's declared queries
+* identify a app within a page by name instead of index
+* remove quickjs app declaration reader
+
+### Features
+
+* check called query against data app's declared queries ([3538e4c](https://github.com/holistics/anfra/commit/3538e4c7c2cfd13b4555795fbb959723d20661f8))
+* **engine:** read a Data App's app declaration from its text ([e08a4e0](https://github.com/holistics/anfra/commit/e08a4e0c80ebfaeb5c5e61392bc16cc4ae8e621f))
+* **engine.validate:** check a Data App's app declaration ([27456d3](https://github.com/holistics/anfra/commit/27456d314e6b43b5bc4eb22df43381415d636c6b))
+* **sdk.app:** add query.setPageSize ([f7b69cb](https://github.com/holistics/anfra/commit/f7b69cb0e0cce41e80e5bd45a9aae2918ae73f47))
+* **sdk.app:** load an app written as data with Anfra.loadApp ([8ac1d65](https://github.com/holistics/anfra/commit/8ac1d653a00c15b87c81704dfe91a76d6413fe55))
+* **skills:** write a Data App's declaration as data by default ([cee8b64](https://github.com/holistics/anfra/commit/cee8b64fb0923f7869ca233f2c4a845c1903dc0d))
+
+### Bug Fixes
+
+* send postgres client certificates, via anfra-canal 1.3.1 ([49cc1d4](https://github.com/holistics/anfra/commit/49cc1d482c919e238d02238d57ee05f3c7b69b9f))
+* **engine:** limit an app declaration's names to 100 characters ([90a70a2](https://github.com/holistics/anfra/commit/90a70a28653acaee2b628693a769c4e485c76351))
+* **engine:** read an app declaration only where the page's document has it ([8e4c031](https://github.com/holistics/anfra/commit/8e4c0315341343a82d58ea75d222be92db9804bb))
+* **engine.validate:** report an app declaration below the script that loads it ([eaaff8b](https://github.com/holistics/anfra/commit/eaaff8b24bbfff490b3c802a3866bd881ea65ade))
+* **sdk.app:** leave the converted text's position out of a JSON error ([0862a22](https://github.com/holistics/anfra/commit/0862a2283ddd091d1eb9a0ab15fd0fc57916ed7f))
+* **skills:** say how long a name in an app declaration can be ([11607e6](https://github.com/holistics/anfra/commit/11607e6208f200dc16484c43e9e33001f202dd6b))
+
+### Miscellaneous Chores
+
+* remove quickjs app declaration reader ([070a8a0](https://github.com/holistics/anfra/commit/070a8a047ed13a1e5bd2fd801ada3c861b030186))
+* identify a app within a page by name instead of index ([4a68158](https://github.com/holistics/anfra/commit/4a6815899b5b655f6e92257151c9b4746e84caf1))
+* **engine:** clean up ([e4a4030](https://github.com/holistics/anfra/commit/e4a403069379c0a308753629b15dfaea11a7c134))
+
+### Security
+
+* bump ws, minimatch, glob, vite, air (W52) ([2b4cf58](https://github.com/holistics/anfra/commit/2b4cf58d240d1d7700e0d9fc5641183ed439d257))
+## [0.30.0](https://github.com/holistics/anfra/compare/v0.29.0...v0.30.0) (2026-12-24)
+
+### Features
+
+* allow configuring data source pool durations ([251a7b2](https://github.com/holistics/anfra/commit/251a7b253a293960346da588fdcf1a2260d4b44e))
+
+### Bug Fixes
+
+* inform about folders losing their shares after removal ([9cb6bd5](https://github.com/holistics/anfra/commit/9cb6bd5ed4f2d656e554e44e7394d138cd468305))
+## [0.29.0](https://github.com/holistics/anfra/compare/v0.28.0...v0.29.0) (2026-12-23)
+
+### Features
+
+* show banner for missing datasets list in data app ([d74b765](https://github.com/holistics/anfra/commit/d74b765506e3858e4dee2aa464feb9209bcf5799))
+* show badge on inspect button when there are problems ([bc0966c](https://github.com/holistics/anfra/commit/bc0966caa64486ac00a6c54fcfa0fd7dfad63524))
+* record each command's trace to the user's own endpoint ([94c476c](https://github.com/holistics/anfra/commit/94c476c335691a1d02394d9fc68827ce61741517))
+* trace a coding agent's session and its tasks ([565ceb0](https://github.com/holistics/anfra/commit/565ceb080153cb8aad1f27a0e0f709282b94e392))
+* show shares_removed warning ([96aeb1f](https://github.com/holistics/anfra/commit/96aeb1fbe32386a06e0b50148aabbd696ce7d277))
+* init with shared folder to make it seamless when publishing to anfra cloud ([5dfa3aa](https://github.com/holistics/anfra/commit/5dfa3aae9a8c384d39c79d4dab18fcd8dc1aab8e))
+* **engine.sidecar:** let anfra-node decide its worker count ([efdefea](https://github.com/holistics/anfra/commit/efdefea2364438f5139cb12ae5b06f86bfc67583))
+* **shared:** take an experimental section in the repo's settings files ([4d57766](https://github.com/holistics/anfra/commit/4d57766ef72a597b9af875d0607eb15ce7381b63))
+* **shared:** record traces with declared keys and data settings ([82eeb3a](https://github.com/holistics/anfra/commit/82eeb3a683c933cebbbc20c84cc694ca4bf05243))
+* **skills:** add a skill to set up observability ([8a5d8fc](https://github.com/holistics/anfra/commit/8a5d8fcadeffb6b538a8539fda9f4946e3dd6b16))
+
+### Security
+
+* refuse core.search under --restrict-to ([082d62f](https://github.com/holistics/anfra/commit/082d62f1cbcdee6c218f5429b82258e687315917))
+## [0.28.0](https://github.com/holistics/anfra/compare/v0.27.0...v0.28.0) (2026-12-22)
+
+### ⚠ BREAKING CHANGES
+
+* **engine:** status's sidecars.node and sidecars.canal-query are
+objects, not strings. Read sidecars.node.health and
+sidecars.canal-query.health for "ok" or the error. anfra-node's pool
+is in sidecars.node.pool, not node_pool.
+
+### Features
+
+* install anfra on windows with install.ps1 ([8f31f70](https://github.com/holistics/anfra/commit/8f31f706ae78508bd8c616489ba7e6e88beebcbf))
+* **cli:** build anfra for windows ([2e57963](https://github.com/holistics/anfra/commit/2e57963657bcd9f64366cf817fe21f2f970d9589))
+* **cli:** write .gitattributes in anfra init ([d84742a](https://github.com/holistics/anfra/commit/d84742ac1fa364f6be206d6359b7cb30cf5fc6bc))
+* **cli:** verify a release's checksum before anfra updates ([714ce3f](https://github.com/holistics/anfra/commit/714ce3fd509e6ece00f3218412c3f8aaf9aee538))
+* **cli:** update anfra on windows from its .zip ([82ca242](https://github.com/holistics/anfra/commit/82ca2420df48e29514a9eb38688f460cfa3cbe27))
+* **engine:** report anfra-node's worker pool in status ([b0490c9](https://github.com/holistics/anfra/commit/b0490c920e4b291c7337a805e8445bd7f8ca7f7f))
+* **engine:** report anfra-node's pool under its sidecar in status ([545a7d4](https://github.com/holistics/anfra/commit/545a7d4da6e1f828177679fceb2f64b36faa3307))
+* **engine.sidecar:** run one worker in the anfra-node anfra spawns ([085376f](https://github.com/holistics/anfra/commit/085376f1db39988dc930f353ea40fc1ac82443c7))
+* **engine.sidecar:** stop sidecars on windows ([e5a0584](https://github.com/holistics/anfra/commit/e5a05847c3c6df5db6f92e90f02ffc7e036e7f44))
+* **engine.sidecar:** stop sidecars on windows without a console ([bc4d78d](https://github.com/holistics/anfra/commit/bc4d78db323c87394f2b1382b95fccf20090b973))
+* **engine.sidecar:** end sidecars with anfra on windows ([1cdf4a1](https://github.com/holistics/anfra/commit/1cdf4a1c8d9dc2066d6630b27c783855fd5aad30))
+* **engine.sidecar:** unpack sidecars on windows a folder per version ([6ab108c](https://github.com/holistics/anfra/commit/6ab108c3feb759f749c8d90649e11e97959c6264))
+* **engine.sidecar:** ship duckdb.dll with canal on windows ([93ecee7](https://github.com/holistics/anfra/commit/93ecee7f5e124c24c67a252f59bf3e08c2beb1a4))
+* **engine.sidecar:** stop anfra-node with ctrl-break on windows ([e03fcda](https://github.com/holistics/anfra/commit/e03fcda0e78e02cfe501e9dd895739cf350ac102))
+* **skills:** say how to install and query anfra on windows ([8b3ee2a](https://github.com/holistics/anfra/commit/8b3ee2af9235d3e251b62866b6cd200156cef38c))
+
+### Bug Fixes
+
+* keep saving files on windows while others read them ([5f79ebc](https://github.com/holistics/anfra/commit/5f79ebc994e7cd2d95f4db6e75c27ea80ad8fcb4))
+* save logins on windows, private to the user ([fab2706](https://github.com/holistics/anfra/commit/fab2706818a91fed879d9ce8227f88c70f970f53))
+* give exports standard file links on windows ([22303e4](https://github.com/holistics/anfra/commit/22303e4aa1358362efb69eff966c143e11573a9b))
+* refuse paths windows reads another way ([9f314e7](https://github.com/holistics/anfra/commit/9f314e784c22f3b1ef42304bdb3fdff303a72182))
+* leave %localappdata%\anfra alone on windows ([f71526e](https://github.com/holistics/anfra/commit/f71526e68b851725ea109c5eae3b2c1e0d1cf19a))
+* give data apps windows' time zone ([750a50c](https://github.com/holistics/anfra/commit/750a50c5df642ce769b4a1cde0ef216ead2b0d10))
+* recognise duckdb's lock message on windows ([de80931](https://github.com/holistics/anfra/commit/de809316cae07855bd016219bc0a312c15ad1d5e))
+* keep private files private on windows ([ee89e3a](https://github.com/holistics/anfra/commit/ee89e3a25dab41abe56209cdd8f3b815e6b8d52b))
+* keep exports and upload copies private on windows ([a514c1f](https://github.com/holistics/anfra/commit/a514c1f8407321b401e34fbff17c292f458f55e9))
+* publish text files with lf line endings ([a5ad395](https://github.com/holistics/anfra/commit/a5ad395463a062f9a4c3bb14c7ae3e205644fb26))
+* don't take the home folder for an anfra repo ([899a815](https://github.com/holistics/anfra/commit/899a815fb3b38ae6f7f78d2a876196df8a4122dd))
+* check windows access lists as windows writes them ([ebaa0b9](https://github.com/holistics/anfra/commit/ebaa0b9b58e864a3b43432bd71124347bb118564))
+* treat files the org stores with crlf as the folder's own ([686eaf9](https://github.com/holistics/anfra/commit/686eaf98be381f1583b7df0a1af28682435e1cf9))
+* don't send ctrl-break to a sidecar that already exited ([3a838b5](https://github.com/holistics/anfra/commit/3a838b543f3db3ad152ee635e90a7af5e6a70c95))
+* refuse conin$ and conout$ as file names on windows ([907a3a4](https://github.com/holistics/anfra/commit/907a3a45574794904b442b6b81ac651db105bdca))
+* keep binary files without a zero byte as they are in publish ([1c019bd](https://github.com/holistics/anfra/commit/1c019bd545562f03f5ced7064ef397dd55c9040a))
+* **appserve:** reload only the data apps that changed on windows ([3ac4e74](https://github.com/holistics/anfra/commit/3ac4e748ca7c45ba3eaf2aaefcab31e7a4644bba))
+* **appserve:** refuse a dot-file asked for by its short name on windows ([ba69eee](https://github.com/holistics/anfra/commit/ba69eee7eb82ccb1f0d553c1a7713ae75531d0b6))
+* **cli:** move serve aside from a taken port on windows ([8bb66f0](https://github.com/holistics/anfra/commit/8bb66f0afba92ef337b34fe32dfc227d38119ce7))
+* **cli:** stop the console's server on windows ([ceaee5d](https://github.com/holistics/anfra/commit/ceaee5d57e9ce969b85ff4030f71145a01adc3ac))
+* **cli:** show colors in older windows console windows ([affbf1b](https://github.com/holistics/anfra/commit/affbf1bd2d99f39182b771e539dbbd671325cbfc))
+* **cli:** let windows users type answers to questions ([91f3843](https://github.com/holistics/anfra/commit/91f384377d9cfa9127d3856ec6e414997a86e2d1))
+* **cli:** restart the console on windows after update ([7159681](https://github.com/holistics/anfra/commit/7159681696cfacb088f467037540454ce617d065))
+* **cli:** say github is unreachable when a release's checksums can't be fetched ([9d6dbcf](https://github.com/holistics/anfra/commit/9d6dbcf184c1409fd1c9e2574accd33ac21cdac7))
+* **cli:** refuse a login file others can change on windows ([97e75fe](https://github.com/holistics/anfra/commit/97e75feacab0bf6779602507afb37e86426e910d))
+* **cli:** clean up old binaries in a folder whose path holds [ ([5a90225](https://github.com/holistics/anfra/commit/5a90225bbd3f42692a98fde06091bfbe33a62664))
+* **engine.sidecar:** send each request's deadline to anfra-node ([164e894](https://github.com/holistics/anfra/commit/164e89413dfe2baa69470994f48474b0e8273406))
+* **engine.sidecar:** keep a far deadline's timeout header positive ([22d06cc](https://github.com/holistics/anfra/commit/22d06cc8a809dd21dabe049119e6b30bebab588a))
+* **engine.sidecar:** keep the socket's folder private on windows ([84a75fa](https://github.com/holistics/anfra/commit/84a75fabc1857c4df0c2e6b789ac6f9cdcd2d48e))
+* **engine.sidecar:** retry unpacking a sidecar an antivirus holds ([1eb4635](https://github.com/holistics/anfra/commit/1eb46357f46fcff719581d0e922818906469f2cf))
+* **skills:** read windows paths in the hooks as windows writes them ([7dc8d04](https://github.com/holistics/anfra/commit/7dc8d04fb4032b4f71c35da74e6c292915133540))
+* **skills:** read json-escaped paths in the hooks on windows only ([2efa938](https://github.com/holistics/anfra/commit/2efa938ba5d4f4fc41725199934c87563c7cef44))
+
+### Build
+
+* add anfra's icon for the windows binaries ([aeda62a](https://github.com/holistics/anfra/commit/aeda62a7452d731acadfaf7edd26f6b6b4989e25)), closes [#8A51D4](https://github.com/holistics/anfra/issues/8A51D4)
+* remove the unused windows icon ([1414597](https://github.com/holistics/anfra/commit/1414597b7bde726e7453616b087d1acc438f054f))
+* anfra-canal v1.3.0 ([a28f807](https://github.com/holistics/anfra/commit/a28f8078f5e00af73d48e5e8114090ea04348306))
+* drop the windows-only third-party notice ([32b83bd](https://github.com/holistics/anfra/commit/32b83bd21d4b150bee6e04d6b43d0babb0f0c24b))
+## [0.27.0](https://github.com/holistics/anfra/compare/v0.26.0...v0.27.0) (2026-12-21)
+
+### ⚠ BREAKING CHANGES
+
+* restrict data apps to using declared datasets only
+
+### Features
+
+* **appserve:** make sidebar apps links, so Ctrl/Cmd-click opens a new tab ([1ca4c6c](https://github.com/holistics/anfra/commit/1ca4c6cfac5370107342111839ff8c915d1a4c8b))
+* **cli:** pull and publish only the part of the repo its member can read ([c48d68f](https://github.com/holistics/anfra/commit/c48d68fb4df0ef2af64d5e9be6af8c094f23c7a2))
+
+### Bug Fixes
+
+* **appserve:** let Close end an event stream that is just opening ([f67052b](https://github.com/holistics/anfra/commit/f67052bf34c116127bdac8d6c36672a438596a98))
+
+### Build
+
+* anfra-node 0.24.0 ([da5c95a](https://github.com/holistics/anfra/commit/da5c95a782bbcb4a4f3643d51f137ed5ff15d136))
+
+### Miscellaneous Chores
+
+* restrict data apps to using declared datasets only ([89c8e78](https://github.com/holistics/anfra/commit/89c8e785eb47f6fc1fd8778c8939a412425e94c0))
+## [0.26.0](https://github.com/holistics/anfra/compare/v0.25.1...v0.26.0) (2026-12-15)
+
+### ⚠ BREAKING CHANGES
+
+* make sql in output optional
+* **sdk:** build cross-filters using "or" filters instead for AQL expresssions
+* **engine:** make AppDeclarationReader.Read takes the datasets
+
+### Features
+
+* add --only-governed-queries flag to disable ungoverned SQL queries ([64a8258](https://github.com/holistics/anfra/commit/64a8258dc7073b866eed06d336bdefdf0e56ebec))
+* add mode --restrict-to=using-data-app-datasets ([ec2cee9](https://github.com/holistics/anfra/commit/ec2cee90d9b68d316478c8c856dade0e4b7716ee))
+* usage doc for enabling AML Rust engine ([7b2e7ab](https://github.com/holistics/anfra/commit/7b2e7ab5c2541a99d57f6e0803422aa9c7bca83c))
+* **engine:** make AppDeclarationReader.Read takes the datasets ([0cc8b8f](https://github.com/holistics/anfra/commit/0cc8b8f6971593ecd2bb1cd6c2d4fe84335ad5cf))
+* **sdk:** include permissions in dataset descriptor ([ad218b6](https://github.com/holistics/anfra/commit/ad218b6b8a577215e66ccc7dc57a8b545530eb68))
+* **sdk:** deprecate FilterDeclaration.options in favor of suggestedOptions ([c7ca13c](https://github.com/holistics/anfra/commit/c7ca13cd0422aae09398ddcca19798269462d522))
+* **skills:** how to build apps for readers who don't have permission to query datasets ([52bd675](https://github.com/holistics/anfra/commit/52bd67551233c6fcbf2b4e1b0a6112e2e62c04cd))
+
+### Bug Fixes
+
+* **skills:** give the data app example a white page ([f6cf9ce](https://github.com/holistics/anfra/commit/f6cf9cea453a1854fa9bc676070f559800d7e145))
+
+### Build
+
+* anfra-node v0.21.0 ([eb77285](https://github.com/holistics/anfra/commit/eb77285b5e0cc6866ba1ffe2c74fd1eb69a69789))
+
+### Miscellaneous Chores
+
+* make sql in output optional ([5e88de0](https://github.com/holistics/anfra/commit/5e88de027d24020cf1819784f7499304da9856c1))
+* **sdk:** build cross-filters using "or" filters instead for AQL expresssions ([3b656d1](https://github.com/holistics/anfra/commit/3b656d1ff8421585eb4b8994feeec3befa13baf8))
 ## [0.25.1](https://github.com/holistics/anfra/compare/v0.25.0...v0.25.1) (2026-12-09)
 
 ### Security

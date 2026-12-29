@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,6 +18,7 @@ import (
 	"github.com/holistics/anfra/internal/sidecar/anfracanal"
 	"github.com/holistics/anfra/internal/sidecar/canallake"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
+	"github.com/holistics/anfra/internal/sidecar/sidecartest"
 	"github.com/holistics/anfra/shared/jsonkit"
 )
 
@@ -37,9 +37,7 @@ import (
 //
 //	ANFRA_CANAL_BIN=… go test ./internal/command/query -run TestCacheParity
 func TestCacheParity(t *testing.T) {
-	if os.Getenv(anfracanal.BinEnv) == "" && (os.Getenv(anfracanal.Lake.BinEnv) == "" || os.Getenv(anfracanal.Query.BinEnv) == "") {
-		t.Skip("set ANFRA_CANAL_BIN to run against canal-query and canal-lake")
-	}
+	sidecartest.NeedCanal(t, anfracanal.Query, anfracanal.Lake)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	canal := startCanal(ctx, t)
@@ -124,7 +122,7 @@ func TestCacheParity(t *testing.T) {
 func startCanal(ctx context.Context, t *testing.T) *canalquery.Client {
 	t.Helper()
 	cfg := sidecar.Config{StderrWriter: logWriter{t}}
-	lake, err := canallake.New(cfg, filepath.Join(t.TempDir(), "lake"))
+	lake, err := canallake.New(ctx, cfg, filepath.Join(t.TempDir(), "lake"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +130,7 @@ func startCanal(ctx context.Context, t *testing.T) *canalquery.Client {
 	if err := lake.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	cfg.CanalLakeSocket = lake.SocketPath()
-	cq := canalquery.New(cfg)
+	cq := canalquery.New(cfg, canalquery.Config{CanalLakeSocket: lake.SocketPath()})
 	if err := cq.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

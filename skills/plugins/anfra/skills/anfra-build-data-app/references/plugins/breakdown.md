@@ -7,6 +7,12 @@ a reload undoes it too. Nothing on the chart says it changed, so its
 [title must follow the swap](#write-charts-that-stay-right-after-a-swap). On a chart written for it, the reader can also
 [split the chart or add columns](#let-readers-split-a-chart-or-add-columns).
 
+**It works only in an app made with `Anfra.createApp()`.** An app from `Anfra.loadApp()` can run only
+the AQL it declares, and a swap changes it. There, no menu offers **Break down**, and
+`query.breakdown.open()` throws. So when the agreed design has breakdown, make the app
+[imperative](../api.md#imperative-anfracreateapp). When it doesn't, don't switch modes for it:
+declare a query for each variant the reader needs.
+
 A right-click on the chart's block offers **Break down** without any code. Readers rarely find it
 there, so give the charts it is for a button.
 

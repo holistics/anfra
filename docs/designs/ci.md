@@ -20,24 +20,25 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 | Job | Checks | Its area, roughly |
 |---|---|---|
 | `lint` | golangci-lint | Go files, the Go modules, `.golangci.yml` |
-| `go` | tidy, generated SQL code, vet, build, the Go tests but those that run the SDK's scripts | the Go folders whole (`cmd/`, `internal/`, `engine/`, `shared/`), the Go modules |
-| `sdk-scripts` | the Go tests that run the SDK's scripts (its declaration bundle), with them built | the Go folders whole, the Go modules, `web/sdk/`, the pnpm workspace |
+| `go` | tidy, generated SQL code, vet (for Windows too), build, the Go tests | the Go folders whole (`cmd/`, `internal/`, `engine/`, `shared/`), the Go modules |
+| `windows` | the Go tests of the packages whose code differs on Windows, on a Windows runner | `go`'s area: the two jobs share it, and its pass is recorded only once both passed |
+| `sidecars` | the Go tests against the real anfra-node and anfra-canal, at the pinned releases | the Go folders whole, the Go modules, `manifest.yml`, `scripts/sidecars.sh`, the dev warehouse's files |
+| `sidecars-windows` | the tests of `internal/sidecar` against the real sidecars, on a Windows runner, without the dev warehouse | `sidecars`' area: the two jobs share it, as `go` and `windows` do |
+| `observability-stack` | the local observability stack starts on Docker, and a span anfra exports lands in its ClickHouse | the Go folders whole, the Go modules |
 | `api` | the API contract is fresh | Go files, `api/` |
 | `web` | the SDK, the design package and the frontend | `web/`, the pnpm workspace, `api/openapi.yaml` |
 | `skills` | `pnpm skills:check` | `skills/`, the pnpm workspace |
 | `manifest` | the versions agree, the cloud servers parse | `manifest.yml`, the web packages' `package.json`, the release scripts |
 
-The Go tests that run the SDK's scripts have a job of their own, so `go` needs no Node, and a change to the SDK alone doesn't rerun every Go test. They load the SDK's scripts through one package, `internal/sdkscript/sdkscripttest`:
+The Go tests against the real sidecars are found by which tests import `internal/sidecar/sidecartest`. They catch what the other Go tests can't: anfra relying on something the pinned sidecars don't do yet. `make ci-sidecars` starts the dev warehouse and runs them with `ANFRA_TEST_REQUIRE_SIDECARS` set, so a missing sidecar fails them. Without it, they skip.
 
-- `make ci-sdk-scripts` builds the scripts, then tests the packages whose tests import `sdkscripttest`, found by `go list` rather than listed.
-- `make ci-go` sets `ANFRA_TEST_SKIP_SDK_SCRIPTS`, and `sdkscripttest` skips those tests. Any other run without the scripts fails them, so a run that forgets to build them can't pass quietly.
-- A test that read a script itself, not through `sdkscripttest`, would fail in the `go` job, which builds no SDK.
+Both sidecars jobs download the sidecars with `ANFRA_DIST_TOKEN`, as a release does. That token can also read the sidecars' private source, so only the download step gets it. GitHub gives a fork's pull request no secrets, so **the jobs are skipped there**, and the run says so. The change is checked on `main` once it's merged. To check it before that, a maintainer reviews the branch and pushes it to this repo.
 
 Three rules complete the lists:
 
 - **CI's own files are in every area:** the workflow, the `Makefile`, the `ci-*` scripts. Changing how a job runs reruns every job.
 - **A file in no area runs every job,** unless it's on a short list of files no job reads (`docs/`, the READMEs, `LICENSE`, dev tooling). A mistake in the lists then costs a full run, not a skipped check.
-- **A `package.json` whose only change is its `version` counts only for `manifest`.** So an rc or release PR runs `manifest` alone.
+- **A `package.json` or `manifest.yml` whose only change is its `version` counts only for `manifest`.** So an rc or release PR runs `manifest` alone.
 
 ### A job skips when its area's files already passed
 

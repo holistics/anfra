@@ -23,12 +23,14 @@ import (
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cliui"
 	"github.com/holistics/anfra/internal/datasource"
+	"github.com/holistics/anfra/internal/fileperm"
 	"github.com/holistics/anfra/internal/publish"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/repoconfig"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/appstep"
 	"github.com/holistics/anfra/shared/apptracing"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // dataSourcesHeader opens a new repo's data_sources.yml and its committed
@@ -143,6 +145,8 @@ func newInitCmd() *cobra.Command {
 			"  .anfra/context_sources.yml       what anfra ingest reads for anfra search\n" +
 			"  .anfra/config.yml                the repo's settings, such as its queries' defaults, each at anfra's own\n" +
 			"  models/, datasets/, apps/        AML models, AML datasets, Data Apps\n" +
+			"  shared/, apps/shared/            models, datasets and Data Apps for the whole team,\n" +
+			"                                     which an org shares with everyone in it\n" +
 			"  .gitignore                       + .anfra/data_sources.yml, .env, .anfra/config.local.yml\n" +
 			"  AGENTS.md                        + the anfra block, telling coding agents to use the anfra skills\n" +
 			"                                     (and @AGENTS.md in an existing CLAUDE.md)\n\n" +
@@ -267,6 +271,10 @@ func initRepo(ctx context.Context, dir string, opts initOptions) (initResult, er
 		steps = append(steps, initStep{filepath.ToSlash(filepath.Join(config, "context_sources.yml")), writeNew([]byte(contextSourcesTemplate), 0o644)})
 		for _, d := range initLayout {
 			steps = append(steps, initStep{d + "/.gitkeep", writeNew(nil, 0o644)})
+		}
+		// The same files as an org's new repo, so a first publish to one has nothing to pull.
+		for _, f := range repoformat.StartingFiles {
+			steps = append(steps, initStep{f.Path, writeNew([]byte(f.Content), 0o644)})
 		}
 		// The block agent setup writes too: what tells agents to use the skills.
 		steps = append(steps, initStep{"AGENTS.md", func(string) (bool, error) {
@@ -513,6 +521,12 @@ func writeNew(content []byte, perm fs.FileMode) func(path string) (bool, error) 
 		}
 		if err != nil {
 			return false, err
+		}
+		if perm == 0o600 { // a file only you may read, which Windows doesn't take from perm
+			if err := fileperm.Created(f); err != nil {
+				_ = f.Close()
+				return false, err
+			}
 		}
 		if _, err := f.Write(content); err != nil {
 			_ = f.Close()

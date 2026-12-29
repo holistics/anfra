@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -52,6 +53,11 @@ func TestJSONWarningAndError(t *testing.T) {
 	}
 	if lines[0] != `{"warning":{"code":"deprecated","message":"--dry-run is deprecated: use --list."}}` {
 		t.Errorf("warning = %s", lines[0])
+	}
+	out.Reset()
+	printWarning(&out, "shares_removed", "Removed 1:", "dataset a: 1 share")
+	if want := `{"warning":{"code":"shares_removed","message":"Removed 1:","details":["dataset a: 1 share"],"help":` + strconv.Quote(codeHelp["shares_removed"]) + "}}\n"; out.String() != want {
+		t.Errorf("warning with details = %s, want %s", &out, want)
 	}
 	var doc struct {
 		Error struct {

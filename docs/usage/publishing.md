@@ -40,7 +40,8 @@ origin, or HTTP on literal `127.0.0.1` or `[::1]` for local testing; see
 ## Stored credentials and logout
 
 Credentials are in `<ANFRA_HOME>/credentials.json`, defaulting to
-`~/.anfra/credentials.json`, with mode `0600`. Keep this file private and out of git.
+`~/.anfra/credentials.json`, with mode `0600`; on Windows, which has no file modes, an access
+list that lets only you read it. Keep this file private and out of git.
 Multiple server/org logins coexist. Status lists cached names and canonical URLs without
 network access or tokens, so a login revoked on its server still shows as valid. It marks
 the current repo's org (its publish destination), not a global active org, and lists that
@@ -94,13 +95,20 @@ this machine, put it in `.anfra/config.local.yml`, which is never published ([co
 anfra](configs.md#configlocalyml)). An org's server from before settings were published doesn't take the
 file: publish then leaves it out, and says so.
 
+**Line endings, on Windows.** Publish from Windows sends text files with LF line endings, as git
+stores them: a file saved with CRLF that differs only in its line endings isn't a change, and isn't
+sent. Pull on Windows keeps each file's line ending: a CRLF file stays CRLF, and a new file arrives
+with LF. Binary files, such as images in `apps/`, are sent and written as they are. A repo already
+published from Windows sends its CRLF files once more, as LF, at its next publish. On Linux and
+macOS, publish and pull use files' bytes as they are.
+
 `anfra publish check` lists the files a publish would send, and where to, without authentication
 or config writes: the preflight, which checks more as it grows. It was `--list`, and before it
 `--dry-run`, which still work for now, with a warning. `--yes` is deprecated and does nothing.
 
 ## Publishing with others
 
-A publish replaces everything the org has. So when several members publish to one org, each brings
+A publish replaces everything you can read on the org. So when several members publish to one org, each brings
 in the others' changes first, and anfra makes sure of it: a publish stops with `pull_required` when
 someone published since this folder last pulled or published, unless their changes are already
 here. Nothing a colleague published is removed unseen.
@@ -170,6 +178,12 @@ uses that `.anfra/data_sources.yml` doesn't have yet, with their types.
 **What pull writes.** Only the files a publish sends. It keeps a copy of each file it changes in
 `.anfra/publish/`, a git-ignored folder that also records what this folder last pulled or
 published. Two pulls or publishes can't run at once in one folder.
+
+**If you can read only part of the repo.** Your organization may give you access to some of the
+repo's folders. Then a pull brings only those, with `.anfra/config.yml`, and a publish changes only
+those and keeps the rest. When you're given another folder, `anfra pull` adds it. When you lose one,
+`anfra pull` deletes its files from this folder, and leaves a conflict for each one you had changed.
+If `anfra validate` says that something doesn't exist, it may be in a folder you can't read.
 
 `anfra pull`, `anfra publish`, and `anfra publish status` take `--yaml` or `--json` for their full
 result. A pull with conflicts exits 0, since its conflicts are its result.

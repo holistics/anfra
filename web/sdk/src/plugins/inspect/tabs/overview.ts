@@ -4,7 +4,7 @@
  * the console lines the host captured, what the reader changed, and the environment the frame runs
  * in. Every count and problem links to where it is, or opens to its stack.
  */
-import type { InspectedApp } from '../../../common/types';
+import type { InspectedApp, ResolvedDatasetDescriptor } from '../../../common/types';
 import type { TabContext } from '../../../host/contributions';
 import type { Snapshot } from '../../../host/panel';
 import { changesOf } from '../model/changes';
@@ -244,12 +244,13 @@ export default function overviewTab (root: ShadowRoot, context: TabContext): () 
     return collapsible(doc, 'changes', ['Changes from the original', h(doc, 'span', { class: 'muted' }, list.length ? plural(list.length, 'change') : 'none')], () => (list.length === 0
       ? h(doc, 'p', { class: 'muted' }, 'Every control is still as the app declared it.')
       : h(doc, 'ul', { class: 'changes', 'data-testid': 'changes' }, list.map((change) => {
-        const app = apps[change.app] as InspectedApp;
+        const index = apps.findIndex((candidate) => candidate.name === change.app);
+        const app = apps[index] as InspectedApp;
         const targets = controlTargets(app, change.name).map((target) => target.query);
         const show = () => reveal({ entity: 'control', app: change.app, name: change.name });
         return h(doc, 'li', { class: 'change', 'data-testid': 'change' },
           link(doc, [
-            h(doc, 'strong', {}, `${apps.length > 1 ? `App ${change.app + 1} · ` : ''}${change.name}`),
+            h(doc, 'strong', {}, `${apps.length > 1 ? `App ${index + 1} · ` : ''}${change.name}`),
             h(doc, 'span', {}, h(doc, 'span', { class: 'from' }, change.from), ' → ', change.to),
           ], show, { 'data-tip': targets.length ? `Applies to ${targets.join(', ')}` : 'Applies to no query', 'data-key': `change:${change.app}/${change.name}` }),
           usageOf(structure, 'control', change.app, change.name) && h(doc, 'button', {
@@ -268,7 +269,13 @@ export default function overviewTab (root: ShadowRoot, context: TabContext): () 
 
   function environment (apps: InspectedApp[]): HTMLElement {
     const { user } = mount;
-    const datasets = Object.values(mount.datasets).map((dataset) => dataset.label || dataset.name);
+    const descriptors = Object.values(mount.datasets);
+    const isPartial = (dataset: ResolvedDatasetDescriptor) => dataset.permissions.read === 'partial';
+    const isUnseen = (dataset: ResolvedDatasetDescriptor) => dataset.permissions.read === 'none';
+    const mark = (dataset: ResolvedDatasetDescriptor) => (isPartial(dataset) ? ' (partial)' : isUnseen(dataset) ? ' (no access)' : '');
+    const datasets = descriptors.map((dataset) => `${dataset.label || dataset.name}${mark(dataset)}`);
+    const partial = descriptors.some(isPartial);
+    const unseen = descriptors.some(isUnseen);
     // An app without a timezone of its own runs in the tenant's, which the host doesn't know.
     const label = (index: number) => (apps.length > 1 ? `App ${index + 1}` : 'the app');
     const queriesTimezone = (app: InspectedApp) => app.queryInput?.timezone ?? app.timezone;
@@ -288,6 +295,11 @@ export default function overviewTab (root: ShadowRoot, context: TabContext): () 
       mismatched.length > 0 && h(doc, 'p', { class: 'warning', role: 'note', 'data-testid': 'timezone-warning' },
         `The reader is in ${user.timezone}, but ${mismatched.join(', ')}: dates are computed in the queries' timezone.`),
       ...overridden.map((text) => h(doc, 'p', { class: 'warning', role: 'note', 'data-testid': 'query-default-warning' }, text)),
+      partial && h(doc, 'p', { class: 'warning', role: 'note', 'data-testid': 'partial-datasets-warning' },
+        'A partial dataset holds only the fields the app\'s filters and control mappings name. '
+        + 'Code that reads other fields of it from Anfra.datasets finds them missing.'),
+      unseen && h(doc, 'p', { class: 'warning', role: 'note', 'data-testid': 'unseen-datasets-warning' },
+        'You can\'t see the fields of a dataset marked "no access", so Anfra.datasets has none for it.'),
       fields(doc, [
         ['SDK', PLUGIN_VERSION],
         ['Reader', `${user.name} · ${user.email} · ${user.role}`],

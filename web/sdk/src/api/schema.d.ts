@@ -48,6 +48,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/core.experimental.observability.task.note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record in a task what you found, a change of approach, or your answer, for your user to read later
+         * @description Record in a task what you found, a change of approach, or your answer, for your user to read later. Pass the task's id as --task, as on every command you run for the task.
+         *
+         *     --kind says what the note is:
+         *       - finding: something you learned, such as a field that doesn't mean what its name says
+         *       - pivot: a change of approach, such as why you are about to write your own SQL
+         *       - progress: where you are, in a long task
+         *       - summary: your answer to the task's goal, and what you are unsure of
+         *
+         *     Notes are for people to read. Evaluating your work never depends on them. A note is your user's data, which isn't recorded when ANFRA_EXPERIMENTAL_TRACE_DATA=0.
+         */
+        post: operations["core.experimental.observability.task.note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/core.experimental.observability.task.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a task for a message from your user that asks for data, and get the task's id to pass on every command
+         * @description Start a task for a message from your user that asks for data, and get the task's id to pass on every command. Pass the id as --task <id> on every anfra command you run for that message, so anfra records the commands in the task and your work can be evaluated per message.
+         *
+         *     Start one task per message from your user, before your first anfra command for it, with the message as the goal. A message with several questions is still one task. You can split it into subtasks with --parent.
+         *
+         *     If another agent gave you a task's id, you are its subagent. Start a task of your own with --parent <that id>, and pass your own task's id on your commands, so your commands stay apart from the other agent's.
+         *
+         *     A task has no end. It is the commands that carry its id. Its goal is your user's data, which isn't recorded when ANFRA_EXPERIMENTAL_TRACE_DATA=0. A task is recorded only while observability and its agent_tracing are on, which `anfra status` shows.
+         */
+        post: operations["core.experimental.observability.task.start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/core.ingest": {
         parameters: {
             query?: never;
@@ -204,6 +258,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/core.sl.add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add tables to the semantic layer
+         * @description Add tables or views to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo.
+         *
+         *     Run ingest first against the same running server.
+         */
+        post: operations["core.sl.add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/core.sl.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update table models in the semantic layer
+         * @description Update AML table models in the repo from their tables' columns in the catalog. Keep custom fields, comments, and user properties. Write a model's file only when its content changes.
+         *
+         *     Run ingest against the same running server first, so the catalog has the tables' current columns.
+         */
+        post: operations["core.sl.update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/core.status": {
         parameters: {
             query?: never;
@@ -334,39 +432,9 @@ export interface components {
             code: "cache_unavailable" | "cache_disabled";
             message: string;
         };
-        Column: {
-            /** @description a query-local expression, not a field the dataset defines */
-            adhoc: boolean;
-            /** @description an aggregated field's aggregation, such as sum or count distinct */
-            aggregation?: string;
-            /** @description the column's Arrow type, which says how its values are written. Absent before the query runs. */
-            arrow_type?: {
-                /** @description the type as arrow-go spells it, such as decimal(38, 2): for people, not to decide on */
-                label: string;
-                /** @description the type's name, as Schema.fbs's Type union names it, in snake_case: int, floating_point, decimal, utf8, bool, date, timestamp, list, struct, ... */
-                type: string;
-            } & {
-                [key: string]: unknown;
-            };
-            /** @description the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs. */
-            db_type?: string;
-            /** @description a measure's AQL, as the query wrote it. Absent for a dimension. */
-            expression?: string;
-            /** @description the field it draws, or for an adhoc column, its name */
-            fieldName: string;
-            isMeasure: boolean;
-            label: string;
-            /** @description the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column. */
-            modelId?: string;
-            /** @description the models a measure aggregates. Absent for a dimension. */
-            models?: string[];
-            /** @description the column's key, as in fields */
-            name: string;
-            /**
-             * @description the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. "bit" is a true or false stored as a bit, written as true and false or as "1" and "0", depending on how the database produced it. "unknown" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead.
-             * @enum {string}
-             */
-            semantic_type?: "bit" | "date" | "datetime" | "json" | "number" | "text" | "truefalse" | "unknown";
+        CallOrigin: {
+            /** @description the Data App the call started in, and which of its queries or filter controls it is for, as its page says it: none of them for a call for its page as a whole */
+            data_app?: components["schemas"]["DataAppCall"];
         };
         ColumnPage: {
             /**
@@ -380,6 +448,15 @@ export interface components {
              */
             pageSize: number;
         };
+        ColumnTransform: {
+            /** @description for date_trunc, the grain, such as month, from the grains a date drill takes */
+            grain?: string;
+            /**
+             * @description which function. "date_trunc": the field truncated to a date grain, as date_trunc(field, 'month') or field | month() writes it. Refuse a kind you don't know.
+             * @enum {string}
+             */
+            kind: "date_trunc";
+        };
         CompileError: {
             /** Format: int64 */
             col?: number;
@@ -392,10 +469,11 @@ export interface components {
             /** @description the final AQL (with the Query Input applied). Absent for a SQL query. */
             aql?: string;
             /** @description what each column of an explore query's result will be, with its semantic type. Absent for other queries. */
-            columns?: components["schemas"]["Column"][];
+            columns?: components["schemas"]["QueryResultColumn"][];
             /** @description the query's input as it compiled, every default filled in, its seeds included. Send it back with the same query to compile it the same way again. Absent for a SQL query. */
             input?: components["schemas"]["QueryInput"];
-            sql: string;
+            /** @description the SQL the query compiles to. Absent when the server leaves it out for a caller who may not see it. */
+            sql?: string;
         };
         ContextEntry: {
             params?: {
@@ -403,6 +481,16 @@ export interface components {
             };
             step: string;
             text: string;
+        };
+        DataAppCall: {
+            /** @description which of the Data App's apps the call is for, by its name. Leave it out for the app without a name */
+            app?: string;
+            /** @description the name of that app's filter control the call suggests values for. Not with query. */
+            filter?: string;
+            /** @description the Data App's id: its path in the repo, such as apps/sales.html */
+            id: string;
+            /** @description the name of that app's query the call runs or exports. Not with filter. */
+            query?: string;
         };
         Diagram: {
             /** @description every card, in layer order */
@@ -504,6 +592,18 @@ export interface components {
             nodes: components["schemas"]["DiagramNode"][];
             type: string;
         };
+        /** @description The Data App's declaration has mistakes. */
+        ErrorBodyAppDeclarationInvalid: {
+            /** @constant */
+            code: "app_declaration_invalid";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
+        };
         /** @description The query cache is turned off. */
         ErrorBodyCacheDisabled: {
             /** @constant */
@@ -539,6 +639,18 @@ export interface components {
             scope: "server";
             /** @constant */
             status: 500;
+        };
+        /** @description The Data App doesn't list that dataset. */
+        ErrorBodyDatasetNotListedInApp: {
+            /** @constant */
+            code: "dataset_not_listed_in_app";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
         };
         /** @description This server cannot make exports. */
         ErrorBodyExportsUnavailable: {
@@ -576,6 +688,18 @@ export interface components {
             scope: "client";
             /** @constant */
             status: 400;
+        };
+        /** @description The Data App doesn't declare that query. */
+        ErrorBodyNotDeclaredInApp: {
+            /** @constant */
+            code: "not_declared_in_app";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 403;
         };
         /** @description The page is larger than this server may return at once. */
         ErrorBodyPageTooLarge: {
@@ -627,6 +751,18 @@ export interface components {
             /** @constant */
             status: 500;
         };
+        /** @description The file could not be written to the repo. */
+        ErrorBodyRepoWriteFailed: {
+            /** @constant */
+            code: "repo_write_failed";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "server";
+            /** @constant */
+            status: 500;
+        };
         /** @description The query's result is larger than this server allows. */
         ErrorBodyResultTooLarge: {
             /** @constant */
@@ -639,6 +775,31 @@ export interface components {
             scope: "user";
             /** @constant */
             status: 422;
+        };
+        /** @description The query's results are out of date. Run it again. */
+        ErrorBodySeedsExpired: {
+            /** @constant */
+            code: "seeds_expired";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "client";
+            /** @constant */
+            status: 422;
+        };
+        /** @description A sidecar (a process anfra runs to compile AML or run queries) exited while running the request. */
+        ErrorBodySidecarExited: {
+            /** @constant */
+            code: "sidecar_exited";
+            context?: components["schemas"]["ContextEntry"][];
+            details?: components["schemas"]["SidecarExit"];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "server";
+            /** @constant */
+            status: 502;
         };
         /** @description A sidecar (a process anfra runs to compile AML or run queries) is unavailable. */
         ErrorBodySidecarUnavailable: {
@@ -701,6 +862,8 @@ export interface components {
             source?: string;
         };
         LineageInput: {
+            /** @description where the call started, such as the Data App it's for, as the caller says it. A call from a Data App traces only what's in the datasets the Data App lists. anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /**
              * Format: int64
              * @description the most upstream entities to return per target, all of them by default
@@ -724,6 +887,116 @@ export interface components {
             parent: string;
         };
         NoInput: Record<string, never>;
+        NodePool: {
+            /**
+             * Format: int64
+             * @description how many of the workers run a request
+             */
+            busy: number;
+            /**
+             * Format: int64
+             * @description the most worker processes the pool runs. It starts one, and more as requests wait for a worker.
+             */
+            max_workers: number;
+            /**
+             * Format: int64
+             * @description the requests waiting for a free worker
+             */
+            queued: number;
+            /**
+             * @description ready, or stopping while the pool shuts down
+             * @enum {string}
+             */
+            status: "ready" | "stopping";
+            /**
+             * Format: int64
+             * @description the worker processes running
+             */
+            workers: number;
+        };
+        NodeStatus: {
+            /** @description "ok" when the sidecar works. "restarting": it exited, and anfra is starting it again. "stopped": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. "unavailable": the server has no connection to it. Otherwise, the error it gave. */
+            health: string;
+            /** @description the last time the sidecar exited unexpectedly since the server started. Absent if it never did. */
+            last_exit?: components["schemas"]["SidecarLastExit"];
+            /** @description anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer. */
+            pool?: components["schemas"]["NodePool"];
+            /**
+             * Format: int64
+             * @description how many times anfra has tried to start the sidecar again since the server started, failed attempts included. Absent if it never exited.
+             */
+            restarts?: number;
+        };
+        NoteInput: {
+            /**
+             * @description what the note is: finding, pivot, progress, or summary
+             * @enum {string}
+             */
+            kind: "finding" | "pivot" | "progress" | "summary";
+            /** @description the note, in a sentence or a short paragraph. At most 4 KiB. */
+            text: string;
+        };
+        NoteResult: {
+            /** @description the outcome, in a sentence */
+            message: string;
+            /** @description whether the note is in the trace. False while observability or its agent_tracing is off, when the note is lost. */
+            recorded: boolean;
+        };
+        ObservabilityAgentTracing: {
+            /** @description whether each command's trace is labelled with the coding agent's session, and the task the agent ran it for. */
+            on: boolean;
+            /** @description what set it: ANFRA_EXPERIMENTAL_AGENT_TRACING, the setting and its file, such as "experimental.observability.agent_tracing in .anfra/config.local.yml", or "default". */
+            set_by: string;
+        };
+        ObservabilityBaggage: {
+            /** @description the keys let in, or patterns with * and ? as wildcards, such as gen_ai.conversation.id or user.*. Empty when no baggage gets in: the default while agent_tracing is off, or when ANFRA_EXPERIMENTAL_TRACE_BAGGAGE_INCLUDE is none. */
+            include: string[];
+            /** @description what set it: ANFRA_EXPERIMENTAL_TRACE_BAGGAGE_INCLUDE, the setting and its file, such as "experimental.observability.baggage_include in .anfra/config.local.yml", or "default". */
+            set_by: string;
+        };
+        ObservabilityData: {
+            /** @description whether a span records your data: what a command asked for, the SQL it ran, what came back (never a query's rows), and an error's message and stack. */
+            on: boolean;
+            /** @description what set it: ANFRA_EXPERIMENTAL_TRACE_DATA, the setting and its file, such as "experimental.observability.data in .anfra/config.local.yml", or "default". */
+            set_by: string;
+        };
+        /** @description Where anfra records each command's trace: the user's own endpoint, never Holistics. Under anfra serve, the server's settings, since its commands run there. Absent when the host doesn't say. Experimental: its fields may change in a minor release. */
+        ObservabilityInfo: {
+            /** @description whether traces name the coding agent's session and task each command ran for, and what set it. Off by default, and while observability isn't turned on. */
+            agent_tracing?: components["schemas"]["ObservabilityAgentTracing"];
+            /** @description which members of a caller's W3C baggage anfra lets in, and what set it. What it lets in, each span records as the caller's ids, and anfra sends on to its sidecars. */
+            baggage?: components["schemas"]["ObservabilityBaggage"];
+            /** @description whether your data reaches a span, and what set it. */
+            data?: components["schemas"]["ObservabilityData"];
+            /** @description whether observability is turned on, and what set it. Off by default. On, it still needs an endpoint. */
+            enabled?: components["schemas"]["ObservabilitySwitch"];
+            /** @description the OpenTelemetry endpoint traces are sent to. Absent when off. */
+            endpoint?: string;
+            /** @description how many bytes of each input, result and query a span records, at most. A longer one is cut, and marked as cut. */
+            payload_limit?: components["schemas"]["ObservabilityLimit"];
+            /** @description what set the endpoint: an OTEL_* variable, or the setting and its file, such as 'experimental.observability.endpoint in .anfra/config.local.yml'. When off, OTEL_SDK_DISABLED if that turned observability off, otherwise absent. */
+            set_by?: string;
+            /**
+             * @description "off": observability isn't turned on, no endpoint is set, or the user hasn't allowed the one a settings file sets, so nothing is sent. "on": traces are sent to the endpoint, which accepts connections. That doesn't prove it stores them. "failing": an endpoint is set but doesn't accept connections, so traces are lost.
+             * @enum {string}
+             */
+            state: "off" | "on" | "failing";
+        };
+        ObservabilityLimit: {
+            /** @description what set it: ANFRA_EXPERIMENTAL_TRACE_PAYLOAD_LIMIT, the setting and its file, such as "experimental.observability.payload_limit in .anfra/config.local.yml", or "default". */
+            set_by: string;
+            /**
+             * Format: int64
+             * @description the limit, in bytes.
+             */
+            value: number;
+        };
+        ObservabilitySwitch: {
+            /** @description whether observability is turned on. */
+            on: boolean;
+            /** @description what set it: ANFRA_EXPERIMENTAL_OBSERVABILITY, the setting and its file, such as "experimental.observability.enabled in .anfra/config.local.yml", or "default". */
+            set_by: string;
+        };
         PageLimit: {
             /** Format: int64 */
             max_bytes: number;
@@ -868,7 +1141,8 @@ export interface components {
             aql?: string;
             /** @description the query's input as it runs, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query. */
             input?: components["schemas"]["QueryInput"];
-            sql: string;
+            /** @description the SQL that ran. Absent when the server leaves it out for a caller who may not see it. */
+            sql?: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -902,6 +1176,8 @@ export interface components {
         QueryExportRequestParams: {
             /** @description how to use the query cache for this export, as query does: the file is written from a cached result of the same query, or the query runs and its whole result is cached. An export uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
+            /** @description where the call started, such as the Data App and which of its queries it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
             /** @description the dataset an AQL query runs against */
@@ -952,7 +1228,7 @@ export interface components {
             /** @description where to download the file: a plain GET, with no credentials, until expires_at */
             url: string;
         };
-        QueryFilter: {
+        QueryFieldFilter: {
             /** @description the aggregation to apply to the field before filtering, such as sum */
             aggregation?: string;
             /** @description model.field for a dataset field, or the name of a dataset metric */
@@ -963,6 +1239,10 @@ export interface components {
             operator: string;
             /** @description the operator's values, empty for an operator that takes none. Write a number as a string, such as "9007199254740993", because a JSON number may have lost digits and is refused. Write a date or text as a string too, and a truefalse value as true or false. */
             values: unknown[];
+        };
+        QueryFilterGroup: {
+            /** @description filters on fields, ANDed. A filter on an aggregate or a metric is refused, because it applies after aggregating. */
+            filters: components["schemas"]["QueryFieldFilter"][];
         };
         QueryFreed: {
             /**
@@ -978,7 +1258,7 @@ export interface components {
         };
         QueryHeader: {
             /** @description one per field, in order */
-            columns: components["schemas"]["Column"][];
+            columns: components["schemas"]["QueryResultColumn"][];
             fields: string[];
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -991,8 +1271,8 @@ export interface components {
             conditions?: components["schemas"]["QueryCondition"][];
             /** @description grain changes on date fields. The fields keep their column names. */
             dateDrills?: components["schemas"]["QueryDateDrill"][];
-            /** @description conditions on fields, ANDed with the query's own filters */
-            filters?: components["schemas"]["QueryFilter"][];
+            /** @description conditions on fields, and groups of them in an or, ANDed with the query's own filters */
+            filters?: (components["schemas"]["QueryFieldFilter"] | components["schemas"]["QueryOrFilter"])[];
             /** @description which rows to return: pageSize rows, from the 1-based page; for a pivot, pageSize rows of its grid. Without it, every row. */
             pagination?: components["schemas"]["Pagination"];
             /** @description values the server generates for each request when they're unset. Generated seeds typically change with every request, and the response returns them. Set seeds to generate the same SQL again, for example to replay a query as of a given time. */
@@ -1007,6 +1287,10 @@ export interface components {
              */
             weekStartDay?: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
         };
+        QueryOrFilter: {
+            /** @description the groups: a row matches when it matches any group, and a group when it matches each of its filters */
+            or: components["schemas"]["QueryFilterGroup"][];
+        };
         QueryRecords: {
             /** @description one array per row, its values in fields' order, written as a page's records are */
             records: unknown[][];
@@ -1019,6 +1303,8 @@ export interface components {
         QueryRequestParams: {
             /** @description how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached. */
             cache?: components["schemas"]["CacheOptions"];
+            /** @description where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /** @description the data source a SQL query runs against */
             data_source?: string;
             /** @description the dataset an AQL query runs against */
@@ -1057,7 +1343,7 @@ export interface components {
             /** @description what the query cache did for this query. Absent when the query doesn't use the cache: it sets no cache.duration and the repo no default, or 0s. */
             cache?: components["schemas"]["CacheResult"];
             /** @description one per field of result, in order */
-            columns: components["schemas"]["Column"][];
+            columns: components["schemas"]["QueryResultColumn"][];
             /** @description whether there are rows after this page; for a pivot, rows of its grid. To get them, ask for the next page, or export the query. */
             has_more: boolean;
             /** @description the query's input as it ran, every default filled in, its seeds included. Send it back with the same query to get the same answer again. Absent for a SQL query. */
@@ -1065,9 +1351,46 @@ export interface components {
             /** @description for a page of a pivot: its grid's size, and whether there are columns after this page's. Absent for any other query. */
             pivot?: components["schemas"]["PivotPage"];
             result: components["schemas"]["QueryRows"];
-            sql: string;
+            /** @description the SQL that ran. Absent when the server leaves it out for a caller who may not see it. */
+            sql?: string;
             /** @description the query's steps, and when each started. The steps are compiling_query (for AQL only), connecting_to_dw, executing_query, fetching_query_result, and retrying_query, which is a wait before the query is tried again. connecting_to_dw, executing_query, and fetching_query_result may have child steps. */
             timings: components["schemas"]["Timings"];
+        };
+        QueryResultColumn: {
+            /** @description a query-local expression, not a field the dataset defines */
+            adhoc: boolean;
+            /** @description an aggregated field's aggregation, such as sum or count distinct */
+            aggregation?: string;
+            /** @description the column's Arrow type, which says how its values are written. Absent before the query runs. */
+            arrow_type?: {
+                /** @description the type as arrow-go spells it, such as decimal(38, 2): for people, not to decide on */
+                label: string;
+                /** @description the type's name, as Schema.fbs's Type union names it, in snake_case: int, floating_point, decimal, utf8, bool, date, timestamp, list, struct, ... */
+                type: string;
+            } & {
+                [key: string]: unknown;
+            };
+            /** @description the database's own name for the column's type, for debugging only. Don't base decisions on it, because it varies by database and driver. Absent before the query runs. */
+            db_type?: string;
+            /** @description a measure's AQL, as the query wrote it. Absent for a dimension. */
+            expression?: string;
+            /** @description the field it draws, or for an adhoc column, its name */
+            fieldName: string;
+            isMeasure: boolean;
+            label: string;
+            /** @description the model of fieldName, as the dataset names it. Absent for a dataset metric or an adhoc column. */
+            modelId?: string;
+            /** @description the models a measure aggregates. Absent for a dimension. */
+            models?: string[];
+            /** @description the column's key, as in fields */
+            name: string;
+            /**
+             * @description the column's (database-agnostic) type in the semantic layer, such as number, date, or truefalse. Read the values by it. "bit" is a true or false stored as a bit, written as true and false or as "1" and "0", depending on how the database produced it. "unknown" is a type that has no meaning in AML, such as time or duration. Absent when no AQL typed the column, as for a SQL query or AQL that isn't an explore, so read arrow_type instead.
+             * @enum {string}
+             */
+            semantic_type?: "bit" | "date" | "datetime" | "json" | "number" | "text" | "truefalse" | "unknown";
+            /** @description the function of its field a dimension shows. Absent when it shows the field itself. */
+            transform?: components["schemas"]["ColumnTransform"];
         };
         QueryRows: {
             fields: string[];
@@ -1157,6 +1480,32 @@ export interface components {
             /** Format: int64 */
             max_rows?: number;
         };
+        SLAddInput: {
+            /** @description the ingested data source that holds the tables */
+            data_source: string;
+            /** @description the tables to add, each named in the data source's SQL dialect */
+            tables?: string[];
+        };
+        SLModel: {
+            /** @description whether the file was written: a new model, or one whose content changed */
+            changed: boolean;
+            /** @description the model's fully qualified name */
+            name: string;
+            /** @description the AML file's path relative to the repo */
+            path: string;
+            /** @description columns or fields that need attention */
+            warnings: string[];
+        };
+        SLResult: {
+            /** @description how many models were written, and how many were already up to date */
+            message: string;
+            /** @description each model generated, in the order asked for */
+            models: components["schemas"]["SLModel"][];
+        };
+        SLUpdateInput: {
+            /** @description the AML table models to update, by name, with dots or :: separating namespaces */
+            models?: string[];
+        };
         SearchInput: {
             /**
              * Format: int64
@@ -1180,7 +1529,12 @@ export interface components {
         };
         ServerStatus: {
             instance_id?: string;
-            sidecars?: components["schemas"]["SidecarHealth"];
+            sidecars?: components["schemas"]["SidecarsStatus"];
+            /**
+             * Format: date-time
+             * @description when the server started. The sidecars' restarts are counted from then.
+             */
+            started_at?: string;
             /** @enum {string} */
             state: "healthy" | "degraded" | "not_running";
             url?: string;
@@ -1203,10 +1557,20 @@ export interface components {
             /** @description the models the dataset uses. Absent when the dataset is shown in outline, or at the index detail. */
             models?: components["schemas"]["ShowModel"][];
             name: string;
+            /** @description what the caller may do with the dataset, when it's less than everything. Absent means everything: core never sets it, and a host sets it when it shows the dataset cut down for a caller. */
+            permissions?: components["schemas"]["ShowPermissions"];
             /** @description the relationships between its models. Absent if the dataset failed to load, or at the index detail. */
             relationships?: components["schemas"]["ShowRelationship"][];
             /** @description its @tags, in the order the AML writes them. Absent when it has none. */
             tags?: components["schemas"]["ShowTag"][];
+        };
+        ShowDigests: {
+            /** @description each AML file that says anything besides its resources, such as a model or a constant, sorted by path */
+            files: components["schemas"]["ShowFileDigest"][];
+            /** @description each resource's digests, sorted by id. For now, only datasets have their own. */
+            resources: components["schemas"]["ShowResourceDigests"][];
+            /** @description how the digests were computed. Digests of different versions can't be compared. */
+            version: string;
         };
         ShowField: {
             /** @description a measure's aggregation, such as sum or count distinct; custom for a custom one */
@@ -1229,6 +1593,12 @@ export interface components {
             /** @description the field's semantic type, such as number, text, date, datetime, or truefalse */
             type: string;
         };
+        ShowFileDigest: {
+            /** @description the file, relative to the repo's root */
+            path: string;
+            /** @description the digest of everything in the file outside its resources */
+            rest: string;
+        };
         ShowIndexEntry: {
             /** @description its fully qualified name */
             fqn: string;
@@ -1238,12 +1608,16 @@ export interface components {
             name: string;
         };
         ShowInput: {
+            /** @description where the call started, such as the Data App whose page it's for, as the caller says it. A call from a Data App shows only the datasets the Data App lists. anfra logs it with the request. */
+            call_origin?: components["schemas"]["CallOrigin"];
             /**
              * @description how much to show of each object. "full": a dataset's models, fields and metrics. "index": only its fqn, name and the file that defines it, and for the repo, its models too.
              * @default full
              * @enum {string}
              */
             detail?: "full" | "index";
+            /** @description also give digests of what each dataset and file says, to tell what changed between two revisions of the repo. Only for the whole repo at the index detail. */
+            digests?: boolean;
             /** @description the fqn of the dataset to show, the whole repo by default */
             fqn?: string;
             /**
@@ -1266,6 +1640,15 @@ export interface components {
             name: string;
             /** @description its @tags, in the order the AML writes them. Absent when it has none. */
             tags?: components["schemas"]["ShowTag"][];
+        };
+        ShowPermissions: {
+            /** @description false: the caller can't query the dataset, so any query on it fails. Absent means true. */
+            can_query?: boolean;
+            /**
+             * @description partial: the dataset holds only the models, fields and metrics the caller's Data App names, and no relationships, so a field it lacks may still exist. none: the caller may not see what the dataset holds, so only its name is here. Absent means full.
+             * @enum {string}
+             */
+            read?: "full" | "partial" | "none";
         };
         ShowRelationship: {
             /** @description whether queries join through it by default */
@@ -1290,6 +1673,8 @@ export interface components {
         ShowRepo: {
             /** @description the repo's datasets, each in full, or in outline (without its models and metrics) when the dataset can't be shown in full. A diagnostic then says why. At the index detail, each has only its kind, fqn, name and location. */
             datasets: components["schemas"]["ShowDataset"][];
+            /** @description what tells two revisions of the repo apart. Present only when asked for, and a server that limits what its callers see leaves it out. */
+            digests?: components["schemas"]["ShowDigests"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -1298,11 +1683,33 @@ export interface components {
             /** @description the repo's models, each with its fqn, name and location, sorted by fqn. Only at the index detail. */
             models?: components["schemas"]["ShowIndexEntry"][];
         };
+        ShowResourceDigests: {
+            /** @description a digest of each part of what it says, by the part's name. A dataset's are its own properties, as AML names them: label, description, ai_context, models, relationships, metric (all of its metrics), dimension (all of its dimensions, without their SQL), and data_source_name. Besides those, sql is the SQL written in its dimensions, and rest is everything no other part covers. A part it has nothing of is absent. A client must accept a part it does not know. */
+            contents: {
+                [key: string]: string;
+            };
+            /** @description its id within its kind: a dataset's fully qualified name */
+            id: string;
+            /** @description what it is. For now, always dataset, but a client must accept a kind it does not know. */
+            kind: string;
+            /** @description the file that defines it, relative to the repo's root */
+            path: string;
+            /** @description what it reads data from when a query runs, by what each name resolves to. For now, only a dataset's data source. It can change while the contents don't, such as when a constant it names changes. */
+            runtimeDeps: components["schemas"]["ShowRuntimeDep"][];
+        };
         ShowResult: {
             /** @description the problems in the repo that affect what is shown, such as files that don't compile, a dataset's data source that isn't configured, or a dataset that can't be shown in full. Empty when what is shown is complete. */
             diagnostics: components["schemas"]["CompileError"][];
             /** @description the object shown, by kind; a client must accept a kind it does not know */
             object: components["schemas"]["ShowRepo"] | components["schemas"]["ShowDataset"];
+        };
+        ShowRuntimeDep: {
+            /** @description its id within its kind: a data source's name, whether or not it's configured */
+            id: string;
+            /** @description what it is, such as data_source */
+            kind: string;
+            /** @description a digest of how the resource uses it, and not of what it is. For a dataset's data source, that's everything the dataset compiles to, with its models, constants, and functions filled in, and the dataset's rest. So it changes whenever the SQL of some query on the dataset could. It leaves out labels, descriptions, and formats that no query uses. Absent when it can't be told, which a client must take as a change. */
+            usage?: string;
         };
         ShowTag: {
             /** @description its color, as the Tag that declares it gives it. Absent when no Tag declares it, or the Tag gives none. */
@@ -1312,20 +1719,68 @@ export interface components {
             /** @description the tag's name, as the AML writes it */
             name: string;
         };
-        SidecarHealth: {
-            "canal-query": string;
-            node: string;
+        SidecarExit: {
+            /**
+             * Format: int64
+             * @description the exit code of the sidecar's process. If a signal killed the process, 128 plus the signal's number, such as 137 for SIGKILL
+             */
+            exit_code: number;
+            /** @description the sidecar's name, such as canal-query */
+            sidecar: string;
+        };
+        SidecarLastExit: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description the exit code of the sidecar's process. If a signal killed it, 128 plus the signal's number, such as 137 for SIGKILL, which often means that the machine ran out of memory.
+             */
+            exit_code: number;
+        };
+        SidecarStatus: {
+            /** @description "ok" when the sidecar works. "restarting": it exited, and anfra is starting it again. "stopped": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. "unavailable": the server has no connection to it. Otherwise, the error it gave. */
+            health: string;
+            /** @description the last time the sidecar exited unexpectedly since the server started. Absent if it never did. */
+            last_exit?: components["schemas"]["SidecarLastExit"];
+            /**
+             * Format: int64
+             * @description how many times anfra has tried to start the sidecar again since the server started, failed attempts included. Absent if it never exited.
+             */
+            restarts?: number;
+        };
+        SidecarsStatus: {
+            /** @description canal-lake, which stores the query cache's results. Queries still run without it, uncached. Absent until a cached query first needs it. */
+            "canal-lake"?: components["schemas"]["SidecarStatus"];
+            /** @description canal-query, which runs queries */
+            "canal-query": components["schemas"]["SidecarStatus"];
+            /** @description anfra-node, which compiles AML and AQL */
+            node: components["schemas"]["NodeStatus"];
         };
         SkillsResult: {
             checked?: string;
             latest?: string;
             version?: string;
         };
+        StartInput: {
+            /** @description your user's message, in their words, or for a subtask the part of it you work on. At most 4 KiB. */
+            goal: string;
+            /** @description the id of the task this one is part of: the task another agent gave you when you are its subagent, or your own when you split a message into subtasks */
+            parent?: string;
+        };
+        StartResult: {
+            /** @description the outcome, in a sentence */
+            message: string;
+            /** @description whether the task's start is in the trace. False while observability or its agent_tracing is off, when nothing about the task is recorded. */
+            recorded: boolean;
+            /** @description the task's id. Pass it as --task on every anfra command you run for the task. */
+            task: string;
+        };
         StatusResult: {
             /** @description the repo's caches, read without changing them. Absent when the server keeps none. */
             cache?: components["schemas"]["CacheStatus"];
             /** @description what to do next, if any */
             hints?: string[];
+            observability?: components["schemas"]["ObservabilityInfo"];
             repo: components["schemas"]["RepoStatus"];
             server: components["schemas"]["ServerStatus"];
         };
@@ -1423,6 +1878,8 @@ export interface components {
         };
         VersionResult: {
             hints?: string[];
+            /** @description what an agent does throughout its session, because of how this repo is set up. Given only with the skills version, and absent when there is nothing to do. */
+            instructions?: string[];
             skills?: components["schemas"]["SkillsResult"];
             update?: components["schemas"]["UpdateInfo"];
             version: string;
@@ -1499,6 +1956,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
             /** @description sidecar_unavailable */
             503: {
                 headers: {
@@ -1532,6 +2000,120 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CacheStatusResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+        };
+    };
+    "core.experimental.observability.task.note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+        };
+    };
+    "core.experimental.observability.task.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartResult"];
                 };
             };
             /** @description invalid_request */
@@ -1624,6 +2206,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
             /** @description sidecar_unavailable */
             503: {
                 headers: {
@@ -1670,6 +2263,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description dataset_not_listed_in_app */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
+                    };
+                };
+            };
             /** @description validation_failed */
             422: {
                 headers: {
@@ -1689,6 +2293,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -1739,14 +2354,25 @@ export interface operations {
                     };
                 };
             };
-            /** @description validation_failed, query_invalid, query_failed, result_too_large, page_too_large */
+            /** @description dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
+                    };
+                };
+            };
+            /** @description validation_failed, query_invalid, query_failed, result_too_large, page_too_large, seeds_expired */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"] | components["schemas"]["ErrorBodyResultTooLarge"] | components["schemas"]["ErrorBodyPageTooLarge"];
+                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"] | components["schemas"]["ErrorBodyResultTooLarge"] | components["schemas"]["ErrorBodyPageTooLarge"] | components["schemas"]["ErrorBodySeedsExpired"];
                     };
                 };
             };
@@ -1758,6 +2384,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoSettingsInvalid"] | components["schemas"]["ErrorBodyCacheMiss"] | components["schemas"]["ErrorBodyCacheDisabled"] | components["schemas"]["ErrorBodyCacheUnavailable"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -1829,6 +2466,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
             /** @description sidecar_unavailable */
             503: {
                 headers: {
@@ -1875,14 +2523,25 @@ export interface operations {
                     };
                 };
             };
-            /** @description validation_failed, query_invalid, query_failed */
+            /** @description dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"] | components["schemas"]["ErrorBodyNotDeclaredInApp"] | components["schemas"]["ErrorBodyAppDeclarationInvalid"];
+                    };
+                };
+            };
+            /** @description validation_failed, query_invalid, query_failed, seeds_expired */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"];
+                        error: components["schemas"]["ErrorBodyValidationFailed"] | components["schemas"]["ErrorBodyQueryInvalid"] | components["schemas"]["ErrorBodyQueryFailed"] | components["schemas"]["ErrorBodySeedsExpired"];
                     };
                 };
             };
@@ -1905,6 +2564,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyExportsUnavailable"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -1973,6 +2643,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -2046,6 +2727,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
             /** @description sidecar_unavailable */
             503: {
                 headers: {
@@ -2092,6 +2784,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description dataset_not_listed_in_app */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyDatasetNotListedInApp"];
+                    };
+                };
+            };
             /** @description validation_failed */
             422: {
                 headers: {
@@ -2111,6 +2814,175 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
+            /** @description sidecar_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarUnavailable"];
+                    };
+                };
+            };
+        };
+    };
+    "core.sl.add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SLAddInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SLResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error, repo_write_failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoWriteFailed"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
+                    };
+                };
+            };
+            /** @description sidecar_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarUnavailable"];
+                    };
+                };
+            };
+        };
+    };
+    "core.sl.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SLUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SLResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error, repo_write_failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoWriteFailed"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };
@@ -2236,6 +3108,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+            /** @description sidecar_exited */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodySidecarExited"];
                     };
                 };
             };

@@ -71,6 +71,42 @@ describe('AppTree', () => {
     host.querySelector<HTMLButtonElement>('[data-folder="finance"]')!.click();
     expect(onToggle).toHaveBeenCalledWith('finance');
   });
+
+  it('links each Data App to its URL, and keeps folders as buttons', async () => {
+    const { host } = await mount(AppTree, { entries, collapsed: new Set() });
+    const row = host.querySelector('[data-app="finance/revenue.html"]')!;
+    expect(row.tagName).toBe('A');
+    expect(row.getAttribute('href')).toBe('/apps/finance/revenue');
+    expect(host.querySelector('[data-folder="finance"]')!.tagName).toBe('BUTTON');
+  });
+
+  it('opens a Data App in place on a plain click', async () => {
+    const onSelect = vi.fn();
+    const { host } = await mount(AppTree, { entries, collapsed: new Set(), onSelect });
+    const click = pointer('click', { cancelable: true });
+    host.querySelector('[data-app="sales.html"]')!.dispatchEvent(click);
+    expect(onSelect).toHaveBeenCalledWith('sales.html');
+    expect(click.defaultPrevented).toBe(true);
+  });
+
+  it.each([
+    ['Ctrl', { ctrlKey: true }],
+    ['Cmd', { metaKey: true }],
+    ['Shift', { shiftKey: true }],
+    ['Alt', { altKey: true }],
+    ['the middle button', { button: 1 }],
+  ])('leaves a click with %s to the browser', async (_, init) => {
+    const onSelect = vi.fn();
+    const { host } = await mount(AppTree, { entries, collapsed: new Set(), onSelect });
+    const click = pointer('click', { cancelable: true, ...init });
+    // jsdom would follow the link; the test only asks whether the tree let it.
+    host.addEventListener('click', (event) => {
+      expect(event.defaultPrevented).toBe(false);
+      event.preventDefault();
+    });
+    host.querySelector('[data-app="sales.html"]')!.dispatchEvent(click);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
 });
 
 describe('SidebarPanel', () => {

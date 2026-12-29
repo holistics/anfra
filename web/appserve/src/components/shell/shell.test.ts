@@ -113,6 +113,19 @@ describe('AppHeader', () => {
     expect(onRun).toHaveBeenCalledWith(inspect);
   });
 
+  it("marks a command that has errors with a dot, and says how many in its name", async () => {
+    const errors = (state: object) => mount(AppHeader, { ...props, commandState: () => state }).then(({ host }) => ({
+      button: host.querySelector<HTMLButtonElement>('[data-testid="command-inspect.toggle"]')!,
+      dot: host.querySelector('[data-testid="command-inspect.toggle-errors"]'),
+    }));
+    const none = await errors({ errors: 0 });
+    expect(none.dot).toBeNull();
+    expect(none.button.getAttribute('aria-label')).toBe('Inspect');
+    const three = await errors({ errors: 3 });
+    expect(three.dot).not.toBeNull();
+    expect(three.button.getAttribute('aria-label')).toBe('Inspect, 3 errors');
+  });
+
   it('runs nothing with no Data App open', async () => {
     const { host } = await mount(AppHeader, { ...props, hasApp: false });
     expect(host.querySelector<HTMLButtonElement>('[data-testid="command-inspect.toggle"]')!.disabled).toBe(true);

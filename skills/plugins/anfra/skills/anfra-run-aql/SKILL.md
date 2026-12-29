@@ -17,6 +17,16 @@ cat query.aql | anfra query --dataset <uname>
 anfra query compile --dataset <uname> '<query>'
 ```
 
+In PowerShell on Windows, pipe the query in rather than passing it as an argument, and set UTF-8
+first: Windows PowerShell drops the `"` inside an argument, and sends text that isn't ASCII as `?`.
+
+```powershell
+[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)
+@'
+<query>
+'@ | anfra query --dataset <uname>
+```
+
 An invalid query fails (exit 1) and prints its diagnostics; fix it with
 [](../anfra-validate-aql/).
 

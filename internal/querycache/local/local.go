@@ -50,9 +50,10 @@ type Cache struct {
 	store *sqlitestore.Store
 }
 
-// Lake is canal-lake as the cache runs it: started when first needed, and
-// again if it exited (canallake.Sidecar).
+// Lake is canal-lake as the cache runs it (canallake.Sidecar).
 type Lake interface {
+	// Start starts canal-lake when first needed, and from then on makes sure that
+	// it runs.
 	Start(ctx context.Context) error
 	Close(ctx context.Context)
 }

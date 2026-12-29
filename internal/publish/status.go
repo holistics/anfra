@@ -78,20 +78,24 @@ func Status(ctx context.Context, dir string, env Env) (StatusResult, error) {
 		res.PublishedAt = &at
 	}
 	// A pull with conflicts brought its revision in: compare from it.
-	base := ""
-	if s != nil {
-		base = s.Base
-		if s.Pending != nil {
-			base = s.Pending.Revision
-		}
+	last := lastOf(s)
+	if s != nil && s.Pending != nil {
+		last = lastSync{s.Pending.Revision, s.Pending.Copy}
 	}
-	settings, err := loadOrgSettings(ctx, client)
+	settings, err := loadOrgSettings(ctx, client, status)
 	if err != nil {
 		return StatusResult{}, err
 	}
-	c, err := compare(ctx, client, settings, status, base, local)
+	live, err := settings.list(ctx, client, status.Revision)
 	if err != nil {
 		return StatusResult{}, err
+	}
+	c, err := compare(ctx, client, settings, live, last, local)
+	if err != nil {
+		return StatusResult{}, err
+	}
+	if c.baseUnknown {
+		return StatusResult{}, c.refusal(verbStatus, org)
 	}
 	res.Base = c.base
 	res.Incoming, res.Unpublished = c.incoming(), c.outgoing()
@@ -99,24 +103,26 @@ func Status(ctx context.Context, dir string, env Env) (StatusResult, error) {
 	if len(open) > 0 {
 		res.Conflicts, res.HowToResolve = describe(open, s.Base == "")
 	}
-	res.Message, res.Hints = statusText(res, ref, open)
+	res.Message, res.Hints = statusText(res, ref, live.View, open)
 	return res, nil
 }
 
 // statusText is a status's message and hints.
-func statusText(res StatusResult, ref OrgRef, open []syncstate.Conflict) (string, []string) {
+func statusText(res StatusResult, ref OrgRef, view syncstate.View, open []syncstate.Conflict) (string, []string) {
 	var msg []string
 	var hints []string
 	in, out := len(res.Incoming), len(res.Unpublished)
 	switch {
 	case in == 0 && out == 0:
-		msg = append(msg, fmt.Sprintf("Everything here is published to %s, and this folder has everything published there.", ref.shown()))
+		msg = append(msg, fmt.Sprintf("Everything here is published, and this folder has %s.", everything(ref, view)))
+	case in > 0 && res.Base == res.Revision:
+		msg = append(msg, fmt.Sprintf("What you can read on %s changed after this folder last pulled or published.", ref.shown()))
 	case in > 0 && res.Base != "" && res.PublishedBy != "":
 		msg = append(msg, fmt.Sprintf("%s published to %s on %s, after this folder last pulled or published.", res.PublishedBy, ref.shown(), res.PublishedAt.Local().Format("2006-01-02 15:04")))
 	case in > 0:
 		msg = append(msg, fmt.Sprintf("anfra has no record of this folder pulling from or publishing to %s, and the org has files this folder doesn't have, or has differently.", ref.shown()))
 	default:
-		msg = append(msg, fmt.Sprintf("This folder has everything published to %s.", ref.shown()))
+		msg = append(msg, fmt.Sprintf("This folder has %s.", everything(ref, view)))
 	}
 	if out > 0 {
 		msg = append(msg, fmt.Sprintf("%d %s here %s published yet.", out, pick(out, "file", "files"), pick(out, "isn't", "aren't")))

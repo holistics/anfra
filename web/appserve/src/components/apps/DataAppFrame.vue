@@ -6,11 +6,12 @@ import type {
 } from '@holistics/anfra-sdk/common';
 import { createHost, type Host, type MountedDataApp } from '@holistics/anfra-sdk/host';
 import { installedPlugins } from '@/lib/plugins';
-import { api, definition, report } from '@/lib/server';
+import {
+  api, dataAppId, datasets as datasetsOf, definition, report,
+} from '@/lib/server';
 
 const props = defineProps<{
   path: string,
-  datasets: Record<string, DatasetDescriptor>,
   reader: User,
   allowOrigins: string[],
   // The plugins the repo's settings leave on, beside core.
@@ -32,14 +33,16 @@ let mounted: MountedDataApp | undefined;
 
 // The page's host runtime: core and the plugins the repo's settings leave on, over the core API,
 // under the repo's allowed origins. Made again when the datasets are (a semantic layer change), since
-// the Backend resolves fields against them, or the origins or the plugins are.
-let host: { datasets: Record<string, DatasetDescriptor>, origins: string, plugins: string, runtime: Host } | undefined;
-function hostFor (datasets: Record<string, DatasetDescriptor>, allowOrigins: string[], on: string[]): Host {
+// the Backend resolves fields against them, or the origins or the plugins are, or for another Data
+// App, whose calls say they come from it.
+let host: { path: string, datasets: Record<string, DatasetDescriptor>, origins: string, plugins: string, runtime: Host } | undefined;
+function hostFor (path: string, datasets: Record<string, DatasetDescriptor>, allowOrigins: string[], on: string[]): Host {
   const origins = allowOrigins.join(' ');
   const plugins = on.join(' ');
-  if (host?.datasets !== datasets || host.origins !== origins || host.plugins !== plugins) {
-    const backend = coreApiBackend(api, { datasets });
+  if (host?.path !== path || host.datasets !== datasets || host.origins !== origins || host.plugins !== plugins) {
+    const backend = coreApiBackend(api, { datasets, dataApp: { id: dataAppId(path) } });
     host = {
+      path,
       datasets,
       origins,
       plugins,
@@ -57,17 +60,17 @@ function hostFor (datasets: Record<string, DatasetDescriptor>, allowOrigins: str
 }
 
 // Mounted once per path (the component is keyed by it, and by each reload): the definition is read
-// as it is now, and provisioned with the datasets as they are now.
+// as it is now, and provisioned with the datasets it lists, as they are now.
 onMounted(async () => {
   try {
-    const html = await definition(props.path);
+    const [html, datasets] = await Promise.all([definition(props.path), datasetsOf(props.path)]);
     if (!container.value) return;
-    const runtime = hostFor(props.datasets, props.allowOrigins, props.plugins);
+    const runtime = hostFor(props.path, datasets, props.allowOrigins, props.plugins);
     runtime.setTheme(props.theme);
     mounted = runtime.mount({
       container: container.value,
       definition: html,
-      datasets: props.datasets,
+      datasets,
       user: props.reader,
       title: 'Data App',
     });

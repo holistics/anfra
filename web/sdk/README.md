@@ -20,7 +20,7 @@ The package root exports nothing; each entrypoint is for a different side of a D
 
 | Entrypoint | For | Holds |
 |---|---|---|
-| `@holistics/anfra-sdk/app` | a Data App definition, in its frame | the **app runtime** (`createApp`, queries, controls, cross-filters, results and state), and the **frame bootstrap** that provisions it from its host |
+| `@holistics/anfra-sdk/app` | a Data App definition, in its frame | the **app runtime** (`loadApp`, `createApp`, queries, controls, cross-filters, results and state), and the **frame bootstrap** that provisions it from its host |
 | `@holistics/anfra-sdk/host` | the page hosting a Data App | the **host runtime**: the plugins and middleware a page installs, provisioning each frame, mounting it sandboxed, and answering its calls over the **bridge**; `definePlugin` for a plugin of your own |
 | `@holistics/anfra-sdk/plugins` | the page hosting a Data App | anfra's own **plugins**: `core` (queries), `export`, `lineage`, `render`, `inspect` |
 | `@holistics/anfra-sdk/build` | a plugin's build, in Node | `buildFrameHalf`: a plugin's frame half as the script a host provisions |
@@ -32,6 +32,17 @@ The package root exports nothing; each entrypoint is for a different side of a D
 
 A definition needs no setup and imports nothing: its host provisions the SDK as the `Anfra` global
 before the definition's first script runs.
+
+It lists the datasets it uses in its `<head>`, by fqn, separated by spaces, and can use no others:
+
+```html
+<meta name="anfra-datasets" content="ecommerce">
+```
+
+Then it declares what it shows, in one of two ways. As data, in a
+`<script type="application/anfra-app">` that `Anfra.loadApp()` loads, which `anfra validate` and a
+server can read without running the page ([the declaration's design](../../docs/designs/app-declaration.md#written-as-data)).
+Or in code, for a page whose queries depend on what its reader does:
 
 ```js
 const app = Anfra.createApp({ title: 'Sales' });
@@ -47,7 +58,7 @@ app.subscribe(() => render(byRegion.result));
 await app.execute();
 ```
 
-An app may change what it declared while it runs, as a chart or dashboard builder does: `update`
+An app from `createApp` may change what it declared while it runs, as a chart or dashboard builder does: `update`
 a query or a control in place (`byRegion.update({ aql })`), `remove()` one with its edges, or
 `remove()` one edge (`mapControl` and `mapCrossFilter` return it). A name is an entity's identity
 and never changes. Changes run at the next `app.execute()`, so several go out as one run.
@@ -85,7 +96,7 @@ mark what shouldn't be drawn (the download button itself) `data-anfra-render="sk
 and web fonts with CORS: an image without it is left blank (listed in the result's `omitted`), a
 font without it falls back.
 
-`Anfra.datasets` describes what there is to query. For TypeScript, `@holistics/anfra-sdk/ambient` declares the
+`Anfra.datasets` describes the datasets the app lists. For TypeScript, `@holistics/anfra-sdk/ambient` declares the
 global. A plugin's members are typed as optional: check the member itself (`if (Anfra.render)`,
 `query.export?.()`), which narrows it.
 
@@ -108,8 +119,8 @@ the page:
 ```
 
 A **container** holds anything; a **block** holds no container or block. `data-anfra-query` and
-`data-anfra-control` name what an element is drawn by (`name`, or `app/name` for a frame with
-several apps). Ids are unique per kind. The markup is optional and partial, read only while a host
+`data-anfra-control` name what an element is drawn by (`name`, or `builder/name`
+for the app named `builder`). Ids are unique per kind. The markup is optional and partial, read only while a host
 inspects, and never thrown over: a wrong name or a block inside a block is reported in the tree.
 `byRegion.locate()` scrolls to the elements marked with that query and shows them for a moment.
 
@@ -123,8 +134,9 @@ import {
 } from '@holistics/anfra-sdk/plugins';
 
 const client = coreClient('/api');                       // the core API, on whichever server serves it
-const { datasets } = await loadDatasets(client);         // every dataset, through core.show
-const backend = coreApiBackend(client, { datasets });    // queries, suggestions, exports and lineage, as core ops
+const dataApp = { id: 'apps/sales/overview.html' };      // its path in the repo: the server holds its calls to the datasets it lists, and to what it declares
+const { datasets } = await loadDatasets(client, undefined, { dataApp }); // those datasets, through core.show
+const backend = coreApiBackend(client, { datasets, dataApp }); // queries, suggestions, exports and lineage, as core ops
 
 const host = createHost({                                // one per page
   plugins: [

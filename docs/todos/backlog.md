@@ -16,6 +16,7 @@ Turning them back on without this fails the first query: the Postgres plugin's `
 To do, with database context sources:
 
 - `QueryClient` dials a `unix:<path>` base URL itself, through an undici `Agent({ connect: { socketPath } })` as `fetch`'s `dispatcher`, and keeps plain `fetch` for HTTP. undici is not a dependency yet. The browser build (`apps/lineage-demo`) does not import `query-client`, so it can live there.
+- `QueryClient` tries again when it can't connect: anfra may be [restarting canal-query](../designs/sidecar-restarts.md).
 - Test it against a canal-query on a socket, and through `anfra ingest` with a `postgres` context source.
 
 ## `anfra console --no-colors`
@@ -37,3 +38,11 @@ In the console only, as YAML and JSON: an agent running anfra in a terminal of i
 A command's long description (`Long`, and an op's `Doc`) is written for an agent as much as a person: `query`'s opens with three paragraphs on pages, `has_more`, exporting and NDJSON streaming, which an agent reading `--help` needs and a person at `anfra console`'s `\?` skims past. So `\?` shows a command's one-line `Short` and its flags, not its `Long` ([console.md](../designs/console.md#lines)).
 
 To decide: whether one description can serve both, rewritten (the outcome first, the details after, as cli-pretty.md's message-then-hints), or a command needs one for each, a person's beside the agent's (a `Person` field on `command.Def`, say). Start by rewriting `query`'s and seeing whether both readers are served.
+
+## File names Windows can't hold
+
+Found while making login, publish and pull work on Windows. On Windows, pull refuses device names (`CON`, `aux.aml`…), `:` `<>"|?*`, control characters and a trailing dot or space (`internal/publish/workdir`). A repo published from Linux or macOS can still hold them, and then can't be pulled on Windows. Publish could warn about them, on every OS, so a repo stays usable by a teammate on Windows.
+
+## A flaky test: `TestLiveReloadWatchesOnlyWhileAStreamIsOpen`
+
+`internal/appserve`'s test gives the file watcher 2 seconds to stop after the last stream closes. Under `-race` in CI it can take longer: it failed once on holistics/anfra#172 ("Close ended the streams, and the repo is still watched", `appserve_test.go:486`) with no change to `appserve`, and passed when run again. Wait for the watcher to stop, rather than for a fixed time, or give it longer under `-race`.

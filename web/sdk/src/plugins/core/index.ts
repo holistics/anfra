@@ -30,7 +30,7 @@ export function corePlugin (backend: CoreBackend): Plugin {
         states.set(mount, { refreshing: false });
       },
       calls: {
-        submitQuery: { frame: true, handler: (request: BackendQueryRequest, { signal }) => backend.submitQuery(request, signal) },
+        submitQuery: { frame: true, handler: (request: BackendQueryRequest, { signal, stamp }) => backend.submitQuery(request, signal, stamp) },
         fieldSuggestions: { frame: true, handler: (request: FieldSuggestionsRequest, { signal }) => backend.fieldSuggestions(request, signal) },
         /**
          * Run every query of every app in the frame again, with its current inputs, as each app's
