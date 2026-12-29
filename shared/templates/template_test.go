@@ -38,6 +38,9 @@ func fixture(t *testing.T, name string) templates.Template {
 				Kind: templates.Dimension, Type: "datetime", Datasets: []string{"ecommerce"},
 				Label: "Created at", Description: "When the order was placed", Synonyms: []string{"order date", "placed at"},
 			},
+			"ecommerce_orders.id": {
+				Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce"}, Label: "ID",
+			},
 			"ecommerce_orders.total": {
 				Kind: templates.Dimension, Type: "number", Datasets: []string{"ecommerce"},
 				Label: "Total", Description: "Order amount, including tax", Synonyms: []string{"amount", "order value"},
