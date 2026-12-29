@@ -30,6 +30,7 @@ import { commandIcon, overflowMenus } from '@/lib/pluginUI';
 import * as server from '@/lib/server';
 import { startEdgeDrag } from '@/lib/edgeDrag';
 import { useFolders } from '@/lib/folders';
+import { platformOf } from '@/lib/platform';
 import {
   isSidebarKey, keptOpen, keptWidth, SIDEBAR_SHORTCUT,
 } from '@/lib/sidebar';
@@ -125,6 +126,7 @@ async function refreshAll (): Promise<void> {
 // The folders that show collapsed, the reader's choice kept (lib/folders.ts).
 const folders = useFolders();
 
+const platform = platformOf(window.location.search);
 const narrowQuery = window.matchMedia('(max-width: 800px)');
 const narrow = ref(narrowQuery.matches);
 // Wide, the sidebar is as the reader left it, at the width they dragged it to; narrow, it floats
@@ -304,6 +306,7 @@ async function revealFolder (path: string): Promise<void> {
 }
 
 const crumbs = computed(() => {
+  if (!platform.sidebar) return []; // a crumb shows its folder in the sidebar
   const path = selected.value?.path ?? selectedPath.value;
   return path ? folderPaths(path).map((p) => ({ path: p, name: p.split('/').pop() as string })) : [];
 });
@@ -343,6 +346,7 @@ const paletteEntries = computed<PaletteEntry[]>(() => {
       id: `command:${command.id}`, title: command.title, group: 'Data App', icon: commandIcon(command), shortcut: command.shortcut, disabled: noApp ?? state.disabled, pressed: state.pressed,
     };
   });
+  if (!platform.sidebar) return plugins;
   return [
     ...plugins,
     {
@@ -374,7 +378,7 @@ function onKeydown (event: KeyboardEvent): void {
     return;
   }
   if (paletteOpen.value) return;
-  if (isSidebarKey(event)) {
+  if (platform.sidebar && isSidebarKey(event)) {
     event.preventDefault();
     toggleSidebar();
     return;
@@ -472,17 +476,17 @@ onBeforeUnmount(() => {
       class="grid h-screen transition-[grid-template-columns] duration-180 ease-[ease] data-resizing:transition-none"
       :style="{
         '--sidebar-width': `${sidebarWidth}px`,
-        gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : `${sidebarOpen ? sidebarWidth : 0}px minmax(0, 1fr)`,
+        gridTemplateColumns: narrow || !platform.sidebar ? 'minmax(0, 1fr)' : `${sidebarOpen ? sidebarWidth : 0}px minmax(0, 1fr)`,
       }"
       :data-pressing="sidebarDrag ? '' : undefined"
       :data-resizing="sidebarDrag === 'resizing' ? '' : undefined"
     >
-      <Scrim v-if="narrow && sidebarOpen" @click="setSidebarOpen(false)" />
-      <AppSidebar :open="sidebarOpen" :narrow="narrow">
+      <Scrim v-if="platform.sidebar && narrow && sidebarOpen" @click="setSidebarOpen(false)" />
+      <AppSidebar v-if="platform.sidebar" :open="sidebarOpen" :narrow="narrow">
         <SidebarPanel v-bind="sidebarPanel" :shown="sidebarOpen" />
       </AppSidebar>
       <SidebarResizer
-        v-if="!narrow && sidebarOpen"
+        v-if="platform.sidebar && !narrow && sidebarOpen"
         :width="sidebarWidth"
         @press="sidebarDrag = 'pressing'"
         @resize="resizeSidebar"
@@ -491,8 +495,8 @@ onBeforeUnmount(() => {
       />
 
       <main
-        class="relative my-2 mr-2 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-default bg-background"
-        :class="narrow || !sidebarOpen ? 'ml-2' : 'ml-0'"
+        class="relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-default bg-background"
+        :class="platform.sidebar && ['my-2 mr-2', narrow || !sidebarOpen ? 'ml-2' : 'ml-0']"
         data-testid="viewer"
       >
         <AppHeader
@@ -507,7 +511,7 @@ onBeforeUnmount(() => {
           @reveal-folder="revealFolder"
           @run="runCommand"
         >
-          <template #toggle>
+          <template v-if="platform.sidebar" #toggle>
             <SidebarPeek :open="sidebarOpen" :narrow="narrow" :width="sidebarWidth" @toggle-sidebar="toggleSidebar">
               <SidebarPanel v-bind="sidebarPanel" in-peek />
             </SidebarPeek>
@@ -548,7 +552,7 @@ onBeforeUnmount(() => {
           <EmptyState v-else-if="missing" data-testid="not-found">
             No Data App at <InlineCode>{{ selectedPath }}</InlineCode>.
           </EmptyState>
-          <EmptyState v-else-if="!selectedPath">Pick a Data App on the left.</EmptyState>
+          <EmptyState v-else-if="!selectedPath">{{ platform.sidebar ? 'Pick a Data App on the left.' : 'No Data App is open.' }}</EmptyState>
           <template v-if="panelOpen && selected && app && runtime">
             <Scrim v-if="narrow" @click="app.panel.hide()" />
             <div

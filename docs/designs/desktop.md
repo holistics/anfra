@@ -181,7 +181,7 @@ The app is part of anfra's release, at anfra's version. `install.sh` and `anfra 
 ## Changes in core
 
 1. **Support for a host app:** `anfra serve --json` prints one line when it is ready. The server stops when the app that started it dies. A setting turns self-update off.
-2. **A Data App page without appserve's sidebar,** because the app has its own. It keeps the header, whose menus must be drawn inside the web view. PDF export leaves out the header too.
+2. **A Data App page for the desktop app,** `?platform=desktop` (done). It leaves out what the app has itself, such as the sidebar. `web/appserve/src/lib/platform.ts` lists the differences. The page keeps the header, whose menus must be drawn inside the web view. PDF export leaves out the header too.
 3. **Authentication and the credential store,** as in [Security](#security).
 
 ## Order
