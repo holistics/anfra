@@ -1161,5 +1161,54 @@
       "dateDrills": {},
       "mappings": []
     }
+  },
+  {
+    "name": "plugin exploratory queries allowed",
+    "script": [
+      "{ \"guardrails\": { \"allowPluginExploratoryQueries\": true } }"
+    ],
+    "want": "app",
+    "app": {
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": [],
+      "guardrails": {
+        "allowPluginExploratoryQueries": true
+      }
+    }
+  },
+  {
+    "name": "plugin exploratory queries not allowed, which is the default",
+    "script": [
+      "{ \"guardrails\": { \"allowPluginExploratoryQueries\": false } }"
+    ],
+    "want": "app",
+    "app": {
+      "queries": {},
+      "filters": {},
+      "dateDrills": {},
+      "mappings": []
+    }
+  },
+  {
+    "name": "a guardrail that isn't true or false",
+    "script": [
+      "{ \"guardrails\": {",
+      "  \"allowPluginExploratoryQueries\": \"yes\"",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
+  },
+  {
+    "name": "an unknown guardrail",
+    "script": [
+      "{ \"guardrails\": {",
+      "  \"allowExploratoryQueries\": true",
+      "} }"
+    ],
+    "want": "error",
+    "line": 3
   }
 ]

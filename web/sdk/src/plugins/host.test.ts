@@ -147,7 +147,7 @@ describe('export', () => {
     mount(exportPlugin({ exportQuery }));
     fromFrame({ type: 'anfra:call', id: 3, name: 'export.query', request, stamp: { app: '', query: 'revenue' } });
     await answered(1);
-    expect(exportQuery).toHaveBeenCalledWith(request, expect.any(AbortSignal), { app: '', query: 'revenue' });
+    expect(exportQuery).toHaveBeenCalledWith(request, expect.any(AbortSignal), { app: '', query: 'revenue' }, undefined);
     expect(clicked).toEqual([{ href: link.url, download: 'revenue.csv', connected: true }]);
     expect(document.querySelector('a[download]')).toBeNull();
     expect(replies).toEqual([{ type: 'anfra:result', id: 3, ok: true, result: link }]);

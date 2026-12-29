@@ -587,11 +587,12 @@ var codes = httpkit.Codes{
 		errcode.DataPermsMissing:       http.StatusInternalServerError,
 		errcode.DataPermsUnenforceable: http.StatusInternalServerError,
 		// Unreachable here too: this server stores exports.
-		errcode.ExportsUnavailable:    http.StatusNotImplemented,
-		clierr.DatasetNotServed:       http.StatusForbidden,
-		errcode.DatasetNotListedInApp: http.StatusForbidden,
-		errcode.NotDeclaredInApp:      http.StatusForbidden,
-		errcode.AppDeclarationInvalid: http.StatusForbidden,
+		errcode.ExportsUnavailable:           http.StatusNotImplemented,
+		clierr.DatasetNotServed:              http.StatusForbidden,
+		errcode.DatasetNotListedInApp:        http.StatusForbidden,
+		errcode.NotDeclaredInApp:             http.StatusForbidden,
+		errcode.ExploratoryQueriesNotAllowed: http.StatusForbidden,
+		errcode.AppDeclarationInvalid:        http.StatusForbidden,
 		// The page runs the query again as of now.
 		errcode.SeedsExpired: http.StatusUnprocessableEntity,
 	},

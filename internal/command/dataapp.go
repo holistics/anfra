@@ -41,6 +41,37 @@ func (o *CallOrigin) LogAttrs() []slog.Attr {
 	return o.DataApp.LogAttrs()
 }
 
+// ParentCallOrigin is where an exploratory query was opened from: a query that
+// isn't one of the app's own, such as one for the rows behind a chart's point. Its Data App still limits the call to the datasets it
+// lists, and has to allow such queries, but the call isn't held to the queries it
+// declares.
+//
+// It can only limit a call, never widen it, since anyone who calls the API can
+// write any parent. So a host requires at least what it would if the call
+// named no app.
+//
+// Its kinds are CallOrigin's. It's a type of its own so that one is never taken
+// for the other.
+type ParentCallOrigin struct {
+	DataApp *DataAppCall `json:"data_app,omitempty" doc:"the Data App the call was opened from, and which of its queries it was opened on"`
+}
+
+// Check refuses a parent call origin that says two things at once.
+func (o *ParentCallOrigin) Check() error {
+	if o == nil {
+		return nil
+	}
+	return o.DataApp.Check("parent_call_origin.data_app")
+}
+
+// LogAttrs are the request log's attributes for o: none without one.
+func (o *ParentCallOrigin) LogAttrs() []slog.Attr {
+	if o == nil || o.DataApp == nil {
+		return nil
+	}
+	return append(o.DataApp.LogAttrs(), slog.Bool("data_app_exploratory", true))
+}
+
 // DataAppCall is the Data App a call comes from, and what in it the call is
 // for (CallOrigin): its app and a query or a filter control, or none of them
 // for a call for its page as a whole, such as the datasets it uses.
@@ -93,8 +124,12 @@ func (c *DataAppCall) call() string {
 // CallingApp is the Data App a call comes from, and what it may ask.
 type CallingApp struct {
 	dataapp.App
-	// Call is the call's origin in the Data App.
+	// Call is the call's origin in the Data App, or its parent when it's Exploratory.
 	Call DataAppCall
+	// Exploratory is whether the call was opened from the Data App rather than
+	// made by it. The input says so by which origin it has (ParentCallOrigin), so
+	// it isn't a field of Call, which is the input's own.
+	Exploratory bool
 }
 
 // CallingApp is the Data App the call is from, for a command whose answer depends on it. Nil when

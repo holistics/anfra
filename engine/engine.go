@@ -288,6 +288,9 @@ var (
 	// NotDeclaredInApp: a query from an app that a Data App declares, which it
 	// doesn't declare, or which changes one in a way the app's controls don't.
 	NotDeclaredInApp = errcode.NotDeclaredInApp
+	// ExploratoryQueriesNotAllowed: a query opened from an app that a Data
+	// App declares (ParentCallOrigin), whose declaration doesn't allow such queries.
+	ExploratoryQueriesNotAllowed = errcode.ExploratoryQueriesNotAllowed
 	// AppDeclarationInvalid: a query from a Data App whose app declaration has
 	// mistakes. None run until they're fixed.
 	AppDeclarationInvalid = errcode.AppDeclarationInvalid
@@ -407,6 +410,11 @@ type (
 	// core.lineage started, as its caller says it: their call_origin. A host may
 	// read it to decide how to authorize the call, never to change what runs.
 	CallOrigin = command.CallOrigin
+	// ParentCallOrigin is where a call to core.query or core.query.export was
+	// opened from, when it isn't held to that app's declared queries: their
+	// parent_call_origin. It can only limit a call, never widen it, so a host
+	// requires at least what it would if the call named no app.
+	ParentCallOrigin = command.ParentCallOrigin
 	// DataAppCall is a CallOrigin's Data App, and which of its queries or filter
 	// controls the call is for.
 	DataAppCall = command.DataAppCall

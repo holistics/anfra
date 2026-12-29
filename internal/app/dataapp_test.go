@@ -383,3 +383,51 @@ func TestAQueryThatCantBeCompiled(t *testing.T) {
 		}
 	}
 }
+
+// An exploratory query, opened from a Data App, isn't held to the queries the app
+// declares, but the declaration has to allow such queries. It's on a dataset the app lists, and in AQL.
+func TestAnExploratoryQueryFromADataApp(t *testing.T) {
+	const (
+		mixed  = `<meta name="anfra-app-mode" content="mixed">`
+		list   = `<meta name="anfra-datasets" content="sales">`
+		allows = list + `<script type="application/anfra-app">{ "guardrails": { "allowPluginExploratoryQueries": true } }</script>`
+	)
+	cc := dataAppContext(t, map[string]string{
+		"apps/board.html":  board,
+		"apps/allows.html": allows,
+		"apps/mixed.html":  mixed + board,
+		"apps/code.html":   list,
+		"apps/broken.html": list + `<script type="application/anfra-app">{ "queries": </script>`,
+	})
+	passed := errors.New("passed") // let through to compile and run
+	const rows, hr, sql = `"query": "rows", "dataset": "sales", "input": {"conditions": [{"expr": "x"}]}`, `"query": "x", "dataset": "hr"`, `"query": "select 1", "lang": "sql", "data_source": "warehouse"`
+	for _, c := range []struct {
+		name, app, call, rest string
+		want                  error
+	}{
+		{"a declared app that allows them", "allows", `, "query": "trend"`, rows, passed},
+		{"a declared app that doesn't", "board", `, "query": "trend"`, rows, errcode.ExploratoryQueriesNotAllowed},
+		{"even for a query it declares", "board", `, "query": "trend"`, `"query": "trend aql", "dataset": "sales"`, errcode.ExploratoryQueriesNotAllowed},
+		{"another app's name, on a declarative page", "board", `, "app": "builder", "query": "mine"`, rows, errcode.ExploratoryQueriesNotAllowed},
+		{"the declared app, on a mixed page", "mixed", `, "query": "trend"`, rows, errcode.ExploratoryQueriesNotAllowed},
+		{"code's own app, on a mixed page", "mixed", `, "app": "builder", "query": "mine"`, rows, passed},
+		{"a page that declares nothing", "code", `, "query": "mine"`, rows, passed},
+		{"a dataset the app doesn't list", "allows", ``, hr, errcode.DatasetNotListedInApp},
+		{"SQL", "allows", ``, sql, errcode.DatasetNotListedInApp},
+		{"a declaration with a mistake", "broken", ``, rows, errcode.AppDeclarationInvalid},
+		{"no such app", "gone", ``, rows, apperr.NotFound},
+	} {
+		for _, cmd := range []string{"query", "query.export"} {
+			err := invokeErr(cc, cmd, "{"+c.rest+`, "parent_call_origin": {"data_app": {"id": "apps/`+c.app+`.html"`+c.call+`}}}`)
+			refused := errors.Is(err, errcode.DatasetNotListedInApp) || errors.Is(err, errcode.ExploratoryQueriesNotAllowed) ||
+				errors.Is(err, errcode.NotDeclaredInApp) || errors.Is(err, errcode.AppDeclarationInvalid) || errors.Is(err, apperr.NotFound)
+			if c.want == passed && refused || c.want != passed && !errors.Is(err, c.want) {
+				t.Errorf("%s, %s: %v, want %v", cmd, c.name, err, c.want)
+			}
+		}
+	}
+	both := `{"query": "x", "dataset": "sales", "call_origin": {"data_app": {"id": "apps/allows.html"}}, "parent_call_origin": {"data_app": {"id": "apps/allows.html"}}}`
+	if err := invokeErr(cc, "query", both); !errors.Is(err, apperr.ValidationFailed) {
+		t.Errorf("both origins: %v, want them refused", err)
+	}
+}

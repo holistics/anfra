@@ -130,6 +130,7 @@ included: a declared app runs only the queries it declares, as its controls chan
 | `dateDrills.<name>` | `default`, `label`, and `appliesTo`. |
 | `appliesTo` | For each query the control reaches, the field it conditions: `"model.field"`, or, for a filter, `{ "field", "aggregation" }`. See [Mappings are explicit](#mappings-are-explicit). |
 | `crossFilters` | For each source query, the queries its picked rows filter: `{ "source": { "target": true } }`. `true` is the only value. |
+| `guardrails` | `{ "allowPluginExploratoryQueries": true }` lets readers use "View underlying data", which runs a query the app doesn't declare. `false` when left out. See [below](#view-underlying-data-in-a-declared-app). |
 
 Any other key is an error, as is a wrong type, a `null`, a name that isn't declared, or one that
 breaks [the rule for names](#names). `loadApp()` throws a `ValidationError` for it, and `anfra validate` gives its line.
@@ -140,8 +141,24 @@ the page can't: there the last one wins.
 `remove()` throw a `ValidationError`. What the reader does isn't part of the declaration, so
 `setCondition`, `setGrain`, `setSort`, `setPageSize`, `select` and `fetchMore` work as in any app. A
 value known only at runtime goes in through a control, with `setCondition`. For chart variants ("by
-region", "by product"), declare a query for each and show one: `app.execute()` runs them all. "View
-underlying data" isn't offered in a declared app, since those rows are a query it doesn't declare.
+region", "by product"), declare a query for each and show one: `app.execute()` runs them all.
+
+### View underlying data in a declared app
+
+"View underlying data" lists the rows behind a chart's point. They're a query the app doesn't
+declare, so a declared app shows it greyed out, with "This app doesn't allow exploratory queries",
+until its declaration allows it:
+
+```json
+"guardrails": { "allowPluginExploratoryQueries": true }
+```
+
+- **Add it only when the user wants readers to look behind the numbers.** It lets code on the page,
+  such as a script hidden in a customer's name, read anything in the listed datasets that the
+  reader can query.
+- **It gives no one access.** Someone who can't query the dataset isn't offered the entry.
+- **It isn't for your own code's queries.** Those need a [mixed](#both-in-one-page) page.
+- An imperative app always allows it.
 
 ### Both in one page
 
@@ -560,6 +577,7 @@ Every error is the API's error document: branch on `err.scope` (who must act) an
 | `forbidden` / `unauthenticated` | user | This reader may not see it / their session is gone. Not raised by a local `anfra serve`, whose reader sees everything, but a host that serves other people may. | Render "no access" or "sign in again", not a failure. |
 | `dataset_not_listed_in_app` | user | The app used a dataset its `<meta name="anfra-datasets">` doesn't list. | Add the dataset to the tag. |
 | `not_declared_in_app` | user | A declared app ran something its app declaration doesn't have, or code made a second app on a page that isn't [mixed](#both-in-one-page). | Declare the query, or map the control it names, or make the page mixed. |
+| `exploratory_queries_not_allowed` | user | A plugin, such as "View underlying data", ran a query that the declared app doesn't allow. | If the user wants it, [allow it](#view-underlying-data-in-a-declared-app). |
 | `app_declaration_invalid` | user | The app declaration has a mistake, so none of the page's queries run. | Fix the line it names. `anfra validate` lists every mistake. |
 | `seeds_expired` | client | A declared app asked for more of a result from over a day ago. | Run it again, with `app.execute()`. |
 | `invalid_request` | client | A call the app made wrong, which a plugin refused (`Anfra.lineage` with an empty list, `Anfra.render` of a missing block). | Fix the call it names. |

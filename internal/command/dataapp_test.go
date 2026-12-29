@@ -64,3 +64,21 @@ func TestCallOrigin(t *testing.T) {
 		t.Errorf("page: got %v", got)
 	}
 }
+
+// A parent call origin is checked as a call origin is, and logged as a call opened from its Data App.
+func TestParentCallOrigin(t *testing.T) {
+	var none *command.ParentCallOrigin
+	if none.Check() != nil || none.LogAttrs() != nil {
+		t.Error("no parent is checked and logged as nothing")
+	}
+	both := &command.ParentCallOrigin{DataApp: &command.DataAppCall{ID: "a", Query: "q", Filter: "f"}}
+	v, ok := apperr.DetailsOf(both.Check(), apperr.ValidationFailed)
+	if !ok || len(v.Violations) != 1 || v.Violations[0].Field != "parent_call_origin.data_app.filter" {
+		t.Errorf("both: got %+v", v)
+	}
+	parentOrigin := &command.ParentCallOrigin{DataApp: &command.DataAppCall{ID: "apps/hr.html", Query: "trend"}}
+	want := []slog.Attr{slog.String("data_app", "apps/hr.html"), slog.String("data_app_call", "query/trend"), slog.Bool("data_app_exploratory", true)}
+	if got := parentOrigin.LogAttrs(); !slices.EqualFunc(got, want, slog.Attr.Equal) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

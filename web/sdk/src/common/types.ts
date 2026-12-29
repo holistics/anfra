@@ -744,6 +744,20 @@ export interface AppJson {
   filters: Record<string, FilterDeclaration>;
   dateDrills: Record<string, DateDrillDeclaration>;
   mappings: MappingJson[];
+  /** Absent when the app declares none, or only their defaults. */
+  guardrails?: AppGuardrails;
+}
+
+/**
+ * What an app declaration lets a page do beyond what it declares. A guardrail, not access control:
+ * the server still decides what the reader may query.
+ */
+export interface AppGuardrails {
+  /**
+   * Whether the host's plugins may run queries the app doesn't declare, such as the rows behind a
+   * chart's point. False when it's left out.
+   */
+  allowPluginExploratoryQueries?: boolean;
 }
 
 /* ----------------------------------------------------------------
@@ -1124,14 +1138,18 @@ export type CallStamp = Omit<QueryStamp, 'id'>;
  * error an author sees; anything else surfaces as `call_failed`.
  */
 export interface Backend {
-  /** `stamp`: the query the request is for, when a Data App's query sends it. */
-  submitQuery (request: BackendQueryRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<BackendQueryResult>;
+  /**
+   * `stamp`: the query the request is for, when a Data App's query sends it. `exploratory`: a
+   * plugin's query, opened from that one, which the app doesn't declare. Tell the server so
+   * (`parent_call_origin`), or it refuses the query in an app that declares its queries.
+   */
+  submitQuery (request: BackendQueryRequest, signal: AbortSignal, stamp?: QueryStamp, exploratory?: boolean): Promise<BackendQueryResult>;
   fieldSuggestions (request: FieldSuggestionsRequest, signal: AbortSignal): Promise<ConditionValue[]>;
   /**
    * Export a query's whole result as a file, and answer its link once the file is ready. Optional:
-   * the `export` plugin needs it.
+   * the `export` plugin needs it. `stamp` and `exploratory` are `submitQuery`'s.
    */
-  exportQuery? (request: BackendExportRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<ExportResult>;
+  exportQuery? (request: BackendExportRequest, signal: AbortSignal, stamp?: QueryStamp, exploratory?: boolean): Promise<ExportResult>;
   /**
    * Trace fields through the catalog: what each is built from. Optional: the `lineage` plugin
    * needs it.

@@ -130,18 +130,22 @@ func Define[In, Out any](d Def[In, Out]) Command {
 		// Without it, the op's schema would miss the groups and required strings.
 		panic(fmt.Sprintf("command %s: its input needs TransformSchema, returning ArgsSchema", d.Name))
 	}
-	origin := callOriginField(reflect.TypeFor[In]())
+	origin, parentOrigin := originField[CallOrigin](reflect.TypeFor[In]()), originField[ParentCallOrigin](reflect.TypeFor[In]())
+	if parentOrigin != nil && origin == nil {
+		panic(fmt.Sprintf("command %s: its input has a parent call origin, so it needs a call origin too", d.Name))
+	}
 	if missing := d.CheckCallOrigin.missing(); origin != nil && len(missing) > 0 {
 		panic(fmt.Sprintf("command %s: its input has a call origin, so it needs CheckCallOrigin.%s", d.Name, strings.Join(missing, " and ")))
 	}
-	return &command[In, Out]{def: d, args: args, origin: origin}
+	return &command[In, Out]{def: d, args: args, origin: origin, parentOrigin: parentOrigin}
 }
 
 type command[In, Out any] struct {
 	def  Def[In, Out]
 	args []Arg
-	// origin is the index of In's CallOrigin (callOriginField), nil without one.
-	origin []int
+	// origin and parentOrigin are the indexes of In's CallOrigin and ParentCallOrigin
+	// (originField), nil without one.
+	origin, parentOrigin []int
 }
 
 func (c *command[In, Out]) Name() string         { return c.def.Name }
@@ -189,7 +193,7 @@ func (c *command[In, Out]) prepare(in In) (In, error) {
 	if c.def.Normalize != nil {
 		in = c.def.Normalize(in)
 	}
-	if err := callOriginOf(in, c.origin).Check(); err != nil {
+	if err := checkOrigins(originOf[CallOrigin](in, c.origin), originOf[ParentCallOrigin](in, c.parentOrigin)); err != nil {
 		return in, err
 	}
 	if c.def.Check != nil {
@@ -250,7 +254,7 @@ func (c *command[In, Out]) Register(reg *apikit.Registry[CommandContext, Command
 
 // run is Run, once the check for where the call started has let it.
 func (c *command[In, Out]) run(ctx context.Context, cc CommandContext, in In) (Out, error) {
-	cc, err := c.def.CheckCallOrigin.check(ctx, cc, callOriginOf(in, c.origin), in)
+	cc, err := c.def.CheckCallOrigin.check(ctx, cc, originOf[CallOrigin](in, c.origin), originOf[ParentCallOrigin](in, c.parentOrigin), in)
 	if err != nil {
 		var none Out
 		return none, err
