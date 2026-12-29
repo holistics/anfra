@@ -24,3 +24,16 @@ export function openAppWindow (options: BrowserWindowConstructorOptions, onLink:
   void window.loadURL(APP_URL);
   return window;
 }
+
+/** Brings an open window to the front. One that doesn't show yet comes there by itself. */
+export function bringToFront (window: BrowserWindow): void {
+  if (window.isMinimized()) window.restore();
+  if (window.isVisible()) window.focus();
+}
+
+/** Closes `window`, without asking, once `next` shows in its place. */
+export function replaceWindow (window: BrowserWindow, next: BrowserWindow): void {
+  const close = () => { if (!window.isDestroyed()) window.destroy(); };
+  if (next.isVisible() || next.isMinimized()) close();
+  else next.once('show', close);
+}

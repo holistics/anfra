@@ -1,0 +1,73 @@
+// The app's windows: the start window, and one for each open project. Opening a project closes the start window,
+// and closing a project brings it back.
+import { type BrowserWindow, dialog } from 'electron';
+import type { Project } from '../bridge';
+import { bringToFront, replaceWindow } from './appWindow';
+import { findProject, type Projects } from './projects';
+import { ProjectWindow } from './projectWindow';
+import { StartWindow } from './startWindow';
+
+export class Windows {
+  private startWindow: StartWindow | undefined;
+
+  constructor (
+    private readonly projects: Projects,
+    private readonly openWindowWith: (project: Project) => ProjectWindow,
+  ) {}
+
+  of (window: BrowserWindow | null): StartWindow | ProjectWindow | undefined {
+    return window && this.startWindow?.window === window ? this.startWindow : ProjectWindow.of(window);
+  }
+
+  /** Brings the start window to the front, or opens it. `problem` is why a project didn't open, if one didn't. */
+  showStart (problem?: string): StartWindow {
+    if (!this.startWindow) {
+      const start = new StartWindow(this.projects);
+      start.window.on('closed', () => { this.startWindow = undefined; });
+      this.startWindow = start;
+    }
+    this.startWindow.show(problem);
+    return this.startWindow;
+  }
+
+  /** Opens the project that was opened last, or the start window without one. */
+  openLastProject (): void {
+    const [last] = this.projects.recent();
+    if (last) this.openProject(last.dir);
+    else this.showStart();
+  }
+
+  /** Opens the project in `dir` in a window of its own. If a window already has it, that one comes to the front. */
+  openProject (dir: string): void {
+    let project: Project;
+    try {
+      project = findProject(dir);
+    } catch (err) {
+      this.showStart((err as Error).message);
+      return;
+    }
+    const open = ProjectWindow.with(project);
+    if (open) bringToFront(open.window);
+    const { window } = open ?? this.openWindowWith(project);
+    if (this.startWindow) replaceWindow(this.startWindow.window, window);
+  }
+
+  /** Asks the user for a project's folder, over the window `from`, and opens it. */
+  async chooseProject (from: BrowserWindow): Promise<void> {
+    const dir = await askFolder(from, { title: 'Open an anfra project', buttonLabel: 'Open' });
+    if (dir) this.openProject(dir);
+  }
+
+  /** Closes the project, and goes back to the start window. */
+  closeProject (window: ProjectWindow): void {
+    replaceWindow(window.window, this.showStart().window);
+  }
+}
+
+/** The folder the user chooses. Undefined if they cancel. */
+async function askFolder (from: BrowserWindow, { title, buttonLabel }: { title: string, buttonLabel: string }): Promise<string | undefined> {
+  const { canceled, filePaths } = await dialog.showOpenDialog(from, {
+    title, message: title, buttonLabel, properties: ['openDirectory'], // macOS shows only the message
+  });
+  return canceled ? undefined : filePaths[0];
+}
