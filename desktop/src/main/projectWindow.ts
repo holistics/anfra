@@ -1,6 +1,9 @@
 // The window of a project: what it shows, and the project's server while it is open.
+import path from 'node:path';
 import { type BrowserWindow, shell, type WebContents } from 'electron';
-import { allApps, type CatalogEntry } from '@/lib/catalog';
+import {
+  allApps, findApp, pathFromLocation, type CatalogEntry,
+} from '@/lib/catalog';
 import type { DataAppCommand } from '@/lib/dataAppCommands';
 import {
   channelOf, type Area, type EventName, type Events, type Project, type WindowState,
@@ -14,7 +17,7 @@ import type { Projects } from './projects';
 import { openProjectServer, ServerStartError, type ProjectServer } from './projectServer';
 
 /** A project's time open in the window, from its opening on. Closing it aborts it. */
-interface Session { abort: AbortController, view?: DataAppView }
+interface Session { abort: AbortController, serverUrl?: string, view?: DataAppView }
 
 export class ProjectWindow {
   private static readonly all = new Set<ProjectWindow>();
@@ -37,7 +40,7 @@ export class ProjectWindow {
     this.current = { view: 'starting', project };
     this.window = openAppWindow({
       width: 1440, height: 900, minWidth: 900, minHeight: 560, title: project.name,
-    }, openLink);
+    }, (url) => this.openLink(url));
     this.palette = new PaletteView(this.window);
     ProjectWindow.all.add(this);
     this.window.on('closed', () => {
@@ -96,6 +99,26 @@ export class ProjectWindow {
 
   closePalette (): void { this.palette.close(); }
 
+  showFile (filePath: string): void {
+    if (this.current.view !== 'project') return;
+    const { dir } = this.current.project;
+    const file = path.resolve(dir, filePath);
+    if (!file.startsWith(dir + path.sep)) return;
+    const dataApp = allApps(this.current.dataApps).find((entry) => path.join(dir, 'apps', entry.path) === file);
+    if (dataApp) this.openDataApp(dataApp.path);
+    else shell.showItemInFolder(file); // never opened: the agent wrote the link, and opening a file can run it
+  }
+
+  /** Opens a web link in the browser, but a Data App of the project in the window. */
+  private openLink (url: string): void {
+    if (!/^https?:/.test(url)) return;
+    const { origin, pathname } = new URL(url.replace('//localhost:', '//127.0.0.1:'));
+    const urlPath = origin === this.session?.serverUrl ? pathFromLocation(pathname) : undefined;
+    const dataApp = urlPath && this.current.view === 'project' ? findApp(this.current.dataApps, urlPath) : undefined;
+    if (dataApp) this.openDataApp(dataApp.path);
+    else void shell.openExternal(url);
+  }
+
   placeDataApp (area: Area | undefined): void {
     this.area = area;
     this.session?.view?.place(area);
@@ -129,6 +152,7 @@ export class ProjectWindow {
       signal.throwIfAborted();
       const dataApps = await listDataApps(server.url, signal);
       signal.throwIfAborted();
+      session.serverUrl = server.url;
       session.view = new DataAppView(this.window, server.url);
       session.view.place(this.area);
       this.show({ view: 'project', project, dataApps });
@@ -180,9 +204,4 @@ export class ProjectWindow {
   private tell<Name extends EventName> (name: Name, event: Events[Name]): void {
     if (!this.window.isDestroyed()) this.window.webContents.send(channelOf(name), event);
   }
-}
-
-/** Opens a web link in the browser. */
-function openLink (url: string): void {
-  if (/^https?:/.test(url)) void shell.openExternal(url);
 }

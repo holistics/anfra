@@ -87,6 +87,8 @@ export interface Requests {
   'project.close': { input: void, answer: void };
   /** Shows the Data App instead of the one that shows. */
   'dataApp.open': { input: { path: string }, answer: void };
+  /** Opens the file if it is a Data App, else shows it in its folder. `path` is under the project's folder. */
+  'file.show': { input: { path: string }, answer: void };
   /** Where the page leaves room for the Data App, which the main process draws over it. */
   'dataApp.place': { input: { area?: Area }, answer: void };
   /** The commands of the Data App that shows, for the command palette. */

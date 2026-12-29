@@ -27,6 +27,7 @@ const projectAnswers = (windows: Windows): Answers<ProjectWindow, Exclude<Reques
   'project.retry': (window) => window.retry(),
   'project.close': (window) => windows.closeProject(window),
   'dataApp.open': (window, input) => window.openDataApp(input.path),
+  'file.show': (window, input) => window.showFile(input.path),
   'dataApp.commands': (window) => window.dataAppCommands(),
   'dataApp.run': (window, { command }) => window.runDataAppCommand(command),
   'sidebar.toggle': (window) => window.toggleSidebar(),
