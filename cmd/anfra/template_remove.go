@@ -106,7 +106,7 @@ type removed struct {
 }
 
 // findInstall is the install arg names among blocks: by its ID, an app or a
-// folder of its apps, or its template.
+// folder of its apps, or, for an install with no app, its template.
 func findInstall(dir, arg string, blocks map[string]*templates.AppBlock) (removed, error) {
 	ids := func(match func(p string, b *templates.AppBlock) bool) []string {
 		var out []string
@@ -144,13 +144,8 @@ func findInstall(dir, arg string, blocks map[string]*templates.AppBlock) (remove
 		}
 	}
 	if ref, err := templates.ParseRef(arg); err == nil {
-		if r, ok, err := one(ids(func(_ string, b *templates.AppBlock) bool {
-			return b.Template == ref.ID && (ref.Version == "" || b.Version == ref.Version)
-		}), arg); ok {
-			return r, err
-		}
 		if ref.Version == "" && ref.Commit == "" {
-			return removed{}, refused("install", "invalid", fmt.Sprintf("No app of yours was installed from %s. To remove an install of it with no app, name its version: %s@<version>.", ref.ID, ref.ID))
+			return removed{}, refused("install", "invalid", fmt.Sprintf("A template names only an install with no app, by its version: %s@<version>. Name an install with apps by its ID, one of its apps, or a folder of its apps.", ref.ID))
 		}
 		return removed{ref: ref}, nil
 	}

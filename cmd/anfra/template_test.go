@@ -634,6 +634,23 @@ func TestTemplateRemoveRefusesAFolderOfSeveralInstalls(t *testing.T) {
 	}
 }
 
+func TestTemplateRemoveByTemplateLeavesTheAppsOfOtherInstalls(t *testing.T) {
+	dir := templateRepo(t, bothServed(t))
+	added(t, official, "--modeling", "--data", "--apps", "none")
+	added(t, append([]string{official, "--into", "apps/mine"}, overviewFlags...)...)
+
+	res := removedResult(t, official+"@1.2.0", "--modeling")
+	if res.Install != "" || slices.Contains(res.Deleted, "apps/mine/overview.html") || !slices.Contains(res.Deleted, "models/ecommerce/orders.model.aml") {
+		t.Errorf("remove by template: %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "apps/mine/overview.html")); err != nil {
+		t.Error("the mapped install's app is gone")
+	}
+	if _, stderr, code := anfra(t, "template", "remove", official); code == 0 || !strings.Contains(stderr, "@<version>") {
+		t.Errorf("remove by template without a version: %d %s", code, stderr)
+	}
+}
+
 func TestTemplateAddGivesAnExplorerTheDatasetsPicked(t *testing.T) {
 	catalog := templates.OfficialRepo + "/catalog"
 	dir := templateRepo(t, map[string]map[string][]byte{catalog: {
