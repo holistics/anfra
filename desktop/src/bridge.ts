@@ -8,10 +8,13 @@ export interface Project { name: string, dir: string }
 /** A project opened before. `openedAt` is when it last was, in milliseconds, if the app knows. */
 export interface RecentProject extends Project { openedAt?: number }
 
+/** What a new project begins with: nothing of the user's yet, or anfra's sample project. */
+export type NewProject = 'blank' | 'sample';
+
 /** What a window shows. */
 export type WindowState =
   /** The start window, where the user picks a project. The others are a project's window. */
-  | { view: 'start', recent: RecentProject[], problem?: string }
+  | { view: 'start', recent: RecentProject[], downloadingSample: boolean, problem?: string }
   | { view: 'starting', project: Project }
   /** The project's server didn't start, for the reason `problem`, or stopped. `log` is the end of what it wrote. */
   | { view: 'failed', project: Project, title: string, problem?: string, log: string }
@@ -20,6 +23,8 @@ export type WindowState =
 /** Each request the page can make: what it sends, and what it gets back. */
 export interface Requests {
   'window.state': { input: void, answer: WindowState };
+  /** Asks the user for a folder, makes a project in it, and opens it. */
+  'project.new': { input: NewProject, answer: void };
   /** Asks the user for a folder, and opens the project in it, as `project.open` does. */
   'project.choose': { input: void, answer: void };
   /** Opens the project in a window of its own. If a window already has it, that window comes to the front instead. */

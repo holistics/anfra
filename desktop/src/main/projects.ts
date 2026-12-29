@@ -1,6 +1,6 @@
 // The projects opened before. Kept in projects.json in the app's data folder.
 import {
-  readFileSync, realpathSync, statSync,
+  readdirSync, readFileSync, realpathSync, statSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -58,13 +58,17 @@ export function findProject (dir: string): Project {
   } catch {
     throw new Error(`There is no folder at ${dir}`);
   }
-  if (!isProject(real)) throw new Error(`${path.basename(real)} isn't an anfra project, because it has no .anfra folder. Choose the project's top folder.`);
+  if (!isProject(real)) throw new Error(`${path.basename(real)} isn't an anfra project, because it has no .anfra folder. Choose the project's top folder, or make a project with New project.`);
   return projectIn(real);
 }
 
 const projectIn = (dir: string): Project => ({ name: path.basename(dir), dir });
 
+export const isHomeFolder = (dir: string): boolean => dir === homedir();
+
+export const isEmptyFolder = (dir: string): boolean => readdirSync(dir).length === 0;
+
 // The .anfra in the home folder is anfra's own state, not a project's settings.
-function isProject (dir: string): boolean {
-  return dir !== homedir() && (statSync(path.join(dir, '.anfra'), { throwIfNoEntry: false })?.isDirectory() ?? false);
+export function isProject (dir: string): boolean {
+  return !isHomeFolder(dir) && (statSync(path.join(dir, '.anfra'), { throwIfNoEntry: false })?.isDirectory() ?? false);
 }

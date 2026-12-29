@@ -1,7 +1,9 @@
 <script setup lang="ts">
-// The start window: the way to a project on the left, and the projects opened before on the right. Without any,
-// the way to a project is all there is, in the middle.
-import { Folder, FolderOpen } from '@lucide/vue';
+// The start window: the ways to a project on the left, and the projects opened before on the right. Without any,
+// the ways to a project are all there is, in the middle.
+import {
+  Folder, FolderOpen, LoaderCircle, PackageOpen, Plus,
+} from '@lucide/vue';
 import { computed } from 'vue';
 import Logo from '@/components/Logo.vue';
 import { Button } from '@/components/ui/button';
@@ -9,7 +11,7 @@ import type { RecentProject } from '../bridge';
 import { formatWhen } from './formatWhen';
 import ThemeSwitch from './ThemeSwitch.vue';
 
-const props = defineProps<{ recent: RecentProject[], problem?: string }>();
+const props = defineProps<{ recent: RecentProject[], downloadingSample: boolean, problem?: string }>();
 const { request } = window.anfraDesktop;
 
 const projects = computed(() => {
@@ -24,7 +26,12 @@ const projects = computed(() => {
       <div class="flex flex-col gap-6 p-6" :class="!recent.length && 'm-auto w-80'">
         <Logo class="size-12 shrink-0 fill-(--anfra-color-icon-logo)" :class="!recent.length && 'self-center'" />
         <div class="flex flex-col gap-2">
-          <Button class="justify-start" @click="request('project.choose')"><FolderOpen />Open project…</Button>
+          <Button class="justify-start" :disabled="downloadingSample" @click="request('project.new', 'blank')"><Plus />New project…</Button>
+          <Button variant="outline" class="justify-start" :disabled="downloadingSample" @click="request('project.new', 'sample')">
+            <template v-if="downloadingSample"><LoaderCircle class="animate-spin" />Downloading the sample project…</template>
+            <template v-else><PackageOpen />New sample project…</template>
+          </Button>
+          <Button variant="outline" class="justify-start" :disabled="downloadingSample" @click="request('project.choose')"><FolderOpen />Open project…</Button>
         </div>
         <p v-if="problem" class="wrap-anywhere text-danger-default" role="alert">{{ problem }}</p>
       </div>

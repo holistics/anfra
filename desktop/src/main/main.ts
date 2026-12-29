@@ -25,7 +25,7 @@ function start (): void {
 
   const projects = new Projects(app.getPath('userData'));
   const anfra = anfraAt(anfraBinary(app.getAppPath()));
-  const windows = new Windows(projects, (project) => new ProjectWindow(project, projects, anfra));
+  const windows = new Windows(projects, anfra, (project) => new ProjectWindow(project, projects, anfra));
 
   answerRequests(windows);
   setMenu(windows);

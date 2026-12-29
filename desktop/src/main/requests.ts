@@ -11,10 +11,11 @@ type Answers<Window, Name extends RequestName> = {
 };
 
 /** The requests that the start window's page may make too. */
-type SharedName = 'window.state' | 'project.choose' | 'project.open' | 'theme.set';
+type SharedName = 'window.state' | 'project.new' | 'project.choose' | 'project.open' | 'theme.set';
 
 const sharedAnswers = (windows: Windows): Answers<StartWindow | ProjectWindow, SharedName> => ({
   'window.state': (window) => window.state,
+  'project.new': ({ window }, kind) => windows.newProject(kind, window),
   'project.choose': ({ window }) => windows.chooseProject(window),
   'project.open': (_window, { dir }) => windows.openProject(dir),
   // Every page of the app that follows the device then follows this.

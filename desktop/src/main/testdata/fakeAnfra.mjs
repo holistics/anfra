@@ -1,14 +1,24 @@
 #!/usr/bin/env node
-// Stands in for the anfra binary in tests: `status` and `serve`, for the folder it runs in. The files
+// Stands in for the anfra binary in tests: `init`, `status` and `serve`, for the folder it runs in. The files
 // there say how it behaves: server.json is the running server, and `behaviour` holds one word.
 import {
-  appendFileSync, existsSync, readFileSync, rmSync, writeFileSync,
+  appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
 
 const behaviour = existsSync('behaviour') ? readFileSync('behaviour', 'utf8').trim() : '';
 const answer = () => {
   writeFileSync('server.json', JSON.stringify({ state: 'healthy', url: 'http://127.0.0.1:1234' }));
 };
+
+if (process.argv[2] === 'init') {
+  if (behaviour === 'fails') {
+    console.error(JSON.stringify({ error: { code: 'command_failed', message: "GitHub didn't answer." } }));
+    process.exit(1);
+  }
+  mkdirSync('.anfra', { recursive: true });
+  if (process.argv.includes('--example')) writeFileSync('sample', '');
+  process.exit(0);
+}
 
 if (process.argv[2] === 'status') {
   const running = existsSync('server.json');

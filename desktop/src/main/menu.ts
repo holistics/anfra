@@ -14,6 +14,8 @@ export function setMenu (windows: Windows): void {
     if (window) windows.closeProject(window);
   };
   const file: MenuItemConstructorOptions[] = [
+    { label: 'New project…', accelerator: 'CmdOrCtrl+Shift+N', click: () => { void windows.newProject('blank', focusedOrStart()); } },
+    { label: 'New sample project…', click: () => { void windows.newProject('sample', focusedOrStart()); } },
     { label: 'Open project…', accelerator: 'CmdOrCtrl+O', click: () => { void windows.chooseProject(focusedOrStart()); } },
     { label: 'Close project', click: closeProject },
     { type: 'separator' },
