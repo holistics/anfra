@@ -26,6 +26,12 @@ export type WindowState =
   /** `openDataApp` is the path of the Data App that shows, under the project's apps/. Without one, the user hasn't picked one yet. */
   | { view: 'project', project: Project, dataApps: CatalogEntry[], openDataApp?: string };
 
+/**
+ * The chat the window shows, beside its Data App. `path` is the Data App's file's, under the project's
+ * apps/. Without one, the chat hasn't made its Data App yet. Without a `title`, no message was sent.
+ */
+export interface OpenChat { id: string, path?: string, title?: string }
+
 /** Whether the app has its own copy of the agent. `bytes` is the size of the download. */
 export type AgentInstallState =
   | { state: 'missing', bytes: number }
