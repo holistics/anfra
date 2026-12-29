@@ -416,7 +416,10 @@ func (r *resetting) Read(p []byte) (int, error) {
 // untar reads a repo's archive, as GitHub and git archive write one: every
 // file under one top folder, the commit in the global header's comment. It
 // answers that commit and the files under dir, by path within it, and refuses
-// any other kind of entry under dir, or any file a template can't hold.
+// any other kind of entry under dir, or any file a template can't hold. With
+// dir "", the template at the repo's root, it reads only the template's own
+// files and folders (inLayout), so the repo's index.json, README and the
+// other templates in it are left out.
 func untar(body []byte, dir string) (string, map[string][]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
@@ -446,7 +449,7 @@ func untar(body []byte, dir string) (string, map[string][]byte, error) {
 		}
 		_, name, _ := strings.Cut(h.Name, "/")
 		rel, ok := strings.CutPrefix(name, prefix)
-		if !ok || rel == "" || h.Typeflag == tar.TypeDir {
+		if !ok || rel == "" || h.Typeflag == tar.TypeDir || dir == "" && !inLayout(rel) {
 			continue
 		}
 		if err := checkPath(rel); err != nil {
@@ -462,6 +465,17 @@ func untar(body []byte, dir string) (string, map[string][]byte, error) {
 			return "", nil, fmt.Errorf("the template's %s: %w", rel, err)
 		}
 	}
+}
+
+// inLayout reports whether p, a path in a repo, is where a template at the
+// repo's root keeps its files: its manifest and preview, or under one of the
+// folders its parts install from.
+func inLayout(p string) bool {
+	top, _, nested := strings.Cut(p, "/")
+	if !nested {
+		return p == manifestFile || p == previewFile
+	}
+	return slices.Contains([]string{appsDir, "models/", "datasets/", dataDir, path.Dir(DataSourcesFile) + "/"}, top+"/")
 }
 
 // atMost reads r, and fails once it has read more than left bytes.

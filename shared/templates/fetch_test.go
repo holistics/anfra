@@ -298,3 +298,35 @@ func TestFetchByRefReadsTheIndexAtThatRef(t *testing.T) {
 		t.Errorf("Fetch(#wip) = %v, want an error naming acme/anfra-templates#wip and anfra template index", err)
 	}
 }
+
+func TestFetchReadsATemplateAtItsReposRoot(t *testing.T) {
+	s := newServer(t)
+	root := "acme/anfra-templates"
+	s.index = func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"templates": {%q: {"latest": "1.0.0", "releases": [{"version": "1.0.0", "commit": %q, "tarball": "https://github.com/%s/releases/download/1.2.0/t.tar.gz", "sha256": %q}]}}}`, root, commit, root, s.sha256)
+	}
+	s.setTarball(t, map[string]string{
+		"index.json":              "{}",
+		"featured.json":           "[]",
+		"README.md":               "# templates",
+		".github/workflows/x.yml": "on: push",
+		"cohorts/manifest.json":   "{}",
+		"manifest.json":           "{}",
+		"apps/overview.html":      "<!doctype html>",
+	})
+	for _, ref := range []templates.Ref{{ID: root}, {ID: root, Commit: "main"}} {
+		tpl, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), ref)
+		if err != nil {
+			t.Fatalf("Fetch(%+v) = %v", ref, err)
+		}
+		if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"apps/overview.html", "manifest.json"}) {
+			t.Errorf("Fetch(%+v) files = %v", ref, got)
+		}
+	}
+
+	s.setTarball(t, map[string]string{"index.json": "{}", "manifest.json": "{}", "apps/notes.txt": ""})
+	_, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: root})
+	if err == nil || !strings.Contains(err.Error(), "apps/notes.txt") {
+		t.Errorf("Fetch() = %v, want apps/notes.txt refused", err)
+	}
+}
