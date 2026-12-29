@@ -22,6 +22,16 @@ func TestTemplateReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	const broken = `<script type="application/anfra-template">{</script>`
+	explorer, err := templates.WithAppBlock([]byte(page), templates.AppBlock{
+		Install: "k7f3q9x2", Parts: []string{"apps"},
+		Provenance: templates.Provenance{
+			Template: "acme/anfra-templates/catalog", File: "apps/catalog.html", Hash: templates.Hash([]byte(page)),
+			Mapping: templates.Mapping{Listed: []string{"sales"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for name, c := range map[string]struct {
 		files map[string]string
@@ -43,6 +53,11 @@ func TestTemplateReports(t *testing.T) {
 			files: map[string]string{"apps/a.html": string(overview), "apps/z/copy.html": string(overview)}, globs: []string{"apps/z"},
 			want: map[string]string{"apps/z/copy.html": "apps/a.html, apps/z/copy.html"},
 		},
+		"an explorer listing some datasets": {
+			files: map[string]string{"apps/catalog.html": string(explorer)},
+			want:  map[string]string{"apps/catalog.html": `dataset finance, so it can't use it. To let it, add it to its <meta name="anfra-datasets">`},
+		},
+		"an app mapped onto some datasets": {files: map[string]string{"apps/a.html": string(overview)}},
 		"a copy unselected": {
 			files: map[string]string{"apps/a.html": string(overview), "apps/b.html": string(overview)}, globs: []string{"models"},
 		},
@@ -58,7 +73,7 @@ func TestTemplateReports(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got := templateReports(dir, dataApps(dir), c.globs)
+			got := templateReports(dir, dataApps(dir), c.globs, map[string]bool{"sales": true, "finance": true})
 			if len(got) != len(c.want) {
 				t.Fatalf("got %+v, want %d warnings", got, len(c.want))
 			}

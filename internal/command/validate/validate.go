@@ -59,8 +59,9 @@ var Validate = command.Define(command.Def[ValidateInput, aml.RepoValidation]{
 		var apps []string
 		if isLocal {
 			apps = dataApps(local.Dir)
-			res.Reports = append(res.Reports, appReports(local.Dir, apps, in.Globs, compiledRepo(ctx, cc))...)
-			res.Reports = append(res.Reports, templateReports(local.Dir, apps, in.Globs)...)
+			repo := compiledRepo(ctx, cc)
+			res.Reports = append(res.Reports, appReports(local.Dir, apps, in.Globs, repo)...)
+			res.Reports = append(res.Reports, templateReports(local.Dir, apps, in.Globs, repo.datasets())...)
 		}
 		if err := unmatched(in.Globs, res.Unmatched, apps, isLocal); err != nil {
 			return aml.RepoValidation{}, err
@@ -198,22 +199,41 @@ func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.V
 				}
 			}
 		}
-		declaration, issues := repoformat.ReadAppDeclaration(content)
-		if declaration != nil {
-			issues = declarationIssues(declaration, listed, ok, repo)
-		}
-		if unloaded := repoformat.LoadAppIssue(content); unloaded != nil {
-			issues = append(issues, *unloaded)
-		}
-		params, paramIssues := repoformat.ReadTemplateParams(content)
-		if params != nil {
-			paramIssues = templateParamsIssues(params, listed, ok, repo)
-		}
-		for _, issue := range slices.Concat(issues, paramIssues) {
+		for _, issue := range scriptIssues(content, listed, ok, repo) {
 			warn(rel, issue.String())
 		}
 	}
 	return reports
+}
+
+// scriptIssues is what won't work in an app's declaration and names block, and an app that can't
+// load: declarationIssues, namesIssues and repoformat.LoadAppIssue.
+func scriptIssues(content []byte, listed []string, hasList bool, repo repoReader) []repoformat.AppIssue {
+	declaration, issues := repoformat.ReadAppDeclaration(content)
+	if declaration != nil {
+		issues = declarationIssues(declaration, listed, hasList, repo)
+	}
+	if unloaded := repoformat.LoadAppIssue(content); unloaded != nil {
+		issues = append(issues, *unloaded)
+	}
+	params, paramIssues := repoformat.ReadTemplateParams(content)
+	if params != nil {
+		paramIssues = templateParamsIssues(params, listed, hasList, repo)
+	}
+	return slices.Concat(issues, paramIssues)
+}
+
+// AppProblems is what anfra validate says won't work in each of apps, Data Apps by their content,
+// keyed by path: in its app declaration and names block, checked against the repo of cc, and that
+// it can't load.
+func AppProblems(ctx context.Context, cc command.CommandContext, apps map[string][]byte) map[string][]repoformat.AppIssue {
+	repo := compiledRepo(ctx, cc)
+	out := map[string][]repoformat.AppIssue{}
+	for rel, content := range apps {
+		listed, ok := repoformat.AppDatasetList(content)
+		out[rel] = scriptIssues(content, listed, ok, repo)
+	}
+	return out
 }
 
 func appWarning(rel, msg string) anfranode.ValidationReport {
@@ -224,8 +244,9 @@ func appWarning(rel, msg string) anfranode.ValidationReport {
 
 // templateReports are what's wrong with the template blocks of the repo's installed apps, as
 // warnings: what templates.CheckApp finds, and two apps that say they're the same app of one
-// install. Copies are looked for among all the apps, and reported on the first that the globs select.
-func templateReports(dir string, apps, globs []string) []anfranode.ValidationReport {
+// install, and an explorer, an app of a template without modeling, that doesn't list some of known, the
+// repo's datasets. Copies are looked for among all the apps, and reported on the first that the globs select.
+func templateReports(dir string, apps, globs []string, known map[string]bool) []anfranode.ValidationReport {
 	var reports []anfranode.ValidationReport
 	files := map[string][]byte{}
 	for _, rel := range apps {
@@ -240,6 +261,13 @@ func templateReports(dir string, apps, globs []string) []anfranode.ValidationRep
 		for _, issue := range templates.CheckApp(content) {
 			reports = append(reports, appWarning(rel, issue.String()))
 		}
+		if unlisted := unlistedByExplorer(content, known); len(unlisted) > 0 {
+			what, them := "the repo's dataset "+unlisted[0], "it"
+			if len(unlisted) > 1 {
+				what, them = "the repo's datasets "+strings.Join(unlisted, ", "), "them"
+			}
+			reports = append(reports, appWarning(rel, fmt.Sprintf(`It doesn't list %s, so it can't use %s. To let it, add %s to its <meta name="anfra-datasets">`, what, them, them)))
+		}
 	}
 	for app, copies := range templates.InstalledApps(files) {
 		i := slices.IndexFunc(copies, func(rel string) bool { return selected(rel, globs) })
@@ -252,6 +280,24 @@ func templateReports(dir string, apps, globs []string) []anfranode.ValidationRep
 		return cmp.Or(cmp.Compare(a.FilePath, b.FilePath), cmp.Compare(a.Message, b.Message))
 	})
 	return reports
+}
+
+// unlistedByExplorer are the datasets of known that app doesn't list, when it's an explorer: an app
+// installed alone from a template without modeling, which uses the datasets it's given, so its block maps
+// no dataset.
+func unlistedByExplorer(app []byte, known map[string]bool) []string {
+	b, _ := templates.ReadAppBlock(app)
+	if b == nil || !slices.Equal(b.Parts, []string{"apps"}) || len(b.Mapping.Datasets) > 0 {
+		return nil
+	}
+	listed := repoformat.AppDatasets(app)
+	var unlisted []string
+	for _, d := range slices.Sorted(maps.Keys(known)) {
+		if !slices.Contains(listed, d) {
+			unlisted = append(unlisted, d)
+		}
+	}
+	return unlisted
 }
 
 // repoReader reads the repo's datasets, and checks queries against them, as an app needs it.
