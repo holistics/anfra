@@ -27,7 +27,8 @@ const (
 // Finding is something check found in a template: the file and line it is
 // at, or the manifest field it is about, and why.
 type Finding struct {
-	// File is a path within the template.
+	// File is a path within the template, "" when the finding is about the
+	// whole template.
 	File string `json:"file"`
 	// Line is 1-based, 0 when the finding is about the whole file.
 	Line int `json:"line,omitempty"`
@@ -75,8 +76,9 @@ func (fs *findings) add(sev Severity, file string, line int, format string, args
 // with warnings alone can. An error means the check couldn't run.
 //
 // It runs the rules add runs before it installs (the paths a template may
-// hold, their limits, the data source, and the modeling compiled alone), so a
-// release can't ship a template add refuses, with the same messages.
+// hold, their limits, how many files and bytes a release's tarball may hold,
+// the data source, and the modeling compiled alone), so a release can't ship
+// a template add refuses, with the same messages.
 func (c Checker) Check(ctx context.Context, repo fs.FS, dir string) ([]Finding, error) {
 	var out findings
 	if dir == "." {
@@ -88,8 +90,20 @@ func (c Checker) Check(ctx context.Context, repo fs.FS, dir string) ([]Finding, 
 		return nil, err
 	}
 	out = append(out, read...)
-	for _, p := range fileProblems(t.Files) {
+	refused := fileProblems(t.Files)
+	for _, p := range refused {
 		out.add(Error, p.path, 0, "%s", p.err)
+	}
+	if len(t.Files) > limits.entries {
+		out.add(Error, "", 0, "the template holds over %d files", limits.entries)
+	} else if len(refused) == 0 {
+		tarball, err := releaseTarball(dir, t.Files)
+		if err != nil {
+			return nil, err
+		}
+		if err := CheckTarball(tarball, dir); err != nil {
+			out.add(Error, "", 0, "a release of the template can't be installed: %v", err)
+		}
 	}
 	m, manifestRead, problems := readManifest(t)
 	out = append(out, problems...)

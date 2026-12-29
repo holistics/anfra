@@ -31,8 +31,9 @@ func newTemplateCheckCmd() *cobra.Command {
 			"it finds an error, naming the file and line of each, and lists warnings without failing.\n\n" +
 			"Errors:\n" +
 			"  - what `anfra template add` refuses, with add's message: a file a template can't hold, a file over its\n" +
-			"    size limit, a data source that isn't a read-only DuckDB file under example-data/, and modeling that\n" +
-			"    doesn't compile on its own or queries another data source\n" +
+			"    size limit, a release over 2,000 entries, 256 MiB unpacked or 100 MiB compressed, a data source that\n" +
+			"    isn't a read-only DuckDB file under example-data/, and modeling that doesn't compile on its own or\n" +
+			"    queries another data source\n" +
 			"  - an invalid manifest.json, no preview.png, modeling without data or data without modeling, a data\n" +
 			"    source git ignores, and a model, dataset or data source another template of the repo has with other\n" +
 			"    content\n" +

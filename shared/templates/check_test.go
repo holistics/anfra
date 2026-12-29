@@ -272,6 +272,43 @@ func TestCheckRefusesWhatAddRefusesWithItsMessage(t *testing.T) {
 	}
 }
 
+func TestCheckRefusesATemplateAReleaseOfWouldBeTooBigFor(t *testing.T) {
+	cases := []struct {
+		name    string
+		limits  templates.Limits
+		message string
+	}{
+		{"too many files", templates.Limits{Entries: 5}, "the template holds over 5 files"},
+		{"too many entries in the tarball, with its folders", templates.Limits{Entries: 10}, "it holds over 10 entries"},
+		{"too many bytes unpacked", templates.Limits{Unpacked: 4 << 10}, "the tarball unpacks to over 4096 bytes"},
+		{"too many bytes compressed", templates.Limits{Tarball: 1 << 10}, "and add refuses one over 1024 bytes"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			templates.LowerLimits(t, tc.limits)
+			found := check(t, cleanTemplate(t))
+			if !slices.ContainsFunc(found, func(f templates.Finding) bool {
+				return f.Severity == templates.Error && f.File == "" && strings.Contains(f.Message, tc.message)
+			}) {
+				t.Errorf("no error with %q in %+v", tc.message, found)
+			}
+		})
+	}
+}
+
+func TestCheckRefusesTooManyFilesWithAddsMessage(t *testing.T) {
+	templates.LowerLimits(t, templates.Limits{Entries: 5})
+	repo := templatesRepo(t, map[string]map[string]string{"shop": cleanTemplate(t)})
+	refused := addRefusal(t, filepath.Join(repo, "shop"))
+	found, err := checker(t).Check(context.Background(), os.DirFS(repo), "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(found, func(f templates.Finding) bool { return f.Message == refused }) {
+		t.Errorf("check gives none of add's refusal %q: %+v", refused, found)
+	}
+}
+
 // addRefusal is why installing the template in dir with its modeling and data
 // fails, as add reads it from a folder.
 func addRefusal(t *testing.T, dir string) string {

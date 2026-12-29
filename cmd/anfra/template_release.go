@@ -203,6 +203,9 @@ func (r templateRelease) steps(asset string, res *templateReleaseResult) []relea
 			if release, _, tarball, err = buildRelease(r.repo, r.dir, r.id, r.tag); err != nil {
 				return err
 			}
+			if err := templates.CheckTarball(tarball, r.dir); err != nil {
+				return err
+			}
 			res.Tarball = release.Tarball
 			_, err = git(r.repo, "push", "--quiet", "--atomic", "origin", "HEAD:refs/heads/"+r.branch, "refs/tags/"+r.tag)
 			return err
