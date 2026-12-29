@@ -480,6 +480,10 @@ function popover (root: ShadowRoot, options: PopoverOptions): () => void {
   doc.addEventListener('keydown', onKey, true);
   win.addEventListener('scroll', schedule, true);
   win.addEventListener('resize', schedule);
+  // Content that grows (a list opened in it) would run out of the viewport from where it was put.
+  const { ResizeObserver: Observer } = win as Window & typeof globalThis;
+  const resized = typeof Observer === 'function' ? new Observer(schedule) : undefined;
+  resized?.observe(box);
   if (options.dismiss === 'outside') doc.addEventListener('pointerdown', onOutside, true);
   function close (): void {
     if (closed) return;
@@ -488,6 +492,7 @@ function popover (root: ShadowRoot, options: PopoverOptions): () => void {
     win.removeEventListener('scroll', schedule, true);
     win.removeEventListener('resize', schedule);
     doc.removeEventListener('pointerdown', onOutside, true);
+    resized?.disconnect();
     try { unmount(); } catch { /* it is going anyway */ }
     remove();
     options.onClose();

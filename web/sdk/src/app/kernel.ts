@@ -8,13 +8,14 @@ import {
 } from '../common/errors';
 import type { Endpoint } from '../common/endpoint';
 import type {
-  AnnotationInput, CallStamp, QueryRequest, QueryResult, QueryStamp,
+  AnnotationInput, CallStamp, QueryRequest, QueryResult, QueryStamp, Slot,
 } from '../common/types';
 import { checkAnnotations } from './annotations';
 import type { App } from './app';
 import type { Control } from './controls';
 import type { Query } from './query';
 import type { Sdk } from './sdk';
+import { declaredSlots, filledSlots } from './slots';
 import { buildStructure, type BuiltStructure } from './structure';
 import { layerRoot } from './layer';
 import { overlayFor, type Overlay } from './overlay';
@@ -53,6 +54,12 @@ export interface FrameKernel {
    * needs and sends it as `core.submitQuery`, through the pipeline like any query.
    */
   queryRequest: (query: Query) => QueryRequest;
+  /**
+   * What each column of a query does in the chart that draws it, as its elements declare it now
+   * (`data-anfra-slots`), with the columns each slot holds in the current result. Undefined when they
+   * declare none, or not the same ones: a plugin then does without.
+   */
+  slots: (query: Query) => readonly Slot[] | undefined;
   /**
    * Make a host half's call, by its full name (`core.submitQuery`). `stamp` names the query the call
    * is for, so the host shows it under that query (its request log). The kernel adds the query's id.
@@ -176,6 +183,11 @@ export function createKernel (plugin: string, shared: KernelShared, entities: { 
       const app = sdk.apps.find((candidate) => candidate.queries[query?.name] === query);
       if (!app) throw new ValidationError(`Query '${String(query?.name)}' belongs to no app.`, query?.name);
       return app.requestFor(query);
+    },
+    slots (query) {
+      const app = sdk.apps.find((candidate) => candidate.queries[query?.name] === query);
+      const slots = app && declaredSlots(win.document, app.name, query.name);
+      return slots && filledSlots(slots, query);
     },
     call: (name, request, signal, stamp) => endpoint.call(name, request ?? null, signal, stamp && withQueryId(sdk, stamp)),
     emit: (name, payload) => endpoint.emit(`${plugin}.${name}`, payload ?? null),

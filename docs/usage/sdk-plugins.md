@@ -164,6 +164,7 @@ What the kernel gives a setup:
 | `overlay`, `structure()` | The kernel's highlight overlay, and the page's structure (its marked blocks and containers). |
 | `body()` | The plugin's body, fetched and run on first use. |
 | `annotate(query, annotations, { result })` | Sets this plugin's annotations on a query's result, replacing its previous set. See [Annotations](#annotations). |
+| `slots(query)` | What each dimension does in the chart that draws the query, as its element declares it with `data-anfra-slots`: `[{ name, columns, declared, optional, many, kinds? }]`, where `name` is `x`, `series` or `rows`, `columns` are the current result's, and `declared` the names as written, which a reader's change may have renamed since. `undefined` for a chart that declares none, so have an answer for that. The design is in [designs/sdk-plugins.md](../designs/sdk-plugins.md#slots). |
 | `errors` | The SDK's error class, the helpers that make its errors (`invalidRequest`, `forbidden`, ...), `hasErrorCode` and `isDataAppError`. Reject with these, so authors can branch on `code` and `scope`. |
 | `window` | The frame's window. |
 
@@ -192,7 +193,7 @@ kernel.menuItem({
 
 An item whose entries depend on the target gives `entries(target)` instead of `label` and `run`: each entry a `{ label, run }`, or a `{ label, disabled }` that shows why it can't run; none leaves the item out.
 
-`kernel.modal({ title, size, mount, about })` and `kernel.popover({ anchor, side, mount, dismiss, closeButton, about })` (`side` is where it opens, `right` unless given, another side when that one has no room; it closes on Escape and its close button, and on a click outside with `dismiss: 'outside'`) draw the frame around your content (`mount` gets its own shadow root, on the host's `--anfra-*` tokens) and close the other one open. `about` (`{ app, query }`) names the query it shows something of: the app removing that query closes it, as it closes the menu on the query's rows. `when` only decides what shows: the definition can call anything a frame half can, so anything that must hold is checked on the host, in the calls `run` makes.
+`kernel.modal({ title, size, mount, about })` and `kernel.popover({ anchor, side, mount, dismiss, closeButton, about })` (`anchor` is a target's node or an element of the page, either of which it follows as the page scrolls, or a point `{ x, y }`; `side` is where it opens, `right` unless given, another side when that one has no room; it closes on Escape and its close button, and on a click outside with `dismiss: 'outside'`) draw the frame around your content (`mount` gets its own shadow root, on the host's `--anfra-*` tokens) and close the other one open. `about` (`{ app, query }`) names the query it shows something of: the app removing that query closes it, as it closes the menu on the query's rows. `when` only decides what shows: the definition can call anything a frame half can, so anything that must hold is checked on the host, in the calls `run` makes.
 
 ### Annotations
 

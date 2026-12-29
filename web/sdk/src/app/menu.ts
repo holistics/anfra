@@ -64,8 +64,8 @@ export interface ModalInput {
 export interface PopoverInput {
   /** The query it shows something of, if any: removing the query closes it. */
   about?: QueryAbout;
-  /** A node (a target's, kept in view as the page scrolls), or a point in the viewport. */
-  anchor: NodeTarget | { x: number, y: number };
+  /** A node (a target's) or an element of the page, which it follows as the page scrolls; or a point in the viewport. */
+  anchor: NodeTarget | Element | { x: number, y: number };
   /** The side of the anchor it opens on: `right` unless given; another when that one has no room. */
   side?: PopoverSide;
   mount: (root: ShadowRoot) => void | (() => void);
@@ -360,8 +360,8 @@ export function installContentUi (kernel: FrameKernel): ContentUi {
     popover: (input) => show(input, (body, onClose) => {
       const { anchor } = input;
       let rect: () => Rect | undefined;
-      if ('kind' in anchor) {
-        const element = kernel.structure().elements.get(anchor.node.key);
+      if ('kind' in anchor || 'getBoundingClientRect' in anchor) {
+        const element = 'kind' in anchor ? kernel.structure().elements.get(anchor.node.key) : anchor;
         rect = () => {
           if (!element?.isConnected) return undefined;
           const { x, y, width, height } = element.getBoundingClientRect();

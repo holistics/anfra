@@ -62,6 +62,7 @@ type Config struct {
 			Inspect            Plugin `yaml:"inspect"`
 			Lineage            Plugin `yaml:"lineage"`
 			ViewUnderlyingData Plugin `yaml:"view-underlying-data"`
+			Breakdown          Plugin `yaml:"breakdown"`
 			Render             Plugin `yaml:"render"`
 			Export             Plugin `yaml:"export"`
 		} `yaml:"plugins"`

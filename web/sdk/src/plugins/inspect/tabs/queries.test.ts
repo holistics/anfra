@@ -123,6 +123,19 @@ describe('Queries', () => {
     expect(code.querySelector('.code-text')?.textContent).toBe(REVENUE_AQL);
   });
 
+  it('says what a reader changed, and keeps the AQL the author wrote as the declared one', async () => {
+    harness = await inspect({ tab: QUERIES });
+    const app = salesApp();
+    app.queries.revenue.readerChange = { aql: 'explore { written }', note: 'By City instead of Region' };
+    harness.post({ ...salesSnapshot(), apps: [app] });
+    const { root } = await harness.tab(QUERIES);
+    const row = await open(byTestId(root, 'query-/revenue'));
+    expect(row.textContent).toContain('Changed by the readerBy City instead of Region');
+    const code = await open(byTestId(row, 'code'));
+    code.querySelectorAll<HTMLButtonElement>('.code-tab')[0]!.click();
+    expect(code.querySelector('.code-text')?.textContent).toBe('explore { written }');
+  });
+
   it("shows a JSON signature as the Declaration shows JSON, its AQL across its lines", async () => {
     const signature = JSON.stringify({ declaration: { dataset: 'sales', aql: REVENUE_AQL }, conditions: [] });
     const app = salesApp();

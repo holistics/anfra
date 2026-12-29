@@ -53,6 +53,31 @@ export interface AnfraPlugins {
   lineage: { anfra: (targets: LineageTarget | readonly LineageTarget[], options?: LineageOptions) => Promise<LineageResult> };
   /** Adds nothing to the app: the host's inspect panel reads the app through it. */
   inspect: Record<never, never>;
+  /**
+   * `query.breakdown`: the reader's changes to the dimensions the query groups by, from the
+   * breakdown popover. `open(button)` opens it under your own button, and closes it when pressed
+   * again; without one it opens at a point you give, or at the query's element;
+   * `reset()` takes the query back to the AQL you wrote; `changes` are those applied, oldest first.
+   */
+  breakdown: { query: QueryBreakdown };
+}
+
+/** One change the reader made to a query's breakdowns. */
+export interface BreakdownChange {
+  kind: 'change' | 'add' | 'remove';
+  /** The breakdown, by the column the definition's AQL gave it, whatever a change renamed it to. */
+  name: string;
+  /** What it groups by now: `model.field`, or `date_trunc(model.field, 'month')`; absent for a remove. */
+  expression?: string;
+  label: string;
+  description: string;
+}
+
+/** `query.breakdown`. */
+export interface QueryBreakdown {
+  open: (at?: Element | { x: number, y: number }) => Promise<void>;
+  reset: () => void;
+  readonly changes: readonly BreakdownChange[];
 }
 
 /** A plugin's name: anfra's own and any a plugin's declarations added, for completion, or any other. */

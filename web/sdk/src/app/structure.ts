@@ -6,6 +6,7 @@
  */
 import type { App } from './app';
 import type { OverlayLabel } from './overlay';
+import { slotProblems } from './slots';
 import type {
   EntityUsage, InspectedStructure, LocateKind, StructureNode,
 } from '../common/types';
@@ -144,11 +145,13 @@ export function buildStructure (doc: Document, apps: readonly App[]): BuiltStruc
             : ref.app
               ? `The page has no app named "${ref.app}".`
               : `Every app on the page has a name, so write this ${kind}'s after its app's, such as ${apps[0]?.name ?? 'builder'}/${ref.name}.`);
+        } else if (kind === 'query') {
+          problems.push(...slotProblems(doc, element, ref.app, findApp(apps, ref.app)!.queries[ref.name]));
         }
         place(under, {
           kind, name: ref?.name ?? token, app: ref?.app ?? '', problems,
         }, element);
-        if (ref && !problems.length) {
+        if (ref && hasEntity(apps, kind, ref)) {
           const key = `${ref.app}/${ref.name}`;
           const entry = usage[`${kind}:${key}`] ??= { elements: new Set(), blocks: new Set() };
           entry.elements.add(element);

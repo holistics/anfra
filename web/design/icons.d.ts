@@ -22,6 +22,7 @@ export type IconName =
   | "plus"
   | "minus"
   | "filter"
+  | "breakdown"
   | "pick"
   | "locate"
   | "inspect"

@@ -50,6 +50,7 @@ flowchart LR
 | Contribution | UI a plugin, or the host, adds to the host page as data: a command or a tab. The host draws it. |
 | Panel | One per mounted Data App: the host's devtools over it, whose tabs plugins add. |
 | Annotation | Something a frame half says about a query's result (a kind, an anchor in the query's columns, a label, a detail, a severity), which the definition draws as its chart's own marks. |
+| Slot | What a dimension does in the chart that draws it (`x`, `series`, `rows`), declared by the definition on the query's element, for plugins to read. |
 
 
 ## What a plugin is
@@ -71,7 +72,7 @@ anfra's own features are plugins too, built with the same API a host uses. That 
 
 The kernel is the plumbing (the bridge, ids and cancelling, the sandbox, provisioning, the plugin runtime) and the app model (`App`, `Query`, controls, cross-filters, structure, `locate()`). No Data App exists without the app model, so it stays out of the plugins.
 
-Every call that crosses the bridge is a plugin's, including running a query. anfra ships six plugins:
+Every call that crosses the bridge is a plugin's, including running a query. anfra ships seven plugins:
 
 | Plugin | Calls | Events from the frame | Adds for the author |
 |---|---|---|---|
@@ -80,6 +81,7 @@ Every call that crosses the bridge is a plugin's, including running a query. anf
 | `lineage` | `lineage.trace` (frame may call); the panel's Lineage tab, a canvas of where the page's numbers come from, which pins the card a selection holds | | `Anfra.lineage()` |
 | `render` | `render.save` (frame may call): checks the bytes, rate-limited; `render.draw` (answered in the frame, for the host); `render.download` (host only): `render.draw`, one at a time, its commands disabled meanwhile | | `Anfra.render()`. The renderer is its body. Commands: Download as PNG, as PDF (`overflow`). |
 | `inspect` | none: the panel's Overview, Data, Queries, Structure and Declaration tabs, and the Inspect command (`Alt+Shift+I`); a middleware logs each mount's frame calls for them | | nothing |
+| `breakdown` | none of its own (frame-only, requires `core`): from the definition's own "Break down" button (`query.breakdown.open`), a popover where the reader swaps the field the query groups by for another (and adds or removes one where the chart's [slots](#slots) allow it), each change the query's own `update` and run ([breakdown.md](breakdown.md)). The popover is its body. | | `query.breakdown` |
 | `view-underlying-data` | none of its own (frame-only, requires `core`): "View underlying data" on a point's menu, a modal of the rows behind it, run as `core.submitQuery` and downloaded as `export.query` when `export` is installed. The modal is its body. | | nothing |
 
 `core` is required, and the host always names it: `corePlugin(coreApiBackend(api, { datasets, dataApp }))`. The app model runs its queries by calling `core.submitQuery` through the pipeline like any other caller, so a host swaps or wraps queries the way it would any plugin's calls, with another `core` or with middleware. The SDK has no default `core` because it can't know where a host's core API is.
@@ -275,6 +277,54 @@ Rows are named by their dimension values, with the key `query.selectedRows` matc
 
 **The host** sees no annotations: they aren't in the snapshot, send no event, and are taken off a rows target before the host is asked for its entries. A plugin's host half reaches its frame half's annotations through its own calls.
 
+### Slots
+
+A plugin often has to know what a chart does with a query's columns: which one is its axis, and which one splits it by colour. The definition's own code decides that, so the definition says it, as **slots** on the query's element:
+
+```html
+<div data-anfra-query="trend" data-anfra-slots="x: month; series?: split"></div>
+```
+
+It is the same kind of contract as annotations: a small vocabulary the SDK owns, declared on the element in the query's own column aliases. The definition draws, and plugins only read.
+
+| Slot | Holds | Marks |
+|---|---|---|
+| `x` | The dimension whose groups are set side by side: an axis's categories or dates (down the side, on horizontal bars), a pie's slices. | |
+| `series` | The dimension that splits each group, by colour. | `series?`: the chart also draws without it. |
+| `rows` | The dimensions a table lists. | `rows+`: it draws any number, so every dimension no other slot names is in it, and it needs no names itself. |
+
+Measures have no slot: a result's columns say which are measures (`isMeasure`). There was a `y` slot, but nothing read it, and it made authors repeat every measure's name. It can come back when a plugin has to know which measures a chart draws.
+
+A slot takes any kind of field. One that the chart can draw only some kinds in lists them, `x(date): month`: `category` (text and true/false), `date` and `number`. The chart's code should order and format its values by the column's `semantic_type`. Nothing can check that it does.
+
+**Reading them.** `kernel.slots(query)` gives each slot with the columns it holds in the current result, and none for an empty one. It reads the page as it is now, so a plugin calls it when it needs it.
+
+**The chart's own code reads columns, not slots.** A plugin may rename a column for a reader, as `breakdown` does. The definition asks the query for the column by the name it wrote:
+
+```js
+const x = trend.column('month');   // undefined when the result has none, such as an empty series
+rows.map((row) => row[x.name]);    // x.label for the axis title
+```
+
+So each part has one job. The query is data: it knows what a column is called now. The element is the chart: it says what the column is for. Slots were on `createQuery` for a while, which gave the chart its columns back but put how a chart draws into what declares its data, and gave every chart of a query the same slots.
+
+A plugin that renames columns hands `query.update` a `readerChange`: the definition's AQL, what changed in words, and the columns renamed. The SDK then keeps the names in step:
+
+- `query.column` and `kernel.slots` find a renamed column by the name the definition wrote. They go by the result on screen, which stays there until the rerun lands.
+- `select` and `menu` take either name in `fields`, and so does `setSort`.
+- A row still answers to the old name, so code that reads `row.month` draws. The console says once what to read instead. The old names are on a prototype the result's rows share, so they cost nothing per row and `{ ...row }` leaves them out.
+- Inspect shows what the reader changed, and the definition's AQL as the declared one.
+
+New AQL without a `readerChange` is the definition's own, and ends all of this. A plugin renames a column only in a chart that declares its slots: that is how the author says the chart's code reads its columns with `query.column`.
+
+**One query, one answer.** Every element marked for a query shares its result, so a column added for one reaches them all. The slots count only when every element marked for the query declares the same ones, in any order. `kernel.slots` is otherwise `undefined`, as for an app that declares none, and a plugin does without.
+
+**Mistakes** are never thrown. They are reported on the element's node in the structure, and once in the console when the query's result lands: markup that can't be read, an unknown slot or kind, a column the result lacks, a measure where a dimension goes, elements that disagree. A mistake costs only what it is in: a slot that can't be read is left out, a wrong mark or kind is ignored, and the chart's other slots still count.
+
+**The vocabulary stays small.** A slot is a data role, never a drawing setting such as a colour, a position or a scale. Past that line it becomes the viz settings document that Data Apps do without. A new slot is an SDK change, and waits for a plugin that needs it.
+
+`breakdown` is the first to use them ([breakdown.md](breakdown.md#adding-and-removing-slots)). The host doesn't see them: the snapshot has only the problems.
+
 ## The frame side
 
 A frame half goes into an opaque-origin frame, so it is script source, in two parts:
@@ -319,6 +369,7 @@ A plugin outside the SDK is the same object, `{ name, version, requires, host, f
 | How a frame half is built: the SDK's own, and anyone's | `tsup.config.ts`, `build/index.ts` |
 | Testing helpers | `testing/` |
 | Annotations: the checks and the merge, the badge, its drawing | `app/annotations.ts`, `app/annotationBadges.ts`, `app/ui/body.ts` |
+| Slots: reading and checking them; rows that answer to a renamed column's old name | `app/slots.ts`; `app/renamedRows.ts` |
 | Worked examples | `web/sdk/examples/notes/`; `web/sdk/examples/annotations/` sets every kind of annotation |
 
 ## What was decided against

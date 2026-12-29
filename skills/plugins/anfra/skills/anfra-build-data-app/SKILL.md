@@ -20,7 +20,7 @@ References, read when a step needs them:
   keeps working for a reader who has access to only some of them. **Read it before writing the file.**
 - [references/plugins/](references/plugins/): one file per built-in plugin beyond `core`
   ([export](references/plugins/export.md), [render](references/plugins/render.md),
-  [lineage](references/plugins/lineage.md)). Read one only when the agreed design uses that plugin,
+  [lineage](references/plugins/lineage.md), [breakdown](references/plugins/breakdown.md)). Read one only when the agreed design uses that plugin,
   and check `Anfra.plugins.has(name)` before using it.
 - [references/downloads.md](references/downloads.md): the download button for exports and pictures.
   Read it only when the agreed design lists a download.
@@ -87,8 +87,9 @@ Pick the app's **mode** from the plan. Don't ask the user about it, and say in t
   cross-filters, sorting, paging and a fixed set of chart variants (one query each) all fit. The app
   is written out as data in one `<script type="application/anfra-app">`, which `anfra validate`
   checks line by line, and `Anfra.loadApp()` loads it.
-- **Imperative**, when readers build their own charts, or a query's AQL depends on what they pick or
-  on an earlier result: code makes the app with `Anfra.createApp()`.
+- **Imperative**, when readers build their own charts or change what a chart groups by
+  ([breakdown](references/plugins/breakdown.md)), or a query's AQL depends on what they pick or on
+  an earlier result: code makes the app with `Anfra.createApp()`.
 - **Mixed**, when one page has a fixed dashboard and a builder beside it: it declares the dashboard,
   makes the builder in code, and says so in a `<meta>` ([references/api.md](references/api.md#both-in-one-page)).
 - Ask only when the choice changes what the user gets, in their terms: "Should readers be able to
