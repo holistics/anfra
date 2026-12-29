@@ -491,3 +491,40 @@ func TestApplyListsThePickedDatasetsInAnExplorer(t *testing.T) {
 		t.Errorf("block: %+v", block)
 	}
 }
+
+func TestApplyCopiesAnAppThatListsOnlyTheDatasetsTheTemplateDeclares(t *testing.T) {
+	const dataset = "datasets/ecommerce/ecommerce.dataset.aml"
+	cases := []struct {
+		name, listed, declared string
+		copied                 bool
+	}{
+		{"the template's", "ecommerce", "", true},
+		{"one of the repo's", "ecommerce hr_salaries", "", false},
+		{"one that extends another", "ecommerce", "Dataset ecommerce = hr_salaries.extend({ label: 'E' })\n", false},
+		{"one named in a comment", "hr_salaries", "/*\nDataset hr_salaries {\n*/\nconst hr_salaries = warehouse_hr\n", false},
+	}
+	for _, c := range cases {
+		tpl := fixture(t, "ecommerce")
+		tpl.Files["apps/overview.html"] = []byte(strings.Replace(string(tpl.Files["apps/overview.html"]), `content="ecommerce"`, `content="`+c.listed+`"`, 1))
+		if c.declared != "" {
+			tpl.Files[dataset] = []byte(c.declared)
+		}
+		_, err := templates.Mapper{}.Apply(context.Background(), tpl, templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"overview.html"}, Modeling: true, Data: true}})
+		if (err == nil) != c.copied || (err != nil && !strings.Contains(err.Error(), "anfra-datasets lists")) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestApplyListsNoDatasetInAnExplorerWithNonePicked(t *testing.T) {
+	explorer := templates.Template{ID: "acme/t/explorer", Version: "1.0.0", Commit: "abc1234", Files: map[string][]byte{
+		"manifest.json": []byte("{}"), "apps/explore.html": []byte(`<!doctype html><html><head><meta name="anfra-datasets" content="hr_salaries"></head><body></body></html>`),
+	}}
+	cs, err := templates.Mapper{}.Apply(context.Background(), explorer, templates.Install{ID: "i1", Folder: "apps/explore", Parts: templates.Parts{Apps: []string{"explore.html"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, listed := repoformat.AppDatasetList(cs.Files["apps/explore/explore.html"]); len(got) != 0 || !listed {
+		t.Errorf("lists %v (%v)", got, listed)
+	}
+}

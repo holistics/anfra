@@ -66,7 +66,9 @@ type CodeName struct {
 // value with none keeps its name, and is listed as Unmapped. The names an
 // app's code writes in strings are listed as InCode, since nothing rewrites
 // them. Apps of a template without modeling list in's Listed datasets, and
-// any other apps are copied as they are.
+// none when it has none. Apps installed with modeling are copied as they are,
+// and refused when their anfra-datasets lists a dataset t doesn't declare on
+// its own data source (copiedApp).
 //
 // The same template, parts, mapping and install ID give the same bytes.
 func (m Mapper) Apply(ctx context.Context, t Template, in Install) (Changeset, error) {
@@ -80,13 +82,13 @@ func (m Mapper) Apply(ctx context.Context, t Template, in Install) (Changeset, e
 		var installed installedApp
 		var err error
 		switch {
-		case !in.Parts.Modeling && shipped.Modeling:
-			installed, err = m.mapApp(ctx, t, t.Files[file], in.Mapping)
-		case !shipped.Modeling && in.Mapping.Listed != nil:
+		case !shipped.Modeling:
 			listed := slices.Compact(slices.Sorted(slices.Values(in.Mapping.Listed)))
 			installed = installedApp{content: listDatasets(t.Files[file], listed), mapping: Mapping{Listed: listed}}
+		case !in.Parts.Modeling:
+			installed, err = m.mapApp(ctx, t, t.Files[file], in.Mapping)
 		default:
-			installed = installedApp{content: t.Files[file]}
+			installed, err = copiedApp(t, t.Files[file])
 		}
 		if err != nil {
 			return Changeset{}, fmt.Errorf("map %s: %w", file, err)
@@ -143,6 +145,9 @@ var (
 	dataSourceNameRe = regexp.MustCompile(`\bdata_source_name\b`)
 	// dataSourceNameValueRe is a data_source_name written as a name in quotes.
 	dataSourceNameValueRe = regexp.MustCompile(`^data_source_name\s*:\s*(?:'([A-Za-z_][A-Za-z0-9_]*)'|"([A-Za-z_][A-Za-z0-9_]*)")`)
+	// fileDatasetRe is a dataset declared with its own properties at the start
+	// of a file, where no comment, string or heredoc can hold it.
+	fileDatasetRe = regexp.MustCompile(`\A\s*Dataset\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{`)
 )
 
 // modelingProblems is what keeps t's modeling from naming a data source but
@@ -164,6 +169,27 @@ func modelingProblems(t Template, sources []DataSource) []string {
 		}
 	}
 	return out
+}
+
+// copiedApp is app as an install with modeling copies it. It's refused when
+// its anfra-datasets lists anything but a dataset that a file of t's modeling
+// starts by declaring with its own properties, whose data_source_name
+// modelingProblems holds to t's. Any other name could be one of the repo's,
+// or a dataset that takes its data source from one of the repo's, as an
+// extend or a constant does.
+func copiedApp(t Template, app []byte) (installedApp, error) {
+	var datasets []string
+	for p, content := range t.Files {
+		if m := fileDatasetRe.FindSubmatch(content); modeling(p) && m != nil {
+			datasets = append(datasets, string(m[1]))
+		}
+	}
+	for _, d := range repoformat.AppDatasets(app) {
+		if !slices.Contains(datasets, d) {
+			return installedApp{}, fmt.Errorf("its anfra-datasets lists %s, which no file of the template's modeling starts by declaring as Dataset %s { … }. An app installed with the modeling may list only those, since another name could be one of your datasets", d, d)
+		}
+	}
+	return installedApp{content: app}, nil
 }
 
 // installedApp is an app as it's installed, without its block, and the part

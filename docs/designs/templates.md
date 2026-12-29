@@ -15,7 +15,7 @@ A template is a folder with a `manifest.json`: apps under `apps/`, and optionall
 
 ## What is mapped
 
-Only apps installed alone from a template that ships modeling are mapped. With modeling and data they're copied as they are, since the template's own names are then right. An explorer, a template without modeling, gets the datasets the user picks in its `<meta name="anfra-datasets">`.
+Only apps installed alone from a template that ships modeling are mapped. With modeling and data they're copied as they are, since the template's own names are then right, and refused when their `anfra-datasets` lists anything but a dataset that a file of the modeling starts by declaring as `Dataset name { … }`. A dataset decides where its queries run, and must name its data source, which the check above holds to the template's. Any other name could be one of the repo's datasets, or one that takes its data source from one of the repo's, as `Dataset d = hr.extend({})` or a constant does, or a declaration in a comment that declares nothing. Only the start of a file can't be inside a comment, a string or a heredoc. An explorer, a template without modeling, gets the datasets the user picks in its `<meta name="anfra-datasets">`, and an empty list when they pick none, never the author's.
 
 The mapper reads an app's names from its [app declaration](app-declaration.md#written-as-data) and its [names block](app-declaration.md#the-names-block), and never from its JavaScript:
 
