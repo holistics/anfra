@@ -3,6 +3,12 @@
 @import '../../../web/appserve/src/theme.css';
 @source '../../../web/appserve/src/components';
 
+/* The message field shows focus on the box around it, which holds its button too. Unlayered, as the
+   theme's own rule for focus is. */
+[data-slot='chat-input']:focus-visible {
+  outline: none;
+}
+
 /* The light that moves over the title of a running step (components/ui/trace), from shadcn-vue's tailwind.css. */
 @theme inline {
   @keyframes tw-shimmer {

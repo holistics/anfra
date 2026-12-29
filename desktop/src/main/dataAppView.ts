@@ -73,7 +73,7 @@ export class DataAppView {
       event.preventDefault();
       openInBrowser(event.url);
     });
-    this.window.contentView.addChildView(view);
+    this.window.contentView.addChildView(view, 0); // under the command palette, which may be open
     void view.webContents.loadURL(url).catch(() => {}); // the window says so when the server is gone
     return view;
   }
