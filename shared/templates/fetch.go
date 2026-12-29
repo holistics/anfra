@@ -12,8 +12,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +30,53 @@ type Ref struct {
 	ID      string
 	Version string
 	Commit  string
+}
+
+// OfficialRepo is the templates repo anfra's own templates are released from.
+const OfficialRepo = "holistics/anfra-templates"
+
+// Official reports whether r is a release of the official templates repo. A
+// commit isn't, even of that repo: GitHub serves a fork's commits under its
+// parent's name too.
+func (r Ref) Official() bool {
+	owner, repo := r.repo()
+	return strings.EqualFold(owner+"/"+repo, OfficialRepo) && r.Commit == ""
+}
+
+// repo is the owner and the repo of r's ID.
+func (r Ref) repo() (owner, repo string) {
+	owner, rest, _ := strings.Cut(r.ID, "/")
+	repo, _, _ = strings.Cut(rest, "/")
+	return owner, repo
+}
+
+var (
+	ownerRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+	repoRe    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
+	segmentRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+	versionRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$`)
+	gitRefRe  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,254}$`)
+	shortRe   = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	commitRe  = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	sha256Re  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// check refuses r when a part of it isn't what GitHub would name, so none can
+// reach another path in a URL.
+func (r Ref) check() error {
+	owner, repo := r.repo()
+	segments := strings.Split(r.ID, "/")
+	switch {
+	case len(segments) < 2 || !ownerRe.MatchString(owner) || !repoRe.MatchString(repo) || repo == "." || repo == "..":
+		return fmt.Errorf("%q isn't a template: write owner/repo[/path], as GitHub names them", r.ID)
+	case slices.ContainsFunc(segments[2:], func(s string) bool { return !segmentRe.MatchString(s) }):
+		return fmt.Errorf("%q isn't a template: its path's names have letters, digits and ._- and don't start with a dot", r.ID)
+	case r.Version != "" && !versionRe.MatchString(r.Version):
+		return fmt.Errorf("%q isn't a version", r.Version)
+	case r.Commit != "" && (!gitRefRe.MatchString(r.Commit) || strings.Contains(r.Commit, "..") || strings.Contains(r.Commit, "//") || strings.HasSuffix(r.Commit, "/")):
+		return fmt.Errorf("%q isn't a commit or a branch", r.Commit)
+	}
+	return nil
 }
 
 // ParseRef reads a reference as a user writes it: <id> for the latest
@@ -46,7 +96,7 @@ func ParseRef(s string) (Ref, error) {
 	case byVersion && byCommit:
 		return Ref{}, fmt.Errorf("%q names both a version and a commit. Write one", s)
 	}
-	return r, nil
+	return r, r.check()
 }
 
 // Fetcher gets a template's files at a version or commit.
@@ -55,10 +105,11 @@ type Fetcher interface {
 }
 
 // IndexFetcher fetches templates as their repo's index.json lists them: a
-// release is a GitHub Release asset whose SHA-256 the index gives, and a
-// commit is its repo's archive on GitHub. The index is read from the repo,
-// public, on GitHub: at its default branch, or at the commit fetched. It
-// calls no GitHub API.
+// release is a GitHub Release asset of the same repo, whose SHA-256 and commit
+// the index gives, and a commit is its repo's archive on GitHub. The index is
+// read from the repo, public, on GitHub: at its default branch, or at the
+// commit fetched. It calls no GitHub API, reads only over HTTPS from GitHub's
+// hosts, and gives up on an answer over its size limit or one that stalls.
 type IndexFetcher struct {
 	// CacheDir is where each index is kept between fetches: it is fetched at
 	// most once a day, and when that fails the cached copy is used without
@@ -75,54 +126,58 @@ type IndexFetcher struct {
 	// ReleaseURL is where the release assets the index lists under
 	// https://github.com are downloaded from: GitHub's when empty.
 	ReleaseURL string
-	// Client is the HTTP client: http.DefaultClient when nil.
+	// Client is the HTTP client: http.DefaultClient when nil. Its redirects
+	// are checked by the fetcher.
 	Client *http.Client
 	// Now is the time the cache's age is counted to: time.Now when nil.
 	Now func() time.Time
 }
 
+// GitHub's hosts: for repos' files, their archives, and release assets.
+const (
+	rawHost     = "https://raw.githubusercontent.com"
+	archiveHost = "https://codeload.github.com"
+	releaseHost = "https://github.com"
+)
+
+// assetHosts are where GitHub redirects a release asset's download.
+var assetHosts = []string{"objects.githubusercontent.com", "release-assets.githubusercontent.com", "github-releases.githubusercontent.com"}
+
 // Fetch gets ref's files and the fields its repo's index describes. A
-// release's tarball must match the index's checksum. A commit's files come
-// from its repo's archive, with the fields of the index at that commit.
+// release's tarball must match the index's checksum and commit. A commit's
+// files come from its repo's archive, with the fields of the index at the
+// full commit the archive holds.
 func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
-	owner, rest, _ := strings.Cut(ref.ID, "/")
-	repo, _, _ := strings.Cut(rest, "/")
+	if err := ref.check(); err != nil {
+		return Template{}, err
+	}
+	owner, repo := ref.repo()
 	repoID := owner + "/" + repo
 	at := repoID
 	if ref.Commit != "" {
 		at += "#" + ref.Commit
 	}
-	idx, err := f.index(ctx, repoID, cmp.Or(ref.Commit, "HEAD"), at)
-	if err != nil {
-		return Template{}, err
-	}
-	entry, listed := idx.Templates[ref.ID]
-	if !listed {
-		return Template{}, fmt.Errorf("the index.json of %s lists no template %s", at, ref.ID)
-	}
-	t := Template{ID: ref.ID, Fields: entry.Fields, Models: entry.Models}
-
+	t := Template{ID: ref.ID}
 	var url, sum string
+	var idx Index
 	if ref.Commit != "" {
-		url = strings.TrimSuffix(cmp.Or(f.GitHubURL, "https://codeload.github.com"), "/") + "/" + owner + "/" + repo + "/tar.gz/" + ref.Commit
+		url = strings.TrimSuffix(cmp.Or(f.GitHubURL, archiveHost), "/") + "/" + owner + "/" + repo + "/tar.gz/" + escapeRef(ref.Commit)
 	} else {
-		t.Version = cmp.Or(ref.Version, entry.Latest)
-		var rel *Release
-		for i := range entry.Releases {
-			if entry.Releases[i].Version == t.Version {
-				rel = &entry.Releases[i]
-			}
+		var err error
+		if idx, err = f.index(ctx, ref, "HEAD", at); err != nil {
+			return Template{}, err
 		}
-		if rel == nil {
-			return Template{}, fmt.Errorf("the index.json of %s lists no version %s of %s", at, t.Version, ref.ID)
+		rel, err := release(idx, ref, at)
+		if err != nil {
+			return Template{}, err
 		}
-		url, sum, t.Commit = rel.Tarball, rel.SHA256, rel.Commit
-		if asset, ok := strings.CutPrefix(url, "https://github.com/"); ok && f.ReleaseURL != "" {
-			url = strings.TrimSuffix(f.ReleaseURL, "/") + "/" + asset
+		t.Version, t.Commit, sum = rel.Version, rel.Commit, strings.ToLower(rel.SHA256)
+		if url, err = f.releaseURL(rel.Tarball, owner, repo); err != nil {
+			return Template{}, fmt.Errorf("the index.json of %s gives %s@%s %w", at, ref.ID, t.Version, err)
 		}
 	}
 
-	body, err := f.get(ctx, url)
+	body, err := f.get(ctx, ref, url, limits.tarball)
 	if err != nil {
 		return Template{}, err
 	}
@@ -136,14 +191,76 @@ func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
 	if err != nil {
 		return Template{}, fmt.Errorf("read %s: %w", url, err)
 	}
+	switch {
+	case ref.Commit == "" && commit != t.Commit:
+		return Template{}, fmt.Errorf("the tarball %s holds commit %q, and the index.json of %s gives %s for %s@%s, so it wasn't used", url, commit, at, t.Commit, ref.ID, t.Version)
+	case ref.Commit != "" && !commitRe.MatchString(commit):
+		return Template{}, fmt.Errorf("the archive of %s names no full commit, so what it holds can't be told", at)
+	case shortRe.MatchString(ref.Commit) && !strings.HasPrefix(commit, ref.Commit):
+		return Template{}, fmt.Errorf("the archive of %s holds commit %s, not %s, so it wasn't used", at, commit, ref.Commit)
+	}
 	if ref.Commit != "" {
 		t.Commit = commit
+		if idx, err = f.index(ctx, ref, commit, at); err != nil {
+			return Template{}, err
+		}
+	}
+	entry, listed := idx.Templates[ref.ID]
+	if !listed {
+		return Template{}, fmt.Errorf("the index.json of %s lists no template %s", at, ref.ID)
 	}
 	if len(files) == 0 {
 		return Template{}, fmt.Errorf("%s holds no template %s", url, ref.ID)
 	}
-	t.Files = files
+	t.Fields, t.Models, t.Files = entry.Fields, entry.Models, files
 	return t, nil
+}
+
+// release is the release of ref idx lists: the version ref names, or the
+// latest. Its checksum and commit must be whole.
+func release(idx Index, ref Ref, at string) (Release, error) {
+	entry, listed := idx.Templates[ref.ID]
+	if !listed {
+		return Release{}, fmt.Errorf("the index.json of %s lists no template %s", at, ref.ID)
+	}
+	version := cmp.Or(ref.Version, entry.Latest)
+	i := slices.IndexFunc(entry.Releases, func(r Release) bool { return r.Version == version })
+	if i < 0 {
+		return Release{}, fmt.Errorf("the index.json of %s lists no version %s of %s", at, version, ref.ID)
+	}
+	rel := entry.Releases[i]
+	switch {
+	case !sha256Re.MatchString(strings.ToLower(rel.SHA256)):
+		return Release{}, fmt.Errorf("the index.json of %s gives %s@%s no SHA-256 of 64 hex digits, so its tarball can't be checked", at, ref.ID, version)
+	case !commitRe.MatchString(rel.Commit):
+		return Release{}, fmt.Errorf("the index.json of %s gives %s@%s no full commit, so its tarball can't be checked", at, ref.ID, version)
+	}
+	return rel, nil
+}
+
+// releaseURL is where tarball, a release asset the index lists, is downloaded
+// from. It must be one of owner/repo's, on GitHub.
+func (f *IndexFetcher) releaseURL(tarball, owner, repo string) (string, error) {
+	u, err := url.Parse(tarball)
+	prefix := "/" + owner + "/" + repo + "/releases/download/"
+	if err != nil || u.Scheme+"://"+u.Host != releaseHost || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		path.Clean(u.Path) != u.Path || !hasPrefixFold(u.Path, prefix) {
+		return "", fmt.Errorf("the tarball %q, which isn't an asset of a release of %s/%s on GitHub", tarball, owner, repo)
+	}
+	return strings.TrimSuffix(cmp.Or(f.ReleaseURL, releaseHost), "/") + u.Path, nil
+}
+
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+}
+
+// escapeRef is a commit or branch as a URL's path writes it.
+func escapeRef(ref string) string {
+	segments := strings.Split(ref, "/")
+	for i, s := range segments {
+		segments[i] = url.PathEscape(s)
+	}
+	return strings.Join(segments, "/")
 }
 
 // templatePath is the template's folder within its repo: "" at its root.
@@ -155,17 +272,18 @@ func templatePath(id string) string {
 	return parts[2]
 }
 
-// index is the index.json of repo, owner/repo, at gitRef, which at names
-// as the user wrote it: the cached copy when it's under a day old, else a
-// fresh one, else, when that fails, the cached copy however old. Each repo
-// and ref has its own cached copy.
-func (f *IndexFetcher) index(ctx context.Context, repo, gitRef, at string) (Index, error) {
-	url := strings.TrimSuffix(cmp.Or(f.RawURL, "https://raw.githubusercontent.com"), "/") + "/" + repo + "/" + gitRef + "/index.json"
+// index is the index.json of ref's repo at gitRef, which at names as the user
+// wrote it: the cached copy when it's under a day old, else a fresh one, else,
+// when that fails, the cached copy however old. Each repo and ref has its own
+// cached copy.
+func (f *IndexFetcher) index(ctx context.Context, ref Ref, gitRef, at string) (Index, error) {
+	owner, repo := ref.repo()
+	url := strings.TrimSuffix(cmp.Or(f.RawURL, rawHost), "/") + "/" + owner + "/" + repo + "/" + escapeRef(gitRef) + "/index.json"
 	var cache string
 	var cached []byte
 	fresh := false
 	if f.CacheDir != "" {
-		key := sha256.Sum256([]byte(repo + "/" + gitRef))
+		key := sha256.Sum256([]byte(owner + "/" + repo + "/" + gitRef))
 		cache = filepath.Join(f.CacheDir, "templates-index", hex.EncodeToString(key[:8])+".json")
 		if info, err := os.Stat(cache); err == nil {
 			now := time.Now
@@ -178,7 +296,7 @@ func (f *IndexFetcher) index(ctx context.Context, repo, gitRef, at string) (Inde
 	}
 	body := cached
 	if !fresh && !f.Off {
-		got, err := f.get(ctx, url)
+		got, err := f.get(ctx, ref, url, limits.index)
 		switch {
 		case err == nil:
 			body = got
@@ -206,27 +324,93 @@ func (f *IndexFetcher) index(ctx context.Context, repo, gitRef, at string) (Inde
 // that is missing or private.
 var errNotFound = errors.New("not found")
 
-func (f *IndexFetcher) get(ctx context.Context, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// errStalled is a request that waited longer than limits.idle for a byte.
+var errStalled = errors.New("the server stopped answering")
+
+// get is what a GET of u answers, at most max bytes. u and each redirect must
+// be one get may fetch for ref (allowed).
+func (f *IndexFetcher) get(ctx context.Context, ref Ref, u string, max int64) ([]byte, error) {
+	target, err := url.Parse(u)
 	if err != nil {
 		return nil, err
 	}
-	client := f.Client
-	if client == nil {
-		client = http.DefaultClient
+	if err := f.allowed(target, ref); err != nil {
+		return nil, fmt.Errorf("GET %s: %w", u, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, limits.request)
+	defer cancel()
+	ctx, stall := context.WithCancelCause(ctx)
+	defer stall(nil)
+	idle := time.AfterFunc(limits.idle, func() { stall(errStalled) })
+	defer idle.Stop()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	client := http.Client{}
+	if f.Client != nil {
+		client = *f.Client
+	}
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) > limits.redirects {
+			return fmt.Errorf("over %d redirects", limits.redirects)
+		}
+		if err := f.allowed(req.URL, ref); err != nil {
+			return fmt.Errorf("a redirect to %s: %w", req.URL.Redacted(), err)
+		}
+		return nil
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("GET %s: %w", u, cmp.Or(context.Cause(ctx), err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("GET %s: %w", url, errNotFound)
+		return nil, fmt.Errorf("GET %s: %w", u, errNotFound)
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", url, res.Status)
+		return nil, fmt.Errorf("GET %s: %s", u, res.Status)
 	}
-	return io.ReadAll(res.Body)
+	body, err := io.ReadAll(&atMost{r: &resetting{r: res.Body, timer: idle}, left: max})
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: %w", u, cmp.Or(context.Cause(ctx), err))
+	}
+	return body, nil
+}
+
+// allowed refuses u as a URL to fetch for ref, or a redirect to follow: it
+// must be HTTPS, on GitHub's release asset hosts, or within ref's repo on the
+// host of one of the fetcher's URLs.
+func (f *IndexFetcher) allowed(u *url.URL, ref Ref) error {
+	if u.Scheme != "https" || u.User != nil {
+		return errors.New("only HTTPS is fetched")
+	}
+	if slices.Contains(assetHosts, u.Host) {
+		return nil
+	}
+	owner, repo := ref.repo()
+	for _, base := range []string{cmp.Or(f.RawURL, rawHost), cmp.Or(f.GitHubURL, archiveHost), cmp.Or(f.ReleaseURL, releaseHost)} {
+		b, err := url.Parse(base)
+		if err == nil && b.Host == u.Host && path.Clean(u.Path) == u.Path && hasPrefixFold(u.Path, strings.TrimSuffix(b.Path, "/")+"/"+owner+"/"+repo+"/") {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s is outside %s/%s on GitHub", u.Host+u.Path, owner, repo)
+}
+
+// resetting reads r, and resets timer each time a byte comes.
+type resetting struct {
+	r     io.Reader
+	timer *time.Timer
+}
+
+func (r *resetting) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if n > 0 {
+		r.timer.Reset(limits.idle)
+	}
+	return n, err
 }
 
 // untar reads a repo's archive, as GitHub and git archive write one: every

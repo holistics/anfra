@@ -66,47 +66,72 @@ func tarball(t *testing.T, commit string, files map[string]string) []byte {
 	return b.Bytes()
 }
 
-// server stands in for GitHub: each repo's index.json at HEAD and at main,
-// the tarballs the indexes list, and the repos' archives. It counts the
-// requests for each index.
+const (
+	commit    = "3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d"
+	oldCommit = "0ddc0ffee0ddc0ffee0ddc0ffee0ddc0ffee0dd0"
+	wipCommit = "1111111111111111111111111111111111111111"
+)
+
+// server stands in for GitHub, over TLS: each repo's index.json at HEAD and at
+// each commit, the release tarballs the indexes list, and the repos'
+// archives. It counts the requests for each index.
 type server struct {
 	*httptest.Server
 	indexHits map[string]int
 	tarball   []byte
 	sha256    string
+	old       []byte
+	// index, when set, answers in place of the indexes.
+	index func(w http.ResponseWriter, r *http.Request)
+}
+
+var templateFiles = map[string]string{
+	"featured.json":                "[]",
+	"ecommerce/manifest.json":      "{}",
+	"ecommerce/apps/overview.html": "<!doctype html>",
+	"ecommerce/models/a.model.aml": "Model a {}",
+	"cohorts/apps/cohorts.html":    "<!doctype html>",
+}
+
+func sum(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
 }
 
 func newServer(t *testing.T) *server {
-	s := &server{indexHits: map[string]int{}, tarball: tarball(t, "3f2a9c1e", map[string]string{
-		"featured.json":                "[]",
-		"ecommerce/manifest.json":      "{}",
-		"ecommerce/apps/overview.html": "<!doctype html>",
-		"ecommerce/models/a.model.aml": "Model a {}",
-		"cohorts/apps/cohorts.html":    "<!doctype html>",
-	})}
-	sum := sha256.Sum256(s.tarball)
-	s.sha256 = hex.EncodeToString(sum[:])
-	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := &server{indexHits: map[string]int{}, old: tarball(t, oldCommit, templateFiles)}
+	s.setTarball(t, templateFiles)
+	release := "https://github.com/%s/releases/download/%s"
+	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.index != nil && strings.HasSuffix(r.URL.Path, "/index.json") {
+			s.index(w, r)
+			return
+		}
 		switch r.URL.Path {
-		case "/acme/anfra-templates/HEAD/index.json", "/acme/anfra-templates/main/index.json":
+		case "/acme/anfra-templates/HEAD/index.json", "/acme/anfra-templates/" + commit + "/index.json":
 			s.indexHits[r.URL.Path]++
 			fmt.Fprintf(w, `{"templates": {"acme/anfra-templates/ecommerce": {
 				"latest": "1.2.0",
 				"releases": [
-					{"version": "1.1.0", "commit": "0ld", "tarball": %[1]q, "sha256": "%[2]s"},
-					{"version": "1.2.0", "commit": "3f2a9c1e", "tarball": %[1]q, "sha256": "%[2]s"}
+					{"version": "1.1.0", "commit": %q, "tarball": %q, "sha256": "%s"},
+					{"version": "1.2.0", "commit": %q, "tarball": %q, "sha256": "%s"}
 				],
 				"fields": {"revenue": {"kind": "metric", "type": "number", "datasets": ["ecommerce"]}}
-			}}}`, s.URL+"/release.tar.gz", s.sha256)
+			}}}`, oldCommit, fmt.Sprintf(release, "acme/anfra-templates", "1.1.0/t.tar.gz"), sum(s.old),
+				commit, fmt.Sprintf(release, "acme/anfra-templates", "1.2.0/t.tar.gz"), s.sha256)
 		case "/globex/cohorts/HEAD/index.json":
 			s.indexHits[r.URL.Path]++
 			fmt.Fprintf(w, `{"templates": {"globex/cohorts/cohorts": {
 				"latest": "0.3.0",
-				"releases": [{"version": "0.3.0", "commit": "c0h0rt5", "tarball": %q, "sha256": "%s"}],
+				"releases": [{"version": "0.3.0", "commit": %q, "tarball": %q, "sha256": "%s"}],
 				"fields": {"retention": {"kind": "metric", "type": "number", "datasets": ["cohorts"]}}
-			}}}`, s.URL+"/release.tar.gz", s.sha256)
-		case "/release.tar.gz", "/acme/anfra-templates/tar.gz/main", "/acme/anfra-templates/tar.gz/wip":
+			}}}`, commit, fmt.Sprintf(release, "globex/cohorts", "0.3.0/t.tar.gz"), s.sha256)
+		case "/acme/anfra-templates/releases/download/1.1.0/t.tar.gz":
+			_, _ = w.Write(s.old)
+		case "/acme/anfra-templates/releases/download/1.2.0/t.tar.gz", "/globex/cohorts/releases/download/0.3.0/t.tar.gz", "/acme/anfra-templates/tar.gz/main":
 			_, _ = w.Write(s.tarball)
+		case "/acme/anfra-templates/tar.gz/wip":
+			_, _ = w.Write(tarball(t, wipCommit, templateFiles))
 		default:
 			http.NotFound(w, r)
 		}
@@ -117,13 +142,12 @@ func newServer(t *testing.T) *server {
 
 // setTarball makes files the release's tarball.
 func (s *server) setTarball(t *testing.T, files map[string]string) {
-	s.tarball = tarball(t, "3f2a9c1e", files)
-	sum := sha256.Sum256(s.tarball)
-	s.sha256 = hex.EncodeToString(sum[:])
+	s.tarball = tarball(t, commit, files)
+	s.sha256 = sum(s.tarball)
 }
 
 func (s *server) fetcher(t *testing.T, cache string) *templates.IndexFetcher {
-	return &templates.IndexFetcher{RawURL: s.URL, CacheDir: cache, GitHubURL: s.URL}
+	return &templates.IndexFetcher{RawURL: s.URL, CacheDir: cache, GitHubURL: s.URL, ReleaseURL: s.URL, Client: s.Client()}
 }
 
 func TestFetchReadsTheTemplateReposOwnIndex(t *testing.T) {
@@ -137,7 +161,7 @@ func TestFetchReadsTheTemplateReposOwnIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ecommerce.Version != "1.2.0" || cohorts.Version != "0.3.0" || cohorts.Commit != "c0h0rt5" || cohorts.Fields["retention"].Kind != templates.Metric {
+	if ecommerce.Version != "1.2.0" || cohorts.Version != "0.3.0" || cohorts.Commit != commit || cohorts.Fields["retention"].Kind != templates.Metric {
 		t.Errorf("fetched ecommerce@%s and cohorts@%s (%s) %+v", ecommerce.Version, cohorts.Version, cohorts.Commit, cohorts.Fields)
 	}
 	if _, err := f.Fetch(context.Background(), templates.Ref{ID: "globex/cohorts/ecommerce"}); err == nil {
@@ -159,7 +183,7 @@ func TestFetchGetsTheLatestReleaseFromTheIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tpl.ID != "acme/anfra-templates/ecommerce" || tpl.Version != "1.2.0" || tpl.Commit != "3f2a9c1e" {
+	if tpl.ID != "acme/anfra-templates/ecommerce" || tpl.Version != "1.2.0" || tpl.Commit != commit {
 		t.Errorf("fetched %s@%s (%s)", tpl.ID, tpl.Version, tpl.Commit)
 	}
 	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"apps/overview.html", "manifest.json", "models/a.model.aml"}) {
@@ -170,7 +194,7 @@ func TestFetchGetsTheLatestReleaseFromTheIndex(t *testing.T) {
 	}
 
 	old, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce", Version: "1.1.0"})
-	if err != nil || old.Version != "1.1.0" || old.Commit != "0ld" {
+	if err != nil || old.Version != "1.1.0" || old.Commit != oldCommit {
 		t.Errorf("fetched @1.1.0 as %s (%s): %v", old.Version, old.Commit, err)
 	}
 	if _, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce", Version: "9.0.0"}); err == nil {
@@ -213,19 +237,22 @@ func TestFetchReusesTheIndexWithinADay(t *testing.T) {
 		t.Errorf("a day-old index was reused: fetched %d times", s.indexHits[head])
 	}
 
-	down := httptest.NewServer(http.NotFoundHandler())
+	down := httptest.NewTLSServer(http.NotFoundHandler())
 	down.Close()
-	offline := &templates.IndexFetcher{RawURL: down.URL, CacheDir: cache, GitHubURL: s.URL,
+	offline := &templates.IndexFetcher{RawURL: down.URL, CacheDir: cache, GitHubURL: s.URL, ReleaseURL: s.URL, Client: s.Client(),
 		Now: func() time.Time { return time.Now().Add(72 * time.Hour) }}
 	if _, err := offline.Fetch(context.Background(), ref); err != nil {
 		t.Errorf("offline with a stale index: %v", err)
 	}
-	off := &templates.IndexFetcher{RawURL: s.URL, CacheDir: cache, Off: true,
-		Now: func() time.Time { return time.Now().Add(72 * time.Hour) }}
+	off := s.fetcher(t, cache)
+	off.Off = true
+	off.Now = func() time.Time { return time.Now().Add(72 * time.Hour) }
 	if _, err := off.Fetch(context.Background(), ref); err != nil || s.indexHits[head] != 2 {
 		t.Errorf("turned off, the index was fetched (%d) or the cache unused: %v", s.indexHits[head], err)
 	}
-	if _, err := (&templates.IndexFetcher{RawURL: s.URL, CacheDir: t.TempDir(), Off: true}).Fetch(context.Background(), ref); err == nil {
+	cold := s.fetcher(t, t.TempDir())
+	cold.Off = true
+	if _, err := cold.Fetch(context.Background(), ref); err == nil {
 		t.Error("turned off with no cached index, Fetch found the template")
 	}
 }
@@ -259,11 +286,11 @@ func TestFetchByRefReadsTheIndexAtThatRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tpl.Version != "" || tpl.Commit != "3f2a9c1e" || len(tpl.Files) != 3 || tpl.Fields["revenue"].Kind != templates.Metric {
+	if tpl.Version != "" || tpl.Commit != commit || len(tpl.Files) != 3 || tpl.Fields["revenue"].Kind != templates.Metric {
 		t.Errorf("fetched %+v", tpl)
 	}
-	if s.indexHits["/acme/anfra-templates/main/index.json"] != 1 || s.indexHits["/acme/anfra-templates/HEAD/index.json"] != 0 {
-		t.Errorf("read the indexes %v, want main's alone", s.indexHits)
+	if s.indexHits["/acme/anfra-templates/"+commit+"/index.json"] != 1 || s.indexHits["/acme/anfra-templates/HEAD/index.json"] != 0 {
+		t.Errorf("read the indexes %v, want the one at main's commit alone", s.indexHits)
 	}
 
 	_, err = s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce", Commit: "wip"})
