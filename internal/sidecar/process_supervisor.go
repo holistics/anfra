@@ -249,7 +249,7 @@ func (s *ProcessSupervisor) start(ctx context.Context) (*Process, error) {
 	}
 	select {
 	case <-proc.Done():
-		proc.kill() // the child processes it left running
+		proc.group.kill() // the child processes it left running
 		return nil, fmt.Errorf("%s exited as it started: %s", s.spec.Name, proc.ExitStatus())
 	default:
 		proc.Close(ctx)
@@ -345,7 +345,7 @@ func waitForCrash(ctx context.Context, proc *Process) bool {
 // such as anfra-node's workers, and logs the crash. Call it right away, as proc's
 // process group's id may be given to another once the group is empty.
 func (s *ProcessSupervisor) cleanUpCrash(ctx context.Context, proc *Process) {
-	proc.kill()
+	proc.group.kill()
 	s.spec.Logger.ErrorContext(ctx, "Sidecar exited", logkit.EventKey, eventExited, "name", s.spec.Name, "child_pid", proc.cmd.Process.Pid,
 		"exit_status", proc.ExitStatus(), "uptime", rounded(proc.exitedAt.Sub(proc.start)))
 }
