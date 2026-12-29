@@ -1,0 +1,171 @@
+anfra-node
+Copyright (c) Holistics Software Pte Ltd. All rights reserved.
+
+You may use anfra-node only as part of anfra, and redistribute it only inside
+unmodified anfra releases. You may not copy it, redistribute it on its own, or
+sell it.
+
+As the GNU LGPL requires for the libraries under it that anfra-node contains,
+as part of Bun, you may modify anfra-node for your own use, and
+reverse-engineer it to debug such modifications. Nothing in these terms limits
+your rights under the LGPL to those libraries.
+
+Rebuilding anfra-node with your own LGPL libraries
+
+anfra-node is built with Bun v1.4.4, which contains libraries under the
+GNU LGPL, named in Bun's license (bun/LICENSE.md, with the LGPL's texts in
+bun/). To run anfra-node with your own version of them:
+
+1. Build Bun v1.4.4 from its source, with your changed library:
+   https://github.com/oven-sh/bun/tree/bun-v1.4.4. Bun's license says
+   how.
+2. Download anfra-node's compiled JavaScript, anfra-node.js, from the anfra
+   release you have: https://github.com/holistics/anfra/releases
+3. Build anfra-node from it with your Bun:
+   bun build anfra-node.js --compile --outfile anfra-node
+4. Run anfra with ANFRA_NODE_BIN set to the path of your anfra-node.
+
+anfra-node.js leaves out the optional Rust AML engine (ANFRA_AML_ENGINE=rust),
+so your anfra-node runs the default one.
+
+Third-party packages, each with its license files in the folder of its name:
+
+@colors/colors (1.6.0) - MIT - https://github.com/DABH/colors.js
+@dabh/diagnostics (2.0.8) - MIT - https://github.com/DABH/diagnostics
+chrono, as @holistics/chrono (1.4.8) - MIT - https://github.com/wanasit/chrono
+@isaacs/nonrecursive-glob-match (1.1.9) - BlueOak-1.0.0 - https://github.com/isaacs/nonrecursive-glob-match#readme
+@noble/hashes (1.8.0) - MIT - https://paulmillr.com/noble/
+@npmcli/fs (5.0.0) - ISC - https://github.com/npm/fs#readme
+@opentelemetry/api (1.9.0) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/api
+@opentelemetry/api-logs (0.41.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/api-logs
+@opentelemetry/api-logs (0.52.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/api-logs
+@opentelemetry/context-async-hooks (1.30.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-context-async-hooks
+@opentelemetry/core (1.15.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-core
+@opentelemetry/core (1.30.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-core
+@opentelemetry/exporter-trace-otlp-proto (0.41.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-trace-otlp-proto
+@opentelemetry/instrumentation (0.41.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation
+@opentelemetry/instrumentation (0.45.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation
+@opentelemetry/instrumentation (0.52.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation
+@opentelemetry/instrumentation-express (0.33.3) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/plugins/node/opentelemetry-instrumentation-express#readme
+@opentelemetry/instrumentation-http (0.41.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation-http
+@opentelemetry/instrumentation-undici (0.4.0) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/plugins/node/instrumentation-undici
+@opentelemetry/otlp-exporter-base (0.41.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-exporter-base
+@opentelemetry/otlp-proto-exporter-base (0.41.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-proto-exporter-base
+@opentelemetry/otlp-transformer (0.41.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-transformer
+@opentelemetry/propagator-b3 (1.30.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-propagator-b3
+@opentelemetry/propagator-jaeger (1.30.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-propagator-jaeger
+@opentelemetry/resources (1.15.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-resources
+@opentelemetry/resources (1.30.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-resources
+@opentelemetry/sdk-logs (0.41.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/sdk-logs
+@opentelemetry/sdk-metrics (1.15.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/sdk-metrics
+@opentelemetry/sdk-trace-base (1.15.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-base
+@opentelemetry/sdk-trace-base (1.30.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-base
+@opentelemetry/sdk-trace-node (1.30.1) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-node
+@opentelemetry/semantic-conventions (1.15.2) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions
+@opentelemetry/semantic-conventions (1.28.0) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions
+@opentelemetry/semantic-conventions (1.38.0) - Apache-2.0 - https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions
+@protobufjs/aspromise (1.1.2) - BSD-3-Clause - https://github.com/dcodeIO/protobuf.js#readme
+@protobufjs/base64 (1.1.2) - BSD-3-Clause - https://github.com/dcodeIO/protobuf.js#readme
+@protobufjs/codegen (2.0.5) - BSD-3-Clause - https://github.com/dcodeIO/protobuf.js#readme
+@protobufjs/eventemitter (1.1.1) - BSD-3-Clause - https://github.com/dcodeIO/protobuf.js#readme
+@protobufjs/fetch (1.1.1) - BSD-3-Clause - https://github.com/dcodeIO/protobuf.js#readme
+@protobufjs/float (1.0.2) - BSD-3-Clause - https://github.com/dcodeIO/protobuf.js#readme
+@protobufjs/path (1.1.2) - BSD-3-Clause - https://github.com/dcodeIO/protobuf.js#readme
+@protobufjs/pool (1.1.0) - BSD-3-Clause - https://github.com/dcodeIO/protobuf.js#readme
+@protobufjs/utf8 (1.1.1) - BSD-3-Clause - https://github.com/dcodeIO/protobuf.js#readme
+@so-ric/colorspace (1.1.6) - MIT - https://github.com/so-ric/colorspace
+acorn (8.16.0) - MIT - https://github.com/acornjs/acorn
+acorn-import-assertions (1.9.0) - MIT - https://github.com/xtuc/acorn-import-assertions#readme
+acorn-import-attributes (1.9.5) - MIT - https://github.com/xtuc/acorn-import-attributes#readme
+ansi-styles (4.3.0) - MIT - https://github.com/chalk/ansi-styles#readme
+async (3.2.6) - MIT - https://caolan.github.io/async/
+balanced-match (4.0.4) - MIT - https://github.com/juliangruber/balanced-match#readme
+bignumber.js (9.3.1) - MIT - https://github.com/MikeMcl/bignumber.js#readme
+brace-expansion (5.0.12) - MIT - https://github.com/juliangruber/brace-expansion#readme
+cacache (20.0.4) - ISC - https://github.com/npm/cacache#readme
+chalk (4.1.2) - MIT - https://github.com/chalk/chalk#readme
+cjs-module-lexer (1.4.3) - MIT - https://github.com/nodejs/cjs-module-lexer#readme
+color (5.0.3) - MIT - https://github.com/Qix-/color#readme
+color-convert (2.0.1) - MIT - https://github.com/Qix-/color-convert#readme
+color-convert (3.1.3) - MIT - https://github.com/Qix-/color-convert#readme
+color-name (1.1.4) - MIT - https://github.com/colorjs/color-name
+color-name (2.1.0) - MIT - https://github.com/colorjs/color-name
+color-string (2.1.4) - MIT - https://github.com/Qix-/color-string#readme
+commander (5.1.0) - MIT - https://github.com/tj/commander.js#readme
+css-tree (3.1.0) - MIT - https://github.com/csstree/csstree#readme
+dayjs (1.11.19) - MIT - https://day.js.org
+debug (4.4.3) - MIT - https://github.com/debug-js/debug#readme
+dom-serializer (3.2.0) - MIT - https://github.com/cheeriojs/dom-serializer#readme
+domelementtype (3.0.0) - BSD-2-Clause - https://github.com/fb55/domelementtype#readme
+domhandler (6.0.1) - BSD-2-Clause - https://github.com/fb55/domhandler#readme
+domutils (4.1.2) - BSD-2-Clause - https://github.com/fb55/domutils#readme
+dotenv (16.6.1) - BSD-2-Clause - https://github.com/motdotla/dotenv#readme
+enabled (2.0.0) - MIT - https://github.com/3rd-Eden/enabled#readme
+entities (8.1.0) - BSD-2-Clause - https://github.com/fb55/entities#readme
+entities (9.0.0) - BSD-2-Clause - https://github.com/fb55/entities#readme
+fecha (4.2.3) - MIT - https://github.com/taylorhakes/fecha
+fn.name (1.1.0) - MIT - https://github.com/3rd-Eden/fn.name
+fs-minipass (3.0.3) - ISC - https://github.com/npm/fs-minipass#readme
+function-bind (1.1.2) - MIT - https://github.com/Raynos/function-bind
+glob (14.0.6) - BlueOak-1.0.0 - https://github.com/isaacs/node-glob#readme
+has-flag (4.0.0) - MIT - https://github.com/sindresorhus/has-flag#readme
+hasown (2.0.2) - MIT - https://github.com/inspect-js/hasOwn#readme
+htmlparser2 (12.0.0) - MIT - https://github.com/fb55/htmlparser2#readme
+import-in-the-middle (1.15.0) - Apache-2.0 - https://github.com/nodejs/import-in-the-middle#readme
+import-in-the-middle (1.4.2) - Apache-2.0 - https://github.com/nodejs/import-in-the-middle#readme
+inherits (2.0.4) - ISC - https://github.com/isaacs/inherits#readme
+is-core-module (2.16.1) - MIT - https://github.com/inspect-js/is-core-module
+is-stream (2.0.1) - MIT - https://github.com/sindresorhus/is-stream#readme
+js-sha256 (0.9.0) - MIT - https://github.com/emn178/js-sha256
+kuler (2.0.0) - MIT - https://github.com/3rd-Eden/kuler
+lodash (4.18.1) - MIT - https://lodash.com/
+lodash-es (4.18.1) - MIT - https://lodash.com/custom-builds
+lodash.merge (4.6.2) - MIT - https://lodash.com/
+logform (2.7.0) - MIT - https://github.com/winstonjs/logform#readme
+long (5.3.2) - Apache-2.0 - https://github.com/dcodeIO/long.js#readme
+lru-cache (11.2.4) - BlueOak-1.0.0 - https://github.com/isaacs/node-lru-cache#readme
+luxon (3.7.2) - MIT - https://github.com/moment/luxon#readme
+mdn-data (2.12.2) - CC0-1.0 - https://developer.mozilla.org
+minimatch (11.0.20) - BlueOak-1.0.0 - https://github.com/isaacs/minimatch#readme
+minipass (3.3.6) - ISC - https://github.com/isaacs/minipass#readme
+minipass (7.1.3) - BlueOak-1.0.0 - https://github.com/isaacs/minipass#readme
+minipass-collect (2.0.1) - ISC - https://github.com/isaacs/minipass-collect#readme
+minipass-flush (1.0.7) - BlueOak-1.0.0 - https://github.com/isaacs/minipass-flush#readme
+minipass-pipeline (1.2.4) - ISC - https://www.npmjs.com/package/minipass-pipeline
+module-details-from-path (1.0.4) - MIT - https://github.com/watson/module-details-from-path#readme
+ms (2.1.3) - MIT - https://github.com/vercel/ms#readme
+nodemark (0.3.0) - MIT - https://github.com/JoshuaWise/nodemark#readme
+one-time (1.0.0) - MIT - https://github.com/3rd-Eden/one-time#readme
+p-map (7.0.4) - MIT - https://github.com/sindresorhus/p-map#readme
+parsimmon (1.18.1) - MIT - https://github.com/jneen/parsimmon#readme
+path-parse (1.0.7) - MIT - https://github.com/jbgutierrez/path-parse#readme
+path-scurry (3.0.3) - BlueOak-1.0.0 - https://github.com/isaacs/path-scurry#readme
+picomatch (4.0.4) - MIT - https://github.com/micromatch/picomatch
+picomatch (4.0.7) - MIT - https://github.com/micromatch/picomatch
+protobufjs (7.6.6) - BSD-3-Clause - https://protobufjs.github.io/protobuf.js/
+readable-stream (3.6.2) - MIT - https://github.com/nodejs/readable-stream#readme
+require-in-the-middle (7.5.2) - MIT - https://github.com/nodejs/require-in-the-middle#readme
+resolve (1.22.11) - MIT - https://github.com/browserify/resolve#readme
+safe-buffer (5.2.1) - MIT - https://github.com/feross/safe-buffer
+safe-stable-stringify (2.5.0) - MIT - https://github.com/BridgeAR/safe-stable-stringify#readme
+semver (7.8.6) - ISC - https://github.com/npm/node-semver#readme
+shimmer (1.2.1) - BSD-2-Clause - https://github.com/othiym23/shimmer#readme
+source-map-js (1.2.2) - BSD-3-Clause - https://github.com/7rulnik/source-map-js
+ssri (13.0.1) - ISC - https://github.com/npm/ssri#readme
+stack-trace (0.0.10) - MIT - https://github.com/felixge/node-stack-trace
+strftime (0.10.3) - MIT - https://samhuri.net/projects/strftime
+string_decoder (1.3.0) - MIT - https://github.com/nodejs/string_decoder
+supports-color (7.2.0) - MIT - https://github.com/chalk/supports-color#readme
+supports-preserve-symlinks-flag (1.0.0) - MIT - https://github.com/inspect-js/node-supports-preserve-symlinks-flag#readme
+text-hex (1.0.0) - MIT - https://github.com/3rd-Eden/text-hex
+triple-beam (1.4.1) - MIT - https://github.com/winstonjs/triple-beam#readme
+typescript (5.9.3) - Apache-2.0 - https://www.typescriptlang.org/
+util-deprecate (1.0.2) - MIT - https://github.com/TooTallNate/util-deprecate
+uuid (11.1.1) - MIT - https://github.com/uuidjs/uuid#readme
+valibot (1.4.2) - MIT - https://valibot.dev
+winston (3.18.3) - MIT - https://github.com/winstonjs/winston#readme
+winston-transport (4.9.0) - MIT - https://github.com/winstonjs/winston-transport#readme
+workerpool (10.0.3) - Apache-2.0 - https://github.com/josdejong/workerpool
+yallist (4.0.0) - ISC - https://github.com/isaacs/yallist#readme
+yaml (2.9.0) - ISC - https://eemeli.org/yaml/
+Bun (v1.4.4) - MIT, and its built-in libraries' licenses, in its LICENSE.md - https://github.com/oven-sh/bun/blob/bun-v1.4.4/LICENSE.md
