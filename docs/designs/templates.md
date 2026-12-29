@@ -70,3 +70,18 @@ What it doesn't stop:
 - A related but wrong target gives wrong numbers.
 - `aql.references` doesn't list a relationship that `with_relationships('…')` names, or a string compared with a query function's parameter, so those keep the template's names. A query whose names it can't all read is refused.
 - A name the code builds from parts, or a bare field name in the code, isn't listed.
+
+## Remove
+
+`Mapper.Removal` tells which of an install's modeling and data files can go. A file is the template's only at the path it installed it at, with the bytes the template has there, so an edited or moved file is kept. The rest is compiled twice by anfra-node, the repo as it is and the repo without those files, and the modeling goes only all together, when the second gives no new problem, every dataset but the template's as it was, and no app listing a dataset that would be gone. A `.duckdb` file stays while a dataset left queries the data source on it.
+
+`AddDataSources` and `RemoveDataSourcesOf` edit `data_sources.yml` line by line, and refuse a file whose other entries that would change, such as one in flow style.
+
+## The CLI
+
+`anfra template add` and `anfra template remove` (`cmd/anfra/template*.go`) do the I/O around the package.
+
+- **add** takes `owner/repo/path[@version|#commit]`, or a folder: an argument that starts with `.`, `/` or `~` is a folder. Only an official release installs without `--untrusted`, and with it add warns. It plans against the repo's catalog (`anfra show`, and `query` for values), then asks in a terminal, takes the recommendations with `--yes`, or else refuses unless the flags (`--dataset`, `--model`, `--field`, `--value`, `--mapping`) give every name. `--plan` writes the plan and nothing else. A dataset with no target, or a name given that the repo doesn't have, is refused before anything is written.
+- **Writing** goes through an `os.Root` of the repo: each file is created, never overwritten, a reused file's bytes are checked again, and a failure takes back every file and folder written. So a file that appeared since the plan, or a folder linked out of the repo, writes nothing.
+- **What's left to fix** is listed with the app and line, in order: names a filter or date drill uses, since the app doesn't open until they're fixed, then queries, then names in code. A query that defines a name the dataset also has, unless it reads it as `revenue: revenue`, is listed too, since one can be read in place of the other. `anfra validate` lists the same from the apps alone, and an explorer that doesn't list some of the repo's datasets.
+- **remove** takes an install ID, an app, a folder holding one install's apps, or for an install with no app, its template at a version. It deletes each app whose bytes are still the template's, and keeps an edited one or one with a copy. Its modeling and data go only once confirmed in a terminal or with `--modeling`, after the template is fetched again at its commit; when it can't be, they're kept with a warning.
