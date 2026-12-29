@@ -26,7 +26,7 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 | `sidecars-windows` | the tests of `internal/sidecar` against the real sidecars, on a Windows runner, without the dev warehouse | `sidecars`' area: the two jobs share it, as `go` and `windows` do |
 | `observability-stack` | the local observability stack starts on Docker, and a span anfra exports lands in its ClickHouse | the Go folders whole, the Go modules |
 | `api` | the API contract is fresh | Go files, `api/` |
-| `web` | the SDK, the design package and the frontend | `web/`, the pnpm workspace, `api/openapi.yaml` |
+| `web` | the SDK, the design package, the frontend and the desktop app | `web/`, `desktop/`, the pnpm workspace, `api/openapi.yaml` |
 | `skills` | `pnpm skills:check` | `skills/`, the pnpm workspace |
 | `manifest` | the versions agree, the cloud servers parse | `manifest.yml`, the web packages' `package.json`, the release scripts |
 
