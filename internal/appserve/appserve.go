@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/internal/repoconfig"
+	"github.com/holistics/anfra/internal/update"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/httpkit"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -43,6 +44,9 @@ type Options struct {
 	// the pages redirect there, and it proxies the rest back. The built-in frontend, rebuilt only
 	// by `pnpm build:web`, would be stale.
 	DevFrontendURL string
+	// Releases is what the page's What's new reads. Nil: the page has none, and /appserve/releases
+	// and the routes under it are not found.
+	Releases *Releases
 }
 
 // Server serves a repo's Data Apps. Mount it for /, /apps/ and /appserve/.
@@ -92,10 +96,13 @@ func (s *Server) Close() { s.events.closeAll() }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
-	// The one write: a Data App's report, from the appserve page (anfra serve's guard has
-	// already refused another origin's, and a body not JSON).
+	// The two writes, from the appserve page: a Data App's report, and the version the reader read
+	// the notes through (anfra serve's guard has already refused another origin's, and a body not
+	// JSON).
 	case r.Method == http.MethodPost && p == "/appserve/log":
 		s.log(w, r)
+	case r.Method == http.MethodPost && p == "/appserve/releases/mark-read" && s.opts.Releases != nil:
+		s.markRead(w, r)
 	case r.Method != http.MethodGet && r.Method != http.MethodHead:
 		httpkit.WriteError(w, r, apperr.New(apperr.NotFound, "No such endpoint."))
 	case p == "/" || p == "/apps" || strings.HasPrefix(p, "/apps/"):
@@ -106,6 +113,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, Catalog(s.opts.RepoDir))
 	case p == "/appserve/context":
 		s.context(w)
+	case p == "/appserve/releases/status" && s.opts.Releases != nil:
+		writeJSON(w, s.releaseStatus(update.CurrentReading()))
+	case p == "/appserve/releases" && s.opts.Releases != nil:
+		s.releases(w, r)
 	case p == "/appserve/events" && s.opts.Watch:
 		s.listening() //nolint:contextcheck // the watcher outlives this request: it runs while any stream is open
 		defer s.unlistening()
