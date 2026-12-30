@@ -72,6 +72,9 @@ type Library struct {
 	anchors map[string]int32
 	// names are the entries of corpus.Names, by their name in lowercase.
 	names map[string][]int
+	// lastParts are the entries of corpus.Names that have a ".", by what
+	// follows the last one, in lowercase: models for Dataset.models.
+	lastParts map[string][]int
 }
 
 // libraryChunk is a chunk, with what search needs to know about it.
@@ -92,7 +95,7 @@ func newLibrary(a asset) (*Library, error) {
 	l := &Library{
 		corpus: a.Corpus, index: index,
 		pages: map[string]int{}, aliases: map[string]int{}, folders: map[string]bool{},
-		anchors: map[string]int32{}, names: map[string][]int{},
+		anchors: map[string]int32{}, names: map[string][]int{}, lastParts: map[string][]int{},
 	}
 	for i, p := range l.corpus.Pages {
 		l.titles = append(l.titles, foldedWords(p.Title))
@@ -135,6 +138,9 @@ func newLibrary(a asset) (*Library, error) {
 	for i, n := range l.corpus.Names {
 		key := strings.ToLower(n.Name)
 		l.names[key] = append(l.names[key], i)
+		if dot := strings.LastIndexByte(key, '.'); dot >= 0 {
+			l.lastParts[key[dot+1:]] = append(l.lastParts[key[dot+1:]], i)
+		}
 	}
 	return l, nil
 }

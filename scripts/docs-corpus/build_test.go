@@ -136,7 +136,8 @@ func TestBuildNames(t *testing.T) {
 		"reference/aml/objects/dataset.md": page("AML Dataset", "## Parameter definition\n\n| Parameter name | Description |\n| - | - |\n"+
 			"| label | The label |\n| [models](amql:/aql/running-total) | The models |\n\n## Example\n\n| Parameter name | Description |\n| - | - |\n| other | Not a field |\n"),
 		"reference/aml/objects/model/field.md": page("AML Model Fields", "## Dimension\n\n### Parameter definition\n\n| Parameter name | Description |\n| - | - |\n| `label` | The label |\n\n"+
-			"## Measure\n\n### Parameter definition\n\n| Parameter name | Description |\n| - | - |\n| aggregation_type | How |\n"),
+			"## Measure\n\n### Parameter definition\n\n| Parameter name | Required | Description |\n| - | - | - |\n"+
+			"| aggregation_type | Yes | **How** to [aggregate](amql:/aql/running-total): `'sum' \\| 'max'` |\n"),
 	})
 	dir := t.TempDir()
 	var dirs []bundleDir
@@ -149,22 +150,26 @@ func TestBuildNames(t *testing.T) {
 	}
 	var got []string
 	for _, n := range corpus.Names {
-		got = append(got, n.Kind+" "+n.Name+": "+n.ID)
+		s := n.Kind + " " + n.Name + ": " + n.ID
+		if n.About != "" {
+			s += " (" + n.About + ")"
+		}
+		got = append(got, s)
 	}
 	want := []string{
 		"function average: amql:/reference/aql/functions/inline/logic-functions#average-alias-avg",
 		"function avg: amql:/reference/aql/functions/inline/logic-functions#average-alias-avg",
 		"function case when: amql:/reference/aql/functions/inline/logic-functions#case-when",
 		"type Dataset: amql:/reference/aml/objects/dataset",
-		"field Dataset.label: amql:/reference/aml/objects/dataset#parameter-definition",
-		"field Dataset.models: amql:/reference/aml/objects/dataset#parameter-definition",
+		"field Dataset.label: amql:/reference/aml/objects/dataset#parameter-definition (The label)",
+		"field Dataset.models: amql:/reference/aml/objects/dataset#parameter-definition (The models)",
 		"type Dimension: amql:/reference/aml/objects/model/field#dimension",
-		"field Dimension.label: amql:/reference/aml/objects/model/field#parameter-definition",
+		"field Dimension.label: amql:/reference/aml/objects/model/field#parameter-definition (The label)",
 		"function dimensionalize: amql:/reference/aql/functions/lod/dimensionalize",
 		"error ERR-104: amql:/reference/aql/error-reference#ERR-104",
 		"function exact_grains: amql:/reference/aql/functions/lod/dimensionalize",
 		"type Measure: amql:/reference/aml/objects/model/field#measure",
-		"field Measure.aggregation_type: amql:/reference/aml/objects/model/field#parameter-definition-1",
+		"field Measure.aggregation_type: amql:/reference/aml/objects/model/field#parameter-definition-1 (How to aggregate: 'sum' | 'max')",
 		"function running_total: amql:/reference/aql/functions/time/running_total",
 		"error WARN-300: amql:/reference/aql/error-reference#ERR-300",
 	}

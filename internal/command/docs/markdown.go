@@ -42,7 +42,7 @@ func (r DocsOutlineResult) Markdown(s apikit.Surface) string {
 		blocks = append(blocks, b.String())
 	}
 	for _, d := range r.Unresolved {
-		blocks = append(blocks, d.markdown())
+		blocks = append(blocks, d.markdown("Outline the one you need "+outlineWith(s, d.takes())))
 	}
 	return strings.Join(blocks, "\n\n") + "\n"
 }
@@ -63,12 +63,24 @@ func (r DocsSearchResult) Markdown(s apikit.Surface) string {
 		}
 		b.WriteString("\n")
 	}
-	if s == apikit.SurfaceMCP {
-		b.WriteString("Read any hit with the core.docs.read tool.\n")
-	} else {
-		b.WriteString("Read any hit with: anfra docs read <id>...\n")
-	}
+	b.WriteString("Read any hit " + readWith(s, "<id>") + "\n")
 	return b.String()
+}
+
+// readWith and outlineWith end a sentence that says what to read or outline,
+// with how to do it on the surface. arg is what the command takes: "<id>".
+func readWith(s apikit.Surface, arg string) string {
+	if s == apikit.SurfaceMCP {
+		return "with the core.docs.read tool."
+	}
+	return "with: anfra docs read " + arg + "..."
+}
+
+func outlineWith(s apikit.Surface, arg string) string {
+	if s == apikit.SurfaceMCP {
+		return "with the core.docs.outline tool."
+	}
+	return "with: anfra docs outline " + arg + "..."
 }
 
 // noMatchHints say what to try when nothing matched.
@@ -85,10 +97,10 @@ func noMatchHints(s apikit.Surface) []string {
 
 // Markdown is each doc in turn: a page or a section inside <doc> and
 // </doc>, or why an id wasn't found.
-func (r DocsReadResult) Markdown(apikit.Surface) string {
+func (r DocsReadResult) Markdown(s apikit.Surface) string {
 	blocks := make([]string, len(r.Docs))
 	for i, d := range r.Docs {
-		blocks[i] = d.markdown()
+		blocks[i] = d.markdown("Read the one you need " + readWith(s, d.takes()))
 	}
 	return strings.Join(blocks, "\n\n") + "\n"
 }
@@ -96,7 +108,23 @@ func (r DocsReadResult) Markdown(apikit.Surface) string {
 // attribute escapes a <doc> tag's attribute, as HTML does.
 var attribute = strings.NewReplacer("&", "&amp;", `"`, "&quot;")
 
-func (d Doc) markdown() string {
+// takes is what gets one of the doc's candidates: its id, or its name too if
+// every candidate has a name that no other has.
+func (d Doc) takes() string {
+	seen := map[string]bool{}
+	for _, c := range d.Candidates {
+		name := strings.ToLower(c.Title)
+		if c.Kind == "" || seen[name] {
+			return "<id>"
+		}
+		seen[name] = true
+	}
+	return "<id or name>"
+}
+
+// markdown is the doc's text, or why there's none. choose says how to get one
+// of the candidates.
+func (d Doc) markdown(choose string) string {
 	switch d.Status {
 	case statusFound:
 		tag := `<doc id="` + attribute.Replace(d.ID) + `" title="` + attribute.Replace(d.Title) + `"`
@@ -105,13 +133,13 @@ func (d Doc) markdown() string {
 		}
 		return tag + ">\n" + d.Text + "\n</doc>"
 	case statusAmbiguous:
-		lines := []string{d.Hint}
+		lines := []string{d.Hint + " " + choose}
 		for _, c := range d.Candidates {
-			line := "- " + c.ID + ": " + c.Title
 			if c.Kind != "" {
-				line += " (" + c.Kind + ")"
+				lines = append(lines, "- "+c.Title+" ("+c.Kind+", "+c.ID+"): "+c.About)
+			} else {
+				lines = append(lines, "- "+c.ID+": "+c.Title)
 			}
-			lines = append(lines, line)
 		}
 		return strings.Join(lines, "\n")
 	}

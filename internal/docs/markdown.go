@@ -144,6 +144,13 @@ func plainText(source string, headings []string) (prose, code string) {
 	return strings.Join(p, "\n"), strings.Join(c, "\n")
 }
 
+// Summary returns the beginning of a piece of markdown's prose, as one line
+// of plain text of about 200 characters.
+func Summary(source string) string {
+	prose, _ := plainText(source, nil)
+	return beginning(prose)
+}
+
 // appendLine appends s to lines, with each run of spaces as one, unless it's blank.
 func appendLine(lines []string, s string) []string {
 	if s = strings.Join(strings.Fields(s), " "); s == "" {

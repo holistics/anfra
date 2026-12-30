@@ -18,7 +18,8 @@ anfra docs outline anfra:/sdk/                                    # the folders 
 ```
 
 1. **If you know the name** of an AQL function, an error code or an AML type, read it by name and
-   skip the search.
+   skip the search. If several things share the name, you get a list that says what each one is.
+   If that doesn't answer the question, read the one you need by its id or its whole name.
 2. **If you don't know what to search for,** because the topic is new to you, start with
    `anfra docs outline`, with no arguments. It lists every folder and the pages in it, in about
    2,000 tokens, so it shows what the docs cover and the words they use. Read a page that fits, or

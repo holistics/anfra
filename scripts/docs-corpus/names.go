@@ -71,13 +71,14 @@ var (
 // of. It warns of the AML types that aren't where amlTypes says.
 func names(pages map[string]sourcePage, anchors map[string]map[string]bool) (out []docs.Name, warning string) {
 	seen := map[string]bool{}
-	add := func(name, kind, id string) {
-		key := strings.ToLower(name) + " " + id
+	addName := func(n docs.Name) {
+		key := strings.ToLower(n.Name) + " " + n.ID
 		if !seen[key] {
 			seen[key] = true
-			out = append(out, docs.Name{Name: name, Kind: kind, ID: id})
+			out = append(out, n)
 		}
 	}
+	add := func(name, kind, id string) { addName(docs.Name{Name: name, Kind: kind, ID: id}) }
 
 	for _, id := range slices.Sorted(maps.Keys(pages)) {
 		p := pages[id]
@@ -122,7 +123,7 @@ func names(pages map[string]sourcePage, anchors map[string]map[string]bool) (out
 		}
 		add(t.name, docs.NameType, t.id)
 		for _, f := range typeFields(p.text, anchor) {
-			add(t.name+"."+f.name, docs.NameField, pageID+f.anchor)
+			addName(docs.Name{Name: t.name + "." + f.name, Kind: docs.NameField, ID: pageID + f.anchor, About: f.about})
 		}
 	}
 
@@ -136,9 +137,10 @@ func names(pages map[string]sourcePage, anchors map[string]map[string]bool) (out
 	return out, warning
 }
 
-// typeField is a field of an AML type, and the anchor of the heading its
-// row is under, as "#<anchor>", or "" if no heading is above it.
-type typeField struct{ name, anchor string }
+// typeField is a field of an AML type: its name, the anchor of the heading its
+// row is under, as "#<anchor>", or "" if no heading is above it, and what the
+// row's Description column says of it, or "" if there's none.
+type typeField struct{ name, anchor, about string }
 
 // typeFields returns the fields in the first parameter table of a type's
 // page, or of the section with the anchor: the table whose first column is
@@ -159,6 +161,7 @@ func typeFields(text, anchor string) []typeField {
 
 	var fields []typeField
 	inFence, inTable := false, false
+	description := -1 // the Description column
 	offset := start
 	for _, line := range strings.SplitAfter(text[start:end], "\n") {
 		lineStart := offset
@@ -170,34 +173,53 @@ func typeFields(text, anchor string) []typeField {
 		if inFence {
 			continue
 		}
-		cell, isRow := firstCell(trimmed)
+		cells := tableCells(trimmed)
+		isRow := len(cells) > 0
+		name := ""
+		if isRow {
+			name = cellName(cells[0])
+		}
 		switch {
-		case !inTable && isRow && strings.EqualFold(cell, "parameter name"):
+		case !inTable && strings.EqualFold(name, "parameter name"):
 			inTable = true
+			description = slices.IndexFunc(cells, func(c string) bool { return strings.EqualFold(cellName(c), "description") })
 		case inTable && !isRow:
 			return fields
-		case inTable && fieldName.MatchString(cell):
+		case inTable && fieldName.MatchString(name):
 			heading := ""
 			for _, h := range headings {
 				if h.Start < lineStart {
 					heading = "#" + h.Anchor
 				}
 			}
-			fields = append(fields, typeField{name: cell, anchor: heading})
+			about := ""
+			if description >= 0 && description < len(cells) {
+				about = docs.Summary(cells[description])
+			}
+			fields = append(fields, typeField{name: name, anchor: heading, about: about})
 		}
 	}
 	return fields
 }
 
-// firstCell returns the text of the first cell of a table row, without its
-// links' targets and its code spans' backquotes, and whether the line is a
-// table row.
-func firstCell(line string) (string, bool) {
+// tableCells returns the cells of a table row, as markdown, or none if the
+// line isn't a table row. A "\|" is a "|" inside a cell.
+func tableCells(line string) []string {
 	rest, ok := strings.CutPrefix(line, "|")
 	if !ok {
-		return "", false
+		return nil
 	}
-	cell, _, _ := strings.Cut(rest, "|")
+	const escaped = "\x00"
+	cells := strings.Split(strings.TrimSuffix(strings.ReplaceAll(rest, `\|`, escaped), "|"), "|")
+	for i, c := range cells {
+		cells[i] = strings.TrimSpace(strings.ReplaceAll(c, escaped, "|"))
+	}
+	return cells
+}
+
+// cellName returns a cell's text, without its links' targets, its code spans'
+// backquotes and its emphasis.
+func cellName(cell string) string {
 	cell = inlineLink.ReplaceAllString(cell, "$1")
-	return strings.TrimSpace(strings.NewReplacer("`", "", "*", "").Replace(cell)), true
+	return strings.TrimSpace(strings.NewReplacer("`", "", "*", "").Replace(cell))
 }

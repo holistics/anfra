@@ -96,7 +96,8 @@ const (
 
 // Name is the name of a function, an error code, an AML type or a field, and
 // the page or section that defines it. `read` takes a name instead of an id,
-// and a search for exactly a name ranks its section first.
+// and a search for exactly a name ranks its section first. Several things may
+// share a name.
 type Name struct {
 	// Name is matched whole, ignoring case.
 	Name string `json:"name"`
@@ -105,4 +106,8 @@ type Name struct {
 	// ID is the page or section that defines it, such as
 	// amql:/reference/aql/error-reference#ERR-104.
 	ID string `json:"id"`
+	// About is the field's description, in its type's table, as plain text and
+	// cut to about 200 characters. It's empty for the other kinds, and for a
+	// field without one: the page or section says what they are.
+	About string `json:"about,omitempty"`
 }

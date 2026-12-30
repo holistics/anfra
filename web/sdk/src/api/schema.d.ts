@@ -81,9 +81,9 @@ export interface paths {
         put?: never;
         /**
          * Return docs pages or sections by id, or by a name such as running_total, ERR-104 or Dataset.models, as markdown
-         * @description Return docs pages or sections by id, or by a name such as `running_total`, `ERR-104` or `Dataset.models`, as markdown. A name is the name of an AQL function, an error code, an AML type, or an AML type's field.
+         * @description Return docs pages or sections by id, or by a name such as `running_total`, `ERR-104` or `Dataset.models`, as markdown. A name is the name of an AQL function, an error code, an AML type, or an AML type's field. A field's name works without its type too, such as `models`.
          *
-         *     An id that names nothing returns the pages it may mean, and never a guess. The result is invalid when an id names nothing and resembles nothing, but it still returns every id that was found.
+         *     A name that several things share returns a list of them, with what each one is, to read by id. An id that names nothing returns the pages it may mean, and never a guess. The result is invalid when an id names nothing and resembles nothing, but it still returns every id that was found.
          */
         post: operations["core.docs.read"];
         delete?: never;
@@ -620,7 +620,7 @@ export interface components {
             type: string;
         };
         Doc: {
-            /** @description what an ambiguous id may mean, best first */
+            /** @description what an ambiguous id or name may mean, best first. Read one by its id. */
             candidates?: components["schemas"]["DocsCandidate"][];
             /** @description why an id wasn't found, and what to do next */
             hint?: string;
@@ -639,6 +639,8 @@ export interface components {
             url?: string;
         };
         DocsCandidate: {
+            /** @description what tells it from the others: a field's or a page's description, or else a section's page and headings */
+            about?: string;
             id: string;
             /**
              * @description the kind of the name it was found by, absent when it was found by its id or title

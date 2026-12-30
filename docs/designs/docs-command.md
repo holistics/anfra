@@ -69,24 +69,36 @@ amql:/aql/cookbook/                        a folder's id ends with /
 - **The anchor is a section's.** `#top` is a page's text before its first section. A section too long for one chunk goes on in `#<anchor>~2`, `#<anchor>~3` and so on.
 - **Links in the docs' text are ids too,** so an agent can pass one to `read`.
 
-`outline` and `read` also take a **name**: an AQL function (`running_total`), an error code (`ERR-104`), an AML type (`Dataset`) or one of its fields (`Dataset.models`). Case doesn't matter. A name never contains `:`, so it can't be mistaken for an id.
+`outline` and `read` also take a **name**: an AQL function (`running_total`), an error code (`ERR-104`), an AML type (`Dataset`) or one of its fields (`Dataset.models`). Case doesn't matter. A field's name works without its type too: `models` for `Dataset.models`. A name never contains `:`, so it can't be mistaken for an id.
 
 ### Resolving an id or a name
 
 `read` and `outline` try these in order, and stop at the first that finds something (`internal/docs/resolve.go`):
 
 1. **The exact id.** The anchor of a heading inside a longer section finds that section.
-2. **A name,** for an argument without a source.
+2. **A name,** for an argument without a source: a whole name, or else the last part of one, such as `models`. If several pages or sections share it, the answer is `ambiguous` and lists them all.
 3. **A page's old path,** from its website's redirects.
 4. **Candidates:** up to 5 pages or names that resemble what was asked. Their last part or title is the same, or within 2 edits of it. The answer is `ambiguous`, even when there's only one candidate, because the agent should see that it asked for something else.
 5. **Otherwise `not_found`,** with what to try next.
 
 ```
 $ anfra docs read amql:/reference/aql/functions/rank
-amql:/reference/aql/functions/rank isn't a page. It may mean one of these candidates.
+amql:/reference/aql/functions/rank isn't a page. It may mean one of these candidates. Read the one you need with: anfra docs read <id>...
 - amql:/reference/aql/functions/window/ranking/rank: rank
 - amql:/aql/cookbook/rank: Ranking
 ```
+
+Things may share a name. The list gives each one's whole name, its id and what it is, so that an agent can choose without reading them all, and sometimes needs to read none. What it is comes from the field's row in its type's table, or else the page's description, or the section's page and headings. When two whole names are the same, only their ids tell them apart, so the list asks for an id.
+
+```
+$ anfra docs read format
+format names 3 things. Read the one you need with: anfra docs read <id or name>...
+- Dimension.format (field, amql:/reference/aml/objects/model/field#parameter-definition): Display format for the dimension's value. See Number Format and Date Format.
+- Measure.format (field, amql:/reference/aml/objects/model/field#parameter-definition-1): Display format for the measure's value. See Number Format and Date Format.
+- Metric.format (field, amql:/reference/aml/objects/metric#parameter-definition): Display format for the metric's value. See Number Format and Date Format.
+```
+
+The list leaves out each page's outline, which made it up to 4 times as long and rarely showed which page to choose. A name takes no source, as in `amql:filter`, because an id already says it.
 
 One bad id doesn't lose the others: `read` returns an answer for each. The command exits non-zero when any id was `not_found`. `ambiguous` isn't a failure, because the agent picks a candidate and goes on.
 

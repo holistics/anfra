@@ -42,8 +42,9 @@ type Resolution struct {
 	// its website, if it has one there, and Text the markdown of the page or
 	// the section.
 	Title, URL, Text string
-	// Reason says, for Ambiguous, why the id or name isn't found as it's
-	// written, such as "amql:/reference/aql/functions/rank isn't a page."
+	// Reason says, for Ambiguous, why nothing is found: what's wrong with the
+	// id or name, or how many things share the name. For example, "rank names
+	// 2 things."
 	Reason string
 	// Candidates are, for Ambiguous, what the id or name may mean, best first.
 	Candidates []Candidate
@@ -59,6 +60,10 @@ type Candidate struct {
 	// Kind is the kind of the name it was found by, such as NameFunction, or
 	// "" when it was found by its id or its title.
 	Kind string
+	// About tells it from the other candidates: a field's or a page's
+	// description, or else a section's page and headings, such as
+	// "AML Dataset › Parameters".
+	About string
 }
 
 // Resolve resolves an id or a name, in this order, and never guesses:
@@ -67,7 +72,10 @@ type Candidate struct {
 //     out its final "/", if no page has the id without it. An anchor that
 //     isn't a chunk's own, such as a heading inside a chunk, resolves to the
 //     chunk that holds it.
-//  2. A name, for an argument without a source, such as running_total.
+//  2. A name, for an argument without a source: a whole name, such as
+//     running_total, or else the last part of one, such as models for
+//     Dataset.models. A name that several pages or sections share is
+//     Ambiguous, and all of them are candidates.
 //  3. An alias: a page's old id.
 //  4. Candidates: pages whose last part or title is the id's last part, or
 //     whose last part is within 2 edits of it, and, for a name, names
@@ -101,7 +109,7 @@ func (l *Library) Resolve(arg string) Resolution {
 	if len(candidates) == 0 {
 		return Resolution{Status: NotFound, ID: arg, page: -1, chunk: -1}
 	}
-	return Resolution{Status: Ambiguous, ID: arg, Reason: fmt.Sprintf("%s isn't a page.", target), Candidates: candidates, page: -1, chunk: -1}
+	return Resolution{Status: Ambiguous, ID: arg, Reason: fmt.Sprintf("%s isn't a page. %s", target, mayMean), Candidates: candidates, page: -1, chunk: -1}
 }
 
 // FolderPage returns the page at a folder's own path, if there is one, such
@@ -141,14 +149,14 @@ func (l *Library) resolveIn(p int, anchor string) Resolution {
 			}
 		}
 	}
-	candidates := []Candidate{{ID: page.ID, Title: page.Title}}
+	candidates := []Candidate{{ID: page.ID, Title: page.Title, About: l.about(p, -1)}}
 	for i, c := range page.Chunks {
 		if closeTo(strings.ToLower(anchor), strings.ToLower(c.Anchor)) >= 0 && len(candidates) < maxCandidates {
-			candidates = append(candidates, Candidate{ID: chunks[i].id, Title: strings.Join(append([]string{page.Title}, c.Headings...), " › ")})
+			candidates = append(candidates, Candidate{ID: chunks[i].id, Title: sectionTitle(page, c), About: l.about(p, first+int32(i))})
 		}
 	}
 	return Resolution{
-		Status: Ambiguous, ID: page.ID + "#" + anchor, Reason: fmt.Sprintf("%s has no section #%s.", page.ID, anchor),
+		Status: Ambiguous, ID: page.ID + "#" + anchor, Reason: fmt.Sprintf("%s has no section #%s. %s", page.ID, anchor, mayMean),
 		Candidates: candidates, page: -1, chunk: -1,
 	}
 }
@@ -191,26 +199,58 @@ func sectionURL(page Page, anchor string) string {
 	return base + "#" + anchor
 }
 
-// resolveName resolves a name: one entry is found, several are ambiguous.
-// An argument that isn't a name gets the pages and names that resemble it.
+// mayMean ends the Reason of an id or a name that names nothing.
+const mayMean = "It may mean one of these candidates."
+
+// about describes a page, or a chunk of it, for a Candidate's About.
+func (l *Library) about(p int, ch int32) string {
+	page := l.corpus.Pages[p]
+	if ch >= 0 {
+		return sectionTitle(page, page.Chunks[l.chunks[ch].chunk])
+	}
+	return cmp.Or(page.Description, page.Title)
+}
+
+// sectionTitle is a section's page and headings: "AML Dataset › Parameters".
+func sectionTitle(page Page, c Chunk) string {
+	return strings.Join(append([]string{page.Title}, c.Headings...), " › ")
+}
+
+// namedCandidate is the page or section that a name defines, as a candidate.
+func (l *Library) namedCandidate(n Name) Candidate {
+	c := Candidate{ID: n.ID, Title: n.Name, Kind: n.Kind}
+	if r := l.Resolve(n.ID); r.Status == Found && r.page >= 0 {
+		c.ID, c.About = r.ID, cmp.Or(n.About, l.about(r.page, r.chunk))
+	}
+	return c
+}
+
+// resolveName resolves a whole name, or else the last part of one. One page
+// or section is found, and several are ambiguous. An argument that is neither
+// gets the pages and names that resemble it.
 func (l *Library) resolveName(arg string) Resolution {
 	entries := l.names[strings.ToLower(arg)]
-	switch {
-	case len(entries) == 1:
-		return l.Resolve(l.corpus.Names[entries[0]].ID)
-	case len(entries) > 1:
-		var candidates []Candidate
-		for _, i := range entries {
-			n := l.corpus.Names[i]
-			candidates = append(candidates, Candidate{ID: n.ID, Title: n.Name, Kind: n.Kind})
+	if len(entries) == 0 {
+		entries = l.lastParts[strings.ToLower(arg)]
+	}
+	var named []Candidate
+	for _, i := range entries {
+		c := l.namedCandidate(l.corpus.Names[i])
+		if !slices.ContainsFunc(named, func(have Candidate) bool { return have.ID == c.ID }) {
+			named = append(named, c)
 		}
-		return Resolution{Status: Ambiguous, ID: arg, Reason: fmt.Sprintf("%s names more than one thing.", arg), Candidates: candidates, page: -1, chunk: -1}
+	}
+	switch {
+	case len(named) == 1:
+		return l.Resolve(named[0].ID)
+	case len(named) > 1:
+		return Resolution{Status: Ambiguous, ID: arg, Reason: fmt.Sprintf("%s names %d things.", arg, len(named)), Candidates: named, page: -1, chunk: -1}
 	}
 
 	var scored []scoredCandidate
 	for _, n := range l.corpus.Names {
 		if d := closeTo(strings.ToLower(arg), strings.ToLower(n.Name)); d >= 0 {
-			scored = append(scored, scoredCandidate{Candidate: Candidate{ID: n.ID, Title: n.Name, Kind: n.Kind}, edits: d})
+			scored = append(scored, scoredCandidate{Candidate: l.namedCandidate(n), edits: d})
 		}
 	}
 	scored = append(scored, l.scorePages("", "/"+arg)...)
@@ -219,7 +259,7 @@ func (l *Library) resolveName(arg string) Resolution {
 		return Resolution{Status: NotFound, ID: arg, page: -1, chunk: -1}
 	}
 	return Resolution{
-		Status: Ambiguous, ID: arg, Reason: fmt.Sprintf("%s isn't the name of a function, an error code or an AML type.", arg),
+		Status: Ambiguous, ID: arg, Reason: fmt.Sprintf("%s isn't the name of a function, an error code, an AML type or a field. %s", arg, mayMean),
 		Candidates: candidates, page: -1, chunk: -1,
 	}
 }
@@ -243,7 +283,7 @@ func (l *Library) scorePages(source, path string) []scoredCandidate {
 	path = strings.TrimSuffix(path, "/")
 	last := strings.ToLower(path[strings.LastIndexByte(path, '/')+1:])
 	var scored []scoredCandidate
-	for _, p := range l.corpus.Pages {
+	for i, p := range l.corpus.Pages {
 		pageSource, pagePath, _ := strings.Cut(p.ID, ":")
 		edits := closeTo(last, pagePath[strings.LastIndexByte(pagePath, '/')+1:])
 		if foldedWords(p.Title) == foldedWords(last) {
@@ -260,7 +300,7 @@ func (l *Library) scorePages(source, path string) []scoredCandidate {
 			}
 		}
 		scored = append(scored, scoredCandidate{
-			Candidate: Candidate{ID: p.ID, Title: p.Title}, edits: edits, sameSource: pageSource == source, shared: shared,
+			Candidate: Candidate{ID: p.ID, Title: p.Title, About: l.about(i, -1)}, edits: edits, sameSource: pageSource == source, shared: shared,
 		})
 	}
 	return scored
@@ -268,8 +308,8 @@ func (l *Library) scorePages(source, path string) []scoredCandidate {
 
 // best returns the best candidates, at most maxCandidates of them: the
 // fewest edits first, then those in the source asked, then those sharing
-// more parts of the path asked. A page found by a name too keeps the name's
-// kind.
+// more parts of the path asked. A page found by a name too is the name's
+// candidate.
 func best(scored []scoredCandidate) []Candidate {
 	slices.SortStableFunc(scored, func(a, b scoredCandidate) int {
 		return cmp.Or(
@@ -284,7 +324,7 @@ func best(scored []scoredCandidate) []Candidate {
 		i := slices.IndexFunc(out, func(c Candidate) bool { return c.ID == s.ID })
 		switch {
 		case i >= 0 && out[i].Kind == "":
-			out[i].Kind = s.Kind
+			out[i] = s.Candidate
 		case i < 0 && len(out) < maxCandidates:
 			out = append(out, s.Candidate)
 		}

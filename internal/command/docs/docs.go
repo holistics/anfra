@@ -76,7 +76,9 @@ var Read = command.Define(command.Def[DocsReadInput, DocsReadResult]{
 	Name:  "docs.read",
 	Short: "Return docs pages or sections by id, or by a name such as running_total, ERR-104 or Dataset.models, as markdown",
 	Long: "Return docs pages or sections by id, or by a name such as `running_total`, `ERR-104` or `Dataset.models`, as markdown. " +
-		"A name is the name of an AQL function, an error code, an AML type, or an AML type's field.\n\n" +
+		"A name is the name of an AQL function, an error code, an AML type, or an AML type's field. " +
+		"A field's name works without its type too, such as `models`.\n\n" +
+		"A name that several things share returns a list of them, with what each one is, to read by id. " +
 		"An id that names nothing returns the pages it may mean, and never a guess. " +
 		"The result is invalid when an id names nothing and resembles nothing, but it still returns every id that was found.",
 	ReadOnly:   true,
@@ -267,15 +269,16 @@ type Doc struct {
 	URL    string `json:"url,omitempty" doc:"the page or section on its website, if it's there"`
 	Text   string `json:"text,omitempty" doc:"the page or section, as markdown. Its links to other docs are ids, which read takes."`
 	// Candidates are, for an ambiguous id, what it may mean, best first.
-	Candidates []DocsCandidate `json:"candidates,omitempty" doc:"what an ambiguous id may mean, best first"`
+	Candidates []DocsCandidate `json:"candidates,omitempty" doc:"what an ambiguous id or name may mean, best first. Read one by its id."`
 	Hint       string          `json:"hint,omitempty" doc:"why an id wasn't found, and what to do next"`
 }
 
-// DocsCandidate is a page or a section that an ambiguous id may mean.
+// DocsCandidate is a page or a section that an ambiguous id or name may mean.
 type DocsCandidate struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Kind  string `json:"kind,omitempty" enum:"function,error,type,field" doc:"the kind of the name it was found by, absent when it was found by its id or title"`
+	About string `json:"about,omitempty" doc:"what tells it from the others: a field's or a page's description, or else a section's page and headings"`
 }
 
 func notFound(d Doc) bool { return d.Status == statusNotFound }
@@ -375,12 +378,12 @@ func unresolved(asked string, res docs.Resolution) Doc {
 	d := Doc{ID: strings.TrimSpace(asked), Status: string(res.Status)}
 	switch {
 	case res.Status == docs.Ambiguous:
-		d.Hint = res.Reason + " It may mean one of these candidates."
+		d.Hint = res.Reason
 		for _, c := range res.Candidates {
-			d.Candidates = append(d.Candidates, DocsCandidate{ID: c.ID, Title: c.Title, Kind: c.Kind})
+			d.Candidates = append(d.Candidates, DocsCandidate{ID: c.ID, Title: c.Title, Kind: c.Kind, About: c.About})
 		}
 	case !strings.Contains(asked, ":"):
-		d.Hint = fmt.Sprintf("%s isn't the name of a function, an error code or an AML type, and no page resembles it. Search for it with `anfra docs search <words>`.", d.ID)
+		d.Hint = fmt.Sprintf("%s isn't the name of a function, an error code, an AML type or a field, and no page resembles it. Search for it with `anfra docs search <words>`.", d.ID)
 	default:
 		d.Hint = fmt.Sprintf("%s wasn't found. This anfra's docs have no such page. If a skill linked it, the skill may be newer than this anfra, so ask the user to run `anfra update`.", d.ID)
 	}
