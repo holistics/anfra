@@ -28,13 +28,13 @@ A template is a folder with a `anfra-template.json`: apps under `apps/`, and opt
 
 Only apps installed alone from a template that ships modeling are mapped. With modeling and data they're copied as they are, since the template's own names are then right, and refused when their `anfra-datasets` lists anything but a dataset A compiles to. Any other name could be one of the repo's datasets. An explorer, a template without modeling, gets the datasets the user picks in its `<meta name="anfra-datasets">`, and an empty list when they pick none, never the author's.
 
-The mapper reads an app's names from its [app declaration](app-declaration.md#written-as-data) and its [names block](app-declaration.md#the-names-block), and never from its JavaScript:
+The mapper reads an app's names from its [app declaration](app-declaration.md#written-as-data) and its [template params block](app-declaration.md#the-template-params-block), and never from its JavaScript:
 
 | Name | Where |
 |---|---|
-| Datasets | A query's or a filter's `dataset`, the names block's `datasets`, and `anfra-datasets` |
-| Fields and models | A query's AQL, through anfra-node's `aql.references` with AQL v2; a filter's `field` and every `appliesTo`; the names block's `fields` and `models` |
-| Values | A string the AQL compares with a field; a filter's `default` and `suggestedOptions`; a value in the names block |
+| Datasets | A query's or a filter's `dataset`, the template params block's `datasets`, and `anfra-datasets` |
+| Fields and models | A query's AQL, through anfra-node's `aql.references` with AQL v2; a filter's `field` and every `appliesTo`; the template params block's `fields` and `models` |
+| Values | A string the AQL compares with a field; a filter's `default` and `suggestedOptions`; a value in the template params block |
 
 A bare name in AQL is a model when the template's index lists it as one (`Template.Models`), and a dataset-level field otherwise. `orders | sum(orders.amount)` maps `orders` as a model and `orders.amount` as a field, each on its own.
 
@@ -54,11 +54,11 @@ A bare name in AQL is a model when the template's index lists it as one (`Templa
 
 - **Every dataset must be mapped**, and Apply refuses one that isn't. A name left in `anfra-datasets` could match a dataset someone creates later.
 - **A field, model or value with no target keeps its name**, and is listed with its file and line (`Changeset.Unmapped`).
-- **A field's target may be an AQL expression**, written in parentheses in AQL and in a names block, whose fields the app's code writes into its AQL. It's refused for a field that a filter or a date drill names. A dataset's or a model's target must be a name: a dataset with a space would list two in `anfra-datasets`.
+- **A field's target may be an AQL expression**, written in parentheses in AQL and in a template params block, whose fields the app's code writes into its AQL. It's refused for a field that a filter or a date drill names. A dataset's or a model's target must be a name: a dataset with a space would list two in `anfra-datasets`.
 - **A target with a control character or a line break is refused.**
 - **A target is escaped for where it goes.** In a JSON string, a `<` is written `\u003c`. Between backticks nothing can be escaped, so a target that would leave a backtick, `${`, `</script` or `<!--` there is refused. A value in AQL is quoted, with `\` and `'` escaped.
 - **AQL must be between backticks**: in quotes, its spans don't line up with the file.
-- **Each app declaration and names block is read again** once mapped, and must give no error. Each query's AQL is read again with `aql.references`, and must give each target where the template's name was and every other name as it was. The names inside an expression a field is mapped onto aren't compared.
+- **Each app declaration and template params block is read again** once mapped, and must give no error. Each query's AQL is read again with `aql.references`, and must give each target where the template's name was and every other name as it was. The names inside an expression a field is mapped onto aren't compared.
 - **Values of the repo's are listed** (`Changeset.Values`) when an app holds one in place of the template's, since whoever can open the app reads it.
 - **An app's code isn't rewritten.** Apply lists each `model.field` of the template it finds in a string of a script, and each `dataset: '…'`, with its target (`Changeset.InCode`), for the user or an agent to fix.
 
@@ -79,18 +79,18 @@ What it doesn't stop:
 
 ## Check and the index
 
-`Checker.Check` checks a template in a templates repo before it is released. It reads the apps' declarations and names blocks as text, as the mapper does, and runs no app. Each finding has a file, a line and a severity: an error fails the check, a warning doesn't.
+`Checker.Check` checks a template in a templates repo before it is released. It reads the apps' declarations and template params blocks as text, as the mapper does, and runs no app. Each finding has a file, a line and a severity: an error fails the check, a warning doesn't.
 
 - **What add refuses** fails it with add's message: the paths, the limits (`fileProblems`), the data source, and compile A of the modeling, each with the same error text. The template is also packed as a release's tarball and run through `CheckTarball`, which applies fetch's limits on entries, bytes unpacked and bytes compressed, and fetch's check of the files' hash. Release runs it again on the tag's real tarball, against the hash its index lists, before it pushes anything.
 - **The template's own modeling** is compiled once, staged in a temporary folder under its own repo ID, and read with aml.show for its datasets, models, fields and metrics. A model named like a dataset-level metric is an error, since a bare name in AQL can't tell one from the other.
 - **An app declaration**: its AQL must be between backticks and read with `aql.references` under AQL v2. Each query validates against the template's dataset (`aql.validate`), and its compiled SQL's outer columns must each be a column the query aliases, so a column add would rename with its field can't slip through. A name the query defines (a column, const, metric, dimension, function or parameter) must not be one the dataset has, unless it's a column that reads that very field, `revenue: revenue`. A filter's or date drill's fields must be the dataset's.
-- **A names block**: its datasets, models and fields must be the modeling's.
+- **A template params block**: its datasets, models and fields must be the modeling's.
 - **`anfra-datasets`** must list exactly the datasets the declaration and the block name.
-- **Without modeling**, an app holds no declaration or names block, and its `anfra-datasets` is `content=""`: nothing would have the names, and add gives an explorer the user's datasets.
+- **Without modeling**, an app holds no declaration or template params block, and its `anfra-datasets` is `content=""`: nothing would have the names, and add gives an explorer the user's datasets.
 - **An app with a template block** came from an install, and is an error.
-- **Warnings**: an app with neither a declaration nor a names block, which add can't map; a `model.field` or `dataset: '…'` of the template in an app's code, which add doesn't rewrite; a metric the apps use that the manifest doesn't describe, and a described field no app uses.
+- **Warnings**: an app with neither a declaration nor a template params block, which add can't map; a `model.field` or `dataset: '…'` of the template in an app's code, which add doesn't rewrite; a metric the apps use that the manifest doesn't describe, and a described field no app uses.
 
-`Checker.Entry` is what the index says of a template: its manifest's keys, its parts with each app's datasets, and its models. The fields, models, values and datasets come from the declarations and names blocks only, and a text dimension's samples from the template's data. An app of a template with modeling that has neither is marked `unmappable`. `Checker.Describe` gives the same fields and models for a template no index describes, such as one read from a folder, and needs no manifest ready for a release, so `add` recommends from a folder as it does from a release. A folder may be unfinished: `Describe` leaves out an app whose uses can't be read (`Plan` still refuses one the install picks), and when the manifest doesn't read, `add` warns that the fields have no meaning to match by. A data source the template can't ship refuses with its problem. `shared/templates/index.schema.json` is the index's schema.
+`Checker.Entry` is what the index says of a template: its manifest's keys, its parts with each app's datasets, and its models. The fields, models, values and datasets come from the declarations and template params blocks only, and a text dimension's samples from the template's data. An app of a template with modeling that has neither is marked `unmappable`. `Checker.Describe` gives the same fields and models for a template no index describes, such as one read from a folder, and needs no manifest ready for a release, so `add` recommends from a folder as it does from a release. A folder may be unfinished: `Describe` leaves out an app whose uses can't be read (`Plan` still refuses one the install picks), and when the manifest doesn't read, `add` warns that the fields have no meaning to match by. A data source the template can't ship refuses with its problem. `shared/templates/index.schema.json` is the index's schema.
 
 ## The CLI
 

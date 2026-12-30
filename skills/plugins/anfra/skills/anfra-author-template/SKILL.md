@@ -98,7 +98,7 @@ the rules keep a query reading the same under both.
 
 **An app declaration, not code.** Write the queries and controls in a
 `<script type="application/anfra-app">`, and load it with `Anfra.loadApp()`. `check` warns about
-an app with neither an app declaration nor a names block, which `add` can't map.
+an app with neither an app declaration nor a template params block, which `add` can't map.
 
 ```html
 <!-- before -->
@@ -155,11 +155,12 @@ metric order_count { label: 'Orders' type: 'number' definition: @aql count(order
 **No template block.** An app installed by `add` has a `<script type="application/anfra-template">`
 holding its install's mapping. Delete it before you make that app part of a template.
 
-**A names block for an app whose code builds its queries.** Keep it imperative, such as a builder
-whose reader picks what it shows, and list its names in a `<script type="application/anfra-template-params">`
-above the script, then read them with `Anfra.templateParams()`. `add` rewrites the block's strings, and the
-keys stay yours. `check` warns about a `model.field` or `dataset: '…'` in the code, which `add`
-doesn't rewrite. It can't see a bare name, such as `revenue`, so take each one from the block too.
+**A template params block for an app whose code builds its queries.** Keep it imperative, such as a
+builder whose reader picks what it shows, and list its names above the script, in a
+`<script type="application/anfra-template-params">`. Read them with `Anfra.templateParams()`. `add`
+rewrites the block's strings, and the keys stay yours. `check` warns about a `model.field` or
+`dataset: '…'` in the code, which `add` doesn't rewrite. It can't see a bare name, such as
+`revenue`, so take each one from the block too.
 
 ```html
 <!-- before -->
@@ -186,7 +187,7 @@ without, since the user can't tell what to map it onto.
 ```
 
 A template without modeling holds apps that use whatever datasets the user gives them, such as a
-metric explorer. Its apps have no app declaration or names block, and `anfra-datasets` is
+metric explorer. Its apps have no app declaration or template params block, and `anfra-datasets` is
 `content=""`.
 
 ## Converting an app from a data repo
@@ -208,7 +209,7 @@ metric explorer. Its apps have no app declaration or names block, and `anfra-dat
          path: example-data/ecommerce.duckdb?access_mode=read_only&enable_external_access=false
    ```
 
-5. Move the app's queries into an app declaration, or its names into a names block, as the
+5. Move the app's queries into an app declaration, or its names into a template params block, as the
    [template rules](#template-rules) show, and fill in the manifest.
 6. Run `check`, and fix each problem at its line. Then continue from
    [step 5](#5-try-the-install).

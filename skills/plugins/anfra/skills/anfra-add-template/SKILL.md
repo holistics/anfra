@@ -115,8 +115,9 @@ its code as [](../anfra-build-data-app/) describes.
 - **A value**: replace it with the user's value.
 - **A name a query defines that the user's dataset also has**: rename it in the query, and every
   place the app's code reads it, such as `row.revenue`.
-- **A name in the app's code**: an app with a `<script type="application/anfra-template-params">` block
-  takes its names from there, so fix the block. Fix any other name in the code at its line.
+- **A name in the app's code**: an app with a
+  `<script type="application/anfra-template-params">` block takes its names from there, so fix the
+  block. Fix any other name in the code at its line.
 
 An imperative app is one with no `<script type="application/anfra-app">` (or a mixed one), and
 `add` says to open it. `anfra validate` can't read what its code queries. Open it in `anfra serve`,
