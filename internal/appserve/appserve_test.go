@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -489,31 +488,4 @@ func TestLiveReloadWatchesOnlyWhileAStreamIsOpen(t *testing.T) {
 	eventually(true, "a stream opened again, and nothing is watched")
 	s.Close()
 	eventually(false, "Close ended the streams, and the repo is still watched")
-}
-
-// A Data App's datasets are what its file lists as it is now. Only a Data App in the repo has any.
-func TestDatasets(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "apps", "team"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for path, content := range map[string]string{
-		"apps/team/sales.html": `<meta name="anfra-datasets" content="sales hr">`,
-		"apps/empty.html":      `<title>Empty</title>`,
-		"apps/notes.txt":       `<meta name="anfra-datasets" content="sales">`,
-	} {
-		if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for id, want := range map[string][]string{"apps/team/sales.html": {"hr", "sales"}, "apps/empty.html": nil} {
-		if got, ok := Datasets(dir, id); !ok || !slices.Equal(got, want) {
-			t.Errorf("%s: %v, %v, want %v", id, got, ok, want)
-		}
-	}
-	for _, id := range []string{"apps/gone.html", "apps/notes.txt", "apps/../apps/empty.html", "team/sales.html", ""} {
-		if got, ok := Datasets(dir, id); ok {
-			t.Errorf("%q: %v, want no Data App", id, got)
-		}
-	}
 }

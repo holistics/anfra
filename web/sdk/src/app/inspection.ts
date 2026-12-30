@@ -9,6 +9,7 @@ import { ATTR, describeNode, type BuiltStructure } from './structure';
 import { scrollTo } from './overlay';
 import type { LocateTarget, StructureNode } from '../common/types';
 import { startPick } from './pick';
+import { findApp } from '../common/names';
 
 function findNode (nodes: StructureNode[], key: string): StructureNode | undefined {
   for (const node of nodes) {
@@ -114,7 +115,7 @@ export function installInspection (kernel: FrameKernel): void {
       if (element) scrollTo(element);
       highlight(target.node);
     } else {
-      kernel.sdk.apps[target.app]?.locate(target.kind, target.name);
+      findApp(kernel.sdk.apps, target.app)?.locate(target.kind, target.name);
     }
     // The page may have changed since the last snapshot without the app noticing.
     scheduleSnapshot();

@@ -118,7 +118,7 @@ describe('the menu on a query\'s rows', () => {
     entries()[0].click();
     await settle();
     expect(run).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'rows', app: 0, query: 'revenue', rows: [{ region: 'APAC' }], node: expect.objectContaining({ kind: 'node' }),
+      kind: 'rows', app: '', query: 'revenue', rows: [{ region: 'APAC' }], node: expect.objectContaining({ kind: 'node' }),
     }));
   });
 
@@ -170,7 +170,7 @@ describe('the menu on a query\'s rows', () => {
     const query = app.createQuery('revenue', { dataset: 'sales', aql: 'explore {}' });
     const onClose = vi.fn();
     await kernel.modal({
-      title: 'Rows', about: { app: app.index, query: 'revenue' }, mount: () => {}, onClose,
+      title: 'Rows', about: { app: app.name, query: 'revenue' }, mount: () => {}, onClose,
     });
 
     query.remove();

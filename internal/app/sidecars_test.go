@@ -49,8 +49,8 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	fixture, err := filepath.Abs("testdata/repo")
-	if err != nil {
+	fixture := t.TempDir()
+	if err := os.CopyFS(fixture, os.DirFS("testdata/repo")); err != nil {
 		t.Fatal(err)
 	}
 	valid := repo.Resolve(fixture).Repo()
@@ -96,6 +96,9 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 		{"cache status, a server with no query cache", valid, clients, Request{Command: "cache.status"}, ok, nil},
 		{"cache clean, a server with no query cache", valid, clients, Request{Command: "cache.clean"}, "", errcode.CacheDisabled},
 		{"ingest", valid, clients, Request{Command: "ingest"}, ok, nil},
+		{"sl add, after ingest", valid, clients, Request{Command: "sl.add", Args: map[string]any{"tables": []any{"public.products"}, "data_source": "demo"}}, ok, nil},
+		{"sl update, after ingest", valid, clients, Request{Command: "sl.update", Args: map[string]any{"models": []any{"products"}}}, ok, nil},
+		{"sl update, missing model", valid, clients, Request{Command: "sl.update", Args: map[string]any{"models": []any{"missing_model"}}}, "", apperr.ValidationFailed},
 		{"search, after ingest", valid, clients, Request{Command: "search", Args: map[string]any{"query": []any{"products"}}}, ok, nil},
 		{"lineage, after ingest", valid, clients, Request{Command: "lineage", Args: map[string]any{"targets": []any{map[string]any{"parent": "products", "child": "name"}}}}, ok, nil},
 		{"show, the repo", valid, clients, Request{Command: "show"}, ok, nil},
@@ -455,12 +458,12 @@ func startSidecarsUntil(ctx context.Context, t *testing.T, r repo.Repo, traceEnv
 	if !ok {
 		t.Fatalf("startSidecars spawns sidecars for a local repo, not %s", r)
 	}
-	cfg := sidecar.Config{RepoID: local.ID, CompileCachePath: filepath.Join(local.CacheDir(), "compile-cache"), TraceEnv: traceEnv}
-	node := anfranode.New(cfg)
+	cfg := sidecar.Config{RepoID: local.ID, TraceEnv: traceEnv}
+	node := anfranode.New(cfg, anfranode.Config{CompileCachePath: filepath.Join(local.CacheDir(), "compile-cache")})
 	if err := node.Start(ctx); err != nil {
 		t.Fatalf("start anfra-node: %v", err)
 	}
-	canal := canalquery.New(cfg)
+	canal := canalquery.New(cfg, canalquery.Config{})
 	if err := canal.Start(ctx); err != nil {
 		node.Close(context.WithoutCancel(ctx))
 		t.Fatalf("start canal-query: %v", err)

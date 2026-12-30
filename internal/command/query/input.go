@@ -114,7 +114,8 @@ type QueryRequestParams struct {
 	PageSize int    `json:"page_size,omitempty" minimum:"1" maximum:"10000" deprecated:"true" doc:"deprecated: use input.pagination.pageSize. Ignored when input.pagination is set."`
 	Timezone string `json:"timezone,omitempty" deprecated:"true" doc:"deprecated: use input.timezone. Ignored when input.timezone is set."`
 
-	CallOrigin *command.CallOrigin `json:"call_origin,omitempty" doc:"where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. Core answers the same with it, but a server may limit a call from a Data App to the datasets the Data App lists. anfra logs it with the request."`
+	CallOrigin       *command.CallOrigin       `json:"call_origin,omitempty" doc:"where the call started, such as the Data App and which of its queries or filter controls it's for, as the caller says it. A call from a Data App is refused when it queries a dataset the Data App doesn't list, or is in SQL. A call from an app that the Data App declares is also refused when it isn't one of the declared queries, as the app's controls can change it. anfra logs it with the request."`
+	ParentCallOrigin *command.ParentCallOrigin `json:"parent_call_origin,omitempty" doc:"where the call was opened from, when it isn't one of the Data App's own queries, such as one for the rows behind a chart's point. Use it instead of call_origin. The query isn't held to the queries the Data App declares, but is refused when its declaration doesn't allow such queries, when it queries a dataset the Data App doesn't list, or is in SQL. It never gives access: the caller needs the same access as without it. anfra logs it with the request."`
 
 	Cache CacheOptions `json:"cache,omitempty" doc:"how to use the query cache for this request. A query uses it when it sets cache.duration, or when the repo sets a default (query.default.cache.duration). Otherwise it runs on the warehouse, uncached."`
 
@@ -234,9 +235,6 @@ func (in QueryRequestParams) check() error {
 	if err := in.target(); err != nil {
 		return err
 	}
-	if err := in.CallOrigin.Check(); err != nil {
-		return err
-	}
 	if err := in.Cache.check(); err != nil {
 		return err
 	}
@@ -285,7 +283,9 @@ func (in QueryRequestParams) check() error {
 
 // RequestLogAttrs are what the request's log record says of where the call
 // started (apikit.RequestLogged).
-func (in QueryRequestParams) RequestLogAttrs() []slog.Attr { return in.CallOrigin.LogAttrs() }
+func (in QueryRequestParams) RequestLogAttrs() []slog.Attr {
+	return append(in.CallOrigin.LogAttrs(), in.ParentCallOrigin.LogAttrs()...)
+}
 
 // run is what shapes the query's run, as anfra-node takes it. A page without
 // its number is the first; the Query Input is passed through as it is.

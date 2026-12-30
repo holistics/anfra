@@ -2,7 +2,7 @@ import { coreApiBackend } from '@holistics/anfra-sdk/api';
 import { describe, expect, it } from 'vitest';
 import { installedPlugins } from './plugins';
 
-const backend = coreApiBackend('/api', { datasets: {} });
+const backend = coreApiBackend('/api', { datasets: {}, dataApp: null });
 const names = (settings: string[]) => installedPlugins(settings, backend).map((p) => p.name);
 
 describe('installedPlugins', () => {

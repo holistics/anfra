@@ -10,7 +10,7 @@ import { reportError } from './reporting';
 
 /** What the frame asks the host to reveal. */
 export interface RevealRequest {
-  app: number;
+  app: string;
   entity: 'query' | 'control';
   name: string;
   tab?: string;

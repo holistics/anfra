@@ -1,9 +1,10 @@
 package appdeclaration
 
-// App is one app of a declaration, as App.toJSON() writes it, read back for the parts a host
-// checks calls against. Keys it doesn't name are ignored, so a declaration from a newer SDK still
+// App is one app of a declaration, as App.toJSON() writes it, read back for the parts calls
+// are checked against. Keys it doesn't name are ignored, so a declaration from a newer SDK still
 // reads; what such a key adds is then allowed nowhere, since the check knows nothing of it.
 type App struct {
+	Name         string               `json:"name,omitempty"`
 	Title        string               `json:"title,omitempty"`
 	Timezone     string               `json:"timezone,omitempty"`
 	WeekStartDay string               `json:"weekStartDay,omitempty"`
@@ -12,6 +13,17 @@ type App struct {
 	Filters      map[string]Filter    `json:"filters"`
 	DateDrills   map[string]DateDrill `json:"dateDrills"`
 	Mappings     []Mapping            `json:"mappings"`
+	Guardrails   *AppGuardrails       `json:"guardrails,omitempty"`
+}
+
+// AppGuardrails is what an app lets a page do beyond what it declares. None of it is access control.
+type AppGuardrails struct {
+	AllowPluginExploratoryQueries bool `json:"allowPluginExploratoryQueries,omitempty"`
+}
+
+// AllowsExploratoryQueries reports whether queries that the app doesn't declare may be opened from it.
+func (a App) AllowsExploratoryQueries() bool {
+	return a.Guardrails != nil && a.Guardrails.AllowPluginExploratoryQueries
 }
 
 // AppQuerySettings is what an app's queries get when they set none.

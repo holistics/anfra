@@ -162,6 +162,9 @@ type server struct {
 	// sharesRemoved is what the next publish that changes something says it
 	// removed, as anfra-cloud does.
 	sharesRemoved []cloudapi.RemovedShares
+	// warnings are what each publish is answered with, one that changes nothing
+	// too, as anfra-cloud does.
+	warnings []cloudapi.Warning
 	// views is a server that takes views, as anfra-cloud from after them;
 	// readable is then what the member may read, nil for the whole repo.
 	views    bool
@@ -309,13 +312,13 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if slices.Equal(in.Files, s.deployed) {
-			reply(cloudapi.PublishOut{Revision: rev()})
+			reply(cloudapi.PublishOut{Revision: rev(), Warnings: s.warnings})
 			return
 		}
 		replaced := &cloudapi.Replaced{Revision: rev(), PublishedBy: s.by}
 		s.deployed, s.revision, s.by = in.Files, s.revision+1, &cloudapi.Person{ID: "u1", Email: "ada@example.com"}
 		s.history[rev()] = in.Files
-		reply(cloudapi.PublishOut{Revision: rev(), Changed: true, Replaced: replaced, SharesRemoved: s.sharesRemoved})
+		reply(cloudapi.PublishOut{Revision: rev(), Changed: true, Replaced: replaced, SharesRemoved: s.sharesRemoved, Warnings: s.warnings})
 		s.sharesRemoved = nil
 	case cloudapi.OpListFiles:
 		var in cloudapi.ListFilesIn
@@ -741,6 +744,7 @@ func TestPublishSaysWhichSharesItRemoved(t *testing.T) {
 			{Recipient: analyst, Action: "dataset.read"}, {Recipient: member, Action: "dataset.read"},
 			{Recipient: cloudapi.Recipient{Kind: "member", ID: "u2", Name: "Bob"}, Action: "dataset.edit"}}},
 		{Kind: "dataset", ID: "orders", Count: 2},
+		{Kind: "folder", ID: "teams/a", Count: 1, Shares: []cloudapi.GoneShare{{Recipient: member, Action: "folder.read"}}},
 	}
 	removed := s.sharesRemoved
 	env, _, errOut := testEnv(never(t))
@@ -748,10 +752,11 @@ func TestPublishSaysWhichSharesItRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "shares_removed: The publish removed 3 shared items, and their 6 shares with them:\n" +
+	want := "shares_removed: The publish removed 4 shared items, and their 7 shares with them:\n" +
 		"  Data App apps/board.html: Member (role) could read it\n" +
 		"  dataset old: Analyst (role) and Member (role) could read it, Bob (member): dataset.edit\n" +
-		"  dataset orders: 2 shares (but you don't have permission to manage those shares)\n"
+		"  dataset orders: 2 shares (but you don't have permission to manage those shares)\n" +
+		"  folder teams/a (now empty): Member (role) could read it\n"
 	if !strings.Contains(errOut.String(), want) {
 		t.Errorf("said:\n%s\nwant:\n%s", errOut, want)
 	}
@@ -1114,5 +1119,33 @@ func TestPublishPullConflicts(t *testing.T) {
 	// A second try refuses for the same conflicts, and says where to see them.
 	if _, _, err := run(t, dir, Options{Pull: true}, never(t)); codeOf(err) != clierr.ConflictsUnresolved.Code() || !strings.Contains(err.Error(), "`anfra publish status` says how") {
 		t.Errorf("again: %v", err)
+	}
+}
+
+// A publish passes on the server's warnings as the server words them, whatever
+// their codes and whether or not it changed anything, and says nothing more when
+// there are none.
+func TestPublishPassesOnTheServersWarnings(t *testing.T) {
+	srv, url := newServer(t)
+	dir := newRepo(t, map[string]string{"a.aml": "a"})
+	srv.warnings = []cloudapi.Warning{{Code: "first_code", Message: "50% of it has no effect."}, {Code: "second_code", Message: "Another."}}
+	for _, publish := range []string{"Published", "Nothing changed"} {
+		message, said, err := run(t, dir, Options{SetOrg: url}, never(t))
+		if err != nil {
+			t.Fatalf("%v\n%s", err, said)
+		}
+		if !strings.HasPrefix(message, publish) {
+			t.Errorf("message = %q, want %q", message, publish)
+		}
+		for _, want := range []string{"first_code: 50% of it has no effect.", "second_code: Another."} {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: said:\n%s\nwant %q", publish, said, want)
+			}
+		}
+	}
+	srv.warnings = nil
+	write(t, dir, map[string]string{"a.aml": "b"})
+	if _, said, err := run(t, dir, Options{}, never(t)); err != nil || strings.Contains(said, "_code: ") {
+		t.Errorf("err = %v, said:\n%s\nwant no warning", err, said)
 	}
 }

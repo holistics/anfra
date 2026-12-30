@@ -176,7 +176,7 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
   }, icon(doc, name));
 
   /** A section of an app: its count, "N of M" while a search or filter hides some. */
-  function section (id: Section, app: number | undefined, title: string, count: number, shown: number | undefined, empty: string, body: () => Children): HTMLElement {
+  function section (id: Section, app: string | undefined, title: string, count: number, shown: number | undefined, empty: string, body: () => Children): HTMLElement {
     // `<app>:<id>`, or `other` for the frame's other requests.
     const closedId = app === undefined ? id : `${app}:${id}`;
     const details = collapsible(doc, app === undefined ? `section:${id}` : `section:${id}:${app}`,
@@ -206,7 +206,7 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
   }
 
   /** Where an entity is drawn: "In N places", opening to its blocks, each to highlight or show in Structure. */
-  function drawn (structure: InspectedStructure | undefined, kind: LocateKind, app: number, name: string): Children {
+  function drawn (structure: InspectedStructure | undefined, kind: LocateKind, app: string, name: string): Children {
     const usage = usageOf(structure, kind, app, name);
     if (!usage) return h(doc, 'span', { class: 'muted' }, 'Not on the page yet');
     const entity = entityKey(kind, app, name);
@@ -249,7 +249,7 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
   }
 
   /** The queries something reaches: a count that opens to a link to each. */
-  function mapsTo (key: string, app: number, targets: { query: string, field?: string, self?: boolean }[], empty: Children): Children {
+  function mapsTo (key: string, app: string, targets: { query: string, field?: string, self?: boolean }[], empty: Children): Children {
     if (targets.length === 0) return empty;
     return collapsible(doc, key, queriesText(targets.length), () => h(doc, 'ul', { class: 'places' }, targets.map((target) => h(doc, 'li', {},
       h(doc, 'span', {}, target.query,
@@ -329,7 +329,7 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
   }
 
   /** Every input that filters a query, its active ones first: each one's source, field and value. */
-  function filterList (key: string, app: number, filters: QueryFilterSource[], active: QueryFilterSource[]): Children {
+  function filterList (key: string, app: string, filters: QueryFilterSource[], active: QueryFilterSource[]): Children {
     if (filters.length === 0) return null;
     const all = allFilters.has(key);
     const shown = all ? filters : active;
@@ -354,10 +354,10 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
             : link(doc, input.source, () => panel.show(QUERIES_TAB, { entity: input.kind === 'control' ? 'control' : 'query', app, name: input.source }), { 'data-testid': 'filter-source' })))))));
   }
 
-  function queryRow (app: InspectedApp, index: number, name: string, query: InspectedQuery, requests: readonly Attributed[], structure: InspectedStructure | undefined): HTMLElement {
-    const key = entityKey('query', index, name);
+  function queryRow (app: InspectedApp, name: string, query: InspectedQuery, requests: readonly Attributed[], structure: InspectedStructure | undefined): HTMLElement {
+    const key = entityKey('query', app.name, name);
     const declaration = app.declaration.queries[name];
-    const marker = structure && entityNodeKey(structure.nodes, 'query', index, name);
+    const marker = structure && entityNodeKey(structure.nodes, 'query', app.name, name);
     const filters = [...declaredFilters(declaration?.aql), ...queryInputs(app, name)];
     const active = filters.filter(isActive);
     const summary = h(doc, 'span', { class: 'entry' },
@@ -392,13 +392,13 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
             ['Dataset', declaration?.dataset || h(doc, 'span', { class: 'muted' }, 'none declared')],
             !!lastRun && ['Last run', lastRun],
             !!query.debug && ['Cache', cacheLine(query.debug.cache, latest?.bustCache)],
-            ['On the page', drawn(structure, 'query', index, name)],
-            ['Cross-filters', mapsTo(`${key}:cross`, index, crossFilterTargets(app, name), h(doc, 'span', { class: 'muted' }, 'No query'))],
+            ['On the page', drawn(structure, 'query', app.name, name)],
+            ['Cross-filters', mapsTo(`${key}:cross`, app.name, crossFilterTargets(app, name), h(doc, 'span', { class: 'muted' }, 'No query'))],
             query.selectedRowCount > 0 && ['Selected', plural(query.selectedRowCount, 'row')],
             (query.hasMore || query.page > 1) && ['Page', `${query.page}${query.hasMore ? ', more available' : ''}`],
           ]),
           h(doc, 'div', { class: 'detail-actions' },
-            link(doc, [icon(doc, 'table'), 'Show data'], () => state.reveal(panel, { table: name, app: index }), { 'data-testid': 'show-data' })),
+            link(doc, [icon(doc, 'table'), 'Show data'], () => state.reveal(panel, { table: name, app: app.name }), { 'data-testid': 'show-data' })),
         ]),
         query.columns.length === 0
           ? sub(`${key}:definition`, 'Definition', () => h(doc, 'p', { class: 'muted' }, notRun === 'Not run yet.' ? 'Known once it runs.' : 'No fields.'))
@@ -406,7 +406,7 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
             columnList(key, 'Metrics', query.columns.filter((column) => column.isMeasure)),
             columnList(key, 'Dimensions', query.columns.filter((column) => !column.isMeasure)),
           ],
-        filterList(key, index, filters, active),
+        filterList(key, app.name, filters, active),
         sub(`${key}:code`, 'Query', () => codeBlock(doc, {
           declared: { label: 'Declared AQL', code: declaration?.aql ? dedent(declaration.aql) : undefined, lang: 'aql', empty: 'Not declared.' },
           aql: { label: 'Executed AQL', code: query.debug?.executedAql, lang: 'aql', empty: notRun },
@@ -419,8 +419,8 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
     });
   }
 
-  function controlRow (app: InspectedApp, index: number, name: string, control: InspectedControl, structure: InspectedStructure | undefined): HTMLElement {
-    const key = entityKey('control', index, name);
+  function controlRow (app: InspectedApp, name: string, control: InspectedControl, structure: InspectedStructure | undefined): HTMLElement {
+    const key = entityKey('control', app.name, name);
     const declaration = app.declaration.filters[name] ?? app.declaration.dateDrills[name];
     const filter = declaration && 'field' in declaration ? declaration : undefined;
     const targets = controlTargets(app, name);
@@ -450,8 +450,8 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
           return h(doc, 'ul', { class: 'chips' }, options.map((option) => h(doc, 'li', { class: selected.includes(String(option)) ? 'selected' : undefined }, String(option))));
         }, { class: 'inline' })]
         : control.kind === 'filter' && ['Suggested options', h(doc, 'span', { class: 'muted' }, 'none declared or loaded')],
-      ['Maps to', mapsTo(`${key}:maps`, index, targets, h(doc, 'span', { class: 'tone-warn' }, 'No query, so it has no effect'))],
-      ['On the page', drawn(structure, 'control', index, name)],
+      ['Maps to', mapsTo(`${key}:maps`, app.name, targets, h(doc, 'span', { class: 'tone-warn' }, 'No query, so it has no effect'))],
+      ['On the page', drawn(structure, 'control', app.name, name)],
     ]));
   }
 
@@ -470,8 +470,8 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
   }
 
   /** A query the app removed, with the requests it made while it was there. */
-  function removedRow (index: number, name: string, requests: readonly Attributed[]): HTMLElement {
-    const key = `removed:${index}/${name}`;
+  function removedRow (app: string, name: string, requests: readonly Attributed[]): HTMLElement {
+    const key = `removed:${app}/${name}`;
     const summary = h(doc, 'span', { class: 'line' },
       h(doc, 'span', { class: 'name' }, name),
       h(doc, 'span', { ...badge(), 'data-tip': 'The app removed this query; these are the requests it made' }, 'removed'),
@@ -481,7 +481,7 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
   }
 
   function appSection (app: InspectedApp, index: number, several: boolean, byQuery: Map<string, Attributed[]>, removed: readonly RemovedQuery[], structure: InspectedStructure | undefined): HTMLElement {
-    const gone = removed.filter((ref) => ref.app === index);
+    const gone = removed.filter((ref) => ref.app === app.name);
     const search = view.search.trim();
     const filtering = search !== '' || view.filter !== 'all';
     const queries = Object.entries(app.queries);
@@ -495,16 +495,16 @@ export default function queriesTab (root: ShadowRoot, context: TabContext): () =
         several && h(doc, 'strong', {}, `App ${index + 1} · `),
         `${app.title || 'Untitled'} · ${app.queryInput?.timezone ?? (app.timezone || 'tenant timezone')} · `,
         app.hasChanges ? h(doc, 'span', { class: 'tone-warn' }, 'unapplied changes') : 'no unapplied changes'),
-      section('queries', index, 'Queries', queries.length, filtering ? shownQueries.length : undefined, filtering ? none('queries') : 'None.',
-        () => shownQueries.map(([name, query]) => queryRow(app, index, name, query, byQuery.get(`${index}/${name}`) ?? [], structure))),
-      section('controls', index, 'Controls', controls.length, filtering ? shownControls.length : undefined,
+      section('queries', app.name, 'Queries', queries.length, filtering ? shownQueries.length : undefined, filtering ? none('queries') : 'None.',
+        () => shownQueries.map(([name, query]) => queryRow(app, name, query, byQuery.get(`${app.name}/${name}`) ?? [], structure))),
+      section('controls', app.name, 'Controls', controls.length, filtering ? shownControls.length : undefined,
         view.filter === 'errors' ? 'Controls have no error state.' : filtering ? none('controls') : 'This app declares no controls.',
-        () => shownControls.map(([name, control]) => controlRow(app, index, name, control, structure))),
-      selections.length > 0 && section('selection', index, 'Selection', selections.length, undefined, 'None.',
+        () => shownControls.map(([name, control]) => controlRow(app, name, control, structure))),
+      selections.length > 0 && section('selection', app.name, 'Selection', selections.length, undefined, 'None.',
         () => selections.map(([label, selection]) => selectionCard(label, selection!))),
       // Not filtered: what a removed query asked is history, kept until the log drops it.
-      view.filter === 'all' && gone.length > 0 && section('removed', index, 'Removed queries', gone.length, undefined, 'None.',
-        () => gone.map((query) => removedRow(index, query.name, query.requests))));
+      view.filter === 'all' && gone.length > 0 && section('removed', app.name, 'Removed queries', gone.length, undefined, 'None.',
+        () => gone.map((query) => removedRow(app.name, query.name, query.requests))));
   }
 
   // The head stays as it is, so typing keeps its focus: a redraw sets its value and counts.

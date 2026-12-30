@@ -1,3 +1,32 @@
+## [0.31.0-rc.3](https://github.com/holistics/anfra/compare/v0.31.0-rc.2...v0.31.0-rc.3) (2026-12-30)
+
+### Bug Fixes
+
+* setting to allow plugin exploratory queries e.g. vud on declarative apps ([700487d](https://github.com/holistics/anfra/commit/700487d081d2ff9d94dccc859009eaa2805762a1))
+## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
+
+### ⚠ BREAKING CHANGES
+
+* check called query against data app's declared queries
+* identify a app within a page by name instead of index
+
+### Features
+
+* check called query against data app's declared queries ([3538e4c](https://github.com/holistics/anfra/commit/3538e4c7c2cfd13b4555795fbb959723d20661f8))
+* **skills:** write a Data App's declaration as data by default ([cee8b64](https://github.com/holistics/anfra/commit/cee8b64fb0923f7869ca233f2c4a845c1903dc0d))
+
+### Bug Fixes
+
+* **skills:** say how long a name in an app declaration can be ([11607e6](https://github.com/holistics/anfra/commit/11607e6208f200dc16484c43e9e33001f202dd6b))
+
+### Miscellaneous Chores
+
+* identify a app within a page by name instead of index ([4a68158](https://github.com/holistics/anfra/commit/4a6815899b5b655f6e92257151c9b4746e84caf1))
+## [0.30.0](https://github.com/holistics/anfra/compare/v0.29.0...v0.30.0) (2026-12-24)
+
+### Bug Fixes
+
+* inform about folders losing their shares after removal ([9cb6bd5](https://github.com/holistics/anfra/commit/9cb6bd5ed4f2d656e554e44e7394d138cd468305))
 ## [0.29.0](https://github.com/holistics/anfra/compare/v0.28.0...v0.29.0) (2026-12-23)
 
 ### Features

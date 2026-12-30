@@ -48,6 +48,9 @@ res, err := engine.Dispatch(ctx, inv, engine.Request{
 - `AllowLocalRepo` must be set for a repo from `OpenRepo`: a command on a local repo is otherwise refused (`local_repo_not_allowed`), so a platform serving managed repos cannot serve a directory by mistake.
 - `TenantID` is the tenant the call runs for, as your platform identifies it (an org's id): canal-query keys its warehouse connection pools by it, so tenants never share a connection, and records it on its spans. A query without one is refused rather than run under a default, which a platform serving several tenants could fall into by omission; a platform serving one names it too.
 - `DataPerms` must be stated: `Dispatch` refuses an invocation without them. `Governed` queries reach the data only through the semantic layer, and their attributes change which rows a query returns; `Ungoverned` ones may also run SQL as written. `Attribution` never changes anything.
+- `LoadDataApp` reads a Data App by its id, with `engine.ReadDataApp` on its HTML at the revision the call runs on. A call that names the Data App it's from (`call_origin.data_app`) can then use only the datasets the app lists (`dataset_not_listed_in_app`). If the app declares its queries as data, it can also run only those (`not_declared_in_app`), and none while its declaration has a mistake (`app_declaration_invalid`). A query opened from the app that isn't one of its own names it in `parent_call_origin.data_app` instead. It's held to the same datasets, and refused unless the app allows such queries (`exploratory_queries_not_allowed`). A parent never gives access, so require at least what you would if the call named no app. Without `LoadDataApp`, a call from a Data App in a managed repo is refused. For a repo from `OpenRepo`, the engine reads the file itself.
+- `Logger` is optional: where a command logs what its answer doesn't say, such as a Data App's query that doesn't compile. Without it, that goes to `slog.Default()`.
+- `LoadOrCompileDataAppQuery` is optional. When a reader picks rows in a declared app to filter another query, the engine needs the columns of the query they were picked in, and compiling it can take a second. Set this to save them: answer what you have for the query, or call `compile` and save what it answers, an answer with no columns too. Save it under the revision, the query's dataset and AQL, and anfra-node's version. To save them before a reader needs them, such as after a publish, call `engine.CompileDataAppQueries` for each Data App.
 
 ### A managed repo
 
@@ -104,6 +107,7 @@ codes := httpkit.Codes{
 		engine.QueryInvalid.Code():           http.StatusUnprocessableEntity,
 		engine.QueryFailed.Code():            http.StatusUnprocessableEntity,
 		engine.SidecarUnavailable.Code():     http.StatusServiceUnavailable,
+		engine.SidecarExited.Code():          http.StatusBadGateway,
 		engine.UnknownCommand.Code():         http.StatusNotFound,
 		engine.DataPermsMissing.Code():       http.StatusInternalServerError,
 		engine.DataPermsUnenforceable.Code(): http.StatusInternalServerError,
@@ -126,11 +130,30 @@ mux.Handle("/mcp", apikit.MCP[engine.Invocation]{
 http.ListenAndServe(addr, httpkit.Wrap(mux, httpkit.Config{Codes: codes}))
 ```
 
+`engine.SidecarExited` is in `engine.ErrorCodes()`, so give it a status, but your platform won't return it: only `anfra serve` and the CLI, which start their own sidecars, can tell that a sidecar exited. If one of your sidecars exits while running a request, the request fails with `engine.SidecarUnavailable`, and the sidecar may have done the work already.
+
 `httpkit.Wrap` adds the request id, the root span, the request log line and panic recovery. The HTTP handler also serves the OpenAPI document and discovery (`/api/ops`) for exactly the ops it mounts.
 
 To decide per command who may call it, or to serve only some commands, register into your own registry with `apikit.Mount`. It gives each op your `Admit`, `Authorize` and `Bind` (which builds the `Invocation`), around anfra's own validation and handler, and may amend its doc or timeout, add the codes its own steps return (`apikit.WithErrors`), and narrow what a caller gets (`Mounting.Answer`: `AnswerWith`, or `AnswerRunWith` for a run's events and page), but never change its name or schemas, or take away its codes. `Authorize` sees the input as the op decoded and prepared it, the input it runs on: mount by the op's ref (`engine.QueryOp`, …) to have it typed, or by `apikit.Untyped(name)` when your decision does not read it. Keep a map from `engine.Commands()` to your decision for each, and test that it covers them all.
 
-## 5. Trace the sidecar calls
+## 5. Choose how warehouse connections are pooled
+
+canal-query keeps warehouse connections open between queries, a pool for each tenant and data source. By default, a pool keeps up to 5 unused connections. It closes one after an hour unused, and checks for such connections every 15 minutes.
+
+If many tenants' idle connections add up, change this in the `Settings` of each `DataSource` you return, with the same keys as in `data_sources.yml`:
+
+```go
+ds.Settings["pool_max_idle"] = 2
+ds.Settings["pool_idle_timeout_s"] = 600 // 10 minutes
+```
+
+[configs.md](configs.md#a-data-sources-connection-pool) lists the settings, with their allowed ranges and defaults. To keep no connections open for a data source, set `pool_enabled` to `false`. That's already the default for DuckDB files ([why](configs.md#duckdb-files)).
+
+If your users can edit these settings, check them against tighter limits of your own when they save, because the connections are held in a canal-query they share. The engine only checks its own wider ranges, when a query runs.
+
+A pool keeps the sizes and durations it was created with, so restart canal-query after changing them.
+
+## 6. Trace the sidecar calls
 
 Wrap each sidecar's transport, so the engine's calls appear as spans under yours and carry your trace into the sidecars:
 

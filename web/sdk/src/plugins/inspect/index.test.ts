@@ -4,6 +4,7 @@ import {
 import {
   byTestId, inspect, revenueResult, salesSnapshot, type Harness,
 } from './tabs/testSupport';
+import { viewUnderlyingDataPlugin } from '../view-underlying-data';
 
 let harness: Harness | undefined;
 
@@ -34,6 +35,18 @@ describe('inspect', () => {
       call: 'core.submitQuery', caller: 'frame', status: 'ok', dataset: 'sales', aql: 'explore sales {}', input: request.input,
       numRows: 2, columns: ['region', 'revenue'], preview: revenueResult.values,
     });
+  });
+
+  it("logs a plugin's exploratory query once, as the query it runs, under the frame's stamp", async () => {
+    harness = await inspect({ plugins: [viewUnderlyingDataPlugin()] });
+    const request = { dataset: 'sales', aql: 'explore rows {}', input: { filters: [], pagination: { page: 1, pageSize: 10 } } };
+    const stamp = { app: '', query: 'revenue', variant: 'underlying' };
+    await harness.frameCall('view-underlying-data.fetchRows', request, stamp);
+    await harness.frameCall('view-underlying-data.fetchRows', request, stamp);
+    const entry = {
+      call: 'core.submitQuery', caller: 'plugin view-underlying-data', status: 'ok', aql: 'explore rows {}', stamp, numRows: 2,
+    };
+    expect(harness.state.requests.entries()).toEqual([expect.objectContaining(entry), expect.objectContaining(entry)]);
   });
 
   it('logs a failed call as an error', async () => {
@@ -71,9 +84,9 @@ describe('inspect', () => {
       kind: 'node', node: { ...snapshot.structure.nodes[0], children: [] }, ancestors: [], rect: { x: 0, y: 0, width: 1, height: 1 },
     };
     const rows = {
-      kind: 'rows', app: 0, query: 'orders', rows: [{ status: 'paid' }], fields: ['status'], conditions: [], node: block,
+      kind: 'rows', app: '', query: 'orders', rows: [{ status: 'paid' }], fields: ['status'], conditions: [], node: block,
     };
-    const card = (root: ShadowRoot, name: string) => byTestId(root, `table-0/${name}`)!.querySelector('details')!;
+    const card = (root: ShadowRoot, name: string) => byTestId(root, `table-/${name}`)!.querySelector('details')!;
 
     it("is offered on a chart's rows, and not on a block", async () => {
       harness = await inspect();

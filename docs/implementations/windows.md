@@ -80,7 +80,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 | Area | Code | When you add or change code here |
 |---|---|---|
 | Starting a sidecar | `internal/sidecar/process.go` (`configureProc` in `proc_windows.go`) | Start every long-lived child through it. On Windows it puts the child in its own process group, with no console window, and in the Job Object anfra creates (`tieToHost`), so the child dies with anfra. A process started elsewhere outlives anfra, holding DuckDB's lock. |
-| Stopping a sidecar | `internal/sidecar/process.go` (`stop`), `stop_windows.go` (`interrupt`, `kill`) | Windows has no SIGTERM: anfra sends Ctrl-Break, and a sidecar must shut down on it (`SIGBREAK` in anfra-node, `os.Interrupt` in canal). A new sidecar needs the same. |
+| Stopping a sidecar | `internal/sidecar/process.go` (`stop`), `stop_windows.go` (`interrupt`), `os_process_group_windows.go` (`kill`) | Windows has no SIGTERM: anfra sends Ctrl-Break, and a sidecar must shut down on it (`SIGBREAK` in anfra-node, `os.Interrupt` in canal). A new sidecar needs the same. `kill` ends the sidecar's own Job Object, and so the processes it started. |
 | A sidecar's files | `internal/sidecar/unpack_windows.go`, `anfracanal/embed_release_windows.go` | A running `.exe` or `.dll` can't be replaced, so each version unpacks to a folder of its own. `duckdb.dll` sits beside `anfra-canal.exe`. |
 | Sockets | `internal/sidecar/socket_windows.go` | Unix sockets work on Windows, but their path must stay short, under `%TEMP%`. |
 | Replacing a file | `internal/robustio` (`Rename`) | Windows refuses a rename while another program has the file open, briefly, such as antivirus. Save files through `robustio.Rename`, not `os.Rename`. |
@@ -116,7 +116,7 @@ Nobody develops anfra on Windows, so Windows breaks quietly unless the code and 
 | A new skill, hook or doc page with shell commands | It works only in bash | None: review |
 | Signing, once added | An expired certificate stops releases | Not signed yet |
 
-Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `internal/cliauth`, `cmd/anfra`, `internal/publish`, `internal/exports`, `internal/home`, `internal/update`, `internal/fileperm`, `internal/robustio`, `internal/appserve`, `internal/cliui`, `internal/pretty` and `internal/filelock` fails the pull request (`GOOS=windows go vet`, and the `windows` job). The job's list of packages is written by hand: a package that gets a `_windows.go` file goes on it, or its Windows tests never run.
+Code that breaks the Windows build or the Windows tests of `internal/sidecar`, `internal/cliauth`, `cmd/anfra`, `internal/publish`, `internal/exports`, `internal/home`, `internal/update`, `internal/fileperm`, `internal/robustio`, `internal/appserve`, `internal/cliui`, `internal/pretty` and `internal/filelock` fails the pull request (`GOOS=windows go vet`, and the `windows` job). The job's list of packages is written by hand: a package that gets a `_windows.go` file goes on it, or its Windows tests never run. The `sidecars-windows` job runs `internal/sidecar`'s tests against the real sidecars.
 
 ## What's left
 

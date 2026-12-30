@@ -14,6 +14,9 @@ var (
 	eventServeListening = logkit.DefineEvent("serve.listening",
 		"anfra serve is listening, and what it restricts its callers to (--restrict-to), if anything.",
 		"url", "restrict_to")
+	eventServeRemovedEnv = logkit.DefineEvent("serve.removed_env",
+		"An environment variable this anfra no longer reads is set, so it has no effect. The hint names what replaces it.",
+		"env", "hint")
 	eventServeExposed = logkit.DefineEvent("serve.exposed",
 		"anfra serve listens beyond loopback, with no authentication.",
 		"addr", "hint")

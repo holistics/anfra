@@ -24,6 +24,7 @@ import { Query } from './query';
 import { createSdk } from './sdk';
 import { installSandbox } from './sandbox';
 import { installReporting, reportError } from './reporting';
+import { positionMarkError } from './structure';
 
 /** A plugin's frame setup, as the host's frame script hands it over: its name and its function. */
 export type PluginSetup = readonly [name: string, setup: ((kernel: FrameKernel) => void) | undefined];
@@ -83,13 +84,10 @@ export function bootstrap (win: Window, setups: readonly PluginSetup[] = []): vo
 
   // Lifecycle: tell the plugins of each app the definition creates.
   const appListeners = new Set<(app: App) => void>();
-  const createApp = instance.createApp.bind(instance);
-  instance.createApp = (declaration) => {
-    const app = createApp(declaration);
+  instance.onApp = (app) => {
     appListeners.forEach((listener) => {
       try { listener(app); } catch { /* a plugin's failure must not break the author's app */ }
     });
-    return app;
   };
 
   const shared: KernelShared = {
@@ -137,6 +135,12 @@ export function bootstrap (win: Window, setups: readonly PluginSetup[] = []): vo
       reportError('plugin.uncaught', err);
     }
   }
+
+  // Marks are read only while someone inspects, so the old form is looked for once, to be told anyway.
+  win.addEventListener('load', () => {
+    const wrong = positionMarkError(win.document);
+    if (wrong) reportError('app.markup', wrong);
+  }, { once: true });
 
   installSandbox(instance, win as unknown as Record<string, unknown>);
   post({ type: 'anfra:ready' });

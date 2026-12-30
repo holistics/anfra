@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkTarget } from './menu';
 
 const rows = {
-  kind: 'rows', app: 0, query: 'revenue', rows: [{ region: 'APAC' }], fields: ['region'], conditions: [],
+  kind: 'rows', app: '', query: 'revenue', rows: [{ region: 'APAC' }], fields: ['region'], conditions: [],
 };
 
 describe('checkTarget', () => {

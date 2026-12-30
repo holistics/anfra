@@ -380,7 +380,7 @@ anfra's host sets the path, as it does the compile cache's (`repo.CacheDir()`, t
 
 anfra runs canal-lake as it runs canal-query: from anfra-canal (`anfra-canal lake`), or, in a build from source, `ANFRA_CANAL_LAKE_BIN` for a standalone canal-lake ([sidecars](sidecars.md)). Its own supervisor, `internal/sidecar/canallake`, gives it a socket in a folder of its own (`SOCKET`). Differences:
 
-- **It starts only when a cached query needs it**, so a repo that caches nothing never runs it. When the cache is on, anfra picks canal-lake's socket path before it starts canal-query, and gives canal-query that path (`CANAL_LAKE_SOCKET`) whether canal-lake runs yet or not: canal-query connects for each query.
+- **It starts only when a cached query needs it**, so a repo that caches nothing never runs it. When the cache is on, anfra picks canal-lake's socket path before it starts canal-query, and gives canal-query that path (`CANAL_LAKE_SOCKET`) whether canal-lake runs yet or not: canal-query connects for each query. Once started, it is restarted as the other sidecars are ([restarting a sidecar](sidecar-restarts.md)).
 - **Its storage is the repo's** (`STORAGE_ROOT`, the `lake/` folder, ending in `/`: canal-lake appends `duckdb.tmp/` to it for DuckDB's temporary files), not canal-lake's default, `/tmp/canal_lake/`.
 - **It runs in that folder.** canal-lake loads a `.env` from its working directory, which would otherwise be anfra's, usually the repo's.
 - **It stops quickly.** anfra sets `SHUTDOWN_GRACE_SECONDS` low: canal-lake's default waits 20 minutes for its calls to finish, and anfra kills a sidecar that hasn't stopped after 3 seconds anyway.

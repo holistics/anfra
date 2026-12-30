@@ -33,8 +33,8 @@ describe('inspect()', () => {
     expect(await query.inspect()).toBe(true);
     expect(await control.inspect({ tab: 'inspect.queries' })).toBe(false);
     expect(reveals(f)).toEqual([
-      { app: 0, entity: 'query', name: 'revenue' },
-      { app: 0, entity: 'control', name: 'region', tab: 'inspect.queries' },
+      { app: '', entity: 'query', name: 'revenue' },
+      { app: '', entity: 'control', name: 'region', tab: 'inspect.queries' },
     ]);
   });
 

@@ -43,6 +43,8 @@ export interface CallContext {
    * word, checked only for its shape: show a call under it, never decide by it.
    */
   readonly stamp?: QueryStamp;
+  /** Whether a plugin made it as an exploratory query (`HandlerCallOptions.exploratory`). */
+  readonly exploratory?: boolean;
 }
 
 export interface HandlerCallOptions extends CallOptions {
@@ -52,6 +54,14 @@ export interface HandlerCallOptions extends CallOptions {
    * chose, so the plugin can't be made to make a host-only call for it.
    */
   asOrigin?: boolean;
+  /**
+   * For a query (`core.submitQuery`, `export.query`) that the plugin makes for the reader and the
+   * app doesn't declare, such as the rows behind a chart's point. The server doesn't hold it to the
+   * queries the app declares, but refuses it when the app doesn't allow such queries. The call
+   * carries this one's stamp, so the server knows which app it was opened from. The frame can't ask
+   * for it: only a host half can.
+   */
+  exploratory?: boolean;
 }
 
 /** What a plugin's handler gets: the call, and a way to make calls of its own as that plugin. */

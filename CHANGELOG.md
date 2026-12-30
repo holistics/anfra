@@ -1,3 +1,90 @@
+## [0.31.0-rc.3](https://github.com/holistics/anfra/compare/v0.31.0-rc.2...v0.31.0-rc.3) (2026-12-30)
+
+### ⚠ BREAKING CHANGES
+
+* disable pooling for duckdb by default to avoid holding memory
+
+### Features
+
+* sl commands ([c57f847](https://github.com/holistics/anfra/commit/c57f8477c7ddda3371193dc3fc719b9e6912d01a))
+* more data source pool settings - enablement, max idle, max total ([f1349ce](https://github.com/holistics/anfra/commit/f1349ce731744a1854470df7ee2c42c2fd20034b))
+* more ENV for pool settings ([7e7f43d](https://github.com/holistics/anfra/commit/7e7f43d648af543648da65888a25f376a6feeaaf))
+* disable pooling for duckdb by default to avoid holding memory ([881490e](https://github.com/holistics/anfra/commit/881490e5484a30e2daeb3c407a4b2ff69da2297b))
+* **cli:** print the warnings an org's server gives a publish ([77adc78](https://github.com/holistics/anfra/commit/77adc7854e3df69d2fca0a39c85f78cf9c9e6efc))
+* **serve:** read the sidecar restart settings ([bd261a9](https://github.com/holistics/anfra/commit/bd261a9c8fc7532be8ac0ea1d3319bff3cd5eaf2))
+* **serve:** restart canal-query when it exits ([d3a2bc0](https://github.com/holistics/anfra/commit/d3a2bc0a9e02ce356a693a44cb070df01501b063))
+* **serve:** restart anfra-node and canal-lake when they exit ([a723f5f](https://github.com/holistics/anfra/commit/a723f5f285b6a5039bab626cc55424b3adf32a86))
+* **serve:** keep and check the sidecars' binaries for restarts ([0d54af4](https://github.com/holistics/anfra/commit/0d54af4776f277e878566292a0a9b2bafad6e73f))
+* **serve:** fail with sidecar_exited when a sidecar exits mid-request ([d55abbf](https://github.com/holistics/anfra/commit/d55abbfcf04f596ae09f6c05d9d38df97b854b40))
+* **serve:** show the sidecars' restarts in anfra status ([7516437](https://github.com/holistics/anfra/commit/7516437340f7024cd054bb2ffe547698a98997c5))
+* **serve:** add a switch that turns sidecar restarts off ([b7a28c6](https://github.com/holistics/anfra/commit/b7a28c61b506e8362f068364dc193ff599253d17))
+
+### Bug Fixes
+
+* setting to allow plugin exploratory queries e.g. vud on declarative apps ([700487d](https://github.com/holistics/anfra/commit/700487d081d2ff9d94dccc859009eaa2805762a1))
+* **serve:** unpack the sidecars where chmod is refused ([1f0d40d](https://github.com/holistics/anfra/commit/1f0d40d9703ae13ef97f3b7130782226bcdfefc5))
+* **serve:** end a sidecar's health check at the deadline ([9e0ba74](https://github.com/holistics/anfra/commit/9e0ba748a9c060f80faf748f708cf0e526e7ee89))
+* **serve:** end a crashed sidecar's leftover processes on Windows ([97e3e2c](https://github.com/holistics/anfra/commit/97e3e2cb8f868eed3d39d02863a2eadf478c4086))
+
+### Build
+
+* bump anfra-node to 0.27.0 ([c1820d9](https://github.com/holistics/anfra/commit/c1820d9aae5168f6601819169a0b7eb26d3055ea))
+
+### Security
+
+* bump es-toolkit to 1.53.1 (W53) ([3f081bd](https://github.com/holistics/anfra/commit/3f081bdc50c6e545972f00178515fc8dd0ab3dac))
+* bump jsdom to 27.0.1 so parse5 moves to 8.1.1 (W53) ([19046c6](https://github.com/holistics/anfra/commit/19046c67dbe97e54cd8e22b64a29716f54545cdf))
+* bump Go to 1.27.5 and golang.org/x/net to 0.64.0 ([1725ee1](https://github.com/holistics/anfra/commit/1725ee1b834a34c5ca84adb1ee55a151162179eb)), closes [#209](https://github.com/holistics/anfra/issues/209)
+## [0.31.0-rc.2](https://github.com/holistics/anfra/compare/v0.31.0-rc.1...v0.31.0-rc.2) (2026-12-28)
+
+### Build
+
+* bump anfra-node to 0.26.0 and anfra-canal to 1.4.0 ([649cbe8](https://github.com/holistics/anfra/commit/649cbe81d89e2f2dea80e83c580b6bb1ccb529bf))
+## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
+
+### ⚠ BREAKING CHANGES
+
+* **engine:** clean up
+* check called query against data app's declared queries
+* identify a app within a page by name instead of index
+* remove quickjs app declaration reader
+
+### Features
+
+* check called query against data app's declared queries ([3538e4c](https://github.com/holistics/anfra/commit/3538e4c7c2cfd13b4555795fbb959723d20661f8))
+* **engine:** read a Data App's app declaration from its text ([e08a4e0](https://github.com/holistics/anfra/commit/e08a4e0c80ebfaeb5c5e61392bc16cc4ae8e621f))
+* **engine.validate:** check a Data App's app declaration ([27456d3](https://github.com/holistics/anfra/commit/27456d314e6b43b5bc4eb22df43381415d636c6b))
+* **sdk.app:** add query.setPageSize ([f7b69cb](https://github.com/holistics/anfra/commit/f7b69cb0e0cce41e80e5bd45a9aae2918ae73f47))
+* **sdk.app:** load an app written as data with Anfra.loadApp ([8ac1d65](https://github.com/holistics/anfra/commit/8ac1d653a00c15b87c81704dfe91a76d6413fe55))
+* **skills:** write a Data App's declaration as data by default ([cee8b64](https://github.com/holistics/anfra/commit/cee8b64fb0923f7869ca233f2c4a845c1903dc0d))
+
+### Bug Fixes
+
+* send postgres client certificates, via anfra-canal 1.3.1 ([49cc1d4](https://github.com/holistics/anfra/commit/49cc1d482c919e238d02238d57ee05f3c7b69b9f))
+* **engine:** limit an app declaration's names to 100 characters ([90a70a2](https://github.com/holistics/anfra/commit/90a70a28653acaee2b628693a769c4e485c76351))
+* **engine:** read an app declaration only where the page's document has it ([8e4c031](https://github.com/holistics/anfra/commit/8e4c0315341343a82d58ea75d222be92db9804bb))
+* **engine.validate:** report an app declaration below the script that loads it ([eaaff8b](https://github.com/holistics/anfra/commit/eaaff8b24bbfff490b3c802a3866bd881ea65ade))
+* **sdk.app:** leave the converted text's position out of a JSON error ([0862a22](https://github.com/holistics/anfra/commit/0862a2283ddd091d1eb9a0ab15fd0fc57916ed7f))
+* **skills:** say how long a name in an app declaration can be ([11607e6](https://github.com/holistics/anfra/commit/11607e6208f200dc16484c43e9e33001f202dd6b))
+
+### Miscellaneous Chores
+
+* remove quickjs app declaration reader ([070a8a0](https://github.com/holistics/anfra/commit/070a8a047ed13a1e5bd2fd801ada3c861b030186))
+* identify a app within a page by name instead of index ([4a68158](https://github.com/holistics/anfra/commit/4a6815899b5b655f6e92257151c9b4746e84caf1))
+* **engine:** clean up ([e4a4030](https://github.com/holistics/anfra/commit/e4a403069379c0a308753629b15dfaea11a7c134))
+
+### Security
+
+* bump ws, minimatch, glob, vite, air (W52) ([2b4cf58](https://github.com/holistics/anfra/commit/2b4cf58d240d1d7700e0d9fc5641183ed439d257))
+## [0.30.0](https://github.com/holistics/anfra/compare/v0.29.0...v0.30.0) (2026-12-24)
+
+### Features
+
+* allow configuring data source pool durations ([251a7b2](https://github.com/holistics/anfra/commit/251a7b253a293960346da588fdcf1a2260d4b44e))
+
+### Bug Fixes
+
+* inform about folders losing their shares after removal ([9cb6bd5](https://github.com/holistics/anfra/commit/9cb6bd5ed4f2d656e554e44e7394d138cd468305))
 ## [0.29.0](https://github.com/holistics/anfra/compare/v0.28.0...v0.29.0) (2026-12-23)
 
 ### Features

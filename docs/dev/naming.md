@@ -20,6 +20,8 @@ Three ways a name reads wrong in its context:
 - **It doesn't say its object, where there are several.** In `package query`, which looks up data sources, datasets and cached results, `r.lookUp(…)` doesn't say where it looks; `r.lookUpInCache(…)` does. Likewise `readCacheEntry`, not `readEntry`.
 - **A short name means something else close by.** A one-letter name is fine when nothing near it could be the same letter: `q` for the query run beside `st.query` read as the query itself, so the run became `r`. Judge it in every function it appears in, not only where it's declared.
 
+**A boolean is an adjective for a state, and starts with `should` or `can` for a decision:** `down`, `closed`; `shouldWait`, `canRetry`. A bare verb such as `waits` or `restarts` also reads as a plural noun, so it could be a count.
+
 ## Types: a concept, not baggage
 
 **A type is a concept: its fields mean something together.** `query.DataSourceQuery` is a query in its data source; `CacheResult` is what the cache did for a query. Its name says what it is, and a reader can tell what each field is for from the name alone.
@@ -58,6 +60,10 @@ A method is a message to its receiver, and the verb supplies the roles; the rece
 
 **A hook is named for what the host does.** A hook is a function field a host fills in and the framework calls: `Mounting.Admit`, `Mounting.Authorize`, `Mounting.Bind`. There's no receiver to read the roles from, and the reader is the host writing it, so it says what the host does when called: it admits the caller, authorizes the call, binds the caller to an invocation. `Mounting.Submit` would read backwards: the host being submitted to, among fields that are each the host acting.
 
+**A hook's name has to read as a hook without its holder.** In a call, the holder and the arguments show what it is: `cc.CompiledDataAppQuery(ctx, q, compile)` can only be a function. But the name also stands alone: where the hook is declared, where a host fills it in, and in docs. There, `CompiledDataAppQuery` looked exactly like a value, and was in fact the name of the struct the hook returns. It became `LoadOrCompileDataAppQuery`, which also tells the host what to do.
+
+So a hook should not have the name of a type. A noun can do when nothing else has that name, as with `Update`, which returns an `UpdateInfo`. When in doubt, use a verb. The same goes for a method that others implement, such as an interface's.
+
 ## Families: one name, one shape
 
 - **One action keeps one name across layers.** `io.Reader.Read` on a file, a buffer and a gzip reader; `http.Handler.ServeHTTP` on each middleware, calling the next's. A run is executed by `Page` or `Stream`, on the op's `Run` and on the executor's `Execution` that wraps it. A new name per layer (`read`, `deliver`, `perform`) hides that it is one action, and invites the question of what each means.
@@ -74,7 +80,7 @@ Beside these, what Go's style guides say (Effective Go, Code Review Comments):
 
 ## Before you add a name or a type
 
-1. Read the phrases it will appear in aloud: `pkg.Type`, `receiver.Method(args)`, `x.field.field`. They should say what they hold, or what happens, with the meanings a reader of that code brings: one reading only, its object named, and no neighbor it could be taken for.
+1. Read the phrases it will appear in aloud: `pkg.Type`, `receiver.Method(args)`, `x.field.field`. They should say what they hold, or what happens, with the meanings a reader of that code brings: one reading only, its object named, and no neighbor it could be taken for. For a hook, read the name alone too: could it be taken for a type or a value?
 2. Does the function act, or only answer? Name the operation, or the value.
 3. Does it have siblings, or the same action in another layer? Give it their shape, and their name.
 4. Do its fields mean something together? If the only honest name for it is "what this function needs", use locals instead, or, when there's no cleaner concept, name it as the bundle it is (`…Params`, `…Options`, `…Input`).

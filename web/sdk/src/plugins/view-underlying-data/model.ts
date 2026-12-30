@@ -60,6 +60,9 @@ export interface Plan {
   request: QueryRequest;
 }
 
+/** Why the entry can't be picked in an app whose declaration doesn't allow a plugin's queries. */
+export const NOT_ALLOWED = "This app doesn't allow exploratory queries";
+
 export const NO_DATA = 'No data is available for this point';
 
 const modelOf = (dataset: DatasetDescriptor, name: string) => dataset.data_models.find((model) => model.name === name);
@@ -102,7 +105,7 @@ export function candidates (target: RowsTarget, columns: readonly ColumnMeta[], 
   })));
 }
 
-const LABEL = 'View underlying data';
+export const LABEL = 'View underlying data';
 
 /** What a candidate is called: its measure, and its model when the measure aggregates several. */
 function nameOf (candidate: Candidate): string {

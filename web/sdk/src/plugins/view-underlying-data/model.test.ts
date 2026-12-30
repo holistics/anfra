@@ -64,7 +64,7 @@ const paid: ColumnMeta = {
 
 const target = (over: Partial<RowsTarget> = {}): RowsTarget => ({
   kind: 'rows',
-  app: 0,
+  app: '',
   query: 'q',
   rows: [{ region: 'APAC', revenue: '10', orders: '2', aov: '5' }],
   fields: ['region'],

@@ -1,18 +1,25 @@
 package appdeclaration
 
-import (
-	querycmd "github.com/holistics/anfra/internal/command/query"
-	"github.com/holistics/anfra/internal/sidecar/anfranode"
-)
+import "github.com/holistics/anfra/internal/sidecar/anfranode"
 
-// QueryCall is a query a page sends from one of its apps: the query's name, as its stamp says, and
+// QueryCall is a query a page sends from its app: the query's name, as the call's origin says, and
 // what it runs. The name only finds the declared query to compare against; what the call runs is
-// what's checked. A stamp's variant isn't taken: it's the page's word, which a page can leave out.
+// what's checked.
 type QueryCall struct {
 	Query   string
 	Dataset string
 	AQL     string
-	Input   querycmd.QueryInput
+	Input   Input
+}
+
+// Input is the parts of a call's input that Check reports on: all of it but the page of rows, which
+// is never a departure.
+type Input struct {
+	anfranode.QueryTransforms
+	// Timezone and WeekStartDay are empty when the call doesn't say.
+	Timezone, WeekStartDay string
+	// Seeds is whether the call gives any.
+	Seeds bool
 }
 
 // DepartureKind is how a QueryCall departs from what its app's declaration makes the page send:
@@ -59,9 +66,9 @@ type Departure struct {
 }
 
 // Check lists how c departs from what a makes the page send, in the input's order. None means
-// the page's own controls could have made the call. It reports, and decides nothing: a host
-// chooses which departures it allows. A call to a query a doesn't declare departs in that alone,
-// since the rest has nothing to be checked against.
+// the page's own controls could have made the call. It reports, and decides nothing: the query op
+// says which departures it allows. A call to a query a doesn't declare departs in
+// that alone, since the rest has nothing to be checked against.
 //
 // Sorts and pages are never departures: a page sorts by any result column and turns any page. A
 // filter control or date drill takes any operator, value or grain, so only the field it's on, and
@@ -70,12 +77,12 @@ type Departure struct {
 // A filter no control makes may come from picking rows of a query that cross-filters this one. It's
 // held to what those rows could say: a field of one of the source query's columns, its values when
 // the column shows the field itself, and whole buckets of the grain it shows when it shows dates
-// truncated to one. columns has the sources' columns (CrossFilterSources, CrossFilterColumnsOf). Rows of a
-// source it has none for make no filter.
-func (a App) Check(c QueryCall, columns CrossFilterColumns) []Departure {
+// truncated to one. columns says the sources' columns, and is asked only for a source that cross-filters
+// this query, when a filter needs it. An error of its ends the check.
+func (a App) Check(c QueryCall, columns ColumnsOfQuery) ([]Departure, error) {
 	q, ok := a.Queries[c.Query]
 	if !ok {
-		return []Departure{{Kind: QueryNotDeclared}}
+		return []Departure{{Kind: QueryNotDeclared}}, nil
 	}
 	var out []Departure
 	if c.Dataset != q.Dataset {
@@ -90,22 +97,34 @@ func (a App) Check(c QueryCall, columns CrossFilterColumns) []Departure {
 	if weekStartDay == "" {
 		_, weekStartDay = a.Defaults()
 	}
-	picked := func(f *anfranode.QueryFieldFilter) bool { return a.picks(c.Query, columns, f, weekStartDay) }
-	return a.checkInput(out, in,
+	var failed error
+	picked := func(f *anfranode.QueryFieldFilter) bool {
+		if failed != nil {
+			return false
+		}
+		ok, err := a.picks(c.Query, columns, f, weekStartDay)
+		failed = err
+		return ok
+	}
+	out = a.checkInput(out, in,
 		func(f *anfranode.QueryFieldFilter) bool {
 			return a.maps(FilterEndpoint, c.Query, f.Field, f.Aggregation) || picked(f)
 		},
 		picked,
 		func(field string) bool { return a.maps(DateDrillEndpoint, c.Query, field, "") })
+	if failed != nil {
+		return nil, failed
+	}
+	return out, nil
 }
 
-// SuggestionCall is the query a page sends for a filter control's suggestions, from one of its
-// apps: the filter's name, as the call's origin says, and what it runs.
+// SuggestionCall is the query a page sends for a filter control's suggestions, from its app:
+// the filter's name, as the call's origin says, and what it runs.
 type SuggestionCall struct {
 	Filter  string
 	Dataset string
 	AQL     string
-	Input   querycmd.QueryInput
+	Input   Input
 }
 
 // SuggestionAQL is the query of a filter's suggestions on field, as the SDK sends it: the field's
@@ -147,7 +166,7 @@ func (a App) CheckSuggestion(c SuggestionCall) []Departure {
 // that allowedFilter takes, or filters whose groups hold only filters that allowedInOr takes, date
 // drills on fields that allowedDateDrill takes, and no conditions or seeds; a time zone and week
 // start other than a's.
-func (a App) checkInput(out []Departure, in querycmd.QueryInput, allowedFilter, allowedInOr func(*anfranode.QueryFieldFilter) bool, allowedDateDrill func(field string) bool) []Departure {
+func (a App) checkInput(out []Departure, in Input, allowedFilter, allowedInOr func(*anfranode.QueryFieldFilter) bool, allowedDateDrill func(field string) bool) []Departure {
 	if len(in.Conditions) > 0 {
 		out = append(out, Departure{Kind: AQLConditionAdded})
 	}
@@ -178,7 +197,7 @@ func (a App) checkInput(out []Departure, in querycmd.QueryInput, allowedFilter, 
 	if in.WeekStartDay != "" && in.WeekStartDay != weekStartDay {
 		out = append(out, Departure{Kind: WeekStartDayDiffers})
 	}
-	if in.Seeds != nil && *in.Seeds != (querycmd.Seeds{}) {
+	if in.Seeds {
 		out = append(out, Departure{Kind: SeedsGiven})
 	}
 	return out

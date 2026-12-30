@@ -21,6 +21,7 @@ import { overlayFor, type Overlay } from './overlay';
 import { addExtension } from './extensions';
 import { namedCall, snakeCase } from '../common/runtimeErrors';
 import type { ContentUi, FrameMenuItem, ModalInput, Opened, PopoverInput } from './menu';
+import { findApp } from '../common/names';
 
 /** The kernel's own call: a plugin's frame body (answered by the host runtime). */
 export const BODY_CALL = 'anfra.body';
@@ -151,7 +152,7 @@ function namedMember (member: unknown, api: string): unknown {
  * doesn't show the call under an earlier query of the name. A plugin never handles the id.
  */
 function withQueryId (sdk: Sdk, { app, query, variant }: CallStamp): QueryStamp {
-  const queries = sdk.apps[app]?.queries ?? {};
+  const queries = findApp(sdk.apps, app)?.queries ?? {};
   const id = Object.hasOwn(queries, query) ? queries[query]?.id : undefined;
   return {
     app, query, ...(id !== undefined && { id }), ...(variant !== undefined && { variant }),

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -52,15 +53,19 @@ type Def[In, Out any] struct {
 	// one-shot CLI spawns none for it. It reads nothing but the input: it runs
 	// before a host authorizes the call. Nil: the schema is all.
 	Check func(in In) error
-	Run   func(ctx context.Context, cc CommandContext, in In) (Out, error)
+	// CheckCallOrigin refuses what the command may not do for where the call
+	// started. Required when In has a CallOrigin, whose own Check runs too, so a
+	// command that knows where its calls start can't leave it unheeded.
+	CheckCallOrigin CallOriginChecks[In]
+	Run             func(ctx context.Context, cc CommandContext, in In) (Out, error)
 	// Valid reports whether an answer is valid. Set for a command whose job is
 	// to judge something (a validator, a health check): an answer it reports
 	// invalid is still an answer, carrying its verdict, not an error. Nil: every
 	// answer is valid.
 	Valid func(out Out) bool
 	// Errors are the codes Run itself fails with, beyond those every command can
-	// (undecided permissions, invalid args) and sidecar_unavailable, implied by
-	// Needs.
+	// (undecided permissions, invalid args), and sidecar_unavailable and
+	// sidecar_exited, implied by Needs.
 	Errors []apperr.AnyCode
 	// ReadOnly: the command changes nothing. Idempotent: running it again with
 	// the same input has no further effect. NonDestructive: it changes things,
@@ -93,7 +98,7 @@ type Command interface {
 	CanBeInvalid() bool
 	// Errors are the codes the command can fail with: those every command can be
 	// refused with before it runs (undecided permissions, invalid args),
-	// sidecar_unavailable when it needs a sidecar, and its own.
+	// sidecar_unavailable and sidecar_exited when it needs a sidecar, and its own.
 	Errors() []apperr.Code
 	// Needs is the sidecars the command needs for this input, as the op's JSON;
 	// none when it does not decode or Check refuses it, since the op will refuse it.
@@ -125,12 +130,22 @@ func Define[In, Out any](d Def[In, Out]) Command {
 		// Without it, the op's schema would miss the groups and required strings.
 		panic(fmt.Sprintf("command %s: its input needs TransformSchema, returning ArgsSchema", d.Name))
 	}
-	return &command[In, Out]{def: d, args: args}
+	origin, parentOrigin := originField[CallOrigin](reflect.TypeFor[In]()), originField[ParentCallOrigin](reflect.TypeFor[In]())
+	if parentOrigin != nil && origin == nil {
+		panic(fmt.Sprintf("command %s: its input has a parent call origin, so it needs a call origin too", d.Name))
+	}
+	if missing := d.CheckCallOrigin.missing(); origin != nil && len(missing) > 0 {
+		panic(fmt.Sprintf("command %s: its input has a call origin, so it needs CheckCallOrigin.%s", d.Name, strings.Join(missing, " and ")))
+	}
+	return &command[In, Out]{def: d, args: args, origin: origin, parentOrigin: parentOrigin}
 }
 
 type command[In, Out any] struct {
 	def  Def[In, Out]
 	args []Arg
+	// origin and parentOrigin are the indexes of In's CallOrigin and ParentCallOrigin
+	// (originField), nil without one.
+	origin, parentOrigin []int
 }
 
 func (c *command[In, Out]) Name() string         { return c.def.Name }
@@ -143,7 +158,10 @@ func (c *command[In, Out]) CanBeInvalid() bool   { return c.def.Valid != nil }
 func (c *command[In, Out]) Errors() []apperr.Code {
 	codes := []apperr.Code{errcode.DataPermsMissing, apperr.ValidationFailed.Code()}
 	if c.def.Needs != nil {
-		codes = append(codes, errcode.SidecarUnavailable)
+		codes = append(codes, errcode.SidecarUnavailable, errcode.SidecarExited.Code())
+	}
+	if c.origin != nil {
+		codes = append(codes, errcode.DatasetNotListedInApp)
 	}
 	for _, e := range c.def.Errors {
 		if !slices.Contains(codes, e.Code()) {
@@ -169,11 +187,14 @@ func (c *command[In, Out]) Needs(input []byte) Sidecars {
 }
 
 // prepare is in as the command runs it: its unset defaults applied, then
-// Normalize, then Check. The op's Prepare.
+// Normalize, then its call origin's Check and its own. The op's Prepare.
 func (c *command[In, Out]) prepare(in In) (In, error) {
 	applyDefaults(c.args, &in)
 	if c.def.Normalize != nil {
 		in = c.def.Normalize(in)
+	}
+	if err := checkOrigins(originOf[CallOrigin](in, c.origin), originOf[ParentCallOrigin](in, c.parentOrigin)); err != nil {
+		return in, err
 	}
 	if c.def.Check != nil {
 		if err := c.def.Check(in); err != nil {
@@ -227,6 +248,16 @@ func (c *command[In, Out]) Register(reg *apikit.Registry[CommandContext, Command
 		Name: OpName(c.def.Name), Summary: c.def.Short, Doc: c.def.Long, Errors: errs,
 		ReadOnly: c.def.ReadOnly, Idempotent: c.def.Idempotent, NonDestructive: c.def.NonDestructive, Timeout: c.def.Timeout, HTTP: true, MCP: true, Events: c.def.Events,
 		Prepare: c.prepare,
-		Handle:  c.def.Run,
+		Handle:  c.run,
 	})
+}
+
+// run is Run, once the check for where the call started has let it.
+func (c *command[In, Out]) run(ctx context.Context, cc CommandContext, in In) (Out, error) {
+	cc, err := c.def.CheckCallOrigin.check(ctx, cc, originOf[CallOrigin](in, c.origin), originOf[ParentCallOrigin](in, c.parentOrigin), in)
+	if err != nil {
+		var none Out
+		return none, err
+	}
+	return c.def.Run(ctx, cc, in)
 }

@@ -81,9 +81,9 @@ Every call that crosses the bridge is a plugin's, including running a query. anf
 | `render` | `render.save` (frame may call): checks the bytes, rate-limited; `render.draw` (answered in the frame, for the host); `render.download` (host only): `render.draw`, one at a time, its commands disabled meanwhile | | `Anfra.render()`. The renderer is its body. Commands: Download as PNG, as PDF (`overflow`). |
 | `inspect` | none: the panel's Overview, Data, Queries, Structure and Declaration tabs, and the Inspect command (`Alt+Shift+I`); a middleware logs each mount's frame calls for them | | nothing |
 | `anomalies` | `anomalies.picks` (frame may call): keeps the reader's picked breakdown fields in the host page's storage. Its queries run as `core.submitQuery` | | `query.anomalies`: unusual values in a time series, marked on its chart, and a panel that explains them ([anomalies.md](anomalies.md)) |
-| `view-underlying-data` | none of its own (frame-only, requires `core`): "View underlying data" on a point's menu, a modal of the rows behind it, run as `core.submitQuery` and downloaded as `export.query` when `export` is installed. The modal is its body. | | nothing |
+| `view-underlying-data` | `fetchRows` and `download`, which make `core.submitQuery` and `export.query` as [exploratory queries](#exploratory-queries) (requires `core`; the download needs `export`): "View underlying data" on a point's menu, and a modal of the rows behind it. The modal is its body. | | nothing |
 
-`core` is required, and the host always names it: `corePlugin(coreApiBackend(api, { datasets }))`. The app model runs its queries by calling `core.submitQuery` through the pipeline like any other caller, so a host swaps or wraps queries the way it would any plugin's calls, with another `core` or with middleware. The SDK has no default `core` because it can't know where a host's core API is.
+`core` is required, and the host always names it: `corePlugin(coreApiBackend(api, { datasets, dataApp }))`. The app model runs its queries by calling `core.submitQuery` through the pipeline like any other caller, so a host swaps or wraps queries the way it would any plugin's calls, with another `core` or with middleware. The SDK has no default `core` because it can't know where a host's core API is.
 
 ## How the pieces talk
 
@@ -199,9 +199,26 @@ A call is host-only unless its plugin lets the frame make it (`frame: true`). Th
 
 Every call carries who made it (`caller`) and who started it (`origin`, with every hop between in `chain`). A query an agent plugin runs for the reader's prompt has the agent as its caller and the frame as its origin. A quota that counts calls made by the frame would miss that query; one that counts by origin catches it.
 
-A call the frame makes for one of its queries also carries a **stamp**, `{ app, query, id?, variant? }`: the app's index among the frame's apps, the query's name, and the query's id. The app numbers its queries as it creates them, so a query removed and created again by its name gets a new id. Inspect files a call whose id isn't the current query's under the removed query of that name, so the new query starts with no requests. A stamp with no id, from an older frame, is matched by the name alone. The app sets it on a query's run and its pages, the `export` plugin on its export, and a frame half passes it to `kernel.call` for a call of its own about a query. A plugin passes `{ app, query, variant? }` and never handles the id: `kernel.call` adds the id of the query that has the name in that app when it sends the call. Such a call can be a variant of the query rather than the query itself: `view-underlying-data` sends the rows behind a point, and their download, with `variant: 'underlying'`. Inspect lists a variant's calls under the query, labelled with the variant, and never shows one as the query's rows or times it as the query's last run. The stamp is the frame's word, so the runtime checks only its shape, and drops one that isn't an index and a name, or whose id isn't an index, or whose variant isn't a short string. A host shows a call under its stamp, as inspect's request log does, and never decides anything by it. Matching a call to its query by dataset and AQL would lose a query's requests when its AQL is edited. The stamp keeps them together, and keeps a removed query's requests under its name ([an entity's lifecycle](data-apps.md#declared-edited-removed-an-entitys-lifecycle)).
+A call the frame makes for one of its queries also carries a **stamp**, `{ app, query, id?, variant? }`: the app's name (empty for the app without one), the query's name, and the query's id. The app numbers its queries as it creates them, so a query removed and created again by its name gets a new id. Inspect files a call whose id isn't the current query's under the removed query of that name, so the new query starts with no requests. A stamp with no id, from an older frame, is matched by the name alone. The app sets it on a query's run and its pages, the `export` plugin on its export, and a frame half passes it to `kernel.call` for a call of its own about a query. A plugin passes `{ app, query, variant? }` and never handles the id: `kernel.call` adds the id of the query that has the name in that app when it sends the call. Such a call can be a variant of the query rather than the query itself: `view-underlying-data` sends the rows behind a point, and their download, with `variant: 'underlying'`. Inspect lists a variant's calls under the query, labelled with the variant, and never shows one as the query's rows or times it as the query's last run. The stamp is the frame's word, so the runtime checks only its shape, and drops one that isn't an app's name and a name, or whose id isn't an index, or whose variant isn't a short string. A host shows a call under its stamp, as inspect's request log does, and never decides anything by it. Matching a call to its query by dataset and AQL would lose a query's requests when its AQL is edited. The stamp keeps them together, and keeps a removed query's requests under its name ([an entity's lifecycle](data-apps.md#declared-edited-removed-an-entitys-lifecycle)).
 
 A plugin that forwards a call name or request the frame chose makes the call with `{ asOrigin: true }`. The pipeline then refuses it if the frame couldn't make it itself, so the plugin can't be used as the frame's deputy for a host-only call. This is opt-in because a plugin's own calls, such as the one that spends the host's model key, are its to make whoever asked.
+
+### Exploratory queries
+
+An app that declares its queries can run only those. A plugin may offer the reader another one, such as the rows behind a point: an [exploratory query](app-declaration.md#exploratory-queries). The plugin's host half makes it, with `{ exploratory: true }`:
+
+```ts
+fetchRows: {
+  frame: true,
+  handler: (request, { call, signal }) => call('core.submitQuery', request, { signal, exploratory: true }),
+},
+```
+
+- **The backend sends it with `parent_call_origin`** in place of `call_origin`. The server doesn't hold it to the declared queries, but refuses it unless the app allows such queries. It never gives the reader access they don't have.
+- **It keeps the stamp** of the call it's made for, so the server knows which app and query it was opened from, and Inspect lists it there. Any other call a host half makes has no stamp. Inspect lists it once, in place of the frame's call to the plugin.
+- **The frame can't ask for it.** The bridge carries no such field, since the app's own code could send it.
+- **Each plugin has its own call for it,** rather than `core` having one for all. So turning a plugin off also closes what its call lets the frame do.
+- **A backend that ignores it fails safely.** Its query goes out as the app's own, and a declared app is refused it.
 
 ### What crosses back
 

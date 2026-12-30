@@ -18,7 +18,7 @@ import (
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/exports"
-	"github.com/holistics/anfra/internal/sidecar"
+	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/httpkit"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -328,7 +328,7 @@ func TestStartNeededSidecarsFailsInItsStep(t *testing.T) {
 	srv.Close() // nothing listens there now
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	_, _, err := startNeededSidecars(ctx, hostContext{cfg: sidecar.Config{NodeURL: srv.URL}}, registered(t, "search"), []byte(`{"query":["orders"]}`))
+	_, _, err := startNeededSidecars(ctx, hostContext{nodeCfg: anfranode.Config{URL: srv.URL}}, registered(t, "search"), []byte(`{"query":["orders"]}`))
 	if !errors.Is(err, errcode.SidecarUnavailable) {
 		t.Fatalf("got %v, want sidecar_unavailable", err)
 	}

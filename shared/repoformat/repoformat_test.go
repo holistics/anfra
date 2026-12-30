@@ -2,6 +2,7 @@ package repoformat_test
 
 import (
 	"os/exec"
+	"path"
 	"strings"
 	"testing"
 
@@ -103,5 +104,56 @@ func TestStartingFilesArePublished(t *testing.T) {
 		if repoformat.DataApp(f.Path) {
 			t.Errorf("%s is a Data App", f.Path)
 		}
+	}
+}
+
+// A resource folder is one where resource files can be, whether or not one is
+// there now: not one with a resource-ignored part, such as the settings file's,
+// nor installed dependencies.
+func TestIsResourceFolder(t *testing.T) {
+	for dir, want := range map[string]bool{
+		"":                              true,
+		"shared":                        true,
+		"apps/shared":                   true,
+		"models/finance":                true,
+		path.Dir(repoformat.ConfigFile): false,
+		".git":                          false,
+		"apps/.cache":                   false,
+		"apps/board/node_modules":       false,
+	} {
+		if got := repoformat.IsResourceFolder(dir); got != want {
+			t.Errorf("IsResourceFolder(%q) = %v, want %v", dir, got, want)
+		}
+	}
+	for _, f := range repoformat.StartingFiles {
+		if !repoformat.IsResourceFolder(path.Dir(f.Path)) {
+			t.Errorf("%s's folder isn't a resource folder", f.Path)
+		}
+	}
+}
+
+// A resource file is one in a resource folder whose own name isn't
+// resource-ignored, and that's AML or under AppsDir. The settings file isn't
+// one, though a publish carries it.
+func TestIsResourceFile(t *testing.T) {
+	for p, want := range map[string]bool{
+		"a/b":                    false,
+		"a/b.aml":                true,
+		"b.aml":                  true,
+		"apps/b":                 true,
+		"apps/x/b.png":           true,
+		"a/.b.aml":               false,
+		".anfra/a.aml":           false,
+		repoformat.ConfigFile:    false,
+		"apps/node_modules/x.js": false,
+		"a//b.aml":               false,
+		"/a.aml":                 false,
+	} {
+		if got := repoformat.IsResourceFile(p); got != want {
+			t.Errorf("IsResourceFile(%q) = %v, want %v", p, got, want)
+		}
+	}
+	if !repoformat.Publishable(repoformat.ConfigFile) {
+		t.Error("the settings file isn't publishable")
 	}
 }

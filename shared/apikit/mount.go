@@ -61,6 +61,12 @@ type Mounting[Call, Caller, BoundCall, In any] struct {
 	// that answers once, AnswerRunWith for one that runs. Nil: the op's answer
 	// as it is.
 	Answer *Answer[Caller, In]
+	// Failed is what the caller gets of the op's own refusal, err: err itself, or
+	// what the host knows to say of it instead, such as that what the caller's page
+	// shows is out of date. It isn't called for a failure of the host's own steps,
+	// or of a run once it started. The codes it answers are the op's or the host's
+	// (WithErrors). Nil: err as it is.
+	Failed func(ctx context.Context, caller Caller, in In, err error) error
 }
 
 // Answer is a host's answer to a mounted op's caller, made from the op's own
@@ -263,11 +269,18 @@ func (o *mounted[Call, Caller, BoundCall, In]) invoke(ctx context.Context, rt *R
 	if o.m.Answer != nil && o.m.Answer.run {
 		submit = o.answering(submit, caller, in.(In))
 	}
-	ctx = withSubmitter(ctx, submit)
+	submitted := false // past the op's own refusals, for Failed
+	ctx = withSubmitter(ctx, func(ctx context.Context, input any, work Work) (Execution, error) {
+		submitted = true
+		return submit(ctx, input, work)
+	})
 	if o.meta.Timeout != 0 {
 		ctx = withHostTimeout(ctx, o.meta.Timeout)
 	}
 	out, err := o.inner.invokePrepared(ctx, rt, bound, in, emit)
+	if err != nil && o.m.Failed != nil && !submitted {
+		return nil, o.hostFailed(rt, o.m.Failed(ctx, caller, in.(In), err))
+	}
 	if err == nil && o.m.Answer != nil && !o.m.Answer.run { // a run's values were answered as it ran (answering)
 		out, err = o.m.Answer.fn(ctx, caller, in.(In), out)
 	}

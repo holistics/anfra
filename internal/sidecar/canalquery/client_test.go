@@ -63,7 +63,7 @@ func streaming(t *testing.T, lines ...string) (*Client, *map[string]any) {
 	return NewClient(srv.URL, false).ForTenant("org_1"), &sent
 }
 
-// A pooling client pools a query, except an unpooled one, or one on an
+// A pooling client told to pool does, except an unpooled query, or one on an
 // in-memory DuckDB, whose every connection is a database of its own.
 func TestPoolOptions(t *testing.T) {
 	canal := NewClient("http://canal", true)
@@ -84,13 +84,10 @@ func TestPoolOptions(t *testing.T) {
 		{"duckdb", map[string]any{"path": ":memory:?threads=4"}, false, false},
 		{"duckdb", map[string]any{"path": "?threads=4"}, false, false},
 	} {
-		got := canal.poolFor(Statement{DBType: tc.dbtype, DBConfig: tc.dbconfig, Unpooled: tc.unpooled})
+		got := canal.poolFor(Statement{DBType: tc.dbtype, DBConfig: tc.dbconfig, Unpooled: tc.unpooled, Pool: PoolSettings{Enabled: ptr(true)}})
 		if got["enabled"] != tc.pooled {
 			t.Errorf("%s %v, unpooled %v: pool %v, want enabled=%v", tc.dbtype, tc.dbconfig, tc.unpooled, got, tc.pooled)
 		}
-	}
-	if got := canal.poolFor(Statement{DBType: "postgres"}); got["min_evictable_idle_s"] != 60*60 {
-		t.Errorf("pool %v, want connections idle for an hour evicted", got)
 	}
 }
 
@@ -252,7 +249,7 @@ func TestUnreachable(t *testing.T) {
 	}
 }
 
-// With Config.CanalQueryURL set the supervisor dials an existing canal-query: no
+// With Config.URL set the supervisor dials an existing canal-query: no
 // binary is resolved, and Close leaves the process alone.
 func TestExternalDoesNotSpawn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -261,11 +258,11 @@ func TestExternalDoesNotSpawn(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	canal := New(sidecar.Config{CanalQueryURL: srv.URL})
+	canal := New(sidecar.Config{}, Config{URL: srv.URL})
 	if err := canal.Start(context.Background()); err != nil {
 		t.Fatalf("Start against an external canal-query: %v", err)
 	}
-	if canal.proc != nil {
+	if canal.processSupervisor != nil {
 		t.Error("a process was spawned for an external canal-query")
 	}
 	if canal.Client() == nil {
@@ -375,6 +372,26 @@ func TestWaitReadyNamesTheLastFailure(t *testing.T) {
 	err = NewClientUnix(t.TempDir()+"/none.sock", false).WaitReady(context.Background())
 	if err == nil || err.Error() != "canal-query didn't start within 100ms" {
 		t.Errorf("spawned: %v, want it didn't start", err)
+	}
+}
+
+// One that takes the health check and never answers it fails at the deadline
+// too, so that a restart of it counts as failed and is tried again.
+func TestWaitReadyEndsACheckThatHangs(t *testing.T) {
+	defer func(w time.Duration) { readyWait = w }(readyWait)
+	readyWait = 50 * time.Millisecond
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := NewClient(srv.URL, false).WaitReady(ctx)
+	want := "canal-query at " + srv.URL + " didn't respond within 50ms: the health check got no answer"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
 	}
 }
 

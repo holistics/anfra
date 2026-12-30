@@ -7,9 +7,10 @@ import (
 	"github.com/holistics/anfra/internal/cloudapi"
 )
 
-// warnOfSharesRemoved says which shared datasets and Data Apps the publish
-// removed, and the shares that went with them, a line each: a rename removes
-// them, and nothing else tells the person that their shares are gone.
+// warnOfSharesRemoved says which shared datasets, Data Apps and folders the
+// publish removed, and the shares that went with them, a line each: a rename
+// removes them, and nothing else tells the person that their shares are gone. A
+// folder goes when the publish leaves no file in it.
 func warnOfSharesRemoved(t *told, removed []cloudapi.RemovedShares) {
 	if len(removed) == 0 {
 		return
@@ -37,6 +38,8 @@ func removedLine(r cloudapi.RemovedShares) string {
 		name = "Data App " + r.ID
 	case "dataset":
 		name = "dataset " + r.ID
+	case "folder":
+		name = "folder " + r.ID + " (now empty)"
 	}
 	if len(r.Shares) == 0 {
 		// The server lists them only to a publisher who may manage access to it.

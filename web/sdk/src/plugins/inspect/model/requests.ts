@@ -18,8 +18,9 @@ import type {
   QueryInput,
   QueryStamp,
 } from '../../../common/types';
+import { findApp } from '../../../common/names';
 import { copyStamp } from '../../../common/endpoint';
-import type { CallContext } from '../../../host/plugin';
+import type { CallContext, Caller } from '../../../host/plugin';
 
 /** The calls the log knows the shape of; any other is logged by its name, with its request as is. */
 export type KnownCall = 'core.submitQuery' | 'core.fieldSuggestions' | 'export.query' | 'lineage.trace';
@@ -173,6 +174,8 @@ export function createRequestLog ({ limit = 200, previewRows = 20 }: RecordOptio
   let entries: readonly RequestEntry[] = [];
   let nextId = 1;
   const listeners = new Set<() => void>();
+  // The entry of each call the frame started, by the origin its chain keeps.
+  const started = new WeakMap<Caller, number>();
   // A listener that throws mustn't reach the frame's request.
   const changed = () => {
     for (const listener of listeners) {
@@ -196,7 +199,15 @@ export function createRequestLog ({ limit = 200, previewRows = 20 }: RecordOptio
     async record (request, context, next) {
       if (context.origin.kind === 'host') return next();
       const id = nextId++;
-      const started = performance.now();
+      const startedAt = performance.now();
+      // A plugin's exploratory query says all that the frame's call to the plugin does, and more: the
+      // log keeps one entry for the two.
+      if (context.exploratory) {
+        const outer = started.get(context.origin);
+        entries = entries.filter((entry) => entry.id !== outer);
+      } else if (context.caller === context.origin) {
+        started.set(context.origin, id);
+      }
       // The request is the frame's whatever the log makes of it: one it can't read is still sent.
       let details: Partial<RequestEntry> = {};
       try {
@@ -215,7 +226,7 @@ export function createRequestLog ({ limit = 200, previewRows = 20 }: RecordOptio
         at: new Date().toISOString(),
         status: 'pending',
       });
-      const durationMs = () => Math.round(performance.now() - started);
+      const durationMs = () => Math.round(performance.now() - startedAt);
       let result: unknown;
       try {
         result = await next();
@@ -248,7 +259,7 @@ export function createRequestLog ({ limit = 200, previewRows = 20 }: RecordOptio
 
 /** A query a request is attributed to. */
 export interface QueryRef {
-  app: number;
+  app: string;
   name: string;
   /** Which query of that name; absent from an older frame's stamp. */
   id?: number;
@@ -266,7 +277,7 @@ export function queryOf (entry: Pick<RequestEntry, 'stamp'>): QueryRef | undefin
  * both sides say, with the same id. A query removed and created again by its name is another one.
  */
 export function isCurrent (ref: QueryRef, apps: readonly InspectedApp[]): boolean {
-  const queries = apps[ref.app]?.queries ?? {};
+  const queries = findApp(apps, ref.app)?.queries ?? {};
   if (!Object.hasOwn(queries, ref.name)) return false;
   const { id } = queries[ref.name]!;
   return ref.id === undefined || id === undefined || ref.id === id;
@@ -274,7 +285,7 @@ export function isCurrent (ref: QueryRef, apps: readonly InspectedApp[]): boolea
 
 /** A query its app removed, and the requests it made, newest first. */
 export interface RemovedQuery {
-  app: number;
+  app: string;
   name: string;
   requests: { entry: RequestEntry }[];
 }

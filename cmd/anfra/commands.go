@@ -22,6 +22,7 @@ import (
 	"github.com/holistics/anfra/internal/pretty"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/repoconfig"
+	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/internal/sidecar/canalquery"
 	"github.com/holistics/anfra/shared/apperr"
@@ -90,6 +91,7 @@ func appCommands(root *cobra.Command) []*cobra.Command {
 var groups = map[string]string{
 	"cache":                           "Manage the repo's caches",
 	"experimental.observability.task": "Mark your work on each message from your user as a task, so it is evaluated per message",
+	"sl":                              "Work with the repo's semantic layer",
 }
 
 // cliCommand is root's command at the dotted path, such as
@@ -481,7 +483,12 @@ func invoke(ctx context.Context, c command.Command, args map[string]any) ([]byte
 	}
 
 	var body []byte
-	err = withRepo(ctx, false, func(ctx context.Context, h hostContext) error {
+	host := hostOptions{
+		ShouldLogToStderr: false,
+		ShouldCheckBinary: false,
+		Restart:           sidecar.RestartPolicy{}, // never restarted
+	}
+	err = withRepo(ctx, host, func(ctx context.Context, h hostContext) error {
 		err := func() error {
 			clients, closeSidecars, err := startNeededSidecars(ctx, h, c, input)
 			if err != nil {
@@ -765,7 +772,7 @@ func startNeededSidecars(ctx context.Context, h hostContext, c command.Command, 
 	}
 
 	if need.Node {
-		node := anfranode.New(h.cfg)
+		node := anfranode.New(h.cfg, h.nodeCfg)
 		if err := startSidecar(ctx, anfranode.Name, node.Start); err != nil {
 			closeAll()
 			return command.Clients{}, nil, err
@@ -774,7 +781,7 @@ func startNeededSidecars(ctx context.Context, h hostContext, c command.Command, 
 		clients.Node = node.Client()
 	}
 	if need.CanalQuery {
-		canal := canalquery.New(h.cfg)
+		canal := canalquery.New(h.cfg, h.canalQueryCfg)
 		if err := startSidecar(ctx, canalquery.Name, canal.Start); err != nil {
 			closeAll()
 			return command.Clients{}, nil, err

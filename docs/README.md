@@ -26,13 +26,14 @@ Why anfra is the way it is: read these before changing the parts they cover.
 | [query settings](designs/query-settings.md) | Proposal: a repo's `query` settings in `.anfra/config.yml`: defaults shaped like a query, the defaults a query can't change, the cache's rules, the week start day, strict reading, and what `anfra init` writes. |
 | [a query's input](designs/query-input.md) | What a caller chooses about a query, kept together in `input` so a query can be run again (paged, exported, replayed, requeried) by sending it back; seeds (proposal). |
 | [Data Apps](designs/data-apps.md) | Data Apps end to end: the SDK, the sandboxed frame, provisioning, Query Input, editing and removing entities while an app runs, appserve. |
-| [a Data App's declaration](designs/app-declaration.md) | What a Data App declares, read without a browser by running its definition in a wasm sandbox, for a platform: `engine.AppDeclarationReader`. |
+| [a Data App's declaration](designs/app-declaration.md) | What a Data App declares as data, read from its text, and how the query ops hold its calls to that. |
 | [SDK plugins](designs/sdk-plugins.md) | Everything a Data App reaches is a plugin the host installs: how host, frame and plugins talk, middleware, the plugin layer. |
 | [the anomalies plugin](designs/anomalies.md) | How `query.anomalies` judges a chart's values, what its query keeps and drops, the breakdown, why the app draws the marks and the plugin the panel, and its limits and open questions. |
 | [security](designs/security.md) | The trust model: what `anfra serve` protects, what it leaves to the operator. |
 | [data source safety](designs/data-source-safety.md) | Proposal: what anfra does so SQL can't easily be turned against the machines it reaches: safe defaults (DuckDB's community extensions off), refusing logins that can run shell commands unless a data source accepts the danger, and the best practices that stay the user's. |
 | [background routines](designs/background-routines.md) | Work a server runs beside its requests: its kinds, the rules, panics, and the `shared/routine` helper. |
 | [sidecars](designs/sidecars.md) | The sidecars' lifecycle: embedding, spawning, shutdown, caches, what passes between processes. |
+| [restarting a sidecar](designs/sidecar-restarts.md) | `anfra serve` starts a sidecar again when the sidecar exits, and requests that arrive meanwhile wait for the sidecar instead of failing. |
 | [anfra-node workers](designs/anfra-node-workers.md) | Proposal: anfra-node runs compiles in a pool of worker processes, so one org's compile doesn't block or crash the others, or its health check. |
 | [publish and pull](designs/publish.md) | The CLI's side of publishing: `anfra pull`, publishes that name their base, the sync state, the flows, and what the CLI needs from the org's server (proposal). |
 | [treemerge](designs/treemerge.md) | Merging three versions of a repo's files, and of one file's text: what it owns, its flows, conflicts and markers, its architecture (proposal). |
@@ -67,6 +68,7 @@ Plans for work being built: the steps, their order, and where each stands.
 | [showing a value in its field's format](implementations/value-formats.md) | The AML `format` (currency, decimals, scale) carried through the SDK to every plugin that writes values: one format resolver in the kernel, which the app can override per field or per query column. A handoff plan: a first version was built and reverted; not started as its own work. |
 | [a query's input](implementations/query-input.md) | `input` holding the page, time zone and seeds, across anfra-node, the core API, the CLI, the engine's types and the SDK: what changed shape on each surface, who it affects, and the release order. |
 | [anfra on Windows](implementations/windows.md) | Native Windows across anfra, canal and holistics-core: the decisions, where each piece stands, what's left, and the release order. |
+| [restarting a sidecar](implementations/sidecar-restarts.md) | The steps to build sidecar restarts: the settings, the shared `ProcessSupervisor`, the three sidecars, the binary's lock, the error, `anfra status` and the docs. |
 | [the trace sample](implementations/observability-trace-sample.md) | The data source, model, dataset and AQL questions for reading anfra's traces, until the sample repo ships. |
 
 ## Todos
@@ -80,6 +82,8 @@ Work known or agreed, not built yet.
 | [publish status and check](todos/publish-status-and-check.md) | `anfra publish status`, and the rest of `anfra publish check`: asking about a publish without publishing. |
 | [improve prose](todos/improve-proses.md) | Rewriting anfra's user-facing text by the readable prose guide: errors first, then descriptions, notices and help. |
 | [experimental ops](todos/experimental-ops.md) | One life cycle for core commands that may change in a minor release: how one is marked, changes, and becomes stable or is removed. |
+| [DuckDB files held open](todos/duckdb-open-files.md) | `anfra serve` running out of memory when a DuckDB data source keeps moving to a new file: the cause, and the improvements in order. |
+| [sidecar restart fixes](todos/sidecar-restart-fixes.md) | Bugs in how anfra restarts its sidecars, and older ones found beside them: the cause, the fix and the test for each, in order of risk. |
 
 ## Usage
 

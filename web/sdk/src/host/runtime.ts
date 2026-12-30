@@ -28,6 +28,7 @@ import {
   commandState, installContributions, type Command, type CommandContribution, type CommandState, type Contribution, type Tab,
   type TabContribution,
 } from './contributions';
+import { isAppName } from '../common/names';
 
 /** The kernel's own call: a plugin's frame body, asked for on its first use. */
 export const BODY_CALL = 'anfra.body';
@@ -210,13 +211,13 @@ function checkReveal (request: unknown): { target: RevealTarget, tab?: string } 
     app, entity, name, tab,
   } = (typeof request === 'object' && request !== null ? request : {}) as { app?: unknown, entity?: unknown, name?: unknown, tab?: unknown };
   if (entity !== 'query' && entity !== 'control') throw invalidRequest('Only a query or a control can be revealed.');
-  if (!isIndex(app) || typeof name !== 'string' || !name || name.length > 512) throw invalidRequest(`Name the ${entity} to reveal by its app's index and its name.`);
+  if (!isAppName(app) || typeof name !== 'string' || !name || name.length > 512) throw invalidRequest(`Name the ${entity} to reveal by its app's name and its name.`);
   if (tab !== undefined && (typeof tab !== 'string' || tab.length > 256)) throw invalidRequest("A reveal's tab is a tab's full id, such as 'inspect.data'.");
   return { target: { entity, app, name }, ...(tab !== undefined ? { tab } : {}) };
 }
 
 /**
- * A frame's stamp, if it is one: an app's index, a query's name, and maybe the query's id and the
+ * A frame's stamp, if it is one: an app's name, a query's name, and maybe the query's id and the
  * variant of the query it is. The frame is untrusted.
  */
 function checkStamp (stamp: unknown): QueryStamp | undefined {
@@ -224,7 +225,7 @@ function checkStamp (stamp: unknown): QueryStamp | undefined {
   const {
     app, query, id, variant,
   } = stamp as { app?: unknown, query?: unknown, id?: unknown, variant?: unknown };
-  if (!isIndex(app)) return undefined;
+  if (!isAppName(app)) return undefined;
   if (typeof query !== 'string' || !query || query.length > 512) return undefined;
   if (id !== undefined && !isIndex(id)) return undefined;
   if (variant !== undefined && (typeof variant !== 'string' || !variant || variant.length > 64)) return undefined;
@@ -330,7 +331,7 @@ export function createHost (options: HostOptions): Host {
    * Run a call through the middleware that match it, then its handler. Resolves to the answer;
    * `undefined` for a name no host half answers, which the caller decides about.
    */
-  function dispatch (name: string, request: unknown, callers: readonly Caller[], mount: MountContext | undefined, signal: AbortSignal, asOrigin = false, stamp?: QueryStamp): Promise<unknown> {
+  function dispatch (name: string, request: unknown, callers: readonly Caller[], mount: MountContext | undefined, signal: AbortSignal, { asOrigin = false, exploratory = false, stamp }: { asOrigin?: boolean, exploratory?: boolean, stamp?: QueryStamp } = {}): Promise<unknown> {
     const answer = answers.get(name);
     if (!answer) return Promise.reject(invalidRequest(`Nothing on this host answers '${name}'.`));
     const caller = callers[callers.length - 1];
@@ -342,7 +343,7 @@ export function createHost (options: HostOptions): Host {
     const chain = middleware.filter((m) => (typeof m.match === 'string' ? [m.match] : m.match).some((p) => matches(p, name)));
     const trace: string[] = [];
     const context: CallContext = {
-      name, caller, chain: callers, origin, signal, mount, trace, ...(stamp ? { stamp } : {}),
+      name, caller, chain: callers, origin, signal, mount, trace, ...(stamp ? { stamp } : {}), ...(exploratory ? { exploratory } : {}),
     };
     const run = (index: number, current: unknown): Promise<unknown> => {
       if (signal.aborted) return Promise.reject(signal.reason ?? new Error('Aborted'));
@@ -350,7 +351,7 @@ export function createHost (options: HostOptions): Host {
       if (!layer) {
         const handlerContext: HandlerContext = {
           ...context,
-          call: (inner, innerRequest, innerOptions) => call(inner, innerRequest, [...callers, { kind: 'plugin', plugin: answer.plugin }], mount, innerOptions) as never,
+          call: (inner, innerRequest, innerOptions) => call(inner, innerRequest, [...callers, { kind: 'plugin', plugin: answer.plugin }], mount, innerOptions, stamp) as never,
         };
         return Promise.resolve().then(() => answer.definition.handler(current, handlerContext));
       }
@@ -366,10 +367,12 @@ export function createHost (options: HostOptions): Host {
   }
 
   /** A call the host or a plugin makes: a host half's, or a frame half's in `mount`'s frame. */
-  function call (name: string, request: unknown, callers: readonly Caller[], mount: MountContext | undefined, callOptions: HandlerCallOptions = {}): Promise<unknown> {
+  function call (name: string, request: unknown, callers: readonly Caller[], mount: MountContext | undefined, callOptions: HandlerCallOptions = {}, stamp?: QueryStamp): Promise<unknown> {
     const signal = callOptions.signal ?? new AbortController().signal;
     if (!answers.has(name) && mount) return mount.call(name, request, { signal });
-    return dispatch(name, request, callers, mount, signal, callOptions.asOrigin === true);
+    const exploratory = callOptions.exploratory === true;
+    // Only an exploratory query is still about the query the first call was for.
+    return dispatch(name, request, callers, mount, signal, { asOrigin: callOptions.asOrigin === true, exploratory, stamp: exploratory ? stamp : undefined });
   }
 
   /** Who a contribution's calls come from: the host, through its plugin if it has one. */
@@ -446,7 +449,7 @@ export function createHost (options: HostOptions): Host {
         try { listener(event); } catch { /* one listener must not stop the others */ }
       });
       endpoint = createEndpoint(post, {
-        answer: (name, request, signal, stamp) => dispatch(name, request, [{ kind: 'frame' }], context, signal, false, checkStamp(stamp)),
+        answer: (name, request, signal, stamp) => dispatch(name, request, [{ kind: 'frame' }], context, signal, { stamp: checkStamp(stamp) }),
         hidden: (name, err) => {
           const { message, stack, at } = describeError('host.internal', err);
           reportError({

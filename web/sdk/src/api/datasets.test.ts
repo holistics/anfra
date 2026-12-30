@@ -93,7 +93,7 @@ describe('loadDatasets', () => {
       object: { kind: 'repo', datasets: [sales] },
       diagnostics: [{ filePath: 'x.aml', message: 'broken' }],
     });
-    const loaded = await loadDatasets(client);
+    const loaded = await loadDatasets(client, undefined, { dataApp: null });
     expect(sent).toEqual([{}]);
     expect(Object.keys(loaded.datasets)).toEqual(['shop.sales']);
     expect(loaded.diagnostics).toEqual([{ filePath: 'x.aml', message: 'broken' }]);
@@ -102,14 +102,14 @@ describe('loadDatasets', () => {
   it.each(['partial', 'none'] as const)('keeps a dataset marked %s, even with no models', async (read) => {
     const cut: ShowDataset = { kind: 'dataset', fqn: 'shop.hr', name: 'hr', permissions: { read, can_query: false } };
     const { client } = api(200, { object: { kind: 'repo', datasets: [cut] }, diagnostics: [] });
-    const loaded = await loadDatasets(client);
+    const loaded = await loadDatasets(client, undefined, { dataApp: null });
     expect(loaded.datasets['shop.hr']).toMatchObject({ name: 'shop.hr', data_models: [], permissions: { read } });
   });
 
   it('names the Data App it loads for, only when told', async () => {
     const { client, sent } = api(200, { object: { kind: 'repo', datasets: [sales] }, diagnostics: [] });
     await loadDatasets(client, undefined, { dataApp: { id: 'apps/sales.html' } });
-    await loadDatasets(client);
+    await loadDatasets(client, undefined, { dataApp: null });
     expect(sent).toEqual([{ call_origin: { data_app: { id: 'apps/sales.html' } } }, {}]);
   });
 
@@ -119,13 +119,13 @@ describe('loadDatasets', () => {
       object: { kind: 'repo', datasets: [sales, { kind: 'dataset', fqn: 'shop.broken', name: 'broken' }] },
       diagnostics: [why],
     });
-    const loaded = await loadDatasets(client);
+    const loaded = await loadDatasets(client, undefined, { dataApp: null });
     expect(Object.keys(loaded.datasets)).toEqual(['shop.sales']);
     expect(loaded.diagnostics).toEqual([why]);
   });
 
   it('fails as the API does', async () => {
     const { client } = api(500, { error: { code: 'internal_server_error', scope: 'server', message: 'Something went wrong.' } });
-    await expect(loadDatasets(client)).rejects.toThrow('Something went wrong.');
+    await expect(loadDatasets(client, undefined, { dataApp: null })).rejects.toThrow('Something went wrong.');
   });
 });

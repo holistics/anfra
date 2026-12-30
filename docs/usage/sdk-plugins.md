@@ -59,6 +59,8 @@ Each call is a handler, `(request, call) => answer`, named under the plugin: `li
 
 Set `frame: true` to let the frame make the call, and leave it out for a call only the host or another plugin makes. Whatever the frame may call, any definition may call too, because the frame is the definition's realm.
 
+A plugin that gets its data from anfra takes the page's backend (`coreApiBackend`), as `corePlugin` does, never the API client. The backend says which Data App each call is from, and the server limits the app by that. A call made with the client has no limit but the reader's own access.
+
 Check every request, because the definition makes it up. In the example, `about()` and `text()` throw `invalidRequest(...)` for anything that isn't a short string.
 
 The handler's second argument, `call`, is the call's context:
@@ -68,9 +70,10 @@ The handler's second argument, `call`, is the call's context:
 | `signal` | Aborts when the caller cancels. Pass it on to your fetches. |
 | `caller` | Who made the call: `{ kind: 'frame' }`, `{ kind: 'host' }` or `{ kind: 'plugin', plugin }`. |
 | `origin`, `chain` | Who started it, and every hop since. A call your plugin makes for the frame has your plugin as `caller` and the frame as `origin`. |
+| `exploratory` | True for a query that a plugin made with `exploratory: true`. |
 | `mount` | The frame it's about: its `document` (the host page's), `call`, `emit`, `on`, `onReady`. |
-| `stamp` | The query the frame says the call is for, `{ app, query, id?, variant? }`: the app's index, the query's name, and the query's id, which tells a query apart from an earlier one its app removed under the same name. Set on a query's run, page and export. A plugin that sends its own variant of a query adds `variant`, a short name such as `underlying` for the rows behind a point. Show such a call under the query, but don't take it for the query's own result or run. The stamp is the frame's word, checked only for its shape: show a call under it, never decide by it. |
-| `call(name, request?, { signal?, asOrigin? })` | Make another plugin's call through the pipeline, as your plugin. With `asOrigin: true`, it is refused if the call's origin (the frame) couldn't make it itself: use it when you forward a name or request the frame chose. |
+| `stamp` | The query the frame says the call is for, `{ app, query, id?, variant? }`: the app's name (empty for the app without one), the query's name, and the query's id, which tells a query apart from an earlier one its app removed under the same name. Set on a query's run, page and export. A plugin that sends its own variant of a query adds `variant`, a short name such as `underlying` for the rows behind a point. Show such a call under the query, but don't take it for the query's own result or run. The stamp is the frame's word, checked only for its shape: show a call under it, never decide by it. |
+| `call(name, request?, { signal?, asOrigin?, exploratory? })` | Make another plugin's call through the pipeline, as your plugin. With `asOrigin: true`, it is refused if the call's origin (the frame) couldn't make it itself: use it when you forward a name or request the frame chose. With `exploratory: true`, a query (`core.submitQuery` or `export.query`) isn't held to the queries the app declares, but it's refused unless the app's declaration has `"guardrails": { "allowPluginExploratoryQueries": true }`. Use it for a query that the reader asks your plugin for, such as the rows behind a point. |
 
 ### Errors
 

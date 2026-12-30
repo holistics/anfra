@@ -83,7 +83,7 @@ var DangerousPrivileges = apperr.DefinePublicCodeWith[DangerousPrivilege](errcod
 // DangerousPrivilege is the dangerous privilege a data source's login has.
 type DangerousPrivilege struct {
 	DataSource string `json:"data_source"`
-	Privilege  string `json:"privilege" doc:"as its database names it, such as superuser (Postgres), sysadmin (SQL Server), CREATE EXTERNAL JOB (Oracle), FILE (MySQL), or allow_community_extensions (DuckDB)"`
+	Privilege  string `json:"privilege" doc:"as its database names it, such as superuser (Postgres), sysadmin (SQL Server), CREATE EXTERNAL JOB (Oracle), FILE (MySQL), or allow_community_extensions or allow_extension_repositories (DuckDB)"`
 }
 
 // Check refuses q, with DangerousPrivileges, when the login its data source
@@ -237,9 +237,15 @@ var privilegeChecks = map[string]privilegeCheck{
 		},
 	},
 	"duckdb": {
-		sql: `SELECT CASE WHEN current_setting('allow_community_extensions') THEN 'allow_community_extensions' END`,
+		// DuckDB before 2.0 has no allow_extension_repositories, nor what it
+		// allows. current_setting fails on a setting it doesn't know, which would
+		// let the query run, so duckdb_settings() is read instead.
+		sql: `SELECT CASE WHEN current_setting('allow_community_extensions') THEN 'allow_community_extensions' ` +
+			`WHEN EXISTS (SELECT 1 FROM duckdb_settings() ` +
+			`WHERE name = 'allow_extension_repositories' AND lower(value) <> 'forbidden') THEN 'allow_extension_repositories' END`,
 		messages: map[string]string{
-			"allow_community_extensions": "Data source %q allows DuckDB community extensions, so SQL run through it can install one that runs commands on the machine anfra runs on. Remove allow_community_extensions=true from its path, unless your models need a community extension.",
+			"allow_community_extensions":   "Data source %q allows DuckDB community extensions, so SQL run through it can install one that runs commands on the machine anfra runs on. Remove allow_community_extensions=true from its path, unless your models need a community extension.",
+			"allow_extension_repositories": "Data source %q allows DuckDB extension repositories other than DuckDB's own, so SQL run through it can install an extension from one that runs commands on the machine anfra runs on. Remove allow_extension_repositories from its path, unless your models need an extension from such a repository.",
 		},
 	},
 }

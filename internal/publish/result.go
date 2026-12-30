@@ -25,7 +25,7 @@ type Result struct {
 	Changed            bool                     `json:"changed" doc:"false when these files were what the org had published"`
 	Replaced           *cloudapi.Replaced       `json:"replaced,omitempty" doc:"the revision it replaced"`
 	Files              int                      `json:"files" doc:"how many files it published"`
-	SharesRemoved      []cloudapi.RemovedShares `json:"shares_removed" doc:"the shared datasets and Data Apps the publish removed, each with the shares that were removed with it. Sharing a renamed one again under its new name gives those people access again. Empty when no shares were removed." pretty:"-"`
+	SharesRemoved      []cloudapi.RemovedShares `json:"shares_removed" doc:"the shared datasets, Data Apps and folders the publish removed, each with the shares that were removed with it. A folder is removed when the publish leaves no file in it. Sharing a renamed one again under its new name gives those people access again. Empty when no shares were removed." pretty:"-"`
 	DataSourcesCreated []string                 `json:"data_sources_created" doc:"the data sources it added to the org"`
 	Pulled             *Pulled                  `json:"pulled,omitempty" doc:"with --pull: the changes pulled into this folder before publishing. Absent when there were none."`
 	Hints              []string                 `json:"hints,omitempty" doc:"what to do next, if any"`

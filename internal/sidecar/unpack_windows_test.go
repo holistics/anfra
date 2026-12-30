@@ -12,13 +12,13 @@ import (
 
 // Each version unpacks to a folder of its own. Unpacking a new one leaves an
 // older folder whose binary still runs, and removes it once it has exited.
-func TestExtractRuntimeKeepsRunningVersion(t *testing.T) {
+func TestUnpackKeepsRunningVersion(t *testing.T) {
 	t.Setenv("ANFRA_HOME", t.TempDir())
 	exe, err := os.ReadFile(os.Args[0]) //nolint:gosec // G703: this test's binary, one that runs
 	if err != nil {
 		t.Fatal(err)
 	}
-	v1, err := extractRuntime("anfra-test", exe, nil)
+	v1, err := NewEmbeddedBinary("anfra-test", exe).Unpack(t.Context(), Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestExtractRuntimeKeepsRunningVersion(t *testing.T) {
 	}
 
 	v2data := append(slices.Clone(exe), 0) // another version: Windows ignores bytes past the image
-	v2, err := extractRuntime("anfra-test", v2data, nil)
+	v2, err := NewEmbeddedBinary("anfra-test", v2data).Unpack(t.Context(), Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestExtractRuntimeKeepsRunningVersion(t *testing.T) {
 
 	p.Close(context.Background())
 	<-p.Done()
-	if _, err := extractRuntime("anfra-test", v2data, nil); err != nil {
+	if _, err := NewEmbeddedBinary("anfra-test", v2data).Unpack(t.Context(), Config{}); err != nil {
 		t.Fatal(err)
 	}
 	if exists(filepath.Dir(v1)) {
@@ -60,21 +60,46 @@ func TestExtractRuntimeKeepsRunningVersion(t *testing.T) {
 }
 
 // Libraries unpack beside the binary, and a new library is a new version.
-func TestExtractRuntimeLibraries(t *testing.T) {
+func TestUnpackLibraries(t *testing.T) {
 	t.Setenv("ANFRA_HOME", t.TempDir())
-	v1, err := extractRuntime("anfra-test", []byte("exe"), []Library{{Name: "duckdb.dll", Data: []byte("v1")}})
+	v1, err := NewEmbeddedBinary("anfra-test", []byte("exe"), Library{Name: "duckdb.dll", Data: []byte("v1")}).Unpack(t.Context(), Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !exists(filepath.Join(filepath.Dir(v1), "duckdb.dll")) {
 		t.Error("duckdb.dll isn't beside the binary")
 	}
-	v2, err := extractRuntime("anfra-test", []byte("exe"), []Library{{Name: "duckdb.dll", Data: []byte("v2")}})
+	v2, err := NewEmbeddedBinary("anfra-test", []byte("exe"), Library{Name: "duckdb.dll", Data: []byte("v2")}).Unpack(t.Context(), Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if filepath.Dir(v1) == filepath.Dir(v2) {
 		t.Error("a new library unpacked into the same folder")
+	}
+}
+
+// A binary or a library of the same size with other contents is unpacked again.
+func TestUnpackReplaced(t *testing.T) {
+	t.Setenv("ANFRA_HOME", t.TempDir())
+	b := NewEmbeddedBinary("anfra-test", []byte("exe"), Library{Name: "duckdb.dll", Data: []byte("dll")})
+	cfg := Config{ShouldCheckBinary: true}
+	path, err := b.Unpack(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dll := filepath.Join(filepath.Dir(path), "duckdb.dll")
+	for _, file := range []string{path, dll} {
+		if err := os.WriteFile(file, []byte("bad"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.Unpack(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{path: "exe", dll: "dll"} {
+		if got, err := os.ReadFile(file); err != nil || string(got) != want {
+			t.Errorf("%s holds %q (%v), want %q", file, got, err, want)
+		}
 	}
 }
 
