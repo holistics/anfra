@@ -1,6 +1,6 @@
 # `anfra docs`
 
-`anfra docs` gives a coding agent the anfra, AML and AQL docs from the anfra it's already using, at the version that anfra was built with. An agent lists what exists, searches it, and reads only the sections it needs. It works offline, needs no repo and no sidecar, and works the same at the CLI, over HTTP and over MCP.
+`anfra docs` gives a coding agent the anfra, AML and AQL docs from the anfra it's already using, at the version that anfra was built with. An agent lists what exists, searches it, and reads only the sections it needs. It works offline, needs no repo and no sidecar, and works the same at the CLI, over HTTP and over MCP. When that isn't enough, [`anfra docs extract`](#extracting-the-docs) writes the docs as files, for an agent to search with its own tools.
 
 This doc covers what the commands do, where the docs come from, and how they're indexed and searched.
 
@@ -24,7 +24,9 @@ Not for:
 | `anfra docs search <query>...` | The sections that best match, from each source, with their ids and a snippet | `core.docs.search` |
 | `anfra docs read <id or name>...` | Pages or sections, as markdown | `core.docs.read` |
 
-They are core commands ([commands and API](commands-and-api.md)), in `internal/command/docs`. `--help` and the API contract list their arguments.
+| `anfra docs extract <folder>` | Every page as a markdown file in a folder ([below](#extracting-the-docs)) | None: CLI-only |
+
+The first three are core commands ([commands and API](commands-and-api.md)), in `internal/command/docs`. `--help` and the API contract list their arguments.
 
 An agent uses them like this:
 
@@ -40,7 +42,7 @@ flowchart LR
 ```
 
 - **Several queries in one search.** A section that one phrasing misses is often found by another, and the agent is better at rephrasing than a built-in synonym list would be. The help, the MCP instructions and the `AGENTS.md` block all ask for several.
-- **`outline` is for when search misses.** It shows what exists, under names the agent didn't think of. All the folders and pages take about 1,900 tokens.
+- **`outline` is for when search misses, or when the agent doesn't know what to search for.** It shows what exists, under names the agent didn't think of. All the folders and pages take about 2,000 tokens. The `anfra-docs` skill tells an agent new to a topic to start there. It names the command rather than holding a copy of its output, because skills are updated apart from anfra, and a copy would list another version's pages.
 
 ### How agents find the commands
 
@@ -104,6 +106,41 @@ Read any hit with: anfra docs read <id>...
 `read` puts each page or section between `<doc id="…" title="…" url="…">` and `</doc>`, so that its end is clear whatever headings it holds. The `url` is the page on its website, for a person to open. It has an anchor only if the website has that heading.
 
 An anfra built without its docs fails all three commands with `docs_unavailable`.
+
+## Extracting the docs
+
+`anfra docs extract .anfra/docs` writes every page as a markdown file to a folder named after the version, such as `.anfra/docs/0.31.0/`, for an agent to search with `rg` and its file reader. It's a fallback: in a test, those found less on the first try than `docs search`, and cost more tokens ([alternatives considered](#alternatives-considered)). So only the `anfra-docs` skill names it, for when search and the outline have both failed. The code is `internal/docs/extract.go`, and `cmd/anfra/docs.go` for the command.
+
+It's a CLI-only command, because it writes to this machine's disk, which a server must not do for its callers. It writes this anfra's own docs, whichever version of `anfra serve` is running.
+
+A page's file is its id as a path: `amql:/aql/cookbook/rank` is `amql/aql/cookbook/rank.md`. Its frontmatter has the page's id, title, description and URL. The links in the text stay ids, which `docs read` takes.
+
+### Which version the files describe
+
+The commands above can't serve another version's docs, but files stay on disk when anfra is updated. Two things keep an agent from trusting old ones:
+
+- **Extracting again is always right, so nobody compares versions.** Each run writes the docs of the anfra that runs, in under 0.1 s, and removes the other versions' docs that it wrote to the folder. The skill, the folder's `AGENTS.md` and the command's own hint all say to run it before the docs are searched in a new session.
+- **The version is in the path.** Every line that `rg` finds shows it, even to an agent that opens no file. A path from an older version fails, instead of opening another version's page. The path to search stays `.anfra/docs`, which holds one version, so the skill can name it.
+
+Each version's folder has an `AGENTS.md`, which gives the version, how to refresh the docs, and how an id maps to a file. It has that name because some agents read a folder's `AGENTS.md` by themselves, but nothing depends on that. By their docs on 2026-12-30, Claude Code does so only when it opens a file there, and by default only in a repo with no `CLAUDE.md`. Codex reads only those from the project's root down to its working directory.
+
+The command's result gives the version it wrote, and the ones it removed (`removed`).
+
+anfra doesn't check extracted folders on its other commands, or refresh them in `anfra update`. A folder can be anywhere, so anfra would have to keep a list of them, for a fallback that few sessions use.
+
+Other tools that put docs on disk for agents, checked on 2026-12-30, don't ask the agent to compare versions either:
+
+- **[Extension.js](https://extension.js.org/docs/commands/docs)** is the closest. `extension docs` stamps its folder with the CLI's version, swaps the whole folder, and refuses one without its stamp. It skips the work when the version is the same and the copy is recent. anfra always writes, because it's as quick as checking, and it also repairs a folder that someone edited.
+- **[opensrc](https://github.com/vercel-labs/opensrc)** puts the version in the folder's name. Old versions stay beside the new one, where a search of the parent folder finds both. anfra names its folder the same way, and removes the old ones.
+- **[Next.js](https://nextjs.org/docs/app/guides/ai-agents)** ships its docs inside the installed package, so an upgrade replaces them. anfra is one binary, with no such folder.
+
+### What it won't replace
+
+It replaces or removes only a version's folder that it wrote, which has `anfra_version` in its `AGENTS.md`'s frontmatter. When `<folder>/<version>` holds anything else, it fails with `precondition_failed`. It leaves everything else in the folder as it is, including a version's folder that someone renamed to keep.
+
+Each version's folder is written under another name, then renamed into its place, so a search never reads half of it. A lock file, `.anfra-extract.lock`, has agents that share a repo extract one at a time.
+
+The folder doesn't ignore itself with a `.gitignore` of `*`, as `.anfra/publish/` does. Search tools follow that file too: ripgrep, and the `grep` that Claude Code gives its agent, found nothing in such a folder, without an error. They do search a folder that the repo's own `.gitignore` names, when they're given its path. So `anfra init` adds `.anfra/docs/` there, and the skill has the agent add it in an older repo.
 
 ## Where the docs come from
 
@@ -239,7 +276,7 @@ Keyword search is good at names and weak at vague questions. That's why agents a
 | Alternative | Why not |
 |---|---|
 | Point agents at the websites | They describe the latest version, need a network, and return whole pages. |
-| Write the docs into the repo, for `rg` | In a test, an agent's first try found less, above all for vague questions (0.30 against 0.60), and a lookup cost 1.4 to 4.5 times the tokens. The files would also go out of date in the repo. |
+| Write the docs into the repo, for `rg`, as the main way to look things up | In a test, an agent's first try found less, above all for vague questions (0.30 against 0.60), and a lookup cost 1.4 to 4.5 times the tokens. The files also go out of date when anfra is updated. [`docs extract`](#extracting-the-docs) does it as a fallback. |
 | A command per kind, such as `docs function` | Every command is also an MCP tool, whose description every session pays for. The agent would have to know the kind, too: `where` is a function and a common word. |
 | A separate command for the catalog | The folders, a folder's pages and a page's sections are one idea at three depths. `outline` picks the depth from its argument. |
 | Fuse.js, a fuzzy matcher | It found less (0.90 against 0.98 on exact names, 0.20 against 0.50 on vague questions), and was about 500 times slower. |

@@ -233,6 +233,9 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newLogsCmd())
 	core := appCommands(root) // ping, query, … generated from the registry
 	root.AddCommand(core...)
+	if docs, ok := cliCommand(root, "docs"); ok {
+		docs.AddCommand(newDocsExtractCmd()) // CLI-only, beside the core docs commands
+	}
 	addTaskFlag(root)
 	addOutputFlags(root, core)
 	return root

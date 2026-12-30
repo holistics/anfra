@@ -19,7 +19,13 @@ func TestMain(m *testing.M) {
 	// the test program, running the whole suite (TestTestsStartNoUpdateCheck).
 	_ = os.Setenv(envflag.NoUpdateNotifier, "1")
 	apperr.DisableErrorEncapsulation()
-	os.Exit(m.Run())
+	removeDocs, err := useTestDocs()
+	if err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	removeDocs()
+	os.Exit(code)
 }
 
 // Runs in one process start from the flags' defaults: a run with --json and

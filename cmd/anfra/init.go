@@ -147,7 +147,7 @@ func newInitCmd() *cobra.Command {
 			"  models/, datasets/, apps/        AML models, AML datasets, Data Apps\n" +
 			"  shared/, apps/shared/            models, datasets and Data Apps for the whole team,\n" +
 			"                                     which an org shares with everyone in it\n" +
-			"  .gitignore                       + .anfra/data_sources.yml, .env, .anfra/config.local.yml\n" +
+			"  .gitignore                       + .anfra/data_sources.yml, .env, .anfra/docs/, .anfra/config.local.yml\n" +
 			"  AGENTS.md                        + the anfra block, telling coding agents to use the anfra skills\n" +
 			"                                     (and @AGENTS.md in an existing CLAUDE.md)\n\n" +
 			"It changes no existing file beyond adding those, so it is safe to run in a repo that has some of these already.\n" +
@@ -263,8 +263,10 @@ func initRepo(ctx context.Context, dir string, opts initOptions) (initResult, er
 		{repo.DotEnvName, "values for the variables data_sources.yml refers to"},
 	}
 	if !opts.dataSourcesOnly {
-		// A member's own settings, laid over the repo's on their machine only.
-		ignored = append(ignored, ignoreEntry{filepath.ToSlash(filepath.Join(config, "config.local.yml")), "this machine's own settings"})
+		ignored = append(ignored,
+			ignoreEntry{filepath.ToSlash(filepath.Join(config, "docs")) + "/", "the docs, as `anfra docs extract` writes them"},
+			// A member's own settings, laid over the repo's on their machine only.
+			ignoreEntry{filepath.ToSlash(filepath.Join(config, "config.local.yml")), "this machine's own settings"})
 	}
 	steps = append(steps, initStep{".gitignore", ignoreLines(ignored)})
 	if !opts.dataSourcesOnly {

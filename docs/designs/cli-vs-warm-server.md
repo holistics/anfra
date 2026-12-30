@@ -27,7 +27,7 @@ The server may run another anfra version than the CLI: see [Version mismatch](#v
 
 | Kind | Commands | A core op? | Whose data answers at the CLI | Where it runs while a server runs |
 |---|---|---|---|---|
-| **CLI-only** | `serve`, `init`, `update`, `agent`, `auth`, `publish`, `openapi` | No: no door serves it. | The CLI's. | The CLI: there is no op to forward. |
+| **CLI-only** | `serve`, `init`, `update`, `agent`, `auth`, `publish`, `openapi`, `docs extract` | No: no door serves it. | The CLI's. | The CLI: there is no op to forward. |
 | **Forwarded** | Every core command not below: `query`, `validate`, `show`, `status`, … | Yes. | The server's. | The server. |
 | **CLI-local** | `version` | Yes: the same op, input and answer as on every door. | The CLI's own. | The CLI, which may still call the server's op where relevant. |
 

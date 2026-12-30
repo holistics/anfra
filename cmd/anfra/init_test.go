@@ -73,7 +73,7 @@ func TestInitSetsUpARepo(t *testing.T) {
 		t.Errorf("data_sources.yml: only you can read it = %v, %v", ok, err)
 	}
 	ignore, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
-	if !strings.Contains(string(ignore), "\n.anfra/data_sources.yml\n") || !strings.Contains(string(ignore), "\n.env\n") {
+	if !strings.Contains(string(ignore), "\n.anfra/data_sources.yml\n") || !strings.Contains(string(ignore), "\n.env\n") || !strings.Contains(string(ignore), "\n.anfra/docs/\n") {
 		t.Errorf(".gitignore: %q", ignore)
 	}
 }

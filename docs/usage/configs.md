@@ -13,6 +13,7 @@ A repo's config is its `.anfra/` folder, committed with it (`anfra init` creates
 | `context_sources.yml` | What `anfra ingest` reads into the local catalog that `anfra search` searches and `anfra lineage` traces through; by default, the repo's own semantic layer. |
 | `config.yml` | The repo's settings, written by hand and committed ([below](#configyml)). `anfra init` creates it with every setting at its default. `anfra publish` publishes it with the repo. |
 | `config.local.yml` | Your own settings on this machine, laid over `config.yml` ([below](#configlocalyml)). Never committed or published: `anfra init` adds it to `.gitignore`. |
+| `docs/` | The docs as files, once `anfra docs extract .anfra/docs` has written them ([design](../designs/docs-command.md#extracting-the-docs)). Never committed or published: `anfra init` adds it to `.gitignore`. |
 
 anfra reads them on every command, so an edit needs no restart, except `config.yml`'s `query` settings, which `anfra serve` reads when it starts.
 
