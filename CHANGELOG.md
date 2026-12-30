@@ -1,3 +1,12 @@
+## [0.32.0-rc.1](https://github.com/holistics/anfra/compare/v0.31.0-rc.3...v0.32.0-rc.1) (2026-12-30)
+
+### Features
+
+* **engine.sidecar:** list the names an AQL query reads ([7af1c87](https://github.com/holistics/anfra/commit/7af1c879a84e92db9c447e086799fb51896fd5bf))
+
+### Build
+
+* bump anfra-node to 0.27.2 ([c0b2253](https://github.com/holistics/anfra/commit/c0b225398f5deb000fa62d2a0d4b39f5a5ad0ae9))
 ## [0.31.0](https://github.com/holistics/anfra/compare/v0.30.0...v0.31.0) (2026-12-30)
 
 ### ⚠ BREAKING CHANGES
