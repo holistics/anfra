@@ -7,16 +7,15 @@
  * the reader sees is its own AQL with every change of its history applied, in order; a change that no
  * longer applies (its entry is gone) is skipped, and the rest still are.
  *
- * Here a breakdown keeps one name throughout, the one its entry had first, so each step of the history
- * finds it. The names the query runs with come last (`namedByField`): in a chart that declares its
- * slots, a changed breakdown's column is named for its field, `country: customers.city` becoming
- * `city: customers.city`. A chart that declares none reads its columns by the names it wrote, so there
- * they stay.
+ * A breakdown keeps one name throughout, the column its entry gave first: `country: customers.country`
+ * becomes `country: customers.city`. So each step of the history finds it, and whatever reads the
+ * column (the chart's code, the query's sorts and filters, a selection) still does. What the column
+ * holds is told by its label and field.
  *
  * See docs/designs/breakdown.md.
  */
 import {
-  bareNames, exploreDimensions, fieldAtGrain, withExploreDimensions, withoutExploreBlock, withSortsRenamed, type DimensionEntry,
+  bareNames, exploreDimensions, fieldAtGrain, withExploreDimensions, type DimensionEntry,
 } from '../../app/aqlText';
 import { slotOf } from '../../app/slots';
 import type {
@@ -46,7 +45,7 @@ export interface FieldRef {
 
 /** One dimension the query groups by: an entry of its `dimensions { }`. */
 export interface Breakdown {
-  /** What it is known by through every change: the column its entry gave first, an alias or the field's own name. */
+  /** Its column's name, which every change keeps: an alias, or the field's own name. */
   name: string;
   /** What it groups by, as the AQL writes it. */
   expression: string;
@@ -78,6 +77,8 @@ export interface Change {
   name: string;
   /** The new expression: a `model.field`, or a date at a grain. Absent for a remove. */
   expression?: string;
+  /** The slot an added one fills. */
+  slot?: SlotName;
   /** Short, for the history list: `Breakdown changed: City`. */
   label: string;
   /** Long, for its tooltip: `Changed Geo Country to Geo City`. */
@@ -147,40 +148,14 @@ export function appliedAql (history: History): string {
   return history.applied.reduce((aql, change) => changedAql(aql, change) ?? aql, history.original);
 }
 
-/** The AQL a query runs with, and the columns it names otherwise than its definition did. */
-export interface NamedAql {
-  aql: string;
-  renamed: Record<string, string>;
-}
-
-/**
- * The history's AQL with each breakdown the reader changed or added named for its field, where the
- * chart declares its slots and so follows the name. One the rest of the query names, other than its
- * `sorts` (renamed with it), keeps its name, or that part would fail. `measures` are the result's
- * measure columns, whose names are taken; so is every name a breakdown had first, for the rows to
- * answer to (`renamedRows`).
- */
-export function namedByField (history: History, slots: readonly SlotDeclaration[] | undefined, measures: Iterable<string> = []): NamedAql {
-  const aql = appliedAql(history);
-  const entries = exploreDimensions(aql);
-  if (!slots || !entries) return { aql, renamed: {} };
-  // A field at a grain reads the same however its AQL is quoted.
-  const read = (entry: DimensionEntry) => JSON.stringify(fieldAtGrain(entry.expression) ?? entry.expression);
-  const written = new Map((exploreDimensions(history.original) ?? []).map((entry) => [nameOf(entry), read(entry)]));
-  const rest = withoutExploreBlock(withoutExploreBlock(aql, 'dimensions'), 'sorts');
-  const named = bareNames([rest, ...entries.map((entry) => entry.expression)].join('\n'));
-  const taken = new Set([...written.keys(), ...entries.map(nameOf), ...named, ...measures]);
-  const renamed: Record<string, string> = {};
-  const next = entries.map((entry): DimensionEntry => {
-    const name = nameOf(entry);
-    const field = fieldAtGrain(entry.expression)?.field;
-    if (!field || field === name || written.get(name) === read(entry) || named.has(name) || !slotOf(slots, name)) return entry;
-    renamed[name] = freeName(field, taken);
-    taken.add(renamed[name]);
-    return { alias: renamed[name], expression: entry.expression };
+/** The breakdowns a history added that are still there, by name, each with the slot it fills. */
+export function addedIn (history: History): Record<string, SlotName> {
+  const added = new Map<string, SlotName>();
+  history.applied.forEach((change) => {
+    if (change.kind === 'add' && change.slot) added.set(change.name, change.slot);
+    if (change.kind === 'remove') added.delete(change.name);
   });
-  if (!Object.keys(renamed).length) return { aql, renamed };
-  return { aql: withSortsRenamed(withExploreDimensions(aql, next) ?? aql, renamed), renamed };
+  return Object.fromEntries(added);
 }
 
 const modelOf = (dataset: DatasetDescriptor, name: string) => dataset.data_models.find((model) => model.name === name);
@@ -283,7 +258,7 @@ export function changeNote (written: readonly Breakdown[], now: readonly Breakdo
 /** A place in a chart for one more breakdown: a slot it leaves empty, or one that takes any number. */
 export interface Opening {
   slot: SlotName;
-  /** The column the chart reads the new breakdown from; absent where any name will do. */
+  /** The name its slot gives the new breakdown's column; absent where any will do. */
   column?: string;
   /** The only kinds of field the chart can draw there, when its slot lists them. */
   kinds?: readonly FieldKind[];
@@ -299,7 +274,7 @@ export interface Limits {
 
 /**
  * Where the reader can add a breakdown: nowhere on a chart that declares no slots, which draws exactly
- * the columns it has. Not in a paged query's `series`: a page counts rows, so it could show some of
+ * the columns it has. `breakdowns` are placed (`placedIn`). Not in a paged query's `series`: a page counts rows, so it could show some of
  * a group's parts and leave out the rest.
  */
 export function openingsIn (slots: readonly SlotDeclaration[] | undefined, breakdowns: readonly Breakdown[], { paged, measures }: Limits): Opening[] {
@@ -307,20 +282,21 @@ export function openingsIn (slots: readonly SlotDeclaration[] | undefined, break
     const kinds = slot.kinds ? { kinds: slot.kinds } : {};
     if (slot.many) return [{ slot: slot.name, ...kinds }];
     const [column] = slot.declared;
-    if (!slot.optional || breakdowns.some((breakdown) => breakdown.name === column)) return [];
-    return (slot.name === 'series' && paged) || measures.has(column) ? [] : [{ slot: slot.name, column, ...kinds }];
+    if (!slot.optional || breakdowns.some((breakdown) => breakdown.slot?.name === slot.name)) return [];
+    if ((slot.name === 'series' && paged) || (column !== undefined && measures.has(column))) return [];
+    return [{ slot: slot.name, ...(column === undefined ? {} : { column }), ...kinds }];
   });
 }
 
 /**
  * The query's breakdowns, each with the slot it is in and whether the reader can remove it: when its
  * slot may be empty or holds others too, and nothing else in the query (a sort, a measure) names it.
- * Never the last one.
+ * Never the last one. `added` are those the reader added, each with its slot.
  */
-export function placedIn (slots: readonly SlotDeclaration[] | undefined, breakdowns: readonly Breakdown[], aql: string): Breakdown[] {
+export function placedIn (slots: readonly SlotDeclaration[] | undefined, breakdowns: readonly Breakdown[], aql: string, added: Readonly<Record<string, SlotName>> = {}): Breakdown[] {
   if (!slots) return [...breakdowns];
   const named = bareNames(withExploreDimensions(aql, []) ?? aql);
-  const slotFor = breakdowns.map((breakdown) => slotOf(slots, breakdown.name));
+  const slotFor = breakdowns.map((breakdown) => slotOf(slots, breakdown.name, added));
   return breakdowns.map((breakdown, i) => {
     const slot = slotFor[i];
     if (!slot) return breakdown;
@@ -516,12 +492,13 @@ export function changeTo (breakdown: Breakdown, option: FieldOption): Change {
   };
 }
 
-/** The change that adds a field as a breakdown, under the column the chart reads there, or else a name the query doesn't have. */
+/** The change that adds a field as a breakdown, under the name its slot gives, or else its field's, made one the query doesn't have. */
 export function addOf (option: FieldOption, opening: Opening, taken: ReadonlySet<string>): Change {
   return {
     kind: 'add',
     name: opening.column ?? freeName(option.ref.field, taken),
     expression: expressionOf(option),
+    slot: opening.slot,
     label: `Breakdown added: ${option.label}`,
     description: `Added ${titled(option.modelLabel, option.label)}`,
   };

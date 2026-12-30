@@ -19,6 +19,7 @@ import { rowMatches } from './annotations';
 import type { RowsTarget } from '../common/menu';
 import { applyExtensions, type EntityExtensions } from './extensions';
 import { withChanges } from './changes';
+import { chartSlots } from './slots';
 import { markersFor } from './structure';
 import { overlayFor, scrollTo } from './overlay';
 import { reportError } from './reporting';
@@ -47,6 +48,7 @@ import type {
   LocateKind,
   QueryDeclaration,
   QueryInputDefaults,
+  QuerySlots,
   Row,
   SdkFeatures,
   Selection,
@@ -1064,6 +1066,11 @@ export class App extends Observable implements AppContext {
       kind, name, ...(elements.length > 1 ? { note: `in ${elements.length} places` } : {}),
     });
     return true;
+  }
+
+  /** @internal Backs `query.slots`. All empty where there is no document. */
+  slotsOf (query: Query): QuerySlots {
+    return globalThis.document ? chartSlots(globalThis.document, this.name, query) : { rows: [] };
   }
 
   /* ----------------------------------------------------------------

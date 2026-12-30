@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DatasetDescriptor } from '../../common/types';
 import {
-  acceptedKinds, addOf, appliedAql, breakdownsOf, changeNote, changeTo, EXCLUDED, hopsFrom, kindRule, namedByField, newHistory, openingsIn, pickerOptions,
+  acceptedKinds, addedIn, addOf, appliedAql, breakdownsOf, changeNote, changeTo, EXCLUDED, hopsFrom, kindRule, newHistory, openingsIn, pickerOptions,
   placedIn, redone, removalOf, undone, withChange, type FieldOption, type Opening,
 } from './model';
 import { exploreDimensions } from '../../app/aqlText';
@@ -105,53 +105,14 @@ describe('changes and history', () => {
   });
 });
 
-describe('namedByField', () => {
-  const slots = parseSlots('x: country; series?: split').slots;
-  const swap = (history: ReturnType<typeof newHistory>, name: string, model: string, field: string, type?: string) => withChange(history, changeTo(breakdownsOf(appliedAql(history), dataset)!.find((b) => b.name === name)!, option(model, field, type)));
-  const named = (history: ReturnType<typeof newHistory>, measures: string[] = ['total'], within = slots) => {
-    const { aql: text, renamed } = namedByField(history, within, measures);
-    return [exploreDimensions(text)!.map((entry) => `${entry.alias}: ${entry.expression}`), renamed];
-  };
-
-  it('names a changed or added breakdown for its field, step after step, and leaves the AQL alone at the start', () => {
-    const start = newHistory(aql);
-    expect(namedByField(start, slots)).toEqual({ aql, renamed: {} });
-    const city = swap(start, 'country', 'users', 'city');
-    expect(named(city)).toEqual([['city: users.city'], { country: 'city' }]);
-    const vip = swap(city, 'country', 'users', 'vip', 'truefalse');
-    expect(named(vip)).toEqual([['vip: users.vip'], { country: 'vip' }]);
-    const split = withChange(vip, addOf(option('orders', 'status'), { slot: 'series', column: 'split' }, new Set()));
-    expect(named(split)).toEqual([['vip: users.vip', 'status: orders.status'], { country: 'vip', split: 'status' }]);
-    expect(named(undone(split, 2))).toEqual([['city: users.city'], { country: 'city' }]);
-    // Back to the field it had, by picking it.
-    expect(named(swap(city, 'country', 'users', 'country'))).toEqual([['country: users.country'], {}]);
-  });
-
-  it('never takes a name another column has, or had first', () => {
-    const history = withChange(swap(newHistory(aql), 'country', 'users', 'city'), addOf(option('users', 'country'), { slot: 'series', column: 'split' }, new Set()));
-    expect(named(history)).toEqual([['city: users.city', 'country_2: users.country'], { country: 'city', split: 'country_2' }]);
-    expect(named(swap(newHistory(aql), 'country', 'orders', 'status'), ['status'])).toEqual([['status_2: orders.status'], { country: 'status_2' }]);
-  });
-
-  it('keeps the names of a chart that declares no slots, or none for the column', () => {
-    const city = swap(newHistory(aql), 'country', 'users', 'city');
-    expect(namedByField(city, undefined)).toEqual({ aql: appliedAql(city), renamed: {} });
-    expect(named(city, [], parseSlots('series?: split').slots)).toEqual([['country: users.city'], {}]);
-  });
-
-  it('renames the query\'s sorts with it, and keeps a name anything else in the query reads', () => {
-    const sorted = aql.replace('\n}', '\n  sorts { country asc, total desc }\n}');
-    expect(namedByField(swap(newHistory(sorted), 'country', 'users', 'city'), slots).aql).toContain('sorts { city asc, total desc }');
-    const read = `${sorted} | filter(country is not null)`;
-    const kept = namedByField(swap(newHistory(read), 'country', 'users', 'city'), slots);
-    expect(kept.renamed).toEqual({});
-    expect(kept.aql).toContain('sorts { country asc, total desc }');
-  });
-
-  it('takes a date back to its grain as unchanged, however the definition quoted it', () => {
-    const dated = newHistory(aql.replace('users.country', 'date_trunc(orders.created_at, "month")'));
-    const back = swap(swap(dated, 'country', 'users', 'city'), 'country', 'orders', 'created_at', 'datetime');
-    expect(named(back)).toEqual([["country: date_trunc(orders.created_at, 'month')"], {}]);
+describe('addedIn', () => {
+  it('is what the reader added and hasn\'t removed, with its slot', () => {
+    const split = withChange(newHistory(aql), addOf(option('orders', 'status'), { slot: 'series' }, new Set(['country'])));
+    expect(addedIn(split)).toEqual({ status: 'series' });
+    expect(addedIn(undone(split))).toEqual({});
+    const added = breakdownsOf(appliedAql(split), dataset)!.find((breakdown) => breakdown.name === 'status')!;
+    expect(addedIn(withChange(split, changeTo(added, option('users', 'city'))))).toEqual({ status: 'series' });
+    expect(addedIn(withChange(split, removalOf(added)))).toEqual({});
   });
 });
 
@@ -195,8 +156,18 @@ describe('what a chart\'s slots allow', () => {
     const openings = openingsIn(chart, one.breakdowns, free);
     expect(openings).toEqual([{ slot: 'series', column: 'split' }]);
     expect(addOf(option('orders', 'status'), openings[0], new Set(['place'])).name).toBe('split');
-    expect(openingsIn(chart, two.breakdowns, free)).toEqual([]);
+    expect(openingsIn(chart, placedIn(chart, two.breakdowns, two.query), free)).toEqual([]);
     expect(removable(chart, two)).toEqual(['split']);
+  });
+
+  it('fills a series that names no column under the field\'s name', () => {
+    const slots = parseSlots('x: place; series?').slots;
+    const [opening] = openingsIn(slots, placedIn(slots, one.breakdowns, one.query), free);
+    expect(opening).toEqual({ slot: 'series' });
+    expect(addOf(option('orders', 'status'), opening, new Set(['place', 'status']))).toMatchObject({ name: 'status_2', slot: 'series' });
+    const placed = placedIn(slots, two.breakdowns, two.query, { split: 'series' });
+    expect(placed.map((breakdown) => [breakdown.slot?.name, breakdown.removable])).toEqual([['x', undefined], ['series', true]]);
+    expect(openingsIn(slots, placed, free)).toEqual([]);
   });
 
   it('leaves the series empty in a paged query, and where a measure has its name', () => {

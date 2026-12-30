@@ -533,7 +533,7 @@ export type SlotName = 'x' | 'series' | 'rows';
 /** One slot as an element's `data-anfra-slots` declares it. */
 export interface SlotDeclaration {
   name: SlotName;
-  /** The query's columns it names, as written, which `rows+` needn't: a reader's change may have renamed them since. */
+  /** The query's columns it names. `rows+` needn't, and neither does a `series?` the query leaves empty. */
   declared: readonly string[];
   /** The chart also draws without it (`series?`). */
   optional: boolean;
@@ -548,14 +548,24 @@ export interface Slot extends SlotDeclaration {
   columns: readonly ColumnMeta[];
 }
 
+/**
+ * `query.slots`: the columns of the current result by what each does in the chart, as its element
+ * declares (`data-anfra-slots`). A slot that isn't declared, or is empty, has none.
+ */
+export interface QuerySlots {
+  readonly x?: ColumnMeta;
+  readonly series?: ColumnMeta;
+  readonly rows: readonly ColumnMeta[];
+}
+
 /** A change a reader made to a query, over what its definition wrote. */
 export interface ReaderChange {
   /** The query's AQL as the definition wrote it. */
   aql: string;
   /** What changed, for a person: `By City instead of Country`. */
   note: string;
-  /** The columns it gave another name, from the name the definition wrote to the one the result has. */
-  renamed: Readonly<Record<string, string>>;
+  /** The columns it added, each with the slot of the chart it fills. */
+  added?: Readonly<Record<string, SlotName>>;
 }
 
 /* ----------------------------------------------------------------

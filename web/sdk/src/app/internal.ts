@@ -3,7 +3,7 @@ import type { Mapping } from './mapping';
 import type { Query, QueryUpdate } from './query';
 import type { DatasetIndex } from './validation';
 import type {
-  ExecuteOptions, ExecuteSummary, LocateKind, QueryInputDefaults, Row, SdkFeatures, Selection, SelectionCondition, SelectionOrCondition,
+  ExecuteOptions, ExecuteSummary, LocateKind, QueryInputDefaults, QuerySlots, Row, SdkFeatures, Selection, SelectionCondition, SelectionOrCondition,
 } from '../common/types';
 
 /**
@@ -54,6 +54,8 @@ export interface AppContext {
   fetchPage (query: Query): Promise<void>;
   /** Brings an entity's marked elements into view; false when none is on the page. */
   locate (kind: LocateKind, name: string): boolean;
+  /** The columns of this query's result by the slot each fills, as its elements declare them. */
+  slotsOf (query: Query): QuerySlots;
   /** Asks the host to open its panel at an entity, on `tab` if it shows it; whether the panel opened. */
   inspect (entity: 'query' | 'control', name: string, tab?: string): Promise<boolean>;
   /** Opens the content menu on these rows of this query, for the event; whether one opens. */

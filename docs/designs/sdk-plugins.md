@@ -282,15 +282,15 @@ Rows are named by their dimension values, with the key `query.selectedRows` matc
 A plugin often has to know what a chart does with a query's columns: which one is its axis, and which one splits it by colour. The definition's own code decides that, so the definition says it, as **slots** on the query's element:
 
 ```html
-<div data-anfra-query="trend" data-anfra-slots="x: month; series?: split"></div>
+<div data-anfra-query="trend" data-anfra-slots="x: month; series?"></div>
 ```
 
-It is the same kind of contract as annotations: a small vocabulary the SDK owns, declared on the element in the query's own column aliases. The definition draws, and plugins only read.
+It is the same kind of contract as annotations: a small vocabulary the SDK owns, declared on the element in the query's own column aliases. The definition's code draws by it, and plugins only read.
 
 | Slot | Holds | Marks |
 |---|---|---|
 | `x` | The dimension whose groups are set side by side: an axis's categories or dates (down the side, on horizontal bars), a pie's slices. | |
-| `series` | The dimension that splits each group, by colour. | `series?`: the chart also draws without it. |
+| `series` | The dimension that splits each group, by colour. | `series?`: the chart also draws without it. It names no column when the query has none for it yet. |
 | `rows` | The dimensions a table lists. | `rows+`: it draws any number, so every dimension no other slot names is in it, and it needs no names itself. |
 
 Measures have no slot: a result's columns say which are measures (`isMeasure`). There was a `y` slot, but nothing read it, and it made authors repeat every measure's name. It can come back when a plugin has to know which measures a chart draws.
@@ -299,27 +299,24 @@ A slot takes any kind of field. One that the chart can draw only some kinds in l
 
 **Reading them.** `kernel.slots(query)` gives each slot with the columns it holds in the current result, and none for an empty one. It reads the page as it is now, so a plugin calls it when it needs it.
 
-**The chart's own code reads columns, not slots.** A plugin may rename a column for a reader, as `breakdown` does. The definition asks the query for the column by the name it wrote:
+**The chart's own code reads them too**, with `query.slots`:
 
 ```js
-const x = trend.column('month');   // undefined when the result has none, such as an empty series
-rows.map((row) => row[x.name]);    // x.label for the axis title
+const { x, series } = trend.slots;   // series is undefined while it is empty; `rows` is a list
+rows.map((row) => row[x.name]);      // x.label for the axis title
 ```
 
-So each part has one job. The query is data: it knows what a column is called now. The element is the chart: it says what the column is for. Slots were on `createQuery` for a while, which gave the chart its columns back but put how a chart draws into what declares its data, and gave every chart of a query the same slots.
+So a column's part in the chart is said once, in the markup, and the code never repeats its name. One function can draw any query whose chart declares slots, and it follows a reader who swaps or adds a column. A column has three parts to tell apart: its `name` is the key to read rows by, its `label` is what to show, and its field (`modelId`, `fieldName`) says what it holds. A plugin that swaps a column keeps its name ([breakdown.md](breakdown.md#how-it-maps-onto-anfra)), so a chart that reads `row.month` draws too.
 
-A plugin that renames columns hands `query.update` a `readerChange`: the definition's AQL, what changed in words, and the columns renamed. The SDK then keeps the names in step:
+The cost is that the drawing now depends on the markup. Read on a result when no element declares usable slots, `query.slots` is empty and says so once in the console. That includes an element the code hasn't put on the page yet.
 
-- `query.column` and `kernel.slots` find a renamed column by the name the definition wrote. They go by the result on screen, which stays there until the rerun lands.
-- `select` and `menu` take either name in `fields`, and so does `setSort`.
-- A row still answers to the old name, so code that reads `row.month` draws. The console says once what to read instead. The old names are on a prototype the result's rows share, so they cost nothing per row and `{ ...row }` leaves them out.
-- Inspect shows what the reader changed, and the definition's AQL as the declared one.
+Two other shapes came first. Slots on `createQuery` also gave the chart its columns, but put how a chart draws into what declares its data, and gave every chart of a query the same slots. `query.column('month')` found a column a plugin had renamed, which only a renaming plugin made necessary.
 
-New AQL without a `readerChange` is the definition's own, and ends all of this. A plugin renames a column only in a chart that declares its slots: that is how the author says the chart's code reads its columns with `query.column`.
+A plugin that changes a query for a reader hands `query.update` a `readerChange`: the definition's AQL, what changed in words, and the columns it added, each with the slot it fills. `query.slots` and `kernel.slots` then put each added column in its slot. They go by the result on screen, which stays there until the rerun lands. Inspect shows what the reader changed, and the definition's AQL as the declared one. New AQL without a `readerChange` is the definition's own, and ends all of this.
 
 **One query, one answer.** Every element marked for a query shares its result, so a column added for one reaches them all. The slots count only when every element marked for the query declares the same ones, in any order. `kernel.slots` is otherwise `undefined`, as for an app that declares none, and a plugin does without.
 
-**Mistakes** are never thrown. They are reported on the element's node in the structure, and once in the console when the query's result lands: markup that can't be read, an unknown slot or kind, a column the result lacks, a measure where a dimension goes, elements that disagree. A mistake costs only what it is in: a slot that can't be read is left out, a wrong mark or kind is ignored, and the chart's other slots still count.
+**Mistakes** are never thrown. They are reported on the element's node in the structure, and once in the console when the query's result lands: markup that can't be read, an unknown slot or kind, a column the result lacks, a measure where a dimension goes, a dimension in no slot beside a `series?` that names none, elements that disagree. A mistake costs only what it is in: a slot that can't be read is left out, a wrong mark or kind is ignored, and the chart's other slots still count.
 
 **The vocabulary stays small.** A slot is a data role, never a drawing setting such as a colour, a position or a scale. Past that line it becomes the viz settings document that Data Apps do without. A new slot is an SDK change, and waits for a plugin that needs it.
 
@@ -369,7 +366,7 @@ A plugin outside the SDK is the same object, `{ name, version, requires, host, f
 | How a frame half is built: the SDK's own, and anyone's | `tsup.config.ts`, `build/index.ts` |
 | Testing helpers | `testing/` |
 | Annotations: the checks and the merge, the badge, its drawing | `app/annotations.ts`, `app/annotationBadges.ts`, `app/ui/body.ts` |
-| Slots: reading and checking them; rows that answer to a renamed column's old name | `app/slots.ts`; `app/renamedRows.ts` |
+| Slots: reading and checking them | `app/slots.ts` |
 | Worked examples | `web/sdk/examples/notes/`; `web/sdk/examples/annotations/` sets every kind of annotation |
 
 ## What was decided against

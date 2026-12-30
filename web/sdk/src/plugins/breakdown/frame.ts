@@ -2,8 +2,7 @@
  * `breakdown`'s frame half: `query.breakdown`, for the definition's own "Break down" button, the only
  * way in. It opens a popover over the query's breakdowns: change one to another field, and step back
  * and forward through what the reader changed. A chart that declares its slots (`data-anfra-slots`)
- * also says where one can be added or removed, and which kinds of field it draws, and its changed
- * columns are named for their fields. Each change
+ * also says where one can be added or removed, and which kinds of field it draws. Each change
  * is applied to the query (./apply.ts) and runs it again, so the definition's chart redraws as for
  * any new result. Nothing is saved: a reload shows the query as its definition wrote it. The
  * plugin draws nothing on the chart: what changed, and the way back, are in the popover, which its
@@ -13,11 +12,12 @@ import type { FrameKernel } from '../../app/kernel';
 import type { App } from '../../app/app';
 import type { Query } from '../../app/query';
 import type { Opened } from '../../app/menu';
+import { bareNames } from '../../app/aqlText';
 import { markersFor } from '../../app/structure';
 import { ValidationError } from '../../common/errors';
 import { applyChanges } from './apply';
 import {
-  addOf, appliedAql, breakdownsOf, changeNote, changeTo, DATE_DRILLED, exploreAliases, fieldRefsIn, newHistory, openingsIn,
+  addedIn, addOf, appliedAql, breakdownsOf, changeNote, changeTo, DATE_DRILLED, exploreAliases, fieldRefsIn, newHistory, openingsIn,
   pickerOptions, placedIn, redone, removalOf, undone, withChange, type Breakdown, type Change, type History, type Opening,
 } from './model';
 import type { BreakdownPanel, PanelState } from './view';
@@ -66,11 +66,15 @@ export default function setup (kernel: FrameKernel): void {
     .flatMap((edge) => (edge.kind === 'control' && edge.to === query && edge.from.kind === 'dateDrill' ? [[edge.field, DATE_DRILLED(edge.from.name)] as const] : [])));
 
   /** The query's breakdowns with a history's changes applied, as the reader sees them now. */
-  const breakdownsIn = (app: App, query: Query, aql: string): Breakdown[] => placedIn(
-    kernel.slots(query),
-    breakdownsOf(aql, query.dataset.descriptor, query.result?.columns, locksOf(app, query)) ?? [],
-    aql,
-  );
+  const breakdownsIn = (app: App, query: Query, history: History): Breakdown[] => {
+    const aql = appliedAql(history);
+    return placedIn(
+      kernel.slots(query),
+      breakdownsOf(aql, query.dataset.descriptor, query.result?.columns, locksOf(app, query)) ?? [],
+      aql,
+      addedIn(history),
+    );
+  };
 
   const openingsOf = (query: Query, breakdowns: readonly Breakdown[]): Opening[] => openingsIn(kernel.slots(query), breakdowns, {
     paged: query.pageSize !== undefined,
@@ -84,12 +88,12 @@ export default function setup (kernel: FrameKernel): void {
     const filtered = app.appliedSelection?.source === query.name
       ? app.crossFilters.filter((edge) => edge.from === query && edge.to !== query).map((edge) => edge.to)
       : [];
-    const written = histories.get(query)?.written ?? breakdownsIn(app, query, history.original);
+    const written = histories.get(query)?.written ?? breakdownsIn(app, query, newHistory(history.original));
     const entry: Kept = { history, dataset: query.declaration.dataset, written };
     histories.set(query, entry);
     let changed: boolean;
     try {
-      changed = applyChanges(query, history, kernel.slots(query), changeNote(written, breakdownsIn(app, query, appliedAql(history))));
+      changed = applyChanges(query, history, changeNote(written, breakdownsIn(app, query, history)));
     } finally {
       entry.aql = query.declaration.aql;
     }
@@ -104,7 +108,7 @@ export default function setup (kernel: FrameKernel): void {
     const current = () => appliedAql(historyOf(query));
     const state = (): PanelState => {
       const history = historyOf(query);
-      const breakdowns = breakdownsIn(app, query, current());
+      const breakdowns = breakdownsIn(app, query, history);
       return {
         breakdowns,
         openings: openingsOf(query, breakdowns),
@@ -124,7 +128,7 @@ export default function setup (kernel: FrameKernel): void {
       },
       change: (breakdown, option) => apply(changeTo(breakdown, option)),
       add: (option, opening) => {
-        const taken = new Set([...exploreAliases(current()), ...(query.result?.columns ?? []).map((column) => column.name)]);
+        const taken = new Set([...exploreAliases(current()), ...bareNames(current()), ...(query.result?.columns ?? []).map((column) => column.name)]);
         apply(addOf(option, opening, taken));
       },
       remove: (breakdown) => apply(removalOf(breakdown)),

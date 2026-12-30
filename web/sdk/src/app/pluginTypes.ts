@@ -5,7 +5,7 @@
  * runs.
  */
 import type {
-  ExportOptions, ExportResult, LineageOptions, LineageResult, LineageTarget, Rendering, RenderRequest,
+  ExportOptions, ExportResult, LineageOptions, LineageResult, LineageTarget, Rendering, RenderRequest, SlotName,
 } from '../common/types';
 
 /**
@@ -65,10 +65,12 @@ export interface AnfraPlugins {
 /** One change the reader made to a query's breakdowns. */
 export interface BreakdownChange {
   kind: 'change' | 'add' | 'remove';
-  /** The breakdown, by the column the definition's AQL gave it, whatever a change renamed it to. */
+  /** The breakdown, by its column's name, which a change keeps. */
   name: string;
   /** What it groups by now: `model.field`, or `date_trunc(model.field, 'month')`; absent for a remove. */
   expression?: string;
+  /** The slot an added one fills. */
+  slot?: SlotName;
   label: string;
   description: string;
 }

@@ -39,9 +39,7 @@ date drill mapped to it.
 
 ## Write charts that stay right after a swap
 
-Declare the chart's [slots](../api.md#slots), and read its columns with `query.column(alias)`. After
-the swap the column is another one: `country` is now `city`, with its own `label`. Asked for the
-alias you wrote, `column` gives you the one that is there:
+Declare the chart's [slots](../api.md#slots), and draw from `query.slots`:
 
 ```html
 <section data-anfra-query="byCountry" data-anfra-slots="x: country">…</section>
@@ -49,15 +47,15 @@ alias you wrote, `column` gives you the one that is there:
 
 ```js
 // In the render function, once there is a result:
-const x = byCountry.column('country');
+const { x } = byCountry.slots;
 const names = byCountry.result.rows.map((row) => row[x.name]);
-title.textContent = `Revenue by ${x.label.toLowerCase()}`;
+title.textContent = `Revenue by ${x.label.toLowerCase()}`; // "city" after a swap
 ```
 
-Call it each time you draw or handle a click: don't keep a column from an earlier result. Code that
-reads `row.country` still gets the value, and the console warns once. But a row it copies
-(`{ ...row }`) has only the new name, and so has `query.result.columns`. In a chart with no slots, the
-column keeps the alias you gave it, now holding cities, and only its `label` changes.
+**A swapped column keeps the alias you gave it**, and its `label`, `fieldName` and `semantic_type` are
+the new field's: `country` now holds cities, and is labelled City. So `row.country` still reads the
+values, but never show the alias to the reader. A chart with no slots can take a swap too: read the
+label from `query.result.columns`.
 
 **Any kind of field can arrive**: a date where you had text, text or a number where you had dates. So
 order and format the values by the column's `semantic_type`, never by what the query groups by today:
@@ -86,16 +84,15 @@ Do this when the agreed design asks for it, or for a main chart where a second d
 chart declares it in its [slots](../api.md#slots), and its code handles what they promise.
 
 **`series?`: the reader can split each group by a second field.** The query is written without that
-column, and the slot gives it any name the query doesn't use (`split`). When the reader adds one,
-`query.column('split')` is its column, and the result has more rows: one for each group and part.
+column, so the slot names none. When the reader adds one, `query.slots.series` is its column, and the
+result has more rows: one for each group and part.
 
 ```html
-<div id="by-category" data-anfra-query="byCategory" data-anfra-slots="x: category; series?: split"></div>
+<div id="by-category" data-anfra-query="byCategory" data-anfra-slots="x: category; series?"></div>
 ```
 
 ```js
-const x = byCategory.column('category');
-const split = byCategory.column('split'); // undefined until the reader adds it
+const { x, series: split } = byCategory.slots; // split is undefined until the reader adds one
 const { rows } = byCategory.result;
 const groups = [...new Set(rows.map((r) => r[x.name]))];
 const parts = split ? [...new Set(rows.map((r) => r[split.name]))] : [null];
@@ -116,7 +113,7 @@ chart.setOption({
   rows. With a `pageSize`, the reader isn't offered the split.
 - Draw at most about eight parts, and sum the rest as "Other".
 - A point is now several rows. On a click, find the rows by the group's value, not by the point's
-  index: `byCategory.select(rows.filter((r) => r[x.name] === group), { fields: ['category'] })`.
+  index: `byCategory.select(rows.filter((r) => r[x.name] === group), { fields: [x.name] })`.
 - Only split measures that add up when stacked (a sum or a count). For an average or a rate, draw
   the parts side by side or as lines.
 
@@ -135,6 +132,6 @@ It is `undefined` on a host without the plugin, so use `query.breakdown?.`.
 | --- | --- |
 | `open(at?)` | Opens the breakdown popover under `at`: your button, which closes it when pressed again, or a point `{ x, y }`. Without `at`, at the query's element. |
 | `reset()` | Takes the query back to the AQL you wrote, and reruns it. |
-| `changes` | What the reader changed, oldest first: `{ kind, name, expression, label, description }`, where `kind` is `change`, `add` or `remove`, and `name` the column as your AQL or its slot named it. |
+| `changes` | What the reader changed, oldest first: `{ kind, name, expression, slot, label, description }`, where `kind` is `change`, `add` or `remove`, `name` the column, and `slot` the one an added column fills. |
 
 Calling `query.update()` with other AQL or another dataset drops the reader's swaps.

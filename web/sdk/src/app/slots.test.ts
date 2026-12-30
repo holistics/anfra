@@ -32,6 +32,13 @@ describe('parseSlots', () => {
     expect(parseSlots('rows+: a')).toEqual({ slots: [{ ...rows, declared: ['a'] }], problems: [] });
   });
 
+  it('needs no column for an empty series?, which waits for the reader', () => {
+    expect(parseSlots('x: a; series?')).toEqual({
+      slots: [{ name: 'x', declared: ['a'], optional: false, many: false }, { name: 'series', declared: [], optional: true, many: false }],
+      problems: [],
+    });
+  });
+
   it('says what is wrong, and how to write it', () => {
     expect(problemsOf('x month')).toEqual(['Can\'t read the slot "x month". Write it as "x: month": the slot, a colon, and the query\'s column.']);
     expect(problemsOf('serie: split')).toEqual(['No slot is called "serie", so it is ignored. A slot is one of x, series, rows, and holds dimensions. Did you mean \'series\'?']);
@@ -46,7 +53,7 @@ describe('parseSlots', () => {
       expect(problems).toHaveLength(1);
       return slots;
     };
-    ['x: a; y: revenue', 'x: a; series split', 'x: a; series', 'x?: a', 'x+: a', 'x: a b', 'x(dates): a', 'x: a; x: b', 'x: a; series: a'].forEach((text) => expect(kept(text), text).toEqual([x]));
+    ['x: a; y: revenue', 'x: a; series split', 'x: a; series', 'x: a; x?', 'x?: a', 'x+: a', 'x: a b', 'x(dates): a', 'x: a; x: b', 'x: a; series: a'].forEach((text) => expect(kept(text), text).toEqual([x]));
     expect(kept('x(date, text): a')).toEqual([{ ...x, kinds: ['date'] }]);
   });
 });
@@ -138,6 +145,11 @@ describe('kernel.slots', () => {
     expect(same.kernel.slots(same.query)).toHaveLength(2);
   });
 
+  it('says which dimension an unnamed series? leaves out', async () => {
+    const { problems } = await page(marked('x: region; series?'));
+    expect(problems()).toEqual(['The slot "series?" names no column, but the result has the dimension "month" in no slot. If it splits the chart, write "series?: month".']);
+  });
+
   it('checks the columns named against the result, and a series against paging, and says each once in the console', async () => {
     const { query, problems } = await page(marked('x: regoin; series?: total; y: total'), 10);
     const expected = [
@@ -152,41 +164,42 @@ describe('kernel.slots', () => {
   });
 });
 
-describe('query.column', () => {
-  it('is the result\'s column of that name, and undefined before there is one', async () => {
-    const { query } = await page(marked());
-    expect(query.column('total')).toMatchObject({ name: 'total', label: 'Total', isMeasure: true });
-    expect([query.column('nothing'), query.column('constructor')]).toEqual([undefined, undefined]);
+describe('query.slots', () => {
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { warn.mockRestore(); });
+  const names = ({ slots }: Awaited<ReturnType<typeof page>>['query']) => [slots.x?.name, slots.series?.name, slots.rows.map((column) => column.name)];
+
+  it('gives the chart\'s code its columns by slot', async () => {
+    const { query } = await page(marked('x: region; series?: month'));
+    expect(query.slots.x).toMatchObject({ name: 'region', label: 'region', isMeasure: false });
+    expect(names(query)).toEqual(['region', 'month', []]);
+    expect(names((await page(marked('rows+'))).query)).toEqual([undefined, undefined, ['region', 'month']]);
+    expect(warn).not.toHaveBeenCalled();
   });
-});
 
-describe('a reader\'s change that renames a column', () => {
-  const swapped = 'explore { dimensions { city: users.city } }';
+  it('is empty where no slots are declared, and says so once', async () => {
+    const { query } = await page(marked());
+    expect([names(query), names(query)]).toEqual([[undefined, undefined, []], [undefined, undefined, []]]);
+    expect(warn.mock.calls).toEqual([["[anfra-sdk] 'revenue'.slots is empty: no element on the page declares slots for it that can be used. Add data-anfra-slots=\"x: ...\" to the element marked data-anfra-query=\"revenue\", and have it on the page before reading the slots."]]);
+  });
 
-  it('holds until the definition writes the query again, and its rows can be written to by the old name', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { kernel, query } = await page(marked('x: area'), 2);
-    // The answers name the column `region` whatever is asked, so here it is the new name.
-    query.update({ aql: swapped, readerChange: { aql: 'written', note: 'By Region instead of Area', renamed: { area: 'region' } } });
+  it('has what a reader added while its result is on screen, until the definition writes the query again', async () => {
+    const { kernel, query, problems } = await page(marked('x: region; series?'), 2);
+    const swapped = 'explore { dimensions { region: users.region, month: orders.month } }';
+    expect(names(query)).toEqual(['region', undefined, []]);
+    query.update({ aql: swapped, readerChange: { aql: 'written', note: 'Split by Month', added: { month: 'series' } } });
+    // The result on screen is still the one from before.
+    expect(names(query)).toEqual(['region', undefined, []]);
     await query.execute();
-    expect(query.column('area')?.name).toBe('region');
-    expect(kernel.slots(query)?.[0].columns.map((column) => column.name)).toEqual(['region']);
-    warn.mockClear();
     await query.fetchMore();
-    expect(query.result!.rows).toHaveLength(4);
-    expect(query.result!.rows.map((row) => row.area)).toEqual(['APAC', 'EMEA', 'APAC', 'EMEA']);
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(names(query)).toEqual(['region', 'month', []]);
+    expect(kernel.slots(query)?.map((slot) => slot.columns.map((column) => column.name))).toEqual([['region'], ['month']]);
+    expect(problems()).toHaveLength(1); // only its pageSize
 
-    const [row] = query.result!.rows as Record<string, unknown>[];
-    row.area = 'Mine';
-    expect([row.area, row.region, Object.keys(row).includes('area')]).toEqual(['Mine', 'APAC', true]);
-
-    query.setSort([{ field: 'area' }]);
-    expect(query.sort).toEqual([{ field: 'region' }]);
     query.update({ pageSize: 5 });
-    expect(query.readerChange?.note).toBe('By Region instead of Area');
+    expect(query.readerChange?.note).toBe('Split by Month');
     query.update({ aql: `${swapped} ` });
     expect(query.readerChange).toBeUndefined();
-    warn.mockRestore();
   });
 });

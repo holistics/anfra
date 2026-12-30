@@ -275,7 +275,7 @@ a bare dataset metric is an aggregate condition too.
 
 ```js
 query.result.columns // [{ name, fieldName, modelId?, label, adhoc, isMeasure, aggregation?, models?, expression?, semantic_type, arrow_type, db_type }]
-query.column('month') // that column, by the alias in your AQL, even after a reader swapped it; undefined when the result has none
+query.slots          // { x, series, rows }: those columns by what each does in the chart, as its element declares. See Slots
 query.result.rows    // [{ month: '2026-01-01', total: '1234.5' }, ...]
 ```
 
@@ -342,7 +342,7 @@ attribute each.
 | `data-anfra-query="<name>"` | any element | This element is drawn by that query. Several names space-separated. On a block's own element it means the block is drawn by it. |
 | `data-anfra-control="<name>"` | any element | The same, for a filter or date drill. A control lives in a block like a query does: its own block when it stands alone, or the block of the chart it belongs to. |
 | `data-anfra-annotations="<kinds>"` | an element marked `data-anfra-query` | The annotation kinds the chart draws (`mark line`), or `off`. The SDK shows a badge for the kinds left out. See [annotations.md](annotations.md). |
-| `data-anfra-slots="<slots>"` | an element marked `data-anfra-query` | What each dimension does in the chart (`x: month; series?: split`), so plugins can tell. See [Slots](#slots). |
+| `data-anfra-slots="<slots>"` | an element marked `data-anfra-query` | What each dimension does in the chart (`x: month; series?`), for the chart's code and for plugins. See [Slots](#slots). |
 | `data-anfra-render="skip"` | any element | Left out of every [picture](plugins/render.md), with what it holds: a download button, a spinner. |
 
 - Names are the ones the queries, filters and date drills are declared with. For an app with
@@ -366,21 +366,29 @@ attribute each.
 | Slot | Holds |
 | --- | --- |
 | `x` | The dimension whose groups are side by side: an axis's categories or dates (also on horizontal bars), a pie's slices. |
-| `series` | The dimension that splits each group by colour. `series?` when the chart also draws without that column. |
+| `series` | The dimension that splits each group by colour. `series?` when the chart also draws without one. It names no column when your query has none for it. |
 | `rows` | A table's dimensions. `rows+`, with no names, when the table draws any number of them. |
 
 ```html
 <div data-anfra-query="byCountry" data-anfra-slots="x: country"></div>
 ```
 
-A chart that declares slots must read its columns with `query.column(alias)`, because a reader may
-swap one for another, which then has another name ([plugins/breakdown.md](plugins/breakdown.md)):
+Draw from the slots, with `query.slots`, not from the aliases. A reader may swap a column for another
+field, or add one ([plugins/breakdown.md](plugins/breakdown.md)), and the chart then follows:
 
 ```js
-const x = byCountry.column('country');
-const names = byCountry.result.rows.map((row) => row[x.name]); // not row.country
+const { x, series } = byCountry.slots; // series is undefined while it is empty
+const names = byCountry.result.rows.map((row) => row[x.name]);
+title.textContent = `Revenue by ${x.label.toLowerCase()}`;
 ```
 
+- `x` and `series` are columns of `query.result.columns`, or `undefined`. `rows` is a list of them.
+- **Use a column's `name` only to read rows, its `label` to show, and its `modelId` and `fieldName` to
+  know what it holds.** After a swap, the column named `country` may hold cities.
+- Read `query.slots` each time you draw or handle a click, once there is a result. Don't keep a column
+  from an earlier one.
+- The marked element must be on the page by then. Without it, or without slots on it, `query.slots` is
+  empty and the console says so.
 - Declare only what the code does. Write `series?` or `rows+` only when the chart really handles it,
   because the reader is then offered it.
 - A slot takes any kind of field. If the chart can draw only some, list them: `x(date): month`. The

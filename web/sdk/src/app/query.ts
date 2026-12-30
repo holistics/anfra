@@ -9,12 +9,12 @@ import { resolveAnnotations } from './annotations';
 import type {
   Annotation,
   AnnotationInput,
-  ColumnMeta,
   ExecuteOptions,
   ExecuteSummary,
   QueryCacheSettings,
   QueryDeclaration,
   QueryResult,
+  QuerySlots,
   QuerySort,
   QueryState,
   ReaderChange,
@@ -66,11 +66,6 @@ export function assertDeclaration (name: string, declaration: QueryDeclaration, 
   assertCacheDuration(declaration.cache?.duration, `Query '${name}'`, 'cache.duration', name, how);
 }
 
-/** What a column is called after a reader's change, by the name the definition wrote. */
-const renamedTo = (renamed: ReaderChange['renamed'], name: string): string => (Object.hasOwn(renamed, name) ? renamed[name] : name);
-
-const NOT_RENAMED: ReaderChange['renamed'] = {};
-
 export class Query extends Observable {
   readonly kind = 'query' as const;
 
@@ -88,8 +83,8 @@ export class Query extends Observable {
 
   private _readerChange?: ReaderChange;
 
-  /** What was renamed in the result on screen, which stays there while a newer change runs. */
-  private resultRenamed = NOT_RENAMED;
+  /** What the reader added to the result on screen, which stays there while a newer change runs. */
+  private resultAdded: NonNullable<ReaderChange['added']> = {};
 
   /** Set once `remove()` took it out of its app; every method then throws. */
   private removed = false;
@@ -183,24 +178,20 @@ export class Query extends Observable {
   }
 
   /**
-   * A column of the current result, by the name this query's AQL gives it: draw from its `name` and
-   * `label` (`const x = query.column('country'); row[x.name]`), and the chart follows a reader who
-   * changes the column, whatever it is called then. Undefined when the result has none, and before
-   * the first result.
+   * The columns of the current result by what each does in the chart, as the chart's element
+   * declares with `data-anfra-slots="x: country; series?"`: draw from their `name` and `label`
+   * (`const { x, series } = query.slots; row[x.name]`), and the chart follows a reader who changes
+   * or adds one. `x` and `series` are undefined, and `rows` empty, where the slot isn't declared or
+   * holds nothing, and before the first result. Read it each time you draw: it goes by the page and
+   * the result as they are now.
    */
-  column (name: string): ColumnMeta | undefined {
-    const current = this.columnNamed(name);
-    return this._result?.columns.find((column) => column.name === current);
+  get slots (): QuerySlots {
+    return this.app.slotsOf(this);
   }
 
-  /** @internal What a reader's change renamed in the current result, by the name the definition wrote. */
-  get renamedColumns (): ReaderChange['renamed'] {
-    return this.resultRenamed;
-  }
-
-  /** What the current result calls a column the definition named. */
-  private columnNamed (name: string): string {
-    return renamedTo(this.resultRenamed, name);
+  /** @internal The columns of the current result a reader added, each with the slot it fills. */
+  get addedColumns (): NonNullable<ReaderChange['added']> {
+    return this.resultAdded;
   }
 
   /** The dataset its declaration names, resolved. */
@@ -270,7 +261,7 @@ export class Query extends Observable {
     this._declaration = declaration;
     this._dataset = dataset;
     this._readerChange = readerChange;
-    this._sort = this.renamedSort(sort);
+    this._sort = sort;
     // The last run's input belongs to the old declaration: replaying it with the new AQL would
     // bring back a sort the edit cleared. Pages and exports build from the applied state instead.
     this._run = undefined;
@@ -325,14 +316,8 @@ export class Query extends Observable {
   /** Replaces the sort applied to this query's result. Pass `[]` to clear it back to the AQL's own. */
   setSort (sort: readonly QuerySort[]): void {
     this.assertLive();
-    this._sort = this.renamedSort(sort);
+    this._sort = sort;
     this.notify();
-  }
-
-  /** A sort by the names the query's columns have now, whichever names it was given. */
-  private renamedSort (sort: readonly QuerySort[]): QuerySort[] {
-    const renamed = this._readerChange?.renamed ?? NOT_RENAMED;
-    return sort.map((each) => ({ ...each, field: renamedTo(renamed, each.field) }));
   }
 
   /**
@@ -480,7 +465,7 @@ export class Query extends Observable {
    */
   menu (event: Event, rows: Row | readonly Row[], options: { fields?: readonly string[], measure?: string } = {}): boolean {
     this.assertLive();
-    return this.app.menu(this, event, Array.isArray(rows) ? rows : [rows as Row], options.fields?.map((name) => this.columnNamed(name)), options.measure);
+    return this.app.menu(this, event, Array.isArray(rows) ? rows : [rows as Row], options.fields, options.measure);
   }
 
   /**
@@ -495,7 +480,7 @@ export class Query extends Observable {
    */
   select (rows: Row | readonly Row[], options: { fields?: readonly string[] } = {}): void {
     this.assertLive();
-    this.app.select(this, Array.isArray(rows) ? rows : [rows as Row], options.fields?.map((name) => this.columnNamed(name)));
+    this.app.select(this, Array.isArray(rows) ? rows : [rows as Row], options.fields);
   }
 
   /**
@@ -578,7 +563,7 @@ export class Query extends Observable {
     if (!append) {
       this._run = run;
       this.resultSuperseded = false;
-      this.resultRenamed = this._readerChange?.renamed ?? NOT_RENAMED;
+      this.resultAdded = this._readerChange?.added ?? {};
     }
     this._error = undefined;
     if (!append) this.runFailed = false;

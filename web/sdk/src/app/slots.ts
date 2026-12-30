@@ -1,13 +1,13 @@
 /**
  * Slots: what each dimension of a query does in the chart that draws it, declared by the definition
- * on the query's element (`data-anfra-slots="x: month; series?: split"`). Plugins read them
- * with `kernel.slots`; the runtime draws and changes nothing by them. The chart's own code reads its
- * columns by name, with `query.column`. A problem in the markup is reported on the element's node in
+ * on the query's element (`data-anfra-slots="x: month; series?"`). The chart's own code reads its
+ * columns from them with `query.slots`, and plugins with `kernel.slots`; the runtime draws and
+ * changes nothing by them. A problem in the markup is reported on the element's node in
  * the structure and once in the console, never thrown: what can't be used is ignored, the rest counts.
  * See docs/designs/sdk-plugins.md, Slots.
  */
 import type {
-  ColumnMeta, FieldKind, Slot, SlotDeclaration, SlotName,
+  FieldKind, QuerySlots, ReaderChange, Slot, SlotDeclaration, SlotName,
 } from '../common/types';
 import type { FrameKernel } from './kernel';
 import type { Query } from './query';
@@ -27,7 +27,7 @@ const NAMES = Object.keys(SLOTS) as SlotName[];
 
 const KINDS: readonly FieldKind[] = ['category', 'date', 'number'];
 
-/** `name(kinds)?: columns`. Only the name is always there: `rows+` needs no columns. */
+/** `name(kinds)?: columns`. Only the name is always there: `rows+` and `series?` need no columns. */
 const PART = /^([^\s(:?+]+)\s*(?:\(([^)]*)\))?\s*([?+])?\s*(?::\s*(.*))?$/s;
 
 const words = (text: string): string[] => text.split(/[\s,]+/).filter(Boolean);
@@ -62,8 +62,9 @@ export function parseSlots (text: string): { slots: SlotDeclaration[], problems:
         : `The slot "${name}" can't take any number of columns, so its "+" is ignored. Only "rows+" can.`);
     }
     const many = mark === '+' && allows.mark === '+';
+    const optional = mark === '?' && allows.mark === '?';
     const named = words(columnList);
-    if (!named.length && !many) {
+    if (!named.length && !many && !optional) {
       problems.push(`The slot "${name}" names no column, so it is ignored. Write it as "${name}: month", with the query's column.`);
       continue;
     }
@@ -76,21 +77,28 @@ export function parseSlots (text: string): { slots: SlotDeclaration[], problems:
       problems.push(`The column "${column}" is in the slots twice, so only the first counts. A column goes in one slot.`);
       return false;
     });
-    if (!columns.length && !many) continue;
+    if (!columns.length && !many && !(optional && !named.length)) continue;
     const kindNames = kindList === undefined ? [] : words(kindList);
     const kinds = KINDS.filter((kind) => kindNames.includes(kind));
     kindNames.filter((kind) => !KINDS.includes(kind as FieldKind)).forEach((kind) => problems.push(withSuggestion(`The slot "${name}" lists the kind "${kind}", which is ignored. A kind is one of ${KINDS.join(', ')}.`, kind, [...KINDS])));
     slots.push({
-      name: name as SlotName, declared: columns, optional: mark === '?' && allows.mark === '?', many, ...(kinds.length ? { kinds } : {}),
+      name: name as SlotName, declared: columns, optional, many, ...(kinds.length ? { kinds } : {}),
     });
   }
   if (!slots.length && !problems.length) problems.push(`${SLOTS_ATTRIBUTE} is empty. Declare the chart's slots, or remove it.`);
   return { slots, problems };
 }
 
-/** The slot a dimension goes in: the one that names it, or else the one that takes any number. */
-export const slotOf = <S extends SlotDeclaration>(slots: readonly S[], dimension: string): S | undefined => slots.find((slot) => slot.declared.includes(dimension))
-  ?? slots.find((slot) => slot.many);
+/**
+ * The slot a dimension goes in: the one a reader `added` it to, or the one that names it, or else the
+ * one that takes any number.
+ */
+export function slotOf<S extends SlotDeclaration> (slots: readonly S[], dimension: string, added: ReaderChange['added'] = {}): S | undefined {
+  const filled = Object.hasOwn(added, dimension) ? added[dimension] : undefined;
+  return slots.find((slot) => slot.name === filled)
+    ?? slots.find((slot) => slot.declared.includes(dimension))
+    ?? slots.find((slot) => slot.many);
+}
 
 const queriesOn = (element: Element): string[] => (element.getAttribute(ATTR.query) ?? '').split(/\s+/).filter(Boolean);
 
@@ -115,17 +123,37 @@ export function declaredSlots (doc: Document, app: string, query: string): reado
 }
 
 /**
- * Slots with the columns each holds in the query's current result: those it names, as the definition
- * wrote them, and for `rows+`, every dimension no slot names.
+ * Slots with the columns each holds in the query's current result: those it names, those a reader
+ * added to it, and for `rows+`, every dimension no other slot has.
  */
 export function filledSlots (slots: readonly SlotDeclaration[], query: Query): Slot[] {
-  const written = new Map(Object.entries(query.renamedColumns).map(([before, after]) => [after, before]));
-  const nameOf = (column: ColumnMeta) => written.get(column.name) ?? column.name;
   const columns = query.result?.columns ?? [];
   return slots.map((slot) => ({
     ...slot,
-    columns: columns.filter((column) => slot.declared.includes(nameOf(column)) || (slot.many && !column.isMeasure && slotOf(slots, nameOf(column)) === slot)),
+    columns: columns.filter((column) => slotOf(slots, column.name, query.addedColumns) === slot && (!column.isMeasure || slot.declared.includes(column.name))),
   }));
+}
+
+/** The queries whose code was already told that its chart declares no slots. */
+const told = new WeakSet<Query>();
+
+/**
+ * `query.slots`: the columns the chart's own code draws. Read on a result with no slots to go by, it
+ * says so once: the chart would draw nothing, or fail on `x.name`, with nothing to say why.
+ */
+export function chartSlots (doc: Document, app: string, query: Query): QuerySlots {
+  const declared = declaredSlots(doc, app, query.name);
+  if (!declared && query.result && !told.has(query)) {
+    told.add(query);
+    // eslint-disable-next-line no-console -- the author needs to see this the first time it happens
+    console.warn(
+      `[anfra-sdk] '${query.name}'.slots is empty: no element on the page declares slots for it that can be used. Add `
+      + `${SLOTS_ATTRIBUTE}="x: ..." to the element marked ${ATTR.query}="${query.name}", and have it on the page before reading the slots.`,
+    );
+  }
+  const slots = filledSlots(declared ?? [], query);
+  const columnsOf = (name: SlotName) => slots.find((slot) => slot.name === name)?.columns ?? [];
+  return { x: columnsOf('x')[0], series: columnsOf('series')[0], rows: columnsOf('rows') };
 }
 
 /** What is wrong with the slots on an element marked for a query, in words, for its node in the structure. */
@@ -149,13 +177,18 @@ export function slotProblems (doc: Document, element: Element, app: string, quer
   const names = query.result.columns.map((column) => column.name);
   for (const slot of slots) {
     for (const name of slot.declared) {
-      const column = query.column(name);
+      const column = query.result.columns.find((candidate) => candidate.name === name);
       if (!column) {
         if (!slot.optional && !slot.many) problems.push(withSuggestion(`The slot "${slot.name}" names the column "${name}", but the result has none called that.`, name, names));
       } else if (column.isMeasure) {
         problems.push(`The slot "${slot.name}" holds dimensions, but "${name}" is a measure.`);
       }
     }
+  }
+  // An empty `series?` waits for the reader. A dimension the query has already, in no slot, is drawn by nothing.
+  const [stray] = query.result.columns.filter((column) => !column.isMeasure && !slotOf(slots, column.name, query.addedColumns));
+  if (stray && slots.some((slot) => slot.name === 'series' && !slot.declared.length)) {
+    problems.push(`The slot "series?" names no column, but the result has the dimension "${stray.name}" in no slot. If it splits the chart, write "series?: ${stray.name}".`);
   }
   return problems;
 }
