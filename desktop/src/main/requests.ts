@@ -1,5 +1,5 @@
 // Answers the page's requests (src/bridge.ts).
-import { BrowserWindow, ipcMain, nativeTheme } from 'electron';
+import { ipcMain, nativeTheme, type WebContents } from 'electron';
 import { channelOf, type RequestName, type Requests } from '../bridge';
 import { isAppPage } from './appPage';
 import { ProjectWindow } from './projectWindow';
@@ -34,17 +34,16 @@ const projectAnswers = (windows: Windows): Answers<ProjectWindow, Exclude<Reques
 export function answerRequests (windows: Windows): void {
   const answerIn = <Window extends StartWindow | ProjectWindow>(
     answers: Record<string, (window: Window, input: never) => unknown>,
-    windowOf: (window: BrowserWindow | null) => Window | undefined,
+    windowWith: (page: WebContents) => Window | undefined,
   ) => {
     for (const [name, answer] of Object.entries(answers)) {
       ipcMain.handle(channelOf(name), (event, input) => {
-        const window = windowOf(BrowserWindow.fromWebContents(event.sender));
-        const own = window?.window.webContents === event.sender && event.senderFrame !== null && isAppPage(event.senderFrame.url);
-        if (!own) throw new Error(`${name} isn't a request this page may make`);
+        const window = windowWith(event.sender);
+        if (!window || !event.senderFrame || !isAppPage(event.senderFrame.url)) throw new Error(`${name} isn't a request this page may make`);
         return answer(window, input as never);
       });
     }
   };
-  answerIn(sharedAnswers(windows), (window) => windows.of(window));
-  answerIn(projectAnswers(windows), (window) => ProjectWindow.of(window));
+  answerIn(sharedAnswers(windows), (page) => windows.withPage(page));
+  answerIn(projectAnswers(windows), (page) => ProjectWindow.withPage(page));
 }

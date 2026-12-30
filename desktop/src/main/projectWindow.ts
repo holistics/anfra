@@ -1,5 +1,5 @@
 // The window of a project: what it shows, and the project's server while it is open.
-import { type BrowserWindow, shell } from 'electron';
+import { type BrowserWindow, shell, type WebContents } from 'electron';
 import { allApps, type CatalogEntry } from '@/lib/catalog';
 import {
   channelOf, type Area, type EventName, type Events, type Project, type WindowState,
@@ -45,6 +45,11 @@ export class ProjectWindow {
 
   static of (window: BrowserWindow | null): ProjectWindow | undefined {
     return [...ProjectWindow.all].find((candidate) => candidate.window === window);
+  }
+
+  /** The window whose page `contents` is. */
+  static withPage (contents: WebContents): ProjectWindow | undefined {
+    return [...ProjectWindow.all].find(({ window }) => !window.isDestroyed() && window.webContents === contents);
   }
 
   /** The window that has the project, if one does. */

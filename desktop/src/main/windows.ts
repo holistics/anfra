@@ -1,7 +1,7 @@
 // The app's windows: the start window, and one for each open project. Opening a project closes the start window,
 // and closing a project brings it back.
 import path from 'node:path';
-import { type BrowserWindow, dialog } from 'electron';
+import { type BrowserWindow, dialog, type WebContents } from 'electron';
 import type { NewProject, Project } from '../bridge';
 import type { Anfra } from './anfra';
 import { bringToFront, replaceWindow } from './appWindow';
@@ -20,8 +20,9 @@ export class Windows {
     private readonly openWindowWith: (project: Project) => ProjectWindow,
   ) {}
 
-  of (window: BrowserWindow | null): StartWindow | ProjectWindow | undefined {
-    return window && this.startWindow?.window === window ? this.startWindow : ProjectWindow.of(window);
+  /** The window whose page `contents` is. */
+  withPage (contents: WebContents): StartWindow | ProjectWindow | undefined {
+    return this.startWindow?.window.webContents === contents ? this.startWindow : ProjectWindow.withPage(contents);
   }
 
   /** Brings the start window to the front, or opens it. `problem` is why a project didn't open, if one didn't. */
