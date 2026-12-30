@@ -260,5 +260,5 @@ func keepOrgURL(dir, url string) error {
 	if err != nil || c.Org.URL == url {
 		return err
 	}
-	return repoconfig.SetString(repoconfig.Path(dir), "org", "url", url)
+	return repoconfig.Set(repoconfig.Path(dir), "org.url", url)
 }

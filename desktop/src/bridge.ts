@@ -71,6 +71,62 @@ export type ChatEvent = { time?: number } & (
   | { type: 'turnFailed', problem: string, log: string }
 );
 
+/** What the app is made of, by version. */
+export interface AppVersions { desktop: string, anfra: string, claudeCode: string }
+
+/** A database the project's models query, as data_sources.yml has it: a value can refer to a variable, as in `${PG_USER}`. */
+export interface DataSource {
+  name: string;
+  type: string;
+  /** What its connection says for the type's fields, but for the secret ones. */
+  connection: Record<string, string>;
+  /** The secret fields that have a value, which only the main process reads. */
+  secrets: string[];
+  settings: Record<string, string>;
+  /** Why the app can't change it, if it can't. */
+  readOnly?: string;
+}
+
+/** What to write in a data source. A key that is left out stays as it is, and an empty value removes it. */
+export interface DataSourceChange {
+  name: string;
+  type: string;
+  /** Adds the data source, instead of changing the one with the name. */
+  isNew: boolean;
+  connection: Record<string, string>;
+  settings: Record<string, string>;
+}
+
+export type SettingValue = string | boolean | string[];
+
+/** One of the project's settings, as anfra describes it, with the value it has on this computer. */
+export interface RepoSetting {
+  /** Its key in .anfra/config.yml, such as `query.cache.enabled`. */
+  key: string;
+  label: string;
+  description: string;
+  /** The headings it goes under, the outer one first. */
+  headings: [string, string];
+  /** Without one, nothing sets it and it has no default. */
+  value?: SettingValue;
+  /** What gives it that value: anfra's default, the project's file, or the user's own file, which wins. */
+  setBy: 'default' | 'project' | 'computer';
+  /** What it takes. `options` are the only values, or the only items of a list. */
+  type: 'boolean' | 'text' | 'timezone' | 'list';
+  options?: string[];
+}
+
+/** An organization on anfra Cloud: one the user has signed in to on this computer, or the project's own. */
+export interface CloudOrg {
+  url: string;
+  /** Without one, no sign-in is saved to know it from. */
+  name?: string;
+  /** Whether the saved sign-in can be used, as far as this computer knows. */
+  signIn: 'valid' | 'invalid' | 'missing';
+  /** Whether the project publishes to it. */
+  isProjects: boolean;
+}
+
 /** An area of the page, in CSS pixels. */
 export interface Area { x: number, y: number, width: number, height: number }
 
@@ -102,6 +158,7 @@ export interface Requests {
   /** Hides the sidebar of the window's page, or shows it. */
   'sidebar.toggle': { input: void, answer: void };
   'palette.close': { input: void, answer: void };
+  'app.versions': { input: void, answer: AppVersions };
   'agent.state': { input: void, answer: AgentInstallState };
   /** Downloads and installs the agent. `agent.state` events tell how it goes. */
   'agent.install': { input: void, answer: void };
@@ -120,6 +177,30 @@ export interface Requests {
   'chat.answerPermission': { input: { chat: string, id: string, optionId: string }, answer: void };
   /** Answers the agent's questions `id`. One that is left out is skipped. */
   'chat.answerQuestions': { input: { chat: string, id: string, answers: FormAnswers }, answer: void };
+  /** The project's data sources, in the order of data_sources.yml. */
+  'dataSource.list': { input: void, answer: DataSource[] };
+  'dataSource.save': { input: DataSourceChange, answer: void };
+  /** Connects to the database, and answers what went wrong, if anything did. */
+  'dataSource.test': { input: { name: string }, answer: { problem?: string } };
+  /** Asks the user first. */
+  'dataSource.delete': { input: { name: string }, answer: void };
+  /** Asks the user for a DuckDB file. Without an answer, they chose none. */
+  'dataSource.chooseFile': { input: void, answer: string | undefined };
+  'repoSetting.list': { input: void, answer: RepoSetting[] };
+  /**
+   * Changes a setting in the project's file, or takes it out without a value. If the server has to restart to use
+   * it, the app restarts the one it started. `serverIsStale` is whether the user has to restart theirs.
+   */
+  'repoSetting.change': { input: { key: string, value?: SettingValue }, answer: { serverIsStale: boolean } };
+  'cloud.orgs': { input: void, answer: CloudOrg[] };
+  /**
+   * Signs in on this computer, once the user approves it in their browser. The answer is the organization they chose
+   * there, which can be another than the address names. Without one, the sign-in was cancelled.
+   */
+  'cloud.signIn': { input: { address: string }, answer: { url?: string } };
+  'cloud.cancelSignIn': { input: void, answer: void };
+  /** Signs out of an organization in every project, once the user agrees. */
+  'cloud.signOut': { input: { url: string }, answer: void };
   /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }
@@ -129,6 +210,8 @@ export interface Events {
   'window.state': WindowState;
   'sidebar.toggle': void;
   'agent.state': AgentInstallState;
+  /** Shows the settings, or the project again, as the user asked from the app's menu. */
+  'settings.show': boolean;
   /** `at` is the event's place in the chat. */
   'chat.event': { chat: string, at: number, event: ChatEvent };
 }

@@ -21,5 +21,5 @@ func readOrg(dir string) (org cloudapi.Org, ok bool, err error) {
 
 // setOrg records org as the one the repo at dir publishes to.
 func setOrg(dir string, org cloudapi.Org) error {
-	return repoconfig.SetString(repoconfig.Path(dir), "org", "url", org.String())
+	return repoconfig.Set(repoconfig.Path(dir), "org.url", org.String())
 }

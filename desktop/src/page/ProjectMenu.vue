@@ -3,7 +3,7 @@
 // opens in a window of its own, and the way back to the start window. The Data App's web view covers whatever
 // reaches past the sidebar, so the menu is no wider.
 import {
-  ChevronsUpDown, FolderOpen, Plus, X,
+  ChevronsUpDown, FolderOpen, Plus, Settings, X,
 } from '@lucide/vue';
 import { useEventListener } from '@vueuse/core';
 import { ref } from 'vue';
@@ -15,6 +15,7 @@ import {
 import type { Project } from '../bridge';
 
 defineProps<{ project: Project }>();
+const emit = defineEmits<{ settings: [] }>();
 const { request } = window.anfraDesktop;
 
 const open = ref(false);
@@ -68,6 +69,10 @@ useEventListener(window, 'blur', () => { open.value = false; });
         Open project…
       </DropdownMenuItem>
       <DropdownMenuSeparator />
+      <DropdownMenuItem @select="emit('settings')">
+        <Settings class="icon-weak" />
+        Settings
+      </DropdownMenuItem>
       <DropdownMenuItem @select="request('project.close')">
         <X class="icon-weak" />
         Close project

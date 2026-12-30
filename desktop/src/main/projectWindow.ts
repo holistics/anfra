@@ -17,6 +17,7 @@ import { Chat, type EarlierChat } from './chat';
 import { CdpError } from './dataAppDebugger';
 import { followDataApps, listDataApps } from './dataApps';
 import { DataAppView } from './dataAppView';
+import { deleteDataSource } from './dataSources';
 import { withNewDataApp } from './linking';
 import { PaletteView } from './paletteView';
 import { ProjectMemory } from './projectMemory';
@@ -27,10 +28,14 @@ import { openProjectServer, ServerStartError, type ProjectServer } from './proje
 interface Session {
   abort: AbortController;
   memory: ProjectMemory;
-  serverUrl?: string;
+  server?: ProjectServer;
+  /** Stops following the server, before the app stops it to start another. */
+  leaveServer?: AbortController;
   view?: DataAppView;
   /** The chat that shows, once it has begun. No other has an agent. */
   chat?: Chat;
+  /** Gives up the sign-in that waits for the user's browser. */
+  signingIn?: AbortController;
 }
 
 export class ProjectWindow {
@@ -42,8 +47,9 @@ export class ProjectWindow {
   private current: Exclude<WindowState, { view: 'start' }>;
   private session: Session | undefined;
   private readonly palette: PaletteView;
-  /** Where the page leaves room for a Data App. */
+  /** Where the page leaves room for a Data App, or last did. */
   private area: Area | undefined;
+  private hasRoom = false;
   /** Whether a question to the user is open. */
   private asking = false;
 
@@ -132,6 +138,7 @@ export class ProjectWindow {
     if (this.current.view !== 'project' || !session || openChat?.path === dataAppPath) return;
     if (!allApps(this.current.dataApps).some((entry) => entry.path === dataAppPath)) return;
     await this.switchTo(session.memory.chats.find((chat) => chat.path === dataAppPath) ?? { id: randomUUID(), path: dataAppPath });
+    this.tell('settings.show', false); // the command palette opens Data Apps from there too
   }
 
   /** The chats about the Data App that shows, the last used first. In a chat without one, those that have none either. */
@@ -161,6 +168,7 @@ export class ProjectWindow {
     const { openChat } = this;
     const isNew = openChat && !openChat.path && !this.chatOf(openChat.id);
     if (!isNew) await this.switchTo({ id: randomUUID() });
+    this.tell('settings.show', false);
     this.window.webContents.focus(); // a Data App may have the keyboard, and the user types in the chat next
   }
 
@@ -199,8 +207,8 @@ export class ProjectWindow {
     }
   }
 
-  /** The commands of the Data App that shows. */
-  async dataAppCommands (): Promise<DataAppCommand[]> { return await this.session?.view?.commands() ?? []; }
+  /** The commands of the Data App that shows. The settings hide it, and there it has none. */
+  async dataAppCommands (): Promise<DataAppCommand[]> { return (this.hasRoom && await this.session?.view?.commands()) || []; }
 
   runDataAppCommand (command: string): void { this.session?.view?.run(command); }
 
@@ -210,6 +218,56 @@ export class ProjectWindow {
   togglePalette (): void { if (this.current.view === 'project') this.palette.toggle(); }
 
   closePalette (): void { this.palette.close(); }
+
+  /** The folder of the project that is open. */
+  get projectDir (): string {
+    if (this.current.view !== 'project') throw new Error('No project is open in this window.');
+    return this.current.project.dir;
+  }
+
+  async deleteDataSource (name: string): Promise<void> {
+    const { projectDir } = this;
+    const agreed = await this.confirm({
+      message: `Delete the data source ${name}?`,
+      detail: 'Models that use it stop working until a data source with that name is added again. Its password is deleted with it. The database itself stays as it is.',
+      buttons: ['Delete', 'Cancel'],
+    });
+    if (agreed) deleteDataSource(projectDir, name);
+  }
+
+  /** Signs in to an organization through the user's browser. Resolves to the one they chose there, or undefined once cancelled. */
+  async signIn (address: string): Promise<string | undefined> {
+    const { session } = this;
+    if (!session) return undefined;
+    this.cancelSignIn();
+    session.signingIn = new AbortController();
+    const signal = AbortSignal.any([session.signingIn.signal, session.abort.signal]);
+    try {
+      return await this.anfra.signIn(address, { signal });
+    } catch (err) {
+      if (signal.aborted) return undefined;
+      throw err;
+    }
+  }
+
+  cancelSignIn (): void { this.session?.signingIn?.abort(); }
+
+  async signOut (org: string): Promise<void> {
+    const agreed = await this.confirm({
+      message: `Sign out of ${org}?`,
+      detail: 'The sign-in is for this whole computer, so every project that publishes to this organization is signed out, and so is the anfra command line. What is published stays.',
+      buttons: ['Sign out', 'Cancel'],
+    });
+    if (agreed) await this.anfra.signOut(org);
+  }
+
+  /** Shows the settings in place of the project, if one is open. */
+  showSettings (): void {
+    if (this.current.view !== 'project') return;
+    this.palette.close(); // the menu's keys work over it too
+    this.tell('settings.show', true);
+    this.window.webContents.focus(); // a Data App may have the keyboard
+  }
 
   showFile (filePath: string): void {
     if (this.current.view !== 'project') return;
@@ -225,7 +283,7 @@ export class ProjectWindow {
   private openLink (url: string): void {
     if (!/^https?:/.test(url)) return;
     const { origin, pathname } = new URL(url.replace('//localhost:', '//127.0.0.1:'));
-    const urlPath = origin === this.session?.serverUrl ? pathFromLocation(pathname) : undefined;
+    const urlPath = origin === this.session?.server?.url ? pathFromLocation(pathname) : undefined;
     const dataApp = urlPath && this.current.view === 'project' ? findApp(this.current.dataApps, urlPath) : undefined;
     if (dataApp) void this.openDataApp(dataApp.path);
     else void shell.openExternal(url);
@@ -285,8 +343,9 @@ export class ProjectWindow {
   answerQuestions (id: string, requestId: string, answers: FormAnswers): void { this.chatOf(id)?.answerQuestions(requestId, answers); }
 
   placeDataApp (area: Area | undefined): void {
-    this.area = area;
-    this.session?.view?.place(area);
+    this.area = area ?? this.area;
+    this.hasRoom = area !== undefined;
+    if (this.area) this.session?.view?.place(this.area, this.hasRoom);
   }
 
   /** Shows the project with what changed in it, and remembers the chat that shows. */
@@ -302,12 +361,31 @@ export class ProjectWindow {
 
   private async start (project: Project): Promise<void> {
     this.endSession();
-    const abort = new AbortController();
-    const { signal } = abort;
-    const session: Session = { abort, memory: new ProjectMemory(this.dataDir, project) };
+    const session: Session = { abort: new AbortController(), memory: new ProjectMemory(this.dataDir, project) };
     this.session = session;
     this.projects.opened(project);
     this.show({ view: 'starting', project });
+    await this.connect(project, session, () => session.memory.openChat);
+  }
+
+  /**
+   * Restarts the server, for what it reads only as it starts. The chat and its agent stay. Resolves to false if the
+   * app didn't start the server, and so leaves it alone.
+   */
+  async restartServer (): Promise<boolean> {
+    const { session } = this;
+    if (this.current.view !== 'project' || !session?.server) return true;
+    if (!session.server.startedByApp) return false;
+    const { project } = this.current;
+    session.leaveServer?.abort();
+    await session.server.stop();
+    if (!session.abort.signal.aborted) await this.connect(project, session, () => this.openChat);
+    return true;
+  }
+
+  /** Finds or starts the project's server, and shows the project with `chatToShow`. */
+  private async connect (project: Project, session: Session, chatToShow: () => OpenChat | undefined): Promise<void> {
+    const { signal } = session.abort;
     // The project may have just been closed: its server still answers while it stops.
     const opening = Promise.resolve(ProjectWindow.allStopped())
       .then(() => openProjectServer(this.anfra, project.dir, { signal }));
@@ -318,12 +396,15 @@ export class ProjectWindow {
       signal.throwIfAborted();
       const dataApps = await listDataApps(server.url, signal);
       signal.throwIfAborted();
-      session.serverUrl = server.url;
+      const chat = chatToShow(); // the user may have opened another meanwhile
+      session.server = server;
+      session.leaveServer = new AbortController();
+      session.view?.close();
       session.view = new DataAppView(this.window, server.url);
-      session.view.place(this.area);
+      if (this.area) session.view.place(this.area, this.hasRoom);
       this.current = { view: 'project', project, dataApps };
-      this.showProject({ chat: session.memory.openChat });
-      void this.follow(project, server, signal);
+      this.showProject({ chat });
+      void this.follow(project, server, AbortSignal.any([signal, session.leaveServer.signal]));
     } catch (err) {
       if (signal.aborted) return;
       this.endSession();

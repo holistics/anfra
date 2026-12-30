@@ -101,6 +101,16 @@ The repo's settings, written by hand and committed. It never holds a credential.
 | `query.cache.max_duration` | The longest a query's result may be cached, from `1s` to `168h` (7 days). A query that asks for longer, by its own `cache.duration`, is refused with the cap to use, rather than cached for less than it asked. A `query.default.cache.duration` over it is an error in the file. Default: `168h`. |
 | `aql.compiler.version` | The AQL compiler that queries and `anfra validate` use: `v1` (default) or `v2` (experimental). anfra reads it on every command. |
 
+Change a setting in the file, or with `anfra config`, which checks the change first and leaves the rest of the file as it is:
+
+```sh
+anfra config show                                              # each setting's value here, and what set it
+anfra config set query.default.input.timezone Asia/Ho_Chi_Minh
+anfra config unset query.default.input.timezone                # back to anfra's default
+```
+
+`anfra config` doesn't show or change `experimental.observability`. Change that in the file.
+
 `anfra serve` reads the `query` and `experimental.observability` settings when it starts: restart it after changing them. The same goes for `config.local.yml`.
 
 If `config.yml` holds a key or a value anfra doesn't take, every query fails with `repo_settings_invalid` and the file's error, rather than run with defaults the repo may not mean.

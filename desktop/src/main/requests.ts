@@ -1,8 +1,14 @@
 // Answers the page's requests (src/bridge.ts).
-import { ipcMain, nativeTheme, type WebContents } from 'electron';
+import {
+  app, dialog, ipcMain, nativeTheme, type WebContents,
+} from 'electron';
 import { channelOf, type RequestName, type Requests } from '../bridge';
 import type { AgentInstall } from './agentInstall';
+import type { Anfra } from './anfra';
 import { isAppPage } from './appPage';
+import {
+  ensureDataSourcesFile, readDataSources, saveDataSource, testDataSource,
+} from './dataSources';
 import { ProjectWindow } from './projectWindow';
 import type { StartWindow } from './startWindow';
 import type { Windows } from './windows';
@@ -23,7 +29,7 @@ const sharedAnswers = (windows: Windows): Answers<StartWindow | ProjectWindow, S
   'theme.set': (_window, { choice }) => { nativeTheme.themeSource = choice; },
 });
 
-const projectAnswers = (windows: Windows, agentInstall: AgentInstall): Answers<ProjectWindow, Exclude<RequestName, SharedName>> => ({
+const projectAnswers = (windows: Windows, anfra: Anfra, agentInstall: AgentInstall): Answers<ProjectWindow, Exclude<RequestName, SharedName>> => ({
   'project.others': (window) => window.otherProjects(),
   'project.retry': (window) => window.retry(),
   'project.close': (window) => windows.closeProject(window),
@@ -35,8 +41,33 @@ const projectAnswers = (windows: Windows, agentInstall: AgentInstall): Answers<P
   'palette.close': (window) => window.closePalette(),
   'dataApp.place': (window, { area }) => window.placeDataApp(area),
   'dataApp.new': (window) => window.newDataApp(),
+  'app.versions': async () => ({ desktop: app.getVersion(), anfra: await anfra.version(), claudeCode: agentInstall.version }),
   'agent.state': () => agentInstall.state,
   'agent.install': () => { void agentInstall.install(); },
+  'dataSource.list': (window) => readDataSources(window.projectDir),
+  'dataSource.save': async (window, change) => {
+    const { projectDir } = window;
+    await ensureDataSourcesFile(anfra, projectDir);
+    saveDataSource(projectDir, change);
+  },
+  'dataSource.test': (window, { name }) => testDataSource(anfra, window.projectDir, name),
+  'dataSource.delete': (window, { name }) => window.deleteDataSource(name),
+  'dataSource.chooseFile': async ({ window }) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+      title: 'Choose a DuckDB file', message: 'Choose a DuckDB file', properties: ['openFile'],
+      filters: [{ name: 'DuckDB', extensions: ['duckdb', 'db', 'ddb'] }, { name: 'All files', extensions: ['*'] }],
+    });
+    return canceled ? undefined : filePaths[0];
+  },
+  'repoSetting.list': (window) => anfra.settings(window.projectDir),
+  'repoSetting.change': async (window, { key, value }) => {
+    const { needsRestart } = await anfra.changeSetting(window.projectDir, key, value);
+    return { serverIsStale: needsRestart && !await window.restartServer() };
+  },
+  'cloud.orgs': (window) => anfra.orgs(window.projectDir),
+  'cloud.signIn': async (window, { address }) => ({ url: await window.signIn(address) }),
+  'cloud.cancelSignIn': (window) => window.cancelSignIn(),
+  'cloud.signOut': (window, { url }) => window.signOut(url),
   'chat.list': (window) => window.listChats(),
   'chat.open': (window, { chat }) => window.showChat(chat),
   'chat.new': (window) => window.startAfresh(),
@@ -48,7 +79,7 @@ const projectAnswers = (windows: Windows, agentInstall: AgentInstall): Answers<P
 });
 
 /** Answers every request. Only a window's own page and its command palette are answered: any other frame is refused. */
-export function answerRequests (windows: Windows, agentInstall: AgentInstall): void {
+export function answerRequests (windows: Windows, anfra: Anfra, agentInstall: AgentInstall): void {
   const answerIn = <Window extends StartWindow | ProjectWindow>(
     answers: Record<string, (window: Window, input: never) => unknown>,
     windowWith: (page: WebContents) => Window | undefined,
@@ -62,5 +93,5 @@ export function answerRequests (windows: Windows, agentInstall: AgentInstall): v
     }
   };
   answerIn(sharedAnswers(windows), (page) => windows.withPage(page));
-  answerIn(projectAnswers(windows, agentInstall), (page) => ProjectWindow.withPage(page));
+  answerIn(projectAnswers(windows, anfra, agentInstall), (page) => ProjectWindow.withPage(page));
 }

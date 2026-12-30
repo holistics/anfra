@@ -69,6 +69,39 @@ The app starts with the project that was opened last, of those still there. With
 - **Opening a project closes the start window,** once the project's window shows. Closing a project brings it back. We chose two windows over one that changes its size, which would jump on the screen. Obsidian does the same.
 - **A folder that has files already** is used only after the user agrees. `anfra init` replaces no file, but its files would land among the user's.
 
+### Settings
+
+**Settings** in the project's menu, or `Cmd/Ctrl+,`, takes the place of the project in its window. The sidebar turns into a list of sections, in two groups:
+
+| Group | What it sets |
+|---|---|
+| **App** | What applies to this computer, in every project: the agent, the theme and the versions |
+| **Project** | What applies to the open project alone |
+
+Every section is built the same way. A module in the main process does the work, the page asks it through a typed request in `desktop/src/bridge.ts`, and a component shows the answer. The page never touches a file. A new section is one entry in `desktop/src/page/settings/settingsSections.ts`, and its component.
+
+**Data sources** lists the databases in the project's `.anfra/data_sources.yml`, and adds, changes, tests and deletes them.
+
+- **The file stays the user's.** The app changes only the values the user changed. Comments and references such as `${PG_PASSWORD}` stay as written. A data source whose whole connection is one reference can only be changed in the file.
+- **Passwords stay in the file,** which `anfra init` keeps out of Git, until the system's credential store [can hold them](#security). The page is told that a password is saved, never what it is.
+- **A test comes after saving,** because `anfra query` reads the file. One that fails doesn't undo the save.
+- **A DuckDB file has to exist.** anfra creates one that doesn't, so a wrong path would seem to work.
+- **The list of database types** is a copy of anfra Cloud's, plus DuckDB, in `desktop/src/dataSourceTypes.ts`.
+
+**Repo settings** and **Data Apps** show the settings in `.anfra/config.yml`: how queries run, and what Data Apps may reach and do.
+
+- **anfra describes the settings.** `anfra config show --with-schema` gives each one's label, description, type, value, and what set it. A setting that a newer anfra adds shows without a change to the app. One of a new top-level part, beside `query`, `aql` and `apps`, needs a section.
+- **anfra checks and writes each change,** with `anfra config set` and `unset`. The page shows a refusal beside the setting, in anfra's words.
+- **`config.local.yml` wins,** so a setting it holds is read-only, and the page says where to change it.
+- **The server restarts when a change needs it.** The chat, its agent and the Data App stay. The app doesn't restart a server it didn't start, so it asks the user to.
+
+**anfra Cloud** links the project to the organization it publishes to, and signs the user in.
+
+- **The organization is the project's:** `org.url` in `.anfra/config.yml`, so everyone who has the project publishes to the same one. **Unlink** takes it out.
+- **The sign-in is the computer's.** The app uses `anfra auth login`, `status` and `logout`, so it shares the sign-in with the CLI and with every project of that organization. Signing out says so first.
+- **The browser decides.** The user approves the sign-in there, and can choose another organization than the one they typed. An unlinked project takes the one they chose. A linked one keeps its own, and the page says that they differ.
+- **Publishing isn't in the app yet.** `anfra publish` does it, in a terminal or by the agent.
+
 ## The server
 
 Each window has one server, shared by its Data App, its agent and the CLI. The app attaches to a compatible server already running for the project. Otherwise it starts one, and stops it when the window closes. It never stops a server it didn't start.
@@ -92,7 +125,7 @@ The app asks the same before the user closes the project or the window, or quits
 
 An agent that waits for the user's answer hasn't finished either, so the app asks then too. When the agent has finished, the app switches without asking, and stops the agent's process. The next message starts it again in the same session. A message the user typed but didn't send is there when they come back, as long as the project stays open.
 
-> Open: whether opening a UI page, such as Settings, stops the agent or lets it work on. We decide this when we build the UI pages.
+Opening [Settings](#settings) doesn't stop the agent. The chat and the Data App are only hidden, the agent can still check the Data App, and the sidebar says when it waits for the user's answer. The command palette leaves out the hidden Data App's commands, and a Data App picked in it closes Settings.
 
 ### The user's own setup
 
@@ -214,7 +247,7 @@ At first the agent couldn't see what it built. A chart named every month one too
 
 These gaps are left, the ones that matter most first:
 
-- **A new project has no data.** The app makes one from the [start window](#the-start-window), but the user has to ask the agent to connect a CSV file or a database, or edit `data_sources.yml`.
+- **A new project has no data.** The app makes one from the [start window](#the-start-window), and the user connects a database in [Settings](#settings). For a CSV file, they have to ask the agent.
 
   > Open: whether the app asks for a CSV file or a database when it makes the project, before the UI pages and the CSV import exist.
 - **The app depends on the skills the user has.** With older ones, the agent ends its answers by asking the user to run `anfra agent setup` in a terminal. We haven't tried it without any.

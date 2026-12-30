@@ -21,6 +21,7 @@ export function setMenu (windows: Windows): void {
     { type: 'separator' },
     { label: 'New Data App', accelerator: 'CmdOrCtrl+N', click: () => { void ProjectWindow.of(focused())?.newDataApp(); } },
     { label: 'Command palette…', accelerator: 'CmdOrCtrl+K', click: () => { ProjectWindow.of(focused())?.togglePalette(); } },
+    { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => { ProjectWindow.of(focused())?.showSettings(); } },
     { type: 'separator' },
     // Elsewhere, the Window menu has it.
     isMac ? { role: 'close' } : { role: 'quit' },
