@@ -116,7 +116,7 @@ Sorts and pages are never departures: a page sorts by any result column and turn
 
 The rest are refused with `not_declared_in_app`, whose message names the query and the field. A query that names an app other than the declared one, on a declarative page, is told how to make the page mixed.
 
-**"View underlying data" isn't offered in a declared app, and `query.breakdown.open()` throws there.** The rows behind a point are a query the app doesn't declare, and a [breakdown](breakdown.md#not-in-a-declared-app-yet) changes a declared query's AQL.
+**"View underlying data" isn't offered in a declared app, and `query.breakdown.open()` throws there.** The rows behind a point are a query the app doesn't declare, and a [breakdown](breakdown.md#not-in-a-declared-app) changes a declared query's AQL.
 
 **It's kept in step with what the SDK sends.** The SDK's test `web/sdk/src/app/execution/conformance.test.ts` records the calls a page with one control of each kind makes, with its declaration, in `internal/appdeclaration/testdata/conformance.json`, and fails when what it sends changes until the file is written again (`UPDATE_CONFORMANCE=1`). The Go test requires every recorded call to conform. Another Go test lists each part of the Query Input, a filter, a date drill and the seeds, and fails when anfra adds one, so the check decides about it before a call can use it.
 
