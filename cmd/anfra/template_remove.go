@@ -46,7 +46,8 @@ func newTemplateRemoveCmd() *cobra.Command {
 		Long: "Remove an installed template: its apps you didn't edit, and its modeling and data if nothing uses them.\n\n" +
 			"<install> is the install's ID, which anfra template add printed and each of its apps' template block\n" +
 			"holds, or one of its apps, or a folder holding its apps. A folder with apps of several installs is\n" +
-			"refused, listing them. An install with no app is named by its template, owner/repo/path@version.\n\n" +
+			"refused, listing them. An install with no app is named by its template, owner/repo/path@version, which\n" +
+			"is refused while apps that came with the template's modeling or data are in the repo, listing their installs.\n\n" +
 			"remove finds the install's apps wherever they were moved. It deletes those you didn't edit, and keeps\n" +
 			"and names those you did. Two apps that say they are the same app of the install are both kept.\n\n" +
 			"For an install with the template's modeling and data, remove fetches the template at the commit it was\n" +
@@ -146,6 +147,19 @@ func findInstall(dir, arg string, blocks map[string]*templates.AppBlock) (remove
 	if ref, err := templates.ParseRef(arg); err == nil {
 		if ref.Version == "" && ref.Commit == "" {
 			return removed{}, refused("install", "invalid", fmt.Sprintf("A template names only an install with no app, by its version: %s@<version>. Name an install with apps by its ID, one of its apps, or a folder of its apps.", ref.ID))
+		}
+		// An app that came with the template's modeling or data may use them
+		// without listing a dataset, so they stay until its install goes, of
+		// whatever version: two versions can share files.
+		withModeling := ids(func(_ string, b *templates.AppBlock) bool {
+			return b.Template == ref.ID && (slices.Contains(b.Parts, "modeling") || slices.Contains(b.Parts, "data"))
+		})
+		if len(withModeling) > 0 {
+			var lines []string
+			for _, id := range withModeling {
+				lines = append(lines, "  "+id+": "+describeInstall(id, blocks))
+			}
+			return removed{}, clierr.Precondition("Apps that came with %s's modeling and data are still in your repo, so nothing was removed. Remove their install by its ID, which takes them too:\n%s", ref.ID, strings.Join(lines, "\n"))
 		}
 		return removed{ref: ref}, nil
 	}

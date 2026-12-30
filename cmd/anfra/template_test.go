@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -685,6 +686,24 @@ func TestTemplateRemoveByTemplateLeavesTheAppsOfOtherInstalls(t *testing.T) {
 	}
 	if _, stderr, code := anfra(t, "template", "remove", official); code == 0 || !strings.Contains(stderr, "@<version>") {
 		t.Errorf("remove by template without a version: %d %s", code, stderr)
+	}
+}
+
+func TestTemplateRemoveByTemplateRefusesWhileAppsOfItsModelingStay(t *testing.T) {
+	dir := templateRepo(t, bothServed(t))
+	res := added(t, official, "--modeling", "--data", "--apps", "overview.html")
+	// An app of an older template, which listed no dataset, says nothing of what it uses.
+	overview := readFile(t, dir, "apps/ecommerce/overview.html")
+	writeRepoFile(t, dir, "apps/ecommerce/overview.html", regexp.MustCompile(`<meta name="anfra-datasets"[^>]*>`).ReplaceAllString(overview, ""))
+
+	_, stderr, code := anfra(t, "template", "remove", official+"@1.2.0", "--modeling")
+	if code == 0 || !strings.Contains(stderr, res.Install) {
+		t.Errorf("remove by template with the install's app left: %d %s", code, stderr)
+	}
+	for _, p := range []string{"apps/ecommerce/overview.html", "models/ecommerce/orders.model.aml", "example-data/ecommerce.duckdb"} {
+		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
+			t.Errorf("%s is gone", p)
+		}
 	}
 }
 
