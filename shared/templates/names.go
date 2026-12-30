@@ -33,7 +33,7 @@ type Name struct {
 }
 
 // use is where an app uses one of the template's names, in a string of its app
-// declaration or names block that a mapping rewrites.
+// declaration or template params block that a mapping rewrites.
 type use struct {
 	Name
 	// start and end are the name's bytes in the app's file.
@@ -45,8 +45,8 @@ type use struct {
 	// control is whether a filter or a date drill names the field, which takes
 	// no expression.
 	control bool
-	// block is whether it's in the names block, whose fields the app's code
-	// writes into its AQL.
+	// block is whether it's in the template params block, whose fields the app's
+	// code writes into its AQL.
 	block bool
 	line  int
 	// datasets are the template datasets it's used in.
@@ -60,8 +60,8 @@ type Parser interface {
 }
 
 // uses are the names of t's that app, a Data App definition, uses in its app
-// declaration and names block, in order of where they are. It reads text and
-// runs nothing.
+// declaration and template params block, in order of where they are. It reads
+// text and runs nothing.
 func (m Mapper) uses(ctx context.Context, t Template, app []byte) ([]use, error) {
 	decl, issues := repoformat.ReadAppDeclaration(app)
 	if len(issues) > 0 {
@@ -69,7 +69,7 @@ func (m Mapper) uses(ctx context.Context, t Template, app []byte) ([]use, error)
 	}
 	block, issues := repoformat.ReadTemplateParams(app)
 	if len(issues) > 0 {
-		return nil, fmt.Errorf("its names block can't be read: line %d: %s", issues[0].Line, issues[0].Message)
+		return nil, fmt.Errorf("its template params block can't be read: line %d: %s", issues[0].Line, issues[0].Message)
 	}
 	var uses []use
 	if decl != nil {
@@ -85,7 +85,8 @@ func (m Mapper) uses(ctx context.Context, t Template, app []byte) ([]use, error)
 	return uses, nil
 }
 
-// script is an app declaration or a names block: where its values are.
+// script is an app declaration or a template params block: where its values
+// are.
 type script interface {
 	Span(path ...string) (repoformat.Span, bool)
 	Line(path ...string) int

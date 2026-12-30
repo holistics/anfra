@@ -137,7 +137,7 @@ var refundsMapping = templates.Mapping{
 	Values: map[string]map[string]string{"ecommerce_returns.reason": {"damaged": "Broken"}},
 }
 
-func TestApplyRewritesAnImperativeAppsNamesBlockAlone(t *testing.T) {
+func TestApplyRewritesAnImperativeAppsTemplateParamsAlone(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
 	cs := apply(t, tpl, templates.Install{ID: "k7f3q9x2", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"refunds.html"}}, Mapping: refundsMapping})
 	want := replaced(t, string(tpl.Files["apps/refunds.html"]),
@@ -156,7 +156,7 @@ func TestApplyRewritesAnImperativeAppsNamesBlockAlone(t *testing.T) {
 	}
 }
 
-func TestApplyWritesAnExpressionInANamesBlockInParentheses(t *testing.T) {
+func TestApplyWritesAnExpressionInTemplateParamsInParentheses(t *testing.T) {
 	tpl := fixture(t, "ecommerce")
 	mapping := refundsMapping
 	mapping.Fields = maps.Clone(refundsMapping.Fields)
@@ -207,7 +207,7 @@ func TestApplyRewritesBothKindsOfAppOnOnePage(t *testing.T) {
 }
 
 // shop is a template whose one app, paid.html, has its names in an app
-// declaration and a names block.
+// declaration and a template params block.
 func shop(app string) templates.Template {
 	return templates.Template{
 		ID: "acme/anfra-templates/shop", Version: "1.0.0", Commit: "abc1234", Models: []string{"orders"},
@@ -260,7 +260,7 @@ func TestApplyWritesNamesAndValuesSoTheAppReadsThemBack(t *testing.T) {
 		}
 		b, issues := repoformat.ReadTemplateParams(app)
 		if len(issues) > 0 || b.Values["paid"].Value != c.value {
-			t.Errorf("the names block's value reads back as %+v, %v; want %q", b, issues, c.value)
+			t.Errorf("the template params block's value reads back as %+v, %v; want %q", b, issues, c.value)
 		}
 		if block, issue := templates.ReadAppBlock(app); issue != nil || block.Mapping.Values["orders.status"]["paid"] != c.value || block.Mapping.Datasets["shop"] != c.dataset {
 			t.Errorf("the template block reads back as %+v, %v", block, issue)
@@ -300,7 +300,7 @@ func TestApplyKeepsAMappedValueFromEndingTheScript(t *testing.T) {
 		t.Errorf("the value ends a script:\n%s", app)
 	}
 	if b, issues := repoformat.ReadTemplateParams(app); len(issues) > 0 || b.Values["paid"].Value != value {
-		t.Errorf("the names block reads back as %+v, %v", b, issues)
+		t.Errorf("the template params block reads back as %+v, %v", b, issues)
 	}
 }
 

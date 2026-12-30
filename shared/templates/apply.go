@@ -65,15 +65,15 @@ type CodeName struct {
 // with a block naming the install, the template and the app's file in it.
 //
 // Apps installed alone from a template that ships modeling are mapped: the
-// strings of their app declarations and names blocks that name a dataset,
-// model, field or value of t's are rewritten to in's mapping, and so is their
-// anfra-datasets. Every other byte stays. Each app's block holds the part of
-// the mapping it uses. A dataset with no target is refused; a model, field or
-// value with none keeps its name, and is listed as Unmapped. The names an
-// app's code writes in strings are listed as InCode, since nothing rewrites
-// them. Apps of a template without modeling list in's Listed datasets, and
-// none when it has none. Apps installed with modeling are copied as they are,
-// and refused when their anfra-datasets lists a dataset the modeling doesn't
+// strings of their app declarations and template params blocks that name a
+// dataset, model, field or value of t's are rewritten to in's mapping, and so
+// is their anfra-datasets. Every other byte stays. Each app's block holds the
+// part of the mapping it uses. A dataset with no target is refused; a model,
+// field or value with none keeps its name, and is listed as Unmapped. The names
+// an app's code writes in strings are listed as InCode, since nothing rewrites
+// them. Apps of a template without modeling list in's Listed datasets, and none
+// when it has none. Apps installed with modeling are copied as they are, and
+// refused when their anfra-datasets lists a dataset the modeling doesn't
 // compile to.
 //
 // The same template, parts, mapping and install ID give the same bytes.
@@ -445,8 +445,8 @@ func shifted(edits []edit, offset int) int {
 	return moved
 }
 
-// readsBack refuses a mapped app whose app declaration or names block no
-// longer reads, which a rewrite must never cause.
+// readsBack refuses a mapped app whose app declaration or template params block
+// no longer reads, which a rewrite must never cause.
 func readsBack(original, mapped []byte) error {
 	if d, _ := repoformat.ReadAppDeclaration(original); d != nil {
 		if _, issues := repoformat.ReadAppDeclaration(mapped); len(issues) > 0 {
@@ -455,7 +455,7 @@ func readsBack(original, mapped []byte) error {
 	}
 	if b, _ := repoformat.ReadTemplateParams(original); b != nil {
 		if _, issues := repoformat.ReadTemplateParams(mapped); len(issues) > 0 {
-			return fmt.Errorf("once mapped, its names block can't be read: line %d: %s", issues[0].Line, issues[0].Message)
+			return fmt.Errorf("once mapped, its template params block can't be read: line %d: %s", issues[0].Line, issues[0].Message)
 		}
 	}
 	return nil

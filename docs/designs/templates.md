@@ -23,13 +23,13 @@ A template is a folder with a `manifest.json`: apps under `apps/`, and optionall
 
 Only apps installed alone from a template that ships modeling are mapped. With modeling and data they're copied as they are, since the template's own names are then right, and refused when their `anfra-datasets` lists anything but a dataset A compiles to. Any other name could be one of the repo's datasets. An explorer, a template without modeling, gets the datasets the user picks in its `<meta name="anfra-datasets">`, and an empty list when they pick none, never the author's.
 
-The mapper reads an app's names from its [app declaration](app-declaration.md#written-as-data) and its [names block](app-declaration.md#the-names-block), and never from its JavaScript:
+The mapper reads an app's names from its [app declaration](app-declaration.md#written-as-data) and its [template params block](app-declaration.md#the-template-params-block), and never from its JavaScript:
 
 | Name | Where |
 |---|---|
-| Datasets | A query's or a filter's `dataset`, the names block's `datasets`, and `anfra-datasets` |
-| Fields and models | A query's AQL, through anfra-node's `aql.references` with AQL v2; a filter's `field` and every `appliesTo`; the names block's `fields` and `models` |
-| Values | A string the AQL compares with a field; a filter's `default` and `suggestedOptions`; a value in the names block |
+| Datasets | A query's or a filter's `dataset`, the template params block's `datasets`, and `anfra-datasets` |
+| Fields and models | A query's AQL, through anfra-node's `aql.references` with AQL v2; a filter's `field` and every `appliesTo`; the template params block's `fields` and `models` |
+| Values | A string the AQL compares with a field; a filter's `default` and `suggestedOptions`; a value in the template params block |
 
 A bare name in AQL is a model when the template's index lists it as one (`Template.Models`), and a dataset-level field otherwise. `orders | sum(orders.amount)` maps `orders` as a model and `orders.amount` as a field, each on its own.
 
@@ -49,11 +49,11 @@ A bare name in AQL is a model when the template's index lists it as one (`Templa
 
 - **Every dataset must be mapped**, and Apply refuses one that isn't. A name left in `anfra-datasets` could match a dataset someone creates later.
 - **A field, model or value with no target keeps its name**, and is listed with its file and line (`Changeset.Unmapped`).
-- **A field's target may be an AQL expression**, written in parentheses in AQL and in a names block, whose fields the app's code writes into its AQL. It's refused for a field that a filter or a date drill names. A dataset's or a model's target must be a name: a dataset with a space would list two in `anfra-datasets`.
+- **A field's target may be an AQL expression**, written in parentheses in AQL and in a template params block, whose fields the app's code writes into its AQL. It's refused for a field that a filter or a date drill names. A dataset's or a model's target must be a name: a dataset with a space would list two in `anfra-datasets`.
 - **A target with a control character or a line break is refused.**
 - **A target is escaped for where it goes.** In a JSON string, a `<` is written `\u003c`. Between backticks nothing can be escaped, so a target that would leave a backtick, `${`, `</script` or `<!--` there is refused. A value in AQL is quoted, with `\` and `'` escaped.
 - **AQL must be between backticks**: in quotes, its spans don't line up with the file.
-- **Each app declaration and names block is read again** once mapped, and must give no error. Each query's AQL is read again with `aql.references`, and must give each target where the template's name was and every other name as it was. The names inside an expression a field is mapped onto aren't compared.
+- **Each app declaration and template params block is read again** once mapped, and must give no error. Each query's AQL is read again with `aql.references`, and must give each target where the template's name was and every other name as it was. The names inside an expression a field is mapped onto aren't compared.
 - **Values of the repo's are listed** (`Changeset.Values`) when an app holds one in place of the template's, since whoever can open the app reads it.
 - **An app's code isn't rewritten.** Apply lists each `model.field` of the template it finds in a string of a script, and each `dataset: '…'`, with its target (`Changeset.InCode`), for the user or an agent to fix.
 
