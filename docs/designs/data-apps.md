@@ -236,7 +236,7 @@ The watcher runs only while an event stream is open: the first starts it, the la
 
 ## What is core's and what is a platform's
 
-Core (the engine and its ops) decides nothing about Data Apps, pages or readers. It gained only what is right for every client: `core.query`'s Query Input, `core.show`, and where a call comes from. Everything that maps between the SDK and the core API is `@holistics/anfra-sdk/api`'s; provisioning and answering the frame is `@holistics/anfra-sdk/host`'s; where Data Apps live and who reads them is the server's (appserve, on `anfra serve`).
+Core (the engine and its ops) decides nothing about Data Apps, pages or readers. It gained only what is right for every client: `core.query`'s Query Input, `core.show`, `core.apps.list` and `core.apps.get` over the Data Apps that the host supplies, and where a call comes from. Everything that maps between the SDK and the core API is `@holistics/anfra-sdk/api`'s; provisioning and answering the frame is `@holistics/anfra-sdk/host`'s; where Data Apps live and who reads them is the server's (appserve, on `anfra serve`).
 
 That keeps the browser half portable. Another platform, anfra-cloud included, serves Data Apps with its own page around `@holistics/anfra-sdk/host` and `@holistics/anfra-sdk/api`, pointed at its own core API (for example `coreApiBackend('/api/o/{org}', { dataApp })`), and its own server in appserve's place: where the definitions come from, who the reader is, and whether that reader may run each query, see each dataset's schema, or get suggestions. Those are the platform's decisions, made before a core op runs ([engine.md](engine.md)).
 
