@@ -195,10 +195,11 @@ function drawAnnotations (chart, query, { label = String, format = String, hint 
         extra.push({ ...common, id: `annotation:${annotation.key}`, name, data: line((point) => point.value), lineStyle: { color: c, type: 'dashed', width: 2 }, itemStyle: { color: c } });
       }
       if (points.some((point) => point.lower !== undefined)) {
-        const stack = `annotation:${annotation.key}:band`;
-        extra.push({ ...common, id: `${stack}:lower`, stack, data: line((point) => point.lower), lineStyle: { opacity: 0 } });
+        // 'all' stacks the range on the lower bound whatever its sign: by default ECharts stacks only values of one sign.
+        const band = { ...common, stack: `annotation:${annotation.key}:band`, stackStrategy: 'all', lineStyle: { opacity: 0 } };
+        extra.push({ ...band, id: `${band.stack}:lower`, data: line((point) => point.lower) });
         extra.push({
-          ...common, id: `${stack}:range`, stack, lineStyle: { opacity: 0 }, areaStyle: { color: c, opacity: 0.15 },
+          ...band, id: `${band.stack}:range`, areaStyle: { color: c, opacity: 0.15 },
           data: [...start, ...points].filter((point) => point.lower !== undefined).map((point) => at(point.index, Number(point.upper) - Number(point.lower))),
         });
       }
