@@ -1,6 +1,7 @@
 // The window of a project: what it shows, and the project's server while it is open.
 import { type BrowserWindow, shell, type WebContents } from 'electron';
 import { allApps, type CatalogEntry } from '@/lib/catalog';
+import type { DataAppCommand } from '@/lib/dataAppCommands';
 import {
   channelOf, type Area, type EventName, type Events, type Project, type WindowState,
 } from '../bridge';
@@ -8,6 +9,7 @@ import type { Anfra } from './anfra';
 import { openAppWindow } from './appWindow';
 import { followDataApps, listDataApps } from './dataApps';
 import { DataAppView } from './dataAppView';
+import { PaletteView } from './paletteView';
 import type { Projects } from './projects';
 import { openProjectServer, ServerStartError, type ProjectServer } from './projectServer';
 
@@ -22,6 +24,7 @@ export class ProjectWindow {
   readonly window: BrowserWindow;
   private current: Exclude<WindowState, { view: 'start' }>;
   private session: Session | undefined;
+  private readonly palette: PaletteView;
   /** Where the page leaves room for a Data App. */
   private area: Area | undefined;
 
@@ -35,9 +38,11 @@ export class ProjectWindow {
     this.window = openAppWindow({
       width: 1440, height: 900, minWidth: 900, minHeight: 560, title: project.name,
     }, openLink);
+    this.palette = new PaletteView(this.window);
     ProjectWindow.all.add(this);
     this.window.on('closed', () => {
       ProjectWindow.all.delete(this);
+      this.palette.close();
       this.endSession();
     });
     void this.start(project);
@@ -47,9 +52,9 @@ export class ProjectWindow {
     return [...ProjectWindow.all].find((candidate) => candidate.window === window);
   }
 
-  /** The window whose page `contents` is. */
+  /** The window whose page, or whose command palette, `contents` is. */
   static withPage (contents: WebContents): ProjectWindow | undefined {
-    return [...ProjectWindow.all].find(({ window }) => !window.isDestroyed() && window.webContents === contents);
+    return [...ProjectWindow.all].find(({ window, palette }) => (!window.isDestroyed() && window.webContents === contents) || palette.has(contents));
   }
 
   /** The window that has the project, if one does. */
@@ -78,6 +83,18 @@ export class ProjectWindow {
     if (this.current.view !== 'project') return;
     if (allApps(this.current.dataApps).some((entry) => entry.path === dataAppPath)) this.showProject({ openDataApp: dataAppPath });
   }
+
+  /** The commands of the Data App that shows. */
+  async dataAppCommands (): Promise<DataAppCommand[]> { return await this.session?.view?.commands() ?? []; }
+
+  runDataAppCommand (command: string): void { this.session?.view?.run(command); }
+
+  toggleSidebar (): void { this.tell('sidebar.toggle', undefined); }
+
+  /** Opens the command palette, or closes it. Only an open project has one. */
+  togglePalette (): void { if (this.current.view === 'project') this.palette.toggle(); }
+
+  closePalette (): void { this.palette.close(); }
 
   placeDataApp (area: Area | undefined): void {
     this.area = area;
@@ -155,6 +172,7 @@ export class ProjectWindow {
 
   private show (state: ProjectWindow['current']): void {
     this.current = state;
+    if (state.view !== 'project') this.palette.close();
     if (this.window.isDestroyed()) return;
     this.tell('window.state', state);
   }

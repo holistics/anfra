@@ -1,6 +1,7 @@
 // What the app's page may ask the main process, and what the main process tells it: the page has no
 // Node. Both sides and the preload between them import these types.
 import type { CatalogEntry } from '@/lib/catalog';
+import type { DataAppCommand } from '@/lib/dataAppCommands';
 import type { ThemeChoice } from '@/lib/theme';
 
 /** A folder with an anfra project in it. */
@@ -43,6 +44,12 @@ export interface Requests {
   'dataApp.open': { input: { path: string }, answer: void };
   /** Where the page leaves room for the Data App, which the main process draws over it. */
   'dataApp.place': { input: { area?: Area }, answer: void };
+  /** The commands of the Data App that shows, for the command palette. */
+  'dataApp.commands': { input: void, answer: DataAppCommand[] };
+  'dataApp.run': { input: { command: string }, answer: void };
+  /** Hides the sidebar of the window's page, or shows it. */
+  'sidebar.toggle': { input: void, answer: void };
+  'palette.close': { input: void, answer: void };
   /** The theme of the whole app, its Data Apps' pages included. */
   'theme.set': { input: { choice: ThemeChoice }, answer: void };
 }
@@ -50,6 +57,7 @@ export interface Requests {
 /** What the main process tells the page as it happens. */
 export interface Events {
   'window.state': WindowState;
+  'sidebar.toggle': void;
 }
 
 export type RequestName = keyof Requests;

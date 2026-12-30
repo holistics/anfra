@@ -6,13 +6,15 @@
 export interface Platform {
   /** The sidebar, and all that leads to it or to another Data App. Without it the theme is the device's, which the platform sets. */
   sidebar: boolean;
+  /** The command palette. Without it the page offers its commands to the platform's own (lib/dataAppCommands.ts). */
+  palette: boolean;
 }
 
 type PlatformName = 'web' | 'desktop';
 
 const PLATFORMS: Record<PlatformName, Platform> = {
-  web: { sidebar: true },
-  desktop: { sidebar: false },
+  web: { sidebar: true, palette: true },
+  desktop: { sidebar: false, palette: false },
 };
 
 /** The platform an address names with `?platform=`: the web, unless it says the desktop app. */

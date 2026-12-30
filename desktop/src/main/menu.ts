@@ -19,6 +19,8 @@ export function setMenu (windows: Windows): void {
     { label: 'Open project…', accelerator: 'CmdOrCtrl+O', click: () => { void windows.chooseProject(focusedOrStart()); } },
     { label: 'Close project', click: closeProject },
     { type: 'separator' },
+    { label: 'Command palette…', accelerator: 'CmdOrCtrl+K', click: () => { ProjectWindow.of(focused())?.togglePalette(); } },
+    { type: 'separator' },
     // Elsewhere, the Window menu has it.
     isMac ? { role: 'close' } : { role: 'quit' },
   ];

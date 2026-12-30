@@ -352,21 +352,18 @@ function runDataAppCommand (id: string): void {
   const command = runtime.value?.commands.find((candidate) => candidate.id === id);
   if (command) void runCommand(command);
 }
+if (!platform.palette) window.anfraDataApp = { commands: () => dataAppCommands.value, run: runDataAppCommand };
 
-const paletteEntries = computed<PaletteEntry[]>(() => {
-  const commands = commandEntries(dataAppCommands.value);
-  if (!platform.sidebar) return commands;
-  return [
-    ...commands,
-    {
-      id: 'sidebar', title: sidebarOpen.value ? 'Hide sidebar' : 'Show sidebar', group: 'View', icon: PanelLeft, shortcut: SIDEBAR_SHORTCUT,
-    },
-    { id: 'theme', title: theme.value === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', group: 'View', icon: theme.value === 'dark' ? Sun : Moon },
-    ...allApps(entries.value).map((entry): PaletteEntry => ({
-      id: `app:${entry.path}`, title: entry.label, group: 'Open a Data App', icon: AppIcon, disabled: entry.path === selected.value?.path ? 'Already open' : undefined,
-    })),
-  ];
-});
+const paletteEntries = computed<PaletteEntry[]>(() => [
+  ...commandEntries(dataAppCommands.value),
+  {
+    id: 'sidebar', title: sidebarOpen.value ? 'Hide sidebar' : 'Show sidebar', group: 'View', icon: PanelLeft, shortcut: SIDEBAR_SHORTCUT,
+  },
+  { id: 'theme', title: theme.value === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', group: 'View', icon: theme.value === 'dark' ? Sun : Moon },
+  ...allApps(entries.value).map((entry): PaletteEntry => ({
+    id: `app:${entry.path}`, title: entry.label, group: 'Open a Data App', icon: AppIcon, disabled: entry.path === selected.value?.path ? 'Already open' : undefined,
+  })),
+]);
 function runPaletteEntry (id: string): void {
   const command = commandOfEntry(id);
   if (command) {
@@ -381,7 +378,7 @@ function runPaletteEntry (id: string): void {
 }
 
 function onKeydown (event: KeyboardEvent): void {
-  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+  if (platform.palette && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     paletteOpen.value = !paletteOpen.value;
     return;
@@ -396,7 +393,7 @@ function onKeydown (event: KeyboardEvent): void {
   if (app.value?.handleKeydown(event)) return;
   const target = event.target as HTMLElement | null;
   const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-  if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey) {
+  if (platform.palette && event.key === '/' && !typing && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
     paletteOpen.value = true;
   }
@@ -588,7 +585,7 @@ onBeforeUnmount(() => {
           </template>
         </div>
       </main>
-      <CommandPalette v-model:open="paletteOpen" :entries="paletteEntries" @run="runPaletteEntry" />
+      <CommandPalette v-if="platform.palette" v-model:open="paletteOpen" :entries="paletteEntries" @run="runPaletteEntry" />
     </div>
   </TooltipProvider>
 </template>

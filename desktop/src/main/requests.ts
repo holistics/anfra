@@ -27,10 +27,14 @@ const projectAnswers = (windows: Windows): Answers<ProjectWindow, Exclude<Reques
   'project.retry': (window) => window.retry(),
   'project.close': (window) => windows.closeProject(window),
   'dataApp.open': (window, input) => window.openDataApp(input.path),
+  'dataApp.commands': (window) => window.dataAppCommands(),
+  'dataApp.run': (window, { command }) => window.runDataAppCommand(command),
+  'sidebar.toggle': (window) => window.toggleSidebar(),
+  'palette.close': (window) => window.closePalette(),
   'dataApp.place': (window, { area }) => window.placeDataApp(area),
 });
 
-/** Answers every request. Only a window's own page is answered: any other frame is refused. */
+/** Answers every request. Only a window's own page and its command palette are answered: any other frame is refused. */
 export function answerRequests (windows: Windows): void {
   const answerIn = <Window extends StartWindow | ProjectWindow>(
     answers: Record<string, (window: Window, input: never) => unknown>,

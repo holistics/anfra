@@ -26,6 +26,7 @@ watch(() => props.openDataApp, (path) => { if (path) reveal(folderPaths(path)); 
 
 // Whether the sidebar shows, kept for the next time. Each window has its own.
 const sidebarOpen = useStorage('anfra-desktop:sidebar-open', true, undefined, { listenToStorageChanges: false });
+onBeforeUnmount(window.anfraDesktop.on('sidebar.toggle', () => { sidebarOpen.value = !sidebarOpen.value; }));
 
 const room = useTemplateRef('room');
 const placed = new ResizeObserver(() => {

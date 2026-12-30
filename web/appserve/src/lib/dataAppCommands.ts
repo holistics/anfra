@@ -1,4 +1,5 @@
-// The open Data App's commands, as a command palette lists them.
+// The open Data App's commands, as a command palette lists them: this page's, or the desktop app's. The
+// desktop app has its palette in another page, so this one offers them as `window.anfraDataApp`.
 import type { PaletteEntry } from '@/components/apps/CommandPalette.vue';
 import { commandIcon } from './pluginUI';
 
@@ -11,6 +12,15 @@ export interface DataAppCommand {
   disabled?: string;
   /** On now, such as an open panel. */
   pressed?: boolean;
+}
+
+export interface OfferedCommands {
+  commands: () => DataAppCommand[];
+  run: (id: string) => void;
+}
+
+declare global {
+  interface Window { anfraDataApp?: OfferedCommands }
 }
 
 const PREFIX = 'command:';

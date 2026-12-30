@@ -44,7 +44,8 @@ The project's name, at the top of the sidebar, opens a menu of the other recent 
 
 - **A Data App** has its chat on its right. It runs in an Electron web view of its own. The user drags the edge between the two to resize the chat.
 - **The row at the top** has a button at each end, which hides and shows the sidebar and the chat. They have a row of their own because the Data App's web view covers whatever the page draws under it. A hidden chat goes on working, and shows again when its agent needs the user's answer.
-- **Menus and dialogs:** the app's page can't draw over that web view. The Data App's own menus, such as Download, are drawn by the page inside it. A dialog over the whole window needs a view on top.
+- **Menus and dialogs:** the app's page can't draw over that web view. The Data App's own menus, such as Download, are drawn by the page inside it. A dialog over the whole window needs a view on top, as the command palette has.
+- **The command palette** (Ctrl+K, or ⌘K on macOS) lists the commands of the Data App that shows, the project's Data Apps, and the app's own commands. It is a menu item, so the keys work wherever the focus is, also inside a Data App. It is a page of the app, in a transparent view over the whole window. The app asks the Data App's page for its commands, and takes only text from the answer.
 - **A UI page** (data sources, datasets and metrics, settings) is a page of the app itself, at full width.
 - **New Data App,** at the top of the sidebar, shows only a new chat. The Data App appears beside it once the agent creates its file.
 - **A link in the chat** to another Data App of the project replaces what shows too.
@@ -181,7 +182,7 @@ The app is part of anfra's release, at anfra's version. `install.sh` and `anfra 
 ## Changes in core
 
 1. **Support for a host app:** `anfra serve --json` prints one line when it is ready. The server stops when the app that started it dies. A setting turns self-update off.
-2. **A Data App page for the desktop app,** `?platform=desktop` (done). It leaves out what the app has itself, such as the sidebar. `web/appserve/src/lib/platform.ts` lists the differences. The page keeps the header, whose menus must be drawn inside the web view. PDF export leaves out the header too.
+2. **A Data App page for the desktop app,** `?platform=desktop` (done). It leaves out what the app has itself: the sidebar and the command palette. `web/appserve/src/lib/platform.ts` lists the differences. The page keeps the header, whose menus must be drawn inside the web view. PDF export leaves out the header too.
 3. **Authentication and the credential store,** as in [Security](#security).
 
 ## Order

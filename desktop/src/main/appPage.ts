@@ -6,6 +6,8 @@ import path from 'node:path';
 export const APP_SCHEME = 'app';
 export const APP_ORIGIN = `${APP_SCHEME}://anfra`;
 export const APP_URL = `${APP_ORIGIN}/`;
+/** The same page, showing only the command palette (src/page/main.ts). */
+export const PALETTE_URL = `${APP_URL}?view=palette`;
 
 export const CONTENT_POLICY = [
   "default-src 'none'",

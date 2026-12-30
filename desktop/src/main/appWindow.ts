@@ -1,16 +1,19 @@
 // A window on the app's page, which has the bridge.
 import path from 'node:path';
-import { BrowserWindow, type BrowserWindowConstructorOptions } from 'electron';
+import { BrowserWindow, type BrowserWindowConstructorOptions, type WebPreferences } from 'electron';
 import { APP_URL } from './appPage';
+
+/** What the app's own page runs with, the bridge included. */
+export const appPagePreferences = (): WebPreferences => ({
+  preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
+});
 
 /** Opens the window, which shows once its page is ready. `onLink` is told of a link followed there. */
 export function openAppWindow (options: BrowserWindowConstructorOptions, onLink: (url: string) => void): BrowserWindow {
   const window = new BrowserWindow({
     ...options,
     show: false,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
-    },
+    webPreferences: appPagePreferences(),
   });
   window.once('ready-to-show', () => window.show());
   // The title given here, not the page's.

@@ -1,10 +1,16 @@
 // The Data App's web view, drawn over the page where it leaves room. It shows `anfra serve`'s page, and has no
 // preload, so a Data App can't reach the app's bridge.
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   session, shell, WebContentsView, type BrowserWindow, type Session,
 } from 'electron';
 import { urlFor } from '@/lib/catalog';
+import type { DataAppCommand } from '@/lib/dataAppCommands';
 import type { Area } from '../bridge';
+import { readDataAppCommands } from './dataAppCommands';
+
+/** How long the command palette waits for a page that is still loading, or busy. */
+const COMMANDS_TIMEOUT_MS = 300;
 
 export class DataAppView {
   private open: { path: string, view: WebContentsView } | undefined;
@@ -25,6 +31,21 @@ export class DataAppView {
   place (area: Area | undefined): void {
     this.area = area;
     this.layOut();
+  }
+
+  /** The commands that the Data App's page offers, or none while it can't answer. */
+  async commands (): Promise<DataAppCommand[]> {
+    if (!this.open) return [];
+    const answer = this.open.view.webContents.executeJavaScript('window.anfraDataApp?.commands()').catch(() => undefined);
+    return readDataAppCommands(await Promise.race([answer, sleep(COMMANDS_TIMEOUT_MS)]));
+  }
+
+  /** Runs one of them, as a click on it in the page would: the page has the focus after, so Esc stops Pick. */
+  run (command: string): void {
+    if (!this.open) return;
+    const page = this.open.view.webContents;
+    page.focus();
+    void page.executeJavaScript(`window.anfraDataApp?.run(${JSON.stringify(command)})`, true).catch(() => {});
   }
 
   close (): void {
