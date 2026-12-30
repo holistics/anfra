@@ -47,6 +47,9 @@ type Options struct {
 	// Releases is what the page's What's new reads. Nil: the page has none, and /appserve/releases
 	// and the routes under it are not found.
 	Releases *Releases
+	// Updater runs an update of anfra from the page. Nil: the page offers none, and
+	// /appserve/update is not found.
+	Updater Updater
 }
 
 // Server serves a repo's Data Apps. Mount it for /, /apps/ and /appserve/.
@@ -56,6 +59,7 @@ type Server struct {
 	events   *broadcaster
 	reports  *limiter
 	dev      *url.URL // opts.DevFrontendURL, parsed; nil without a dev frontend
+	updating sync.Mutex
 	// live is live reload's state: the repo is watched while event streams are open.
 	live struct {
 		mu      sync.Mutex
@@ -96,13 +100,15 @@ func (s *Server) Close() { s.events.closeAll() }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
-	// The two writes, from the appserve page: a Data App's report, and the version the reader read
-	// the notes through (anfra serve's guard has already refused another origin's, and a body not
-	// JSON).
+	// The writes, from the appserve page: a Data App's report, the version the reader read the
+	// notes through, and an update of anfra (anfra serve's guard has already refused another
+	// origin's, and a body not JSON).
 	case r.Method == http.MethodPost && p == "/appserve/log":
 		s.log(w, r)
 	case r.Method == http.MethodPost && p == "/appserve/releases/mark-read" && s.opts.Releases != nil:
 		s.markRead(w, r)
+	case r.Method == http.MethodPost && p == "/appserve/update" && s.opts.Updater != nil:
+		s.update(w, r)
 	case r.Method != http.MethodGet && r.Method != http.MethodHead:
 		httpkit.WriteError(w, r, apperr.New(apperr.NotFound, "No such endpoint."))
 	case p == "/" || p == "/apps" || strings.HasPrefix(p, "/apps/"):
@@ -143,6 +149,10 @@ type Context struct {
 	Problems []Problem `json:"problems"`
 	// AppLogs says whether the page sends its Data Apps' reports to anfra.log (POST /appserve/log).
 	AppLogs bool `json:"appLogs"`
+	// CanUpdate says whether the page can update anfra (POST /appserve/update); UpdateBlocked says
+	// why it can't, when this server could but doesn't, such as one listening beyond this machine.
+	CanUpdate     bool   `json:"canUpdate"`
+	UpdateBlocked string `json:"updateBlocked,omitempty"`
 }
 
 // Problem is one problem with the repo's settings, as the frontend's problems banner shows it.
@@ -161,6 +171,10 @@ func (s *Server) context(w http.ResponseWriter) {
 	ctx := Context{
 		Repo: RepoInfo{Name: filepath.Base(s.opts.RepoDir)}, Reader: LocalReader(), Watch: s.opts.Watch,
 		AllowOrigins: []string{}, Plugins: []string{}, Problems: []Problem{}, AppLogs: s.opts.AppLogger != nil,
+	}
+	if s.opts.Updater != nil {
+		ctx.UpdateBlocked = s.opts.Updater.Blocked()
+		ctx.CanUpdate = ctx.UpdateBlocked == ""
 	}
 	conf, err := repoconfig.Read(s.opts.RepoDir)
 	if origins := conf.AllowedOrigins(); err == nil && origins != nil {
