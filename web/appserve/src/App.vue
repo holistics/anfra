@@ -97,7 +97,6 @@ async function loadDatasetNames (): Promise<void> {
 
 /** Reload the running Data App, with its datasets. */
 function reload (): void {
-  frameError.value = undefined;
   revision.value += 1;
 }
 
@@ -308,8 +307,11 @@ const crumbs = computed(() => {
 });
 const title = computed(() => selected.value?.label ?? selectedPath.value?.split('/').pop() ?? 'Data Apps');
 
-watch(() => (selected.value ? `${selected.value.path}#${revision.value}` : ''), (key) => {
+// Each value is a run of the open Data App: another one was picked, it reloads, or its file is back.
+const runKey = computed(() => (selected.value ? `${selected.value.path}#${revision.value}` : ''));
+watch(runKey, (key) => {
   loading.value = key !== '';
+  frameError.value = undefined;
 }, { immediate: true });
 // The tree opens down to the open Data App, however it was opened: the tree, the palette, a link.
 watch(() => selected.value?.path, (path) => {
@@ -318,7 +320,6 @@ watch(() => selected.value?.path, (path) => {
 watch(selectedPath, () => {
   keptPanel = undefined;
   app.value?.panel.hide();
-  frameError.value = undefined;
 });
 
 // The command palette: the shell's own commands, the plugins', and every Data App to open.
@@ -521,7 +522,7 @@ onBeforeUnmount(() => {
           <p v-if="selected && frameError" class="m-2 text-danger-default" role="alert" data-testid="frame-error">{{ frameError }}</p>
           <DataAppFrame
             v-else-if="selected && reader"
-            :key="`${selected.path}#${revision}`"
+            :key="runKey"
             :path="selected.path"
             :reader="reader"
             :allow-origins="allowOrigins"
