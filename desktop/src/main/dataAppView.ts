@@ -8,12 +8,13 @@ import { urlFor } from '@/lib/catalog';
 import type { DataAppCommand } from '@/lib/dataAppCommands';
 import type { Area } from '../bridge';
 import { readDataAppCommands } from './dataAppCommands';
+import { CdpError, DataAppDebugger, type CdpCommand } from './dataAppDebugger';
 
 /** How long the command palette waits for a page that is still loading, or busy. */
 const COMMANDS_TIMEOUT_MS = 300;
 
 export class DataAppView {
-  private open: { path: string, view: WebContentsView } | undefined;
+  private open: { path: string, view: WebContentsView, debugger: DataAppDebugger } | undefined;
   private area: Area | undefined;
 
   constructor (private readonly window: BrowserWindow, private readonly serverUrl: string) {}
@@ -23,7 +24,8 @@ export class DataAppView {
     if (path === this.open?.path) return;
     this.close();
     if (!path) return;
-    this.open = { path, view: this.load(path) };
+    const view = this.load(path);
+    this.open = { path, view, debugger: new DataAppDebugger(view.webContents.debugger) };
     this.layOut();
   }
 
@@ -47,6 +49,15 @@ export class DataAppView {
     page.focus();
     void page.executeJavaScript(`window.anfraDataApp?.run(${JSON.stringify(command)})`, true).catch(() => {});
   }
+
+  /** Runs a CDP command in the Data App, and answers its result. */
+  async debug (command: CdpCommand): Promise<object> {
+    if (!this.open) throw new CdpError('This chat has no Data App yet. It opens here once you create its file under `apps/`.');
+    return this.open.debugger.run(command);
+  }
+
+  /** Gives the Data App back the size and theme it had before the agent debugged it. */
+  endDebugging (): void { this.open?.debugger.release(); }
 
   close (): void {
     const view = this.open?.view;
@@ -73,7 +84,7 @@ export class DataAppView {
       event.preventDefault();
       openInBrowser(event.url);
     });
-    this.window.contentView.addChildView(view);
+    this.window.contentView.addChildView(view, 0); // under the command palette, which may be open
     void view.webContents.loadURL(url).catch(() => {}); // the window says so when the server is gone
     return view;
   }

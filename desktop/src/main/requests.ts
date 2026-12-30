@@ -1,6 +1,7 @@
 // Answers the page's requests (src/bridge.ts).
 import { ipcMain, nativeTheme, type WebContents } from 'electron';
 import { channelOf, type RequestName, type Requests } from '../bridge';
+import type { AgentInstall } from './agentInstall';
 import { isAppPage } from './appPage';
 import { ProjectWindow } from './projectWindow';
 import type { StartWindow } from './startWindow';
@@ -22,20 +23,32 @@ const sharedAnswers = (windows: Windows): Answers<StartWindow | ProjectWindow, S
   'theme.set': (_window, { choice }) => { nativeTheme.themeSource = choice; },
 });
 
-const projectAnswers = (windows: Windows): Answers<ProjectWindow, Exclude<RequestName, SharedName>> => ({
+const projectAnswers = (windows: Windows, agentInstall: AgentInstall): Answers<ProjectWindow, Exclude<RequestName, SharedName>> => ({
   'project.others': (window) => window.otherProjects(),
   'project.retry': (window) => window.retry(),
   'project.close': (window) => windows.closeProject(window),
   'dataApp.open': (window, input) => window.openDataApp(input.path),
+  'file.show': (window, input) => window.showFile(input.path),
   'dataApp.commands': (window) => window.dataAppCommands(),
   'dataApp.run': (window, { command }) => window.runDataAppCommand(command),
   'sidebar.toggle': (window) => window.toggleSidebar(),
   'palette.close': (window) => window.closePalette(),
   'dataApp.place': (window, { area }) => window.placeDataApp(area),
+  'dataApp.new': (window) => window.newDataApp(),
+  'agent.state': () => agentInstall.state,
+  'agent.install': () => { void agentInstall.install(); },
+  'chat.list': (window) => window.listChats(),
+  'chat.open': (window, { chat }) => window.showChat(chat),
+  'chat.new': (window) => window.startAfresh(),
+  'chat.events': (window, { chat }) => window.chatEvents(chat),
+  'chat.send': (window, { chat, text }) => window.sendMessage(chat, text),
+  'chat.stop': (window, { chat }) => window.stopTurn(chat),
+  'chat.answerPermission': (window, { chat, id, optionId }) => window.answerPermission(chat, id, optionId),
+  'chat.answerQuestions': (window, { chat, id, answers }) => window.answerQuestions(chat, id, answers),
 });
 
 /** Answers every request. Only a window's own page and its command palette are answered: any other frame is refused. */
-export function answerRequests (windows: Windows): void {
+export function answerRequests (windows: Windows, agentInstall: AgentInstall): void {
   const answerIn = <Window extends StartWindow | ProjectWindow>(
     answers: Record<string, (window: Window, input: never) => unknown>,
     windowWith: (page: WebContents) => Window | undefined,
@@ -49,5 +62,5 @@ export function answerRequests (windows: Windows): void {
     }
   };
   answerIn(sharedAnswers(windows), (page) => windows.withPage(page));
-  answerIn(projectAnswers(windows), (page) => ProjectWindow.withPage(page));
+  answerIn(projectAnswers(windows, agentInstall), (page) => ProjectWindow.withPage(page));
 }

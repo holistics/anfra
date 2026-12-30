@@ -1,4 +1,4 @@
-// The app's menu: Electron's usual one, with projects under File.
+// The app's menu: Electron's usual one, with projects and Data Apps.
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
 import { ProjectWindow } from './projectWindow';
 import type { Windows } from './windows';
@@ -11,7 +11,7 @@ export function setMenu (windows: Windows): void {
   const focusedOrStart = () => focused() ?? windows.showStart().window;
   const closeProject = () => {
     const window = ProjectWindow.of(focused());
-    if (window) windows.closeProject(window);
+    if (window) void windows.closeProject(window);
   };
   const file: MenuItemConstructorOptions[] = [
     { label: 'New project…', accelerator: 'CmdOrCtrl+Shift+N', click: () => { void windows.newProject('blank', focusedOrStart()); } },
@@ -19,6 +19,7 @@ export function setMenu (windows: Windows): void {
     { label: 'Open project…', accelerator: 'CmdOrCtrl+O', click: () => { void windows.chooseProject(focusedOrStart()); } },
     { label: 'Close project', click: closeProject },
     { type: 'separator' },
+    { label: 'New Data App', accelerator: 'CmdOrCtrl+N', click: () => { void ProjectWindow.of(focused())?.newDataApp(); } },
     { label: 'Command palette…', accelerator: 'CmdOrCtrl+K', click: () => { ProjectWindow.of(focused())?.togglePalette(); } },
     { type: 'separator' },
     // Elsewhere, the Window menu has it.

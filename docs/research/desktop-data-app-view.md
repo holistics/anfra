@@ -1,6 +1,6 @@
 # Where a Data App runs in the desktop app
 
-> Status: decided on 2026-12-23, a separate web view; nothing built. Tested with Electron 45.8.2 and anfra 0.28.0, on Linux x64 only.
+> Status: decided on 2026-12-23, a separate web view, which the prototype has. Tested with Electron 45.8.2 and anfra 0.28.0, on Linux x64 only.
 
 In the [desktop app](../designs/desktop.md), the chat's page can reach the machine: it starts agents and reads the project. A Data App must not have that access, because anyone, or any agent, may have written it. Which page should hold the Data App?
 
@@ -46,12 +46,12 @@ Memory is Electron's total, without `anfra serve` or agents. Memory shared betwe
 1. **The app's page can have a strict content policy.** Electron [recommends one](https://github.com/electron/electron/blob/v45.8.2/docs/tutorial/security.md#7-define-a-content-security-policy), and it matters most on the page that can reach the machine. The Data App's frame inherits the policy of the page that holds it, so in the app's page we would have to leave the policy open.
 2. **Less code runs beside the bridge.** The SDK's host code, its plugins and the Inspect panel all handle what a Data App sends. In a separate view, a bug in them doesn't give access to the machine.
 3. **One bad Data App doesn't stop the others.** An agent may well write a loop that never ends while the user works in another tab.
-4. **An agent can debug a Data App without reaching the machine.** See [below](#letting-an-agent-debug-a-data-app).
+4. **An agent's commands run in a page that can't reach the machine,** once the app [filters them](#the-filter).
 5. **There is no second copy of appserve.** The view loads the page from the project's own server, so the page and the server are always the same version. A frame in the app's page needs its own copy of that UI. It also needs a proxy, because `anfra serve` refuses requests from other origins.
 
 ## Letting an agent debug a Data App
 
-Later, the agent should be able to check the Data App it builds: read its errors, take a screenshot and try its controls. Chromium offers this through the Chrome DevTools Protocol (CDP). We attached to a Data App with Electron's [`webContents.debugger`](https://github.com/electron/electron/blob/v45.8.2/docs/api/debugger.md) in both options, once each:
+The agent should be able to check the Data App it builds: read its errors, take a screenshot and try its controls. Chromium offers this through the Chrome DevTools Protocol (CDP). We attached to a Data App with Electron's [`webContents.debugger`](https://github.com/electron/electron/blob/v45.8.2/docs/api/debugger.md) in both options, once each:
 
 | | Separate web view | Frame in the app's page |
 |---|---|---|
@@ -61,15 +61,43 @@ Later, the agent should be able to check the Data App it builds: read its errors
 | Take a screenshot | Yes, of that view only | Timed out, perhaps because the window was hidden. It would show the app's page, with the chat |
 | The page the connection starts at | `anfra serve`'s page, with no access to the machine | The app's page, with access to the machine |
 
-The last row decides it. With a frame in the app's page, one CDP command called the app's bridge to the machine. An agent could use that to get around the permission prompts, unless the app filtered every command.
+With a frame in the app's page, one CDP command called the app's bridge to the machine. An agent could use that to get around the permission prompts.
 
-How to build it:
+**A separate view alone doesn't prevent this.** We first wrote that it did. A later test showed that the view's own connection can attach to the app's page with `Target.attachToTarget`, and call the bridge there, even when the view has its own session. So the app must filter the commands with either option. A separate view still helps: a command that passes the filter runs in a page without the bridge.
 
-- **Don't use `--remote-debugging-port`.** It exposes every page of the app to any program on the machine. We reached the bridge through it even with separate views.
-- **Pass commands through the app.** The app attaches to the Data App's view, and gives the agent access to nothing else.
-- **Start with a few tools,** such as reading errors, taking a screenshot, clicking and running JavaScript. Programs such as Playwright expect a WebSocket address instead, so supporting them needs a filtered one.
-- **Attach to the frame inside the view.** The Data App is a child target, reached with `Target.setAutoAttach`. Screenshots work only on the view's own page, so they include appserve's header unless cropped.
-- **Reconnect after DevTools.** Opening DevTools on a view ends the app's debugging session.
+### Ways to give the agent CDP
+
+We tried each one, on Linux:
+
+| | What we found |
+|---|---|
+| Electron's `--remote-debugging-port` | Exposes every page of the app to every program on the machine. We opened projects and sent messages through the app's bridge |
+| A hidden copy of the Data App in a second Electron process | Reaches no bridge, but takes about 290 MB more. The agent checks a copy, not the page the user sees |
+| An address for the agent's scripts, filtered by the app | Works with the filter. The agent needs Node.js or a browser tool to use it, which the user may not have |
+| **One tool, `cdp`, offered over ACP** | Works with the filter, and needs nothing else. **Chosen** |
+
+Several tools, such as one for screenshots and one for clicks, would need a schema for each, and the agent already knows CDP.
+
+The agent's own browser is no better. It must be installed, and the agent writes a script to drive it. In one test the agent used a browser tool it found on the machine until the app's server told it, in its MCP instructions, to use `cdp`.
+
+### The filter
+
+The app allows commands by their full names. An earlier list allowed whole domains, such as `Input`. That would have let these through, and both work in Electron 45.8.2:
+
+- **`Input.dispatchDragEvent`** dropped a local file into the page, and a script there read it.
+- **Keys with Ctrl, Shift+Insert, and the `commands` of `Input.dispatchKeyEvent`** pasted what the user had last copied.
+
+Two more we refuse because of what CDP says they do: `DOM.setFileInputFiles` puts local files in a page, and `Page.reload` can take a script to run in every frame, `anfra serve`'s page included. The app reloads without it.
+
+The agent can't choose a frame. The app sends each command to the view's page or to the Data App's frame, by the command's name.
+
+### What to know about Electron
+
+- **The Data App is a frame in a process of its own,** reached with `Target.setAutoAttach`. A picture works only on the view's page, so it includes appserve's header unless cropped.
+- **Chromium doesn't draw a hidden view,** so taking a picture of one never ends. It draws the whole view once a single pixel is inside the window. The app doesn't need this while it shows [one Data App at a time](../designs/desktop.md#no-tabs-yet).
+- **Ending the debugging connection undoes the size, theme, time zone and language** set through it.
+- **Clicks and keys sent over CDP don't move the keyboard focus** away from the chat.
+- **Opening DevTools on a view can end the app's connection.** The app connects again at the next command.
 
 ## What it costs
 
@@ -91,4 +119,3 @@ How to build it:
 - Drawing over a view, resizing it and keyboard focus. The test window was hidden, so the first cost above comes from Electron's docs.
 - Electron's operating system sandbox. This machine doesn't allow it, so the test ran with `--no-sandbox`. That turns off a layer of protection, but we don't expect it to change how pages are split into processes.
 - The message channel between the view's page and the app.
-- Clicking and typing in a Data App over CDP.

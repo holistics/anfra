@@ -33,7 +33,7 @@ onMounted(async () => {
   entries.value = [
     ...commandEntries(commands),
     ...allApps(state.dataApps).map((entry): PaletteEntry => ({
-      id: `app:${entry.path}`, title: entry.label, group: 'Open a Data App', icon: AppIcon, disabled: entry.path === state.openDataApp ? 'Already open' : undefined,
+      id: `app:${entry.path}`, title: entry.label, group: 'Open a Data App', icon: AppIcon, disabled: entry.path === state.chat?.path ? 'Already open' : undefined,
     })),
     ...appCommands,
   ];

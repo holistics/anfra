@@ -99,9 +99,9 @@ export class Windows {
     this.openProject(dir);
   }
 
-  /** Closes the project, and goes back to the start window. */
-  closeProject (window: ProjectWindow): void {
-    replaceWindow(window.window, this.showStart().window);
+  /** Closes the project, and goes back to the start window. Asks the user first if that stops the agent. */
+  async closeProject (window: ProjectWindow): Promise<void> {
+    if (await window.mayClose()) replaceWindow(window.window, this.showStart().window);
   }
 }
 

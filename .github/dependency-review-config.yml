@@ -19,6 +19,7 @@ allow-licenses:
   - BlueOak-1.0.0
   - WTFPL
   - Python-2.0
+  - PSF-2.0
   - Zlib
   # The Go project's patent grant, which golang.org/x/* and protobuf carry
   # alongside BSD-3-Clause.
