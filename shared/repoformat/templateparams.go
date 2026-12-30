@@ -1,19 +1,20 @@
 package repoformat
 
-// namesBlockScript is the <script> a definition writes its names block in.
-var namesBlockScript = dataScript{
-	scriptType:  "application/anfra-names",
-	name:        "names block",
+// templateParamsScript is the <script> a definition writes its template params block in.
+var templateParamsScript = dataScript{
+	scriptType:  "application/anfra-template-params",
+	name:        "template params block",
 	emptyAdvice: `Write the names the app's code uses in it, such as { "fields": { "revenue": "orders.amount" } }`,
 	fillAdvice:  "Write the value out",
 }
 
-// NamesBlock is the datasets, models, fields and values that a Data App's code uses, each by a key of
-// the author's, from the definition's application/anfra-names script. The page's code reads them with
-// Anfra.names() (web/sdk/src/app/names.ts), which takes the same keys.
+// TemplateParams is the datasets, models, fields and values that a Data App's code uses, each by a
+// key of the author's, from the definition's application/anfra-template-params script. The page's
+// code reads them with Anfra.templateParams() (web/sdk/src/app/templateParams.ts), which takes the
+// same keys.
 //
 // It gives the app access to nothing: AppDatasets says which datasets it may use.
-type NamesBlock struct {
+type TemplateParams struct {
 	Datasets map[string]string `json:"datasets"`
 	Models   map[string]string `json:"models"`
 	// Fields are fields and metrics, or AQL expressions.
@@ -29,12 +30,13 @@ type NamedValue struct {
 	Value string `json:"value"`
 }
 
-// ReadNamesBlock reads the names block in a Data App definition's text, running nothing. It answers
-// one of three things: nil and no issues for a definition that has none, nil and the issues for one
-// that isn't right, or the names block. It never answers part of one.
-func ReadNamesBlock(content []byte) (*NamesBlock, []AppIssue) {
-	b := &NamesBlock{}
-	values, issues := namesBlockScript.read(content, b)
+// ReadTemplateParams reads the template params block in a Data App definition's text, running
+// nothing. It answers one of three things: nil and no issues for a definition that has none, nil
+// and the issues for one that isn't right, or the template params block. It never answers part of
+// one.
+func ReadTemplateParams(content []byte) (*TemplateParams, []AppIssue) {
+	b := &TemplateParams{}
+	values, issues := templateParamsScript.read(content, b)
 	if values == nil {
 		return nil, issues
 	}
@@ -46,8 +48,8 @@ func ReadNamesBlock(content []byte) (*NamesBlock, []AppIssue) {
 }
 
 // check is what's wrong with b beyond its format. The SDK refuses the same.
-func (b *NamesBlock) check() []AppIssue {
-	mistakes := scriptMistakes{script: namesBlockScript, values: b.scriptValues}
+func (b *TemplateParams) check() []AppIssue {
+	mistakes := scriptMistakes{script: templateParamsScript, values: b.scriptValues}
 	for _, section := range []struct {
 		key   string
 		names map[string]string
@@ -72,7 +74,7 @@ func (b *NamesBlock) check() []AppIssue {
 	return mistakes.issues()
 }
 
-func (b *NamesBlock) hasField(key string) bool {
+func (b *TemplateParams) hasField(key string) bool {
 	_, ok := b.Fields[key]
 	return ok
 }

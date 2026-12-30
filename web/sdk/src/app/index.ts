@@ -14,7 +14,7 @@ export {
   type DeclaredApp, type DeclaredControl, type DeclaredCrossFilter, type DeclaredDateDrill, type DeclaredFilter,
   type DeclaredMapping, type DeclaredQuery,
 } from './loadApp';
-export { type DeclaredNames } from './names';
+export { type TemplateParams } from './templateParams';
 export { Query } from './query';
 export { Control, Filter, DateDrillControl } from './controls';
 export { ATTR as STRUCTURE_ATTRIBUTES, buildStructure, parseRef } from './structure';

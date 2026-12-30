@@ -164,8 +164,8 @@ func dataApps(dir string) []string {
 // hold only part of the repo, so a dataset it lacks is a warning too. Only the apps the globs
 // select, when there are any: a glob matching the app's path, or a folder holding it.
 //
-// An app that writes its declaration out has it checked too (declarationIssues), and one with a names
-// block has that checked (namesIssues).
+// An app that writes its declaration out has it checked too (declarationIssues), and one with a
+// template params block has that checked (templateParamsIssues).
 func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.ValidationReport {
 	var reports []anfranode.ValidationReport
 	warn := func(rel, msg string) {
@@ -207,11 +207,11 @@ func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.V
 		if unloaded := repoformat.LoadAppIssue(content); unloaded != nil {
 			issues = append(issues, *unloaded)
 		}
-		names, nameIssues := repoformat.ReadNamesBlock(content)
-		if names != nil {
-			nameIssues = namesIssues(names, listed, ok, repo)
+		params, paramIssues := repoformat.ReadTemplateParams(content)
+		if params != nil {
+			paramIssues = templateParamsIssues(params, listed, ok, repo)
 		}
-		for _, issue := range slices.Concat(issues, nameIssues) {
+		for _, issue := range slices.Concat(issues, paramIssues) {
 			warn(rel, issue.String())
 		}
 	}
@@ -324,11 +324,11 @@ func declarationIssues(d *repoformat.AppDeclaration, listed []string, hasList bo
 // bareNameRe is a name alone, such as revenue or orders.status, which an AQL expression isn't.
 var bareNameRe = regexp.MustCompile(`^[\p{L}_][\p{L}\p{N}_]*(\.[\p{L}_][\p{L}\p{N}_]*)*$`)
 
-// namesIssues is what in a names block won't work, though it's written right: a dataset the app
-// doesn't list, or the repo doesn't have, and a model or a field that none of its datasets has. An
-// expression isn't checked. Models and fields are checked only when each of its datasets can be
-// read, since a name can be from the one that can't.
-func namesIssues(b *repoformat.NamesBlock, listed []string, hasList bool, repo repoReader) []repoformat.AppIssue {
+// templateParamsIssues is what in a template params block won't work, though it's written right: a
+// dataset the app doesn't list, or the repo doesn't have, and a model or a field that none of its
+// datasets has. An expression isn't checked. Models and fields are checked only when each of its
+// datasets can be read, since a name can be from the one that can't.
+func templateParamsIssues(b *repoformat.TemplateParams, listed []string, hasList bool, repo repoReader) []repoformat.AppIssue {
 	var issues issueList
 	known := repo.datasets()
 	models, fields := map[string]bool{}, map[string]bool{}
@@ -358,7 +358,7 @@ func namesIssues(b *repoformat.NamesBlock, listed []string, hasList bool, repo r
 			if len(b.Models) == 0 {
 				section = "fields"
 			}
-			issues.add(b.Line(section), "The names block names models or fields but no dataset, so they can't be checked. Add the datasets they're from to it")
+			issues.add(b.Line(section), "The template params block names models or fields but no dataset, so they can't be checked. Add the datasets they're from to it")
 		}
 		return issues.byLine()
 	}

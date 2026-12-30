@@ -1,8 +1,8 @@
 /**
- * Reading a `<script>` that a page writes data in: its app declaration (loadApp.ts) or its names
- * block (names.ts). It holds JSON whose strings may be written between backticks. A server reads the
- * same scripts from the definition's text (shared/repoformat/datascript.go), so a change to one is
- * a change to both.
+ * Reading a `<script>` that a page writes data in: its app declaration (loadApp.ts) or its template
+ * params block (templateParams.ts). It holds JSON whose strings may be written between backticks. A
+ * server reads the same scripts from the definition's text (shared/repoformat/datascript.go), so a
+ * change to one is a change to both.
  */
 import { ValidationError } from '../common/errors';
 import { withSuggestion } from '../common/suggest';

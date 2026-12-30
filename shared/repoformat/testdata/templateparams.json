@@ -1,6 +1,6 @@
 [
   {
-    "name": "no names block",
+    "name": "no template params block",
     "html": [
       "<script>const app = Anfra.createApp();</script>"
     ],
@@ -23,8 +23,8 @@
       "  \"values\": { \"done\": { \"field\": \"status\", \"value\": \"completed\" } }",
       "}"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {
         "shop": "ecommerce"
       },
@@ -48,8 +48,8 @@
     "script": [
       "{}"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {},
@@ -61,8 +61,8 @@
     "script": [
       "{ \"fields\": { \"a\": \"x\" } }"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -78,8 +78,8 @@
       "  (sum(orders.amount) - \"x\" \\n é 😀)`",
       " }, \"values\": { \"v\": { \"field\": `net`, \"value\": `a & <b> $x` } } }"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -100,8 +100,8 @@
       "b` } }"
     ],
     "crlf": true,
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -127,8 +127,8 @@
     "script": [
       "{ \"fields\": { \"a\": \"x\" }, \"values\": { \"none\": { \"field\": \"a\", \"value\": \"\" } } }"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -147,8 +147,8 @@
     "script": [
       "{ \"fields\": { \"__proto__\": \"a\", \"constructor\": \"b\", \"toString\": \"c\" }, \"values\": { \"__proto__\": { \"field\": \"__proto__\", \"value\": \"v\" } } }"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -169,8 +169,8 @@
     "script": [
       "{ \"datasets\": { \"my shop\": \"a\" }, \"models\": { \"my shop\": \"b\" }, \"fields\": { \"doanh thu é\": \"c\" } }"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {
         "my shop": "a"
       },
@@ -221,8 +221,8 @@
     ],
     "want": "error",
     "line": 4,
-    "page": "names",
-    "names": {
+    "page": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -239,8 +239,8 @@
     ],
     "want": "error",
     "line": 3,
-    "page": "names",
-    "names": {
+    "page": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -380,8 +380,8 @@
     "script": [
       "{ \"fields\": { \"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\": \"x\" } }"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -413,8 +413,8 @@
     "script": [
       "{ \"fields\": { \"a\": \"${y}\" } }"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -478,8 +478,8 @@
   {
     "name": "a second block",
     "html": [
-      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>",
-      "<script type=\"application/anfra-names\">{}</script>"
+      "<script type=\"application/anfra-template-params\">{ \"fields\": { \"a\": \"x\" } }</script>",
+      "<script type=\"application/anfra-template-params\">{}</script>"
     ],
     "want": "error",
     "line": 2
@@ -487,8 +487,8 @@
   {
     "name": "a second block that is empty",
     "html": [
-      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>",
-      "<script type=\"application/anfra-names\"></script>"
+      "<script type=\"application/anfra-template-params\">{ \"fields\": { \"a\": \"x\" } }</script>",
+      "<script type=\"application/anfra-template-params\"></script>"
     ],
     "want": "error",
     "line": 2
@@ -496,26 +496,26 @@
   {
     "name": "one in a comment",
     "html": [
-      "<!-- <script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script> -->"
+      "<!-- <script type=\"application/anfra-template-params\">{ \"fields\": { \"a\": \"x\" } }</script> -->"
     ],
     "want": "none"
   },
   {
     "name": "one in a template",
     "html": [
-      "<template><script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script></template>"
+      "<template><script type=\"application/anfra-template-params\">{ \"fields\": { \"a\": \"x\" } }</script></template>"
     ],
     "want": "none"
   },
   {
     "name": "one in a comment and one in a template beside the real one",
     "html": [
-      "<!-- <script type=\"application/anfra-names\">{}</script> -->",
-      "<template><script type=\"application/anfra-names\">{}</script></template>",
-      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>"
+      "<!-- <script type=\"application/anfra-template-params\">{}</script> -->",
+      "<template><script type=\"application/anfra-template-params\">{}</script></template>",
+      "<script type=\"application/anfra-template-params\">{ \"fields\": { \"a\": \"x\" } }</script>"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -527,10 +527,10 @@
   {
     "name": "a type in another case, with white space",
     "html": [
-      "<script type=\" Application/ANFRA-names \">{ \"fields\": { \"a\": \"x\" } }</script>"
+      "<script type=\" Application/ANFRA-template-params \">{ \"fields\": { \"a\": \"x\" } }</script>"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -543,10 +543,10 @@
     "name": "beside an app declaration",
     "html": [
       "<script type=\"application/anfra-app\">{ \"title\": \"A\" }</script>",
-      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>"
+      "<script type=\"application/anfra-template-params\">{ \"fields\": { \"a\": \"x\" } }</script>"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -559,10 +559,10 @@
     "name": "beside a broken app declaration",
     "html": [
       "<script type=\"application/anfra-app\">{ x }</script>",
-      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script>"
+      "<script type=\"application/anfra-template-params\">{ \"fields\": { \"a\": \"x\" } }</script>"
     ],
-    "want": "names",
-    "names": {
+    "want": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {
@@ -575,12 +575,12 @@
     "name": "one in an svg",
     "html": [
       "<svg>",
-      "<script type=\"application/anfra-names\">{ \"fields\": { \"a\": \"x\" } }</script></svg>"
+      "<script type=\"application/anfra-template-params\">{ \"fields\": { \"a\": \"x\" } }</script></svg>"
     ],
     "want": "error",
     "line": 2,
-    "page": "names",
-    "names": {
+    "page": "params",
+    "params": {
       "datasets": {},
       "models": {},
       "fields": {

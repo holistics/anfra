@@ -2,27 +2,27 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { ValidationError } from '../common/errors';
-import type { DeclaredNames } from './names';
+import type { TemplateParams } from './templateParams';
 import { createSdk } from './sdk';
 import { salesDataset, stubBackend, testUser } from './testSupport';
 
-/** A definition and what each reader makes of its names block: Go's test reads the same file (shared/repoformat). */
-interface NamesCase {
+/** A definition and what each reader makes of its template params block: Go's test reads the same file (shared/repoformat). */
+interface ParamsCase {
   name: string;
   html?: string[];
   script?: string[];
   crlf?: boolean;
-  want: 'none' | 'error' | 'names';
+  want: 'none' | 'error' | 'params';
   /** What the page gets when it can't tell what the server's reader refuses. */
-  page?: 'names';
-  names?: Omit<DeclaredNames, 'values'> & { values: Record<string, { field: string, value: string }> };
+  page?: 'params';
+  params?: Omit<TemplateParams, 'values'> & { values: Record<string, { field: string, value: string }> };
 }
 
 const cases = JSON.parse(
-  readFileSync(resolve(__dirname, '../../../../shared/repoformat/testdata/names.json'), 'utf8'),
-) as NamesCase[];
+  readFileSync(resolve(__dirname, '../../../../shared/repoformat/testdata/templateparams.json'), 'utf8'),
+) as ParamsCase[];
 
-const SCRIPT = '<script type="application/anfra-names">';
+const SCRIPT = '<script type="application/anfra-template-params">';
 
 /** An SDK in a page whose document is `html`, as a browser parses it. */
 function pageOf (html: string) {
@@ -33,20 +33,20 @@ function pageOf (html: string) {
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-describe('Anfra.names() reads the names block as the server does', () => {
+describe('Anfra.templateParams() reads the template params block as the server does', () => {
   it.each(cases)('$name', (c) => {
     const lines = c.script ? [SCRIPT, ...c.script, '</script>'] : c.html!;
     const { sdk } = pageOf(lines.join(c.crlf ? '\r\n' : '\n'));
-    if ((c.page ?? c.want) === 'names') {
-      const { datasets, models, fields, values } = sdk.names();
+    if ((c.page ?? c.want) === 'params') {
+      const { datasets, models, fields, values } = sdk.templateParams();
       expect([datasets, models, fields, values].map((section) => Object.entries(section))).toEqual([
-        Object.entries(c.names!.datasets), Object.entries(c.names!.models), Object.entries(c.names!.fields),
-        Object.entries(c.names!.values).map(([key, { value }]) => [key, value]),
+        Object.entries(c.params!.datasets), Object.entries(c.params!.models), Object.entries(c.params!.fields),
+        Object.entries(c.params!.values).map(([key, { value }]) => [key, value]),
       ]);
       return;
     }
-    expect(() => sdk.names()).toThrow(ValidationError);
-    if (c.want === 'none') expect(() => sdk.names()).toThrow('found no <script type="application/anfra-names"> above the script that calls it');
+    expect(() => sdk.templateParams()).toThrow(ValidationError);
+    if (c.want === 'none') expect(() => sdk.templateParams()).toThrow('found no <script type="application/anfra-template-params"> above the script that calls it');
   });
 });
 
@@ -57,36 +57,36 @@ const BLOCK = `${SCRIPT}{
   "values": { "home": { "field": "region", "value": "APAC" } }
 }</script>`;
 
-describe('the names Anfra.names() gives', () => {
+describe('the params Anfra.templateParams() gives', () => {
   it('throw when code reads a key the block lacks, naming the section and the key', () => {
-    const { datasets, models, fields, values } = pageOf(BLOCK).sdk.names();
+    const { datasets, models, fields, values } = pageOf(BLOCK).sdk.templateParams();
     expect(() => datasets.store).toThrow(ValidationError);
-    expect(() => datasets.store).toThrow("The names block has no 'store' in datasets");
+    expect(() => datasets.store).toThrow("The template params block has no 'store' in datasets");
     expect(() => models.users).toThrow("no 'users' in models");
     expect(() => fields.regoin).toThrow("no 'regoin' in fields. Did you mean 'region'?");
     expect(() => values.away).toThrow("no 'away' in values");
   });
 
   it("throw for a key that only JavaScript's objects have, and for any key of a section left out", () => {
-    const { fields, models } = pageOf(`${SCRIPT}{ "fields": { "a": "x" } }</script>`).sdk.names();
+    const { fields, models } = pageOf(`${SCRIPT}{ "fields": { "a": "x" } }</script>`).sdk.templateParams();
     expect(() => fields.constructor).toThrow("no 'constructor' in fields");
     expect(() => fields.toString).toThrow("no 'toString' in fields");
     expect(() => models.orders).toThrow("no 'orders' in models");
   });
 
   it('can be serialized and awaited, which look up keys of their own', async () => {
-    const names = pageOf(BLOCK).sdk.names();
+    const names = pageOf(BLOCK).sdk.templateParams();
     expect(JSON.parse(JSON.stringify(names))).toEqual({
       datasets: { shop: 'sales' }, models: { people: 'users' },
       fields: { region: 'users.region', ordered: 'orders.created_at' }, values: { home: 'APAC' },
     });
     expect(await Promise.resolve(names.fields)).toBe(names.fields);
-    const { fields } = pageOf(`${SCRIPT}{ "fields": { "then": "orders.then", "toJSON": "orders.json" } }</script>`).sdk.names();
+    const { fields } = pageOf(`${SCRIPT}{ "fields": { "then": "orders.then", "toJSON": "orders.json" } }</script>`).sdk.templateParams();
     expect([fields.then, fields.toJSON]).toEqual(['orders.then', 'orders.json']);
   });
 
   it("can't be changed", () => {
-    const names = pageOf(BLOCK).sdk.names();
+    const names = pageOf(BLOCK).sdk.templateParams();
     expect(() => { (names.fields as Record<string, string>).region = 'other'; }).toThrow(TypeError);
     expect(() => { (names.fields as Record<string, string>).added = 'other'; }).toThrow(TypeError);
     expect(() => { (names as { fields: object }).fields = {}; }).toThrow(TypeError);
@@ -106,7 +106,7 @@ it('gives an app built from its names what the same app with them in its code ha
     return app;
   };
   const named = pageOf(BLOCK);
-  const { datasets: D, models: M, fields: F, values: V } = named.sdk.names();
+  const { datasets: D, models: M, fields: F, values: V } = named.sdk.templateParams();
   const fromNames = build(named.sdk, D.shop, M.people, F.region, F.ordered, V.home);
   const plain = pageOf('');
   const written = build(plain.sdk, 'sales', 'users', 'users.region', 'orders.created_at', 'APAC');
@@ -122,8 +122,8 @@ it('loads beside an app declaration, in either order', () => {
   const app = '<script type="application/anfra-app">{ "queries": { "q": { "dataset": "sales", "aql": "x" } } }</script>';
   [BLOCK + app, app + BLOCK].forEach((html) => {
     const { sdk } = pageOf(html);
-    expect(sdk.names().datasets.shop).toBe('sales');
+    expect(sdk.templateParams().datasets.shop).toBe('sales');
     expect(Object.keys(sdk.loadApp().queries)).toEqual(['q']);
-    expect(sdk.names().fields.region).toBe('users.region');
+    expect(sdk.templateParams().fields.region).toBe('users.region');
   });
 });

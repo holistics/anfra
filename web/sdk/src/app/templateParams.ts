@@ -1,8 +1,8 @@
 /**
- * Reading a page's names block, its `<script type="application/anfra-names">`, for `Anfra.names()`.
- * A server reads the same script from the definition's text (shared/repoformat/namesblock.go). The
- * two run the same cases (shared/repoformat/testdata/names.json), so a change to one is a change to
- * both.
+ * Reading a page's template params block, its `<script type="application/anfra-template-params">`,
+ * for `Anfra.templateParams()`. A server reads the same script from the definition's text
+ * (shared/repoformat/templateparams.go). The two run the same cases
+ * (shared/repoformat/testdata/templateparams.json), so a change to one is a change to both.
  */
 import { ValidationError } from '../common/errors';
 import { withSuggestion } from '../common/suggest';
@@ -14,7 +14,7 @@ import {
  * The names a page's code uses, each by a key of the author's. Reading a key that isn't there throws
  * a `ValidationError`.
  */
-export interface DeclaredNames {
+export interface TemplateParams {
   /** Datasets, by fqn. */
   readonly datasets: Readonly<Record<string, string>>;
   readonly models: Readonly<Record<string, string>>;
@@ -24,22 +24,22 @@ export interface DeclaredNames {
   readonly values: Readonly<Record<string, string>>;
 }
 
-const NAMES_BLOCK: DataScript = {
-  type: 'application/anfra-names',
-  name: 'names block',
-  reader: 'Anfra.names()',
+const TEMPLATE_PARAMS: DataScript = {
+  type: 'application/anfra-template-params',
+  name: 'template params block',
+  reader: 'Anfra.templateParams()',
   missingAdvice: 'Write the names in one, above that script, since a script sees only what comes before it.',
   fillAdvice: 'Write the value out.',
 };
 
 const NAME_SECTIONS = ['datasets', 'models', 'fields'] as const;
 
-/** The names block in `doc`, as far as the page is parsed: what is above the running script. */
-export function readNames (doc: Document): DeclaredNames {
-  return readDataScript(doc, NAMES_BLOCK, namesOf);
+/** The template params block in `doc`, as far as the page is parsed: what is above the running script. */
+export function readTemplateParams (doc: Document): TemplateParams {
+  return readDataScript(doc, TEMPLATE_PARAMS, namesOf);
 }
 
-function namesOf (root: unknown): DeclaredNames {
+function namesOf (root: unknown): TemplateParams {
   const block = objectOf(root, [], [...NAME_SECTIONS, 'values']);
   const [datasets, models, fields] = NAME_SECTIONS.map((section) => {
     const names = objectAt(block[section], [section]);
@@ -78,7 +78,7 @@ function sectionOf (section: string, entries: [key: string, name: string][]): Re
     get (target, key) {
       // JavaScript itself looks up symbols, toJSON to serialize the object, and then to await it.
       if (typeof key === 'symbol' || key === 'toJSON' || key === 'then' || key in target) return Reflect.get(target, key) as unknown;
-      throw new ValidationError(withSuggestion(`The names block has no '${key}' in ${section}.`, key, Object.keys(target)), key);
+      throw new ValidationError(withSuggestion(`The template params block has no '${key}' in ${section}.`, key, Object.keys(target)), key);
     },
   });
 }

@@ -163,12 +163,12 @@ A key repeated in one object is refused by the Go reader only: `JSON.parse` keep
 
 **A tool can edit the strings in place.** The Go reader also gives the bytes of the file each string takes up, and whether it's between backticks (`AppDeclaration.Span`). A tool can replace a name and leave the rest of the file as it was.
 
-## The names block
+## The template params block
 
-An imperative app has its names in its code, which anfra doesn't read. Its page can list them as data instead, in one `<script type="application/anfra-names">`, and use them through `Anfra.names()`:
+An imperative app has its names in its code, which anfra doesn't read. Its page can list them as data instead, as the params a template's install fills in with the repo's own names, in one `<script type="application/anfra-template-params">`, and use them through `Anfra.templateParams()`:
 
 ```html
-<script type="application/anfra-names">
+<script type="application/anfra-template-params">
 {
   "datasets": { "shop": "ecommerce" },
   "models": { "orders": "orders" },
@@ -177,7 +177,7 @@ An imperative app has its names in its code, which anfra doesn't read. Its page 
 }
 </script>
 <script>
-  const { datasets: D, models: M, fields: F, values: V } = Anfra.names();
+  const { datasets: D, models: M, fields: F, values: V } = Anfra.templateParams();
   const app = Anfra.createApp();
   app.createQuery('orders', { dataset: D.shop, aql: `explore { measures { n: count(${M.orders}.id), revenue: ${F.revenue} } }` });
   app.createFilter('status', { dataset: D.shop, field: F.status, default: { operator: 'is', values: [V.done] } });
@@ -191,9 +191,9 @@ An imperative app has its names in its code, which anfra doesn't read. Its page 
 - **It gives the app access to nothing.** `anfra-datasets` alone says which datasets the app may use, and a dataset that only the block names is refused.
 - **Nothing makes the code use it.** A name the code writes itself is one no tool finds.
 
-It follows the app declaration's rules for text: JSON whose strings may be between backticks, no `null`, no unknown or repeated key, one per page, above the script that uses it, and keys of up to 100 characters. An empty dataset, model or field is an error too. An empty value isn't, since a field can hold one. The two readers share the app declaration's scan, and run the cases in `shared/repoformat/testdata/names.json`.
+It follows the app declaration's rules for text: JSON whose strings may be between backticks, no `null`, no unknown or repeated key, one per page, above the script that uses it, and keys of up to 100 characters. An empty dataset, model or field is an error too. An empty value isn't, since a field can hold one. The two readers share the app declaration's scan, and run the cases in `shared/repoformat/testdata/templateparams.json`.
 
-`Anfra.names()` answers read-only maps of strings, with a value's `value` alone. It throws a `ValidationError` for a block that's missing or broken, and so does reading a key the block lacks, which would otherwise put `undefined` in a query. As with an app declaration, a repeated key is reported by the Go reader only.
+`Anfra.templateParams()` answers read-only maps of strings, with a value's `value` alone. It throws a `ValidationError` for a block that's missing or broken, and so does reading a key the block lacks, which would otherwise put `undefined` in a query. As with an app declaration, a repeated key is reported by the Go reader only.
 
 `anfra validate` warns, with the line, about a block that's broken, a dataset the app doesn't list or the repo lacks, and a model or field that none of the block's datasets has. **It doesn't check an expression in `fields`,** only a name alone, such as `revenue` or `orders.status`. When one of the block's datasets can't be read, or it names none, its models and fields aren't checked.
 
@@ -272,10 +272,10 @@ a dataset without models and without the mark is one shown only in outline, whic
 
 ```txt
 engine/                       ReadDataApp, for a platform's Invocation.LoadDataApp, and CompileDataAppQueries.
-shared/repoformat/            ReadAppDeclaration and ReadNamesBlock: each script's text, read and checked, with the place of each value.
+shared/repoformat/            ReadAppDeclaration and ReadTemplateParams: each script's text, read and checked, with the place of each value.
 internal/appdeclaration/      ReadText: the App a definition writes out. App and Check: a call checked against an app.
 internal/dataapp/             App: the listed datasets, the declared app, and which queries are held to it.
 internal/command/query/       fromapp.go: the query ops' refusals.
 web/sdk/src/app/loadApp.ts    The page's reader of an app declaration, behind Anfra.loadApp().
-web/sdk/src/app/names.ts      The page's reader of a names block, behind Anfra.names().
+web/sdk/src/app/templateParams.ts  The page's reader of a template params block, behind Anfra.templateParams().
 ```
