@@ -14,7 +14,9 @@ import {
 import { StatusPill } from '@/components/ui/status-pill';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type * as server from '@/lib/server';
+import { versionLabel } from '@/lib/releaseNotes';
 import type { ThemeChoice } from '@/lib/theme';
+import HelpMenu from './HelpMenu.vue';
 
 const props = withDefaults(defineProps<{
   health: server.Health | 'unknown';
@@ -24,22 +26,21 @@ const props = withDefaults(defineProps<{
   theme: 'light' | 'dark';
   /** In the sidebar's peek: the menu is drawn inside its panel. */
   inPeek?: boolean;
-  /** Whether the sidebar holding this foot shows: when it collapses, the menu closes with it. */
+  /** Whether the sidebar holding this foot shows: when it collapses, the menus close with it. */
   shown?: boolean;
-}>(), { shown: true });
+  unread?: boolean;
+}>(), { shown: true, unread: false });
 
-const emit = defineEmits<{ setTheme: [choice: ThemeChoice] }>();
+const emit = defineEmits<{ setTheme: [choice: ThemeChoice], whatsNew: [] }>();
 
-// A release version reads as v0.4.2; a local build's ("dev") as itself.
-const versionLabel = computed(() => {
-  const current = props.version?.current;
-  if (!current) return undefined;
-  return /^\d/.test(current) ? `v${current}` : current;
-});
+const help = ref<InstanceType<typeof HelpMenu>>();
+defineExpose({ focusHelp: (): void => help.value?.focus() });
+
+const runningLabel = computed(() => (props.version?.current ? versionLabel(props.version.current) : undefined));
 
 const statusLabel = computed(() => {
   if (props.health === 'unreachable') return 'anfra server unreachable';
-  if (props.health === 'up') return versionLabel.value ? `anfra ${versionLabel.value}` : 'anfra is running';
+  if (props.health === 'up') return runningLabel.value ? `anfra ${runningLabel.value}` : 'anfra is running';
   if (props.health === 'down') return 'anfra is down';
   return 'Checking anfra…';
 });
@@ -55,8 +56,14 @@ const updateHint = computed(() => (props.version?.latest
   : ''));
 
 const menuOpen = ref(false);
+const helpOpen = ref(false);
 // A menu left open on a collapsed sidebar would float by nothing, and keep Escape from the shell.
-watch(() => props.shown, (shown) => { if (shown === false) menuOpen.value = false; });
+watch(() => props.shown, (shown) => {
+  if (shown === false) {
+    menuOpen.value = false;
+    helpOpen.value = false;
+  }
+});
 
 const THEMES: { value: ThemeChoice, label: string, icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -67,8 +74,8 @@ const THEMES: { value: ThemeChoice, label: string, icon: typeof Sun }[] = [
 
 <template>
   <div class="shrink-0 p-2">
-    <div class="flex items-center gap-2 border-t border-sidebar-border pt-2 pl-2">
-      <span class="flex min-w-0 flex-1 items-center gap-2">
+    <div class="flex items-center gap-1 border-t border-sidebar-border pt-2 pl-2">
+      <span class="mr-1 flex min-w-0 flex-1 items-center gap-2">
         <!-- The live region is the status alone, so a change of health doesn't also read out the badges. -->
         <span
           class="flex min-w-0 items-center gap-2"
@@ -93,6 +100,7 @@ const THEMES: { value: ThemeChoice, label: string, icon: typeof Sun }[] = [
           Update
         </StatusPill>
       </span>
+      <HelpMenu ref="help" v-model:open="helpOpen" :unread="unread" :in-peek="inPeek" @whats-new="emit('whatsNew')" />
       <Tooltip>
         <DropdownMenu v-model:open="menuOpen" :modal="!inPeek">
           <DropdownMenuTrigger as-child>

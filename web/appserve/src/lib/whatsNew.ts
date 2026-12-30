@@ -109,6 +109,7 @@ export function useWhatsNew (version: Ref<server.Version | undefined>) {
     selected,
     list,
     status,
+    changelogUrl: computed(() => releaseStatus.value?.changelogUrl),
     openNew,
     showAll: (): void => { scope.value = 'all'; },
     retry: (): void => { void loadHistory(); },
