@@ -100,6 +100,47 @@ export async function version (): Promise<Version | undefined> {
   }
 }
 
+export type ChangeKind = 'breaking' | 'new' | 'improved' | 'fixed' | 'security' | 'other';
+
+/** One change a release made: its text keeps the changelog's inline code and links, as markdown. */
+export interface ReleaseChange { kind: ChangeKind, scope?: string, text: string }
+
+/**
+ * One of anfra's releases, with its notes: `date` is the day of its code, as 2026-12-02. `new` when
+ * the last update brought it, read or not; `running` for the release a reader with nothing new is
+ * shown, the one running or the one a build from source comes after.
+ */
+export interface Release {
+  version: string, date?: string, url: string, changes: ReleaseChange[], new: boolean, running: boolean,
+}
+
+/** anfra's releases, newest first, up to the one running; GitHub, through the server. */
+export const releases = () => json<Release[]>('/appserve/releases');
+
+/**
+ * What the page shows before the notes open, without GitHub: a newer release the server's check
+ * found, and the update that brought the version running, while its notes are unread.
+ */
+export interface ReleaseStatus {
+  running: string;
+  latest?: { version: string, url: string };
+  changelogUrl: string;
+  updated?: { from: string, to: string };
+}
+
+export const releaseStatus = () => json<ReleaseStatus>('/appserve/releases/status');
+
+/** Marks the notes read through a version, and answers the status that leaves. */
+export async function markRead (version: string): Promise<ReleaseStatus> {
+  const response = await fetch('/appserve/releases/mark-read', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version }),
+  });
+  if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+  return response.json() as Promise<ReleaseStatus>;
+}
+
 /** One AML problem, as the problems banner shows it. */
 export interface AmlProblem { file?: string, line?: number, column?: number, message: string }
 
