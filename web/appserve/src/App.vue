@@ -50,6 +50,7 @@ const datasetProblems = ref<server.AmlProblem[]>([]);
 // can't be told.
 const datasetNames = ref<string[]>();
 const contextProblems = ref<server.AmlProblem[]>([]);
+const contextError = ref<string>();
 const problems = computed(() => [...contextProblems.value, ...amlProblems.value, ...datasetProblems.value]);
 const repoName = ref<string>();
 const reader = ref<User>();
@@ -110,7 +111,10 @@ async function loadContext (): Promise<void> {
     plugins.value = ctx.plugins;
     appLogs.value = ctx.appLogs;
     contextProblems.value = ctx.problems;
-  } catch { /* the status says why */ }
+    contextError.value = undefined;
+  } catch (err) {
+    contextError.value = `Couldn't load the repo's settings: ${(err as Error).message}`;
+  }
 }
 
 async function refreshAll (): Promise<void> {
@@ -262,8 +266,6 @@ function startResize (event: PointerEvent): void {
   if (started) dragging.value = true;
 }
 
-const loading = ref(false);
-
 const selected = computed(() => (selectedPath.value ? findApp(entries.value, selectedPath.value) : undefined));
 // What's wrong with the datasets the open Data App lists, said over it.
 const listed = computed(() => selected.value && listProblem(selected.value.datasets, datasetNames.value));
@@ -309,10 +311,19 @@ const title = computed(() => selected.value?.label ?? selectedPath.value?.split(
 
 // Each value is a run of the open Data App: another one was picked, it reloads, or its file is back.
 const runKey = computed(() => (selected.value ? `${selected.value.path}#${revision.value}` : ''));
-watch(runKey, (key) => {
-  loading.value = key !== '';
+const frameLoaded = ref(false);
+watch(runKey, () => {
+  frameLoaded.value = false;
   frameError.value = undefined;
-}, { immediate: true });
+});
+// Why the Data App can't show, when it can't.
+const failure = computed(() => {
+  if (!selectedPath.value) return undefined;
+  if (!selected.value) return loadError.value;
+  return frameError.value ?? (reader.value ? undefined : contextError.value);
+});
+const missing = computed(() => !!selectedPath.value && !selected.value && loaded.value && !failure.value);
+const loading = computed(() => !!selectedPath.value && !failure.value && !missing.value && !frameLoaded.value);
 // The tree opens down to the open Data App, however it was opened: the tree, the palette, a link.
 watch(() => selected.value?.path, (path) => {
   if (path) folders.reveal(folderPaths(path));
@@ -519,7 +530,7 @@ onBeforeUnmount(() => {
           >
             {{ toast.text }}
           </p>
-          <p v-if="selected && frameError" class="m-2 text-danger-default" role="alert" data-testid="frame-error">{{ frameError }}</p>
+          <p v-if="failure" class="m-2 text-danger-default" role="alert" data-testid="frame-error">{{ failure }}</p>
           <DataAppFrame
             v-else-if="selected && reader"
             :key="runKey"
@@ -529,15 +540,15 @@ onBeforeUnmount(() => {
             :plugins="plugins"
             :app-logs="appLogs"
             :theme="pluginTheme"
-            @load="loading = false"
+            @load="frameLoaded = true"
             @mounted="onAppMounted"
             @unmounted="onAppUnmounted"
             @error="frameError = $event"
           />
-          <EmptyState v-else-if="selectedPath && loaded" data-testid="not-found">
+          <EmptyState v-else-if="missing" data-testid="not-found">
             No Data App at <InlineCode>{{ selectedPath }}</InlineCode>.
           </EmptyState>
-          <EmptyState v-else>Pick a Data App on the left.</EmptyState>
+          <EmptyState v-else-if="!selectedPath">Pick a Data App on the left.</EmptyState>
           <template v-if="panelOpen && selected && app && runtime">
             <Scrim v-if="narrow" @click="app.panel.hide()" />
             <div
