@@ -14,8 +14,6 @@ export const KIND_LABEL: Record<ChangeKind, string> = {
   other: 'Other',
 };
 
-export const CHANGELOG_URL = 'https://github.com/holistics/anfra/releases';
-
 /** A release's version as the reader sees it: v0.24.0. A local build's ("dev") reads as itself. */
 export const versionLabel = (version: string): string => (/^\d/.test(version) ? `v${version}` : version);
 

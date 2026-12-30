@@ -30,7 +30,7 @@ const settle = async (): Promise<void> => {
 };
 
 const release = (version: string, date: string, changes: Release['changes'] = []): Release => ({
-  version, date, url: `https://github.com/holistics/anfra/releases/tag/v${version}`, changes,
+  version, date, url: `https://github.com/holistics/anfra/releases/tag/v${version}`, changes, new: false, running: false,
 });
 
 describe('ReleaseView', () => {
@@ -72,6 +72,9 @@ describe('ReleaseNotesDialog', () => {
       open: true, selected: '0.24.0', releases: HISTORY.slice(0, 1), scope: 'new', status: 'ready', onShowAll,
     });
     await settle();
+    // The box that plays its resize is the dialog itself, so its shadow and corners go with it.
+    expect(dialog()!.getAttribute('role')).toBe('dialog');
+    expect(dialog()!.querySelector(':scope > div > header')).not.toBeNull();
     expect(dialog()!.hasAttribute('data-single')).toBe(true);
     expect(document.querySelector('[data-testid="release-rail"]')).toBeNull();
     expect(document.activeElement?.getAttribute('data-testid')).toBe('release-notes-close');
@@ -132,7 +135,13 @@ describe('ReleaseNotesDialog', () => {
 
   it('lists several releases in a rail by day, the unread marked, focus on the open one', async () => {
     await mount(ReleaseNotesDialog, {
-      open: true, selected: '0.24.0', releases: HISTORY.slice(0, 2), scope: 'new', status: 'ready', isUnread: (v: string) => v === '0.23.1',
+      open: true,
+      selected: '0.24.0',
+      releases: HISTORY.slice(0, 2),
+      scope: 'new',
+      status: 'ready',
+      isUnread: (v: string) => v === '0.23.1',
+      changelogUrl: 'https://github.com/holistics/anfra/releases',
     });
     await settle();
     expect(rows()).toEqual(['0.24.0', '0.23.1']);
