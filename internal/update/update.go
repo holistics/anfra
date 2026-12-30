@@ -210,6 +210,14 @@ func (r *Release) IsNewer() bool {
 	return semver.Compare(canonicalVersion(r.Version), canonicalVersion(cur)) > 0
 }
 
+// tagOf is version's release tag: anfra-v before 0.8.0, as they were tagged.
+func tagOf(version string) string {
+	if semver.Compare(canonicalVersion(version), "v0.8.0") < 0 {
+		return legacyTagPrefix + version
+	}
+	return tagPrefix + version
+}
+
 // tagVersion strips a release tag's prefix, v or anfra-v, if it has one.
 func tagVersion(tag string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(tag, legacyTagPrefix), tagPrefix)
