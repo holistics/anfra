@@ -149,7 +149,7 @@
 .a-input[aria-invalid="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--anfra-color-border-danger-strong); }
 
 /* Badge: shadcn's Badge, a label in a pill. Variants default (filled), secondary, outline,
-   destructive, warning, success. */
+   highlight, destructive, warning, success. */
 .a-badge {
   display: inline-flex;
   flex-shrink: 0;
@@ -178,6 +178,11 @@
   color: var(--anfra-color-text-info-default);
 }
 .a-badge[data-variant="outline"] { border-color: var(--anfra-color-border-strong); background: transparent; color: var(--anfra-color-text-default); }
+/* The violet wash: violet without the weight of the filled default, beside which it reads as second. */
+.a-badge[data-variant="highlight"] {
+  background: var(--anfra-color-background-highlight-secondary-default);
+  color: var(--anfra-color-text-highlight-default);
+}
 .a-badge[data-variant="destructive"] {
   border-color: var(--anfra-color-border-danger-default);
   background: var(--anfra-color-background-danger-secondary-default);
