@@ -221,4 +221,27 @@ describe('useWhatsNew', () => {
     await settle();
     expect(again.card.value).toBeUndefined();
   });
+
+  it('closes the update card up into what an update from this page brought', async () => {
+    status = {
+      running: '0.21.0', latest: { version: '0.24.0', url: 'https://example.com/v0.24.0' }, changelogUrl: CHANGELOG,
+    };
+    served = historyOf('0.21.0');
+    const { news, page } = start({ current: '0.21.0', latest: '0.24.0' });
+    await settle();
+    expect(news.card.value?.kind).toBe('update');
+    news.updated('0.21.0', '0.24.0');
+    expect(news.card.value).toEqual({ kind: 'updated', version: '0.24.0' });
+    expect(news.hasUnread.value).toBe(true);
+
+    // The restarted server recorded the update, and says the same.
+    status = { running: '0.24.0', changelogUrl: CHANGELOG, updated: { from: '0.21.0', to: '0.24.0' } };
+    served = historyOf('0.24.0', ['0.24.0', '0.23.1']);
+    page.value = { current: '0.24.0' };
+    await settle();
+    expect(news.card.value).toEqual({ kind: 'updated', version: '0.24.0' });
+    news.openNew();
+    await settle();
+    expect(versions(news.list.value)).toEqual(['0.24.0', '0.23.1']);
+  });
 });
