@@ -61,7 +61,7 @@ The breakdown splits a bucket's change from the bucket before across the values 
 - **When the values don't add up to the total** in both buckets (within 0.5%), the panel says the shares are approximate.
 - **The reader picks the fields.** The skill picks them by judgement, which code can't reproduce. The picker offers the visible text fields of the models that active relationships join to the date field's model, since a field of any other model can't split the measure. A field the chart filters to one value is listed but can't be picked.
 - **Each field is a query,** so one that fails or is slow doesn't hold back the others.
-- **The picks are kept by the host,** per dataset (`anomalies.picks`), because the app's sandboxed frame has no storage.
+- **The last picks are ticked again,** per dataset, for the page's other charts and buckets. The frame keeps them in memory, so a reload forgets them.
 
 ## Known limits
 

@@ -96,10 +96,6 @@ function frame (columns: unknown[], runs: unknown[][][], checks: ((request: { aq
         checkRequests.push(request);
         return checks[Math.min(checked++, checks.length - 1)](request);
       },
-      'anomalies.picks': (request: { dataset: string, fields?: string[] }) => {
-        if (request.fields) picks.set(request.dataset, request.fields);
-        return picks.get(request.dataset) ?? [];
-      },
     },
   });
   const app = f.anfra.createApp();
@@ -109,9 +105,6 @@ function frame (columns: unknown[], runs: unknown[][][], checks: ((request: { aq
     f, app, query, anomalies, checkRequests, compareRequests,
   };
 }
-
-/** The host's picks of fields, by dataset, as the host half keeps them. */
-const picks = new Map<string, string[]>();
 
 /** The kernel's UI layer, and the popover's and the modal's content in it. */
 const layer = () => document.querySelector('[data-anfra-layer] [data-part="anfra-ui"]')?.shadowRoot;
@@ -128,7 +121,6 @@ afterEach(() => {
   layer()?.querySelectorAll<HTMLButtonElement>('.modal .close').forEach((button) => button.click());
   if (layer()?.querySelector('.popover')) closePanel();
   document.body.innerHTML = '';
-  picks.clear();
 });
 
 describe('query.anomalies', () => {
@@ -161,7 +153,6 @@ describe('query.anomalies', () => {
     const {
       f, app, anomalies, compareRequests,
     } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [() => skillAnswer(SPIKY, SPIKES)]);
-    picks.set('sales', ['orders.country']);
     app.markDeclared({ allowPluginExploratoryQueries: true });
     await app.execute();
     expect(anomalies()).toMatchObject({ available: true, measures: ['revenue'] });
@@ -170,6 +161,7 @@ describe('query.anomalies', () => {
     await flush();
     press(panel(), '[data-key="break-down"]');
     await flush();
+    press(panel(), '.fp input[value="orders.country"]');
     press(panel(), '.fp .a-button[data-variant="default"]');
     await flush();
     expect(compareRequests).toHaveLength(1);
@@ -633,9 +625,8 @@ describe('query.anomalies', () => {
       delete (document as { execCommand?: unknown }).execCommand;
     });
 
-    it('breaks a bucket down by the fields picked under the button, in the chart\'s scope, and keeps the picks', async () => {
-      const { f, query, compareRequests } = await atSpike();
-      picks.set('sales', ['orders.channel', 'orders.gone']);
+    it('breaks a bucket down by the fields picked under the button, in the chart\'s scope, and ticks them next time', async () => {
+      const { f, query, anomalies, compareRequests } = await atSpike();
       press(panel(), '[data-key="break-down"]');
       await flush();
       // A popover in the panel, not a modal: the panel stays open under it.
@@ -644,14 +635,11 @@ describe('query.anomalies', () => {
       expect(picker.querySelector('.fp-head h3')?.textContent).toBe('Break down by');
       expect([...picker.querySelectorAll('.fp-field')].map((label) => label.textContent)).toEqual(['Country', 'Channel']);
       const box = (id: string) => picker.querySelector(`input[value="${id}"]`) as HTMLInputElement;
-      // Ticked as last time, less a field the dataset no longer has.
-      expect(box('orders.channel').checked).toBe(true);
-      expect(picker.querySelector('.fp-foot .picked')?.textContent).toBe('1 selected');
-      box('orders.channel').click();
+      // Nothing is ticked the first time.
+      expect(picker.querySelector('.fp-foot .picked')?.textContent).toBe('0 selected');
       box('orders.country').click();
       (picker.querySelector('.a-button[data-variant="default"]') as HTMLButtonElement).click();
       await flush();
-      expect(picks.get('sales')).toEqual(['orders.country']);
       expect(panel()?.querySelector('.fp')).toBeNull();
 
       // Broken down by Country: VN rose 80 and SG fell 1, against a net rise of 79.
@@ -664,6 +652,14 @@ describe('query.anomalies', () => {
       press(panel(), '[data-key="field:orders.country"]');
       // VN is the row's head, so the list under it starts at SG.
       expect([...panel()!.querySelectorAll('.bar-name')].map((name) => name.textContent)).toEqual(['SG']);
+
+      // Another bucket's picker opens on the same fields. The frame keeps them, and asks the host for nothing.
+      await anomalies().showDetails({ at: weekAt(9) });
+      await flush();
+      press(panel(), '[data-key="break-down"]');
+      await flush();
+      expect([...panel()!.querySelectorAll<HTMLInputElement>('.fp input:checked')].map((input) => input.value)).toEqual(['orders.country']);
+      expect(new Set(f.calls.map((call) => call.name).filter((name) => name.startsWith('anomalies.')))).toEqual(new Set(['anomalies.runQuery']));
     });
 
     it('opens with a grip to drag it by, and stays where it was dropped while the field picker opens and closes', async () => {

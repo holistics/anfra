@@ -86,7 +86,7 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
       asked.queryData.push(at);
       return queryDataOf(at);
     },
-    fields: async () => ({
+    fields: () => ({
       dataset: 'Sales',
       catalog: [
         { model: 'orders', label: 'Orders', fields: [{ id: 'orders.region', label: 'Region' }, { id: 'orders.status', label: 'Status' }] },
@@ -128,7 +128,7 @@ function mountPanel (initial: Findings | undefined, measures: { measure: string,
   };
 }
 
-/** Let the panel's promises settle: the field picker's fields load before it opens. */
+/** Let the panel's queued redraws settle. */
 const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 const text = (root: ShadowRoot, selector: string) => [...root.querySelectorAll(selector)].map((element) => element.textContent?.trim());
@@ -777,20 +777,11 @@ describe('the host half', () => {
     const call = vi.fn(() => Promise.resolve('answer'));
     const { signal } = new AbortController();
     const request = { dataset: 'sales', aql: 'explore {}', input: {} };
-    const { frame, handler } = anomaliesPlugin().host!.calls!.runQuery as { frame: boolean, handler: (request: unknown, context: never) => unknown };
+    const { calls } = anomaliesPlugin().host!;
+    expect(Object.keys(calls!)).toEqual(['runQuery']);
+    const { frame, handler } = calls!.runQuery as { frame: boolean, handler: (request: unknown, context: never) => unknown };
     expect(frame).toBe(true);
     await expect(handler(request, { call, signal } as never)).resolves.toBe('answer');
     expect(call).toHaveBeenCalledWith('core.submitQuery', request, { signal, exploratory: true });
-  });
-
-  it('keeps the reader\'s picks of fields by dataset, in the host page\'s storage', () => {
-    localStorage.removeItem('anfra-anomalies-fields:sales');
-    const picks = anomaliesPlugin().host!.calls!.picks as { handler: (request: unknown, call: never) => unknown };
-    expect(picks.handler({ dataset: 'sales' }, {} as never)).toEqual([]);
-    expect(picks.handler({ dataset: 'sales', fields: ['orders.region', 'orders.status'] }, {} as never)).toEqual(['orders.region', 'orders.status']);
-    expect(picks.handler({ dataset: 'sales' }, {} as never)).toEqual(['orders.region', 'orders.status']);
-    expect(picks.handler({ dataset: 'other' }, {} as never)).toEqual([]);
-    expect(() => picks.handler({ dataset: '' }, {} as never)).toThrow(/needs dataset/);
-    expect(() => picks.handler({ dataset: 'sales', fields: [1] }, {} as never)).toThrow(/needs fields/);
   });
 });

@@ -804,7 +804,7 @@ export interface PanelInput {
   /** The check's query and rows, for Query & data. */
   queryData: (at: string) => QueryData;
   /** What the field picker offers: the dataset's fields by model, ticked as the reader last picked them. */
-  fields: () => Promise<FieldChoice>;
+  fields: () => FieldChoice;
   /** Break the bucket down by the fields the reader picked, and keep them as the reader's picks; none takes its breakdown off. */
   breakDown: (at: string, fields: string[]) => void;
   /** Break the bucket down again by the same fields, after a new check. */
@@ -833,11 +833,8 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
    * every frame (the page scrolls, the reader drags the panel), and closes when the button goes.
    */
   let picker: { at: string, key: string, element: HTMLElement, dismiss: () => void, frame: number } | undefined;
-  /** The last picker asked for, while its fields load: a newer ask, or a close, drops it. */
-  let asked: object | undefined;
   const view = doc.defaultView ?? globalThis;
   const closePicker = ({ refocus = false, draw = true } = {}) => {
-    asked = undefined;
     if (!picker) return;
     const { key, element, frame } = picker;
     picker = undefined;
@@ -871,24 +868,15 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     const again = picker?.key === key;
     closePicker();
     if (again) return;
-    const mine = {};
-    asked = mine;
-    input.fields().then((choice) => {
-      if (asked !== mine || state.selected !== at) return;
-      asked = undefined;
-      const { element, dismiss } = fieldPicker(doc, choice, state.breakdown?.at === at, (fields) => {
-        closePicker({ refocus: true });
-        input.breakDown(at, fields);
-      });
-      root.append(element);
-      picker = { at, key, element, dismiss, frame: 0 };
-      redraw();
-      placePicker();
-      element.querySelector('input')?.focus({ preventScroll: true });
-    }, (err: unknown) => {
-      if (asked === mine) asked = undefined;
-      view.console?.warn('anfra: anomalies: the field picker did not open:', err);
+    const { element, dismiss } = fieldPicker(doc, input.fields(), state.breakdown?.at === at, (fields) => {
+      closePicker({ refocus: true });
+      input.breakDown(at, fields);
     });
+    root.append(element);
+    picker = { at, key, element, dismiss, frame: 0 };
+    redraw();
+    placePicker();
+    element.querySelector('input')?.focus({ preventScroll: true });
   };
 
   let current: { findings: Findings, bucket: FlaggedBucket } | undefined;
@@ -1107,7 +1095,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
   // Escape inside the popover shuts the side panel first; the kernel closes the popover on the next.
   const onEscape = (event: Event) => {
     if ((event as KeyboardEvent).key !== 'Escape') return;
-    if (picker || asked) {
+    if (picker) {
       event.preventDefault();
       closePicker({ refocus: true });
       return;

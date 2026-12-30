@@ -183,24 +183,23 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
   }
 
   /** What the field picker offers for the measure's dataset: its text fields by model, and the reader's last picks of them. */
-  async function fieldsOf (target: ChartMeasure): Promise<FieldChoice> {
+  function fieldsOf (target: ChartMeasure): FieldChoice {
     const check = checkOf(target);
     const { dataset } = check.plan.scope;
     const catalog = breakdowns.catalogOf(check);
-    const picked = await breakdowns.picksOf(dataset);
     return {
       dataset: kernel.sdk.datasets[dataset]?.label || dataset,
       catalog,
-      picked: picked.filter((id) => { const found = findField(catalog, id); return !!found && !found.fixed; }),
+      picked: breakdowns.picksOf(dataset).filter((id) => { const found = findField(catalog, id); return !!found && !found.fixed; }),
     };
   }
 
   /**
-   * Break the bucket down by the fields the reader picked, and keep them, first, as the reader's
+   * Break the bucket down by the fields the reader picked, and keep them as the reader's last
    * picks for the dataset. None (the reader cleared them) takes the breakdown off, and forgets the picks.
    */
   function breakDown (target: ChartMeasure, at: string, fields: string[]): void {
-    breakdowns.picksOf(checkOf(target).plan.scope.dataset, fields).catch(() => {});
+    breakdowns.keepPicks(checkOf(target).plan.scope.dataset, fields);
     if (fields.length === 0) breakdowns.clear(target, at);
     else breakdowns.run(target, at, fields);
   }

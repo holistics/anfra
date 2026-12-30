@@ -1,7 +1,7 @@
 /**
  * The breakdown runner: breaks an unusual bucket of a measure down by the fields the reader picked,
  * one query each, comparing the bucket with the one before it (./breakdown.ts), into the panel's
- * state. Also the reader's picks, which the host half keeps.
+ * state. Also the reader's last picks, by dataset, until the page reloads.
  */
 import type { FrameKernel } from '../../app/kernel';
 import type { BackendQueryResult } from '../../common/types';
@@ -28,6 +28,8 @@ export type Breakdowns = ReturnType<typeof createBreakdowns>;
 
 export function createBreakdowns (kernel: FrameKernel, records: QueryRecords, hooks: BreakdownHooks) {
   const { invalidRequest } = kernel.errors;
+  /** The fields the reader last picked for each dataset, so the picker opens on them for its other charts and buckets. */
+  const picks = new Map<string, string[]>();
 
   /** The fields the measure's chart can be broken down by. */
   const catalogOf = (check: MeasureCheck) => fieldCatalog(kernel.sdk.datasets[check.plan.scope.dataset], { time: check.plan.time, input: check.plan.scope.input });
@@ -102,9 +104,11 @@ export function createBreakdowns (kernel: FrameKernel, records: QueryRecords, ho
     hooks.redraw(target);
   }
 
-  /** The reader's last picks for the dataset, which the host keeps; with `fields`, kept first. None when the host can't say. */
-  const picksOf = (dataset: string, fields?: string[]) => kernel.call<unknown>('anomalies.picks', { dataset, ...(fields ? { fields } : {}) })
-    .then((answer) => (Array.isArray(answer) ? answer.filter((id): id is string => typeof id === 'string') : []), () => []);
+  /** The reader's last picks for the dataset; none before the first. */
+  const picksOf = (dataset: string): readonly string[] => picks.get(dataset) ?? [];
 
-  return { run, clear, picksOf, catalogOf };
+  /** Keep the fields as the reader's last picks for the dataset. */
+  const keepPicks = (dataset: string, fields: readonly string[]): void => { picks.set(dataset, [...fields]); };
+
+  return { run, clear, picksOf, keepPicks, catalogOf };
 }
