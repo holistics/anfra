@@ -1,0 +1,78 @@
+// What the app's page may ask the main process, and what the main process tells it: the page has no
+// Node. Both sides and the preload between them import these types.
+import type { CatalogEntry } from '@/lib/catalog';
+import type { DataAppCommand } from '@/lib/dataAppCommands';
+import type { ThemeChoice } from '@/lib/theme';
+
+/** A folder with an anfra project in it. */
+export interface Project { name: string, dir: string }
+
+/** A project opened before. `openedAt` is when it last was, in milliseconds, if the app knows. */
+export interface RecentProject extends Project { openedAt?: number }
+
+/** What a new project begins with: nothing of the user's yet, or anfra's sample project. */
+export type NewProject = 'blank' | 'sample';
+
+/** What a window shows. */
+export type WindowState =
+  /** The start window, where the user picks a project. The others are a project's window. */
+  | { view: 'start', recent: RecentProject[], downloadingSample: boolean, problem?: string }
+  | { view: 'starting', project: Project }
+  /** The project's server didn't start, for the reason `problem`, or stopped. `log` is the end of what it wrote. */
+  | { view: 'failed', project: Project, title: string, problem?: string, log: string }
+  /** `openDataApp` is the path of the Data App that shows, under the project's apps/. Without one, the user hasn't picked one yet. */
+  | { view: 'project', project: Project, dataApps: CatalogEntry[], openDataApp?: string };
+
+/** An area of the page, in CSS pixels. */
+export interface Area { x: number, y: number, width: number, height: number }
+
+/** Each request the page can make: what it sends, and what it gets back. */
+export interface Requests {
+  'window.state': { input: void, answer: WindowState };
+  /** The projects opened before, the last one first, without the one in this window. */
+  'project.others': { input: void, answer: Project[] };
+  /** Asks the user for a folder, makes a project in it, and opens it. */
+  'project.new': { input: NewProject, answer: void };
+  /** Asks the user for a folder, and opens the project in it, as `project.open` does. */
+  'project.choose': { input: void, answer: void };
+  /** Opens the project in a window of its own. If a window already has it, that window comes to the front instead. */
+  'project.open': { input: { dir: string }, answer: void };
+  'project.retry': { input: void, answer: void };
+  /** Closes the project's window, and goes back to the start window. */
+  'project.close': { input: void, answer: void };
+  /** Shows the Data App instead of the one that shows. */
+  'dataApp.open': { input: { path: string }, answer: void };
+  /** Where the page leaves room for the Data App, which the main process draws over it. */
+  'dataApp.place': { input: { area?: Area }, answer: void };
+  /** The commands of the Data App that shows, for the command palette. */
+  'dataApp.commands': { input: void, answer: DataAppCommand[] };
+  'dataApp.run': { input: { command: string }, answer: void };
+  /** Hides the sidebar of the window's page, or shows it. */
+  'sidebar.toggle': { input: void, answer: void };
+  'palette.close': { input: void, answer: void };
+  /** The theme of the whole app, its Data Apps' pages included. */
+  'theme.set': { input: { choice: ThemeChoice }, answer: void };
+}
+
+/** What the main process tells the page as it happens. */
+export interface Events {
+  'window.state': WindowState;
+  'sidebar.toggle': void;
+}
+
+export type RequestName = keyof Requests;
+export type EventName = keyof Events;
+
+/** The bridge the preload puts on the page's window, as `anfraDesktop`. */
+export interface Bridge {
+  request<Name extends RequestName> (name: Name, ...input: Requests[Name]['input'] extends void ? [] : [Requests[Name]['input']]): Promise<Requests[Name]['answer']>;
+  /** Calls `listen` with each event of the name, until the function it returns is called. */
+  on<Name extends EventName> (name: Name, listen: (event: Events[Name]) => void): () => void;
+}
+
+/** The IPC channel of a request or an event. The prefix keeps the page to the app's own. */
+export const channelOf = (name: string): string => `anfra:${name}`;
+
+declare global {
+  interface Window { anfraDesktop: Bridge }
+}

@@ -34,6 +34,7 @@ export default {
 
         'appserve',
         'design',
+        'desktop',
 
         'skills',
 

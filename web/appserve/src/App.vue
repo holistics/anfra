@@ -26,10 +26,12 @@ import {
 import { declarationProblem, type AppProblem } from '@/lib/appProblem';
 import { listProblem } from '@/lib/datasetList';
 import { layerOpen } from '@/lib/layers';
-import { commandIcon, overflowMenus } from '@/lib/pluginUI';
+import { overflowMenus } from '@/lib/pluginUI';
 import * as server from '@/lib/server';
 import { startEdgeDrag } from '@/lib/edgeDrag';
 import { useFolders } from '@/lib/folders';
+import { platformOf } from '@/lib/platform';
+import { commandEntries, commandOfEntry, type DataAppCommand } from '@/lib/dataAppCommands';
 import {
   isSidebarKey, keptOpen, keptWidth, SIDEBAR_SHORTCUT,
 } from '@/lib/sidebar';
@@ -50,6 +52,7 @@ const datasetProblems = ref<server.AmlProblem[]>([]);
 // can't be told.
 const datasetNames = ref<string[]>();
 const contextProblems = ref<server.AmlProblem[]>([]);
+const contextError = ref<string>();
 const problems = computed(() => [...contextProblems.value, ...amlProblems.value, ...datasetProblems.value]);
 const repoName = ref<string>();
 const reader = ref<User>();
@@ -97,7 +100,6 @@ async function loadDatasetNames (): Promise<void> {
 
 /** Reload the running Data App, with its datasets. */
 function reload (): void {
-  frameError.value = undefined;
   revision.value += 1;
 }
 
@@ -111,7 +113,10 @@ async function loadContext (): Promise<void> {
     plugins.value = ctx.plugins;
     appLogs.value = ctx.appLogs;
     contextProblems.value = ctx.problems;
-  } catch { /* the status says why */ }
+    contextError.value = undefined;
+  } catch (err) {
+    contextError.value = `Couldn't load the repo's settings: ${(err as Error).message}`;
+  }
 }
 
 async function refreshAll (): Promise<void> {
@@ -122,6 +127,7 @@ async function refreshAll (): Promise<void> {
 // The folders that show collapsed, the reader's choice kept (lib/folders.ts).
 const folders = useFolders();
 
+const platform = platformOf(window.location.search);
 const narrowQuery = window.matchMedia('(max-width: 800px)');
 const narrow = ref(narrowQuery.matches);
 // Wide, the sidebar is as the reader left it, at the width they dragged it to; narrow, it floats
@@ -263,8 +269,6 @@ function startResize (event: PointerEvent): void {
   if (started) dragging.value = true;
 }
 
-const loading = ref(false);
-
 const selected = computed(() => (selectedPath.value ? findApp(entries.value, selectedPath.value) : undefined));
 // What's wrong with the datasets the open Data App lists, said over it.
 const listed = computed(() => selected.value && listProblem(selected.value.datasets, datasetNames.value));
@@ -303,14 +307,27 @@ async function revealFolder (path: string): Promise<void> {
 }
 
 const crumbs = computed(() => {
+  if (!platform.sidebar) return []; // a crumb shows its folder in the sidebar
   const path = selected.value?.path ?? selectedPath.value;
   return path ? folderPaths(path).map((p) => ({ path: p, name: p.split('/').pop() as string })) : [];
 });
 const title = computed(() => selected.value?.label ?? selectedPath.value?.split('/').pop() ?? 'Data Apps');
 
-watch(() => (selected.value ? `${selected.value.path}#${revision.value}` : ''), (key) => {
-  loading.value = key !== '';
-}, { immediate: true });
+// Each value is a run of the open Data App: another one was picked, it reloads, or its file is back.
+const runKey = computed(() => (selected.value ? `${selected.value.path}#${revision.value}` : ''));
+const frameLoaded = ref(false);
+watch(runKey, () => {
+  frameLoaded.value = false;
+  frameError.value = undefined;
+});
+// Why the Data App can't show, when it can't.
+const failure = computed(() => {
+  if (!selectedPath.value) return undefined;
+  if (!selected.value) return loadError.value;
+  return frameError.value ?? (reader.value ? undefined : contextError.value);
+});
+const missing = computed(() => !!selectedPath.value && !selected.value && loaded.value && !failure.value);
+const loading = computed(() => !!selectedPath.value && !failure.value && !missing.value && !frameLoaded.value);
 // The tree opens down to the open Data App, however it was opened: the tree, the palette, a link.
 watch(() => selected.value?.path, (path) => {
   if (path) folders.reveal(folderPaths(path));
@@ -318,34 +335,39 @@ watch(() => selected.value?.path, (path) => {
 watch(selectedPath, () => {
   keptPanel = undefined;
   app.value?.panel.hide();
-  frameError.value = undefined;
 });
 
 // The command palette: the shell's own commands, the plugins', and every Data App to open.
 const paletteOpen = ref(false);
-const paletteEntries = computed<PaletteEntry[]>(() => {
+const dataAppCommands = computed(() => {
   const noApp = selected.value ? undefined : 'Open a Data App first';
-  const plugins = chromeCommands.value.map((command): PaletteEntry => {
+  return chromeCommands.value.map((command): DataAppCommand => {
     const state = commandState(command);
     return {
-      id: `command:${command.id}`, title: command.title, group: 'Data App', icon: commandIcon(command), shortcut: command.shortcut, disabled: noApp ?? state.disabled, pressed: state.pressed,
+      id: command.id, title: command.title, icon: command.icon, shortcut: command.shortcut, disabled: noApp ?? state.disabled, pressed: state.pressed,
     };
   });
-  return [
-    ...plugins,
-    {
-      id: 'sidebar', title: sidebarOpen.value ? 'Hide sidebar' : 'Show sidebar', group: 'View', icon: PanelLeft, shortcut: SIDEBAR_SHORTCUT,
-    },
-    { id: 'theme', title: theme.value === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', group: 'View', icon: theme.value === 'dark' ? Sun : Moon },
-    ...allApps(entries.value).map((entry): PaletteEntry => ({
-      id: `app:${entry.path}`, title: entry.label, group: 'Open a Data App', icon: AppIcon, disabled: entry.path === selected.value?.path ? 'Already open' : undefined,
-    })),
-  ];
 });
+function runDataAppCommand (id: string): void {
+  const command = runtime.value?.commands.find((candidate) => candidate.id === id);
+  if (command) void runCommand(command);
+}
+if (!platform.palette) window.anfraDataApp = { commands: () => dataAppCommands.value, run: runDataAppCommand };
+
+const paletteEntries = computed<PaletteEntry[]>(() => [
+  ...commandEntries(dataAppCommands.value),
+  {
+    id: 'sidebar', title: sidebarOpen.value ? 'Hide sidebar' : 'Show sidebar', group: 'View', icon: PanelLeft, shortcut: SIDEBAR_SHORTCUT,
+  },
+  { id: 'theme', title: theme.value === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', group: 'View', icon: theme.value === 'dark' ? Sun : Moon },
+  ...allApps(entries.value).map((entry): PaletteEntry => ({
+    id: `app:${entry.path}`, title: entry.label, group: 'Open a Data App', icon: AppIcon, disabled: entry.path === selected.value?.path ? 'Already open' : undefined,
+  })),
+]);
 function runPaletteEntry (id: string): void {
-  if (id.startsWith('command:')) {
-    const command = runtime.value?.commands.find((candidate) => `command:${candidate.id}` === id);
-    if (command) void runCommand(command);
+  const command = commandOfEntry(id);
+  if (command) {
+    runDataAppCommand(command);
   } else if (id.startsWith('app:')) {
     select(id.slice('app:'.length));
   } else if (id === 'sidebar') {
@@ -356,13 +378,13 @@ function runPaletteEntry (id: string): void {
 }
 
 function onKeydown (event: KeyboardEvent): void {
-  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+  if (platform.palette && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     paletteOpen.value = !paletteOpen.value;
     return;
   }
   if (paletteOpen.value) return;
-  if (isSidebarKey(event)) {
+  if (platform.sidebar && isSidebarKey(event)) {
     event.preventDefault();
     toggleSidebar();
     return;
@@ -371,7 +393,7 @@ function onKeydown (event: KeyboardEvent): void {
   if (app.value?.handleKeydown(event)) return;
   const target = event.target as HTMLElement | null;
   const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-  if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey) {
+  if (platform.palette && event.key === '/' && !typing && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
     paletteOpen.value = true;
   }
@@ -460,17 +482,17 @@ onBeforeUnmount(() => {
       class="grid h-screen transition-[grid-template-columns] duration-180 ease-[ease] data-resizing:transition-none"
       :style="{
         '--sidebar-width': `${sidebarWidth}px`,
-        gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : `${sidebarOpen ? sidebarWidth : 0}px minmax(0, 1fr)`,
+        gridTemplateColumns: narrow || !platform.sidebar ? 'minmax(0, 1fr)' : `${sidebarOpen ? sidebarWidth : 0}px minmax(0, 1fr)`,
       }"
       :data-pressing="sidebarDrag ? '' : undefined"
       :data-resizing="sidebarDrag === 'resizing' ? '' : undefined"
     >
-      <Scrim v-if="narrow && sidebarOpen" @click="setSidebarOpen(false)" />
-      <AppSidebar :open="sidebarOpen" :narrow="narrow">
+      <Scrim v-if="platform.sidebar && narrow && sidebarOpen" @click="setSidebarOpen(false)" />
+      <AppSidebar v-if="platform.sidebar" :open="sidebarOpen" :narrow="narrow">
         <SidebarPanel v-bind="sidebarPanel" :shown="sidebarOpen" />
       </AppSidebar>
       <SidebarResizer
-        v-if="!narrow && sidebarOpen"
+        v-if="platform.sidebar && !narrow && sidebarOpen"
         :width="sidebarWidth"
         @press="sidebarDrag = 'pressing'"
         @resize="resizeSidebar"
@@ -479,8 +501,8 @@ onBeforeUnmount(() => {
       />
 
       <main
-        class="relative my-2 mr-2 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-default bg-background"
-        :class="narrow || !sidebarOpen ? 'ml-2' : 'ml-0'"
+        class="relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-default bg-background"
+        :class="platform.sidebar && ['my-2 mr-2', narrow || !sidebarOpen ? 'ml-2' : 'ml-0']"
         data-testid="viewer"
       >
         <AppHeader
@@ -495,7 +517,7 @@ onBeforeUnmount(() => {
           @reveal-folder="revealFolder"
           @run="runCommand"
         >
-          <template #toggle>
+          <template v-if="platform.sidebar" #toggle>
             <SidebarPeek :open="sidebarOpen" :narrow="narrow" :width="sidebarWidth" @toggle-sidebar="toggleSidebar">
               <SidebarPanel v-bind="sidebarPanel" in-peek />
             </SidebarPeek>
@@ -518,25 +540,25 @@ onBeforeUnmount(() => {
           >
             {{ toast.text }}
           </p>
-          <p v-if="selected && frameError" class="m-2 text-danger-default" role="alert" data-testid="frame-error">{{ frameError }}</p>
+          <p v-if="failure" class="m-2 text-danger-default" role="alert" data-testid="frame-error">{{ failure }}</p>
           <DataAppFrame
             v-else-if="selected && reader"
-            :key="`${selected.path}#${revision}`"
+            :key="runKey"
             :path="selected.path"
             :reader="reader"
             :allow-origins="allowOrigins"
             :plugins="plugins"
             :app-logs="appLogs"
             :theme="pluginTheme"
-            @load="loading = false"
+            @load="frameLoaded = true"
             @mounted="onAppMounted"
             @unmounted="onAppUnmounted"
             @error="frameError = $event"
           />
-          <EmptyState v-else-if="selectedPath && loaded" data-testid="not-found">
+          <EmptyState v-else-if="missing" data-testid="not-found">
             No Data App at <InlineCode>{{ selectedPath }}</InlineCode>.
           </EmptyState>
-          <EmptyState v-else>Pick a Data App on the left.</EmptyState>
+          <EmptyState v-else-if="!selectedPath">{{ platform.sidebar ? 'Pick a Data App on the left.' : 'No Data App is open.' }}</EmptyState>
           <template v-if="panelOpen && selected && app && runtime">
             <Scrim v-if="narrow" @click="app.panel.hide()" />
             <div
@@ -563,7 +585,7 @@ onBeforeUnmount(() => {
           </template>
         </div>
       </main>
-      <CommandPalette v-model:open="paletteOpen" :entries="paletteEntries" @run="runPaletteEntry" />
+      <CommandPalette v-if="platform.palette" v-model:open="paletteOpen" :entries="paletteEntries" @run="runPaletteEntry" />
     </div>
   </TooltipProvider>
 </template>

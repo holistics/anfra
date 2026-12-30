@@ -1,0 +1,4 @@
+/* appserve's theme, and the classes of the components the page takes from it, which Tailwind doesn't
+   look for by itself outside this folder. */
+@import '../../../web/appserve/src/theme.css';
+@source '../../../web/appserve/src/components';
