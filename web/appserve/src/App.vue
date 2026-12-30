@@ -563,6 +563,7 @@ onBeforeUnmount(() => {
         :scope="whatsNew.scope.value"
         :status="whatsNew.status.value"
         :is-unread="whatsNew.isUnread"
+        :changelog-url="whatsNew.changelogUrl.value"
         @retry="whatsNew.retry"
         @show-all="whatsNew.showAll"
         @focus-lost="focusHelpMenu"

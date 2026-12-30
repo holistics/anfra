@@ -37,22 +37,31 @@ const release = (version: string, date: string, changes: Release['changes'] = []
 });
 
 describe('ReleaseCard', () => {
-  it('offers an update with the versions it goes between, in mono', async () => {
-    const onOpen = vi.fn();
-    const { host } = await mount(ReleaseCard, { card: { kind: 'update', from: '0.21.0', to: '0.24.0' }, onOpen });
+  it('offers an update with the versions it goes between, in mono, and the changelog for its notes', async () => {
+    const { host } = await mount(ReleaseCard, {
+      card: {
+        kind: 'update', from: '0.21.0', to: '0.24.0', changelogUrl: 'https://github.com/holistics/anfra/releases',
+      },
+    });
     const card = host.querySelector('[data-testid="release-card"]')!;
     expect(card.textContent).toContain('Update available');
     const versions = host.querySelector('[data-testid="release-card-versions"]')!;
     expect(versions.textContent!.trim()).toBe('v0.21.0 → v0.24.0');
     expect(versions.className).toContain('font-mono');
-    host.querySelector<HTMLButtonElement>('[data-testid="release-card-open"]')!.click();
-    expect(onOpen).toHaveBeenCalledOnce();
+    const changelog = host.querySelector<HTMLAnchorElement>('[data-testid="release-card-changelog"]')!;
+    expect(changelog.href).toBe('https://github.com/holistics/anfra/releases');
+    expect(changelog.target).toBe('_blank');
+    expect(host.querySelector('[data-testid="release-card-open"]')).toBeNull();
   });
 
-  it('says what it was updated to, with a labelled ×', async () => {
+  it('says what it was updated to, opens its notes, and has a labelled ×', async () => {
     const onDismiss = vi.fn();
-    const { host } = await mount(ReleaseCard, { card: { kind: 'updated', version: '0.24.0' }, onDismiss });
+    const onOpen = vi.fn();
+    const { host } = await mount(ReleaseCard, { card: { kind: 'updated', version: '0.24.0' }, onDismiss, onOpen });
     expect(host.textContent).toContain('Updated to v0.24.0');
+    host.querySelector<HTMLButtonElement>('[data-testid="release-card-open"]')!.click();
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(host.querySelector('[data-testid="release-card-changelog"]')).toBeNull();
     expect(host.querySelector('[data-testid="release-card-versions"]')).toBeNull();
     const dismiss = host.querySelector<HTMLButtonElement>('[data-testid="release-card-dismiss"]')!;
     expect(dismiss.getAttribute('aria-label')).toBe('Dismiss');

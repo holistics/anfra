@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { XIcon } from '@lucide/vue';
+import { ArrowUpRightIcon, XIcon } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { versionLabel, type Card } from '@/lib/releaseNotes';
@@ -45,7 +45,20 @@ const title = computed(() => (props.card.kind === 'update' ? 'Update available' 
       </TooltipTrigger>
       <TooltipContent side="top">Dismiss</TooltipContent>
     </Tooltip>
-    <Button variant="secondary" class="mt-3 w-full" data-testid="release-card-open" @click="emit('open')">
+    <!-- An update's notes show once it's installed: until then, the changelog has them. -->
+    <Button
+      v-if="card.kind === 'update'"
+      variant="secondary"
+      as="a"
+      :href="card.changelogUrl"
+      target="_blank"
+      rel="noreferrer"
+      class="mt-3 w-full"
+      data-testid="release-card-changelog"
+    >
+      Changelog <ArrowUpRightIcon aria-hidden="true" />
+    </Button>
+    <Button v-else variant="secondary" class="mt-3 w-full" data-testid="release-card-open" @click="emit('open')">
       See what's new
     </Button>
   </section>
