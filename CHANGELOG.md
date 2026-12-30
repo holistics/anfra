@@ -1,8 +1,12 @@
-## [0.31.0-rc.3](https://github.com/holistics/anfra/compare/v0.31.0-rc.2...v0.31.0-rc.3) (2026-12-30)
+## [0.31.0](https://github.com/holistics/anfra/compare/v0.30.0...v0.31.0) (2026-12-30)
 
 ### ⚠ BREAKING CHANGES
 
 * disable pooling for duckdb by default to avoid holding memory
+* **engine:** clean up
+* check called query against data app's declared queries
+* identify a app within a page by name instead of index
+* remove quickjs app declaration reader
 
 ### Features
 
@@ -18,39 +22,6 @@
 * **serve:** fail with sidecar_exited when a sidecar exits mid-request ([d55abbf](https://github.com/holistics/anfra/commit/d55abbfcf04f596ae09f6c05d9d38df97b854b40))
 * **serve:** show the sidecars' restarts in anfra status ([7516437](https://github.com/holistics/anfra/commit/7516437340f7024cd054bb2ffe547698a98997c5))
 * **serve:** add a switch that turns sidecar restarts off ([b7a28c6](https://github.com/holistics/anfra/commit/b7a28c61b506e8362f068364dc193ff599253d17))
-
-### Bug Fixes
-
-* setting to allow plugin exploratory queries e.g. vud on declarative apps ([700487d](https://github.com/holistics/anfra/commit/700487d081d2ff9d94dccc859009eaa2805762a1))
-* **serve:** unpack the sidecars where chmod is refused ([1f0d40d](https://github.com/holistics/anfra/commit/1f0d40d9703ae13ef97f3b7130782226bcdfefc5))
-* **serve:** end a sidecar's health check at the deadline ([9e0ba74](https://github.com/holistics/anfra/commit/9e0ba748a9c060f80faf748f708cf0e526e7ee89))
-* **serve:** end a crashed sidecar's leftover processes on Windows ([97e3e2c](https://github.com/holistics/anfra/commit/97e3e2cb8f868eed3d39d02863a2eadf478c4086))
-
-### Build
-
-* bump anfra-node to 0.27.0 ([c1820d9](https://github.com/holistics/anfra/commit/c1820d9aae5168f6601819169a0b7eb26d3055ea))
-
-### Security
-
-* bump es-toolkit to 1.53.1 (W53) ([3f081bd](https://github.com/holistics/anfra/commit/3f081bdc50c6e545972f00178515fc8dd0ab3dac))
-* bump jsdom to 27.0.1 so parse5 moves to 8.1.1 (W53) ([19046c6](https://github.com/holistics/anfra/commit/19046c67dbe97e54cd8e22b64a29716f54545cdf))
-* bump Go to 1.27.5 and golang.org/x/net to 0.64.0 ([1725ee1](https://github.com/holistics/anfra/commit/1725ee1b834a34c5ca84adb1ee55a151162179eb)), closes [#209](https://github.com/holistics/anfra/issues/209)
-## [0.31.0-rc.2](https://github.com/holistics/anfra/compare/v0.31.0-rc.1...v0.31.0-rc.2) (2026-12-28)
-
-### Build
-
-* bump anfra-node to 0.26.0 and anfra-canal to 1.4.0 ([649cbe8](https://github.com/holistics/anfra/commit/649cbe81d89e2f2dea80e83c580b6bb1ccb529bf))
-## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
-
-### ⚠ BREAKING CHANGES
-
-* **engine:** clean up
-* check called query against data app's declared queries
-* identify a app within a page by name instead of index
-* remove quickjs app declaration reader
-
-### Features
-
 * check called query against data app's declared queries ([3538e4c](https://github.com/holistics/anfra/commit/3538e4c7c2cfd13b4555795fbb959723d20661f8))
 * **engine:** read a Data App's app declaration from its text ([e08a4e0](https://github.com/holistics/anfra/commit/e08a4e0c80ebfaeb5c5e61392bc16cc4ae8e621f))
 * **engine.validate:** check a Data App's app declaration ([27456d3](https://github.com/holistics/anfra/commit/27456d314e6b43b5bc4eb22df43381415d636c6b))
@@ -60,12 +31,21 @@
 
 ### Bug Fixes
 
+* setting to allow plugin exploratory queries e.g. vud on declarative apps ([700487d](https://github.com/holistics/anfra/commit/700487d081d2ff9d94dccc859009eaa2805762a1))
+* **serve:** unpack the sidecars where chmod is refused ([1f0d40d](https://github.com/holistics/anfra/commit/1f0d40d9703ae13ef97f3b7130782226bcdfefc5))
+* **serve:** end a sidecar's health check at the deadline ([9e0ba74](https://github.com/holistics/anfra/commit/9e0ba748a9c060f80faf748f708cf0e526e7ee89))
+* **serve:** end a crashed sidecar's leftover processes on Windows ([97e3e2c](https://github.com/holistics/anfra/commit/97e3e2cb8f868eed3d39d02863a2eadf478c4086))
 * send postgres client certificates, via anfra-canal 1.3.1 ([49cc1d4](https://github.com/holistics/anfra/commit/49cc1d482c919e238d02238d57ee05f3c7b69b9f))
 * **engine:** limit an app declaration's names to 100 characters ([90a70a2](https://github.com/holistics/anfra/commit/90a70a28653acaee2b628693a769c4e485c76351))
 * **engine:** read an app declaration only where the page's document has it ([8e4c031](https://github.com/holistics/anfra/commit/8e4c0315341343a82d58ea75d222be92db9804bb))
 * **engine.validate:** report an app declaration below the script that loads it ([eaaff8b](https://github.com/holistics/anfra/commit/eaaff8b24bbfff490b3c802a3866bd881ea65ade))
 * **sdk.app:** leave the converted text's position out of a JSON error ([0862a22](https://github.com/holistics/anfra/commit/0862a2283ddd091d1eb9a0ab15fd0fc57916ed7f))
 * **skills:** say how long a name in an app declaration can be ([11607e6](https://github.com/holistics/anfra/commit/11607e6208f200dc16484c43e9e33001f202dd6b))
+
+### Build
+
+* bump anfra-node to 0.27.0 ([c1820d9](https://github.com/holistics/anfra/commit/c1820d9aae5168f6601819169a0b7eb26d3055ea))
+* bump anfra-node to 0.26.0 and anfra-canal to 1.4.0 ([649cbe8](https://github.com/holistics/anfra/commit/649cbe81d89e2f2dea80e83c580b6bb1ccb529bf))
 
 ### Miscellaneous Chores
 
@@ -75,6 +55,9 @@
 
 ### Security
 
+* bump es-toolkit to 1.53.1 (W53) ([3f081bd](https://github.com/holistics/anfra/commit/3f081bdc50c6e545972f00178515fc8dd0ab3dac))
+* bump jsdom to 27.0.1 so parse5 moves to 8.1.1 (W53) ([19046c6](https://github.com/holistics/anfra/commit/19046c67dbe97e54cd8e22b64a29716f54545cdf))
+* bump Go to 1.27.5 and golang.org/x/net to 0.64.0 ([1725ee1](https://github.com/holistics/anfra/commit/1725ee1b834a34c5ca84adb1ee55a151162179eb)), closes [#209](https://github.com/holistics/anfra/issues/209)
 * bump ws, minimatch, glob, vite, air (W52) ([2b4cf58](https://github.com/holistics/anfra/commit/2b4cf58d240d1d7700e0d9fc5641183ed439d257))
 ## [0.30.0](https://github.com/holistics/anfra/compare/v0.29.0...v0.30.0) (2026-12-24)
 

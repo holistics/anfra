@@ -1,9 +1,4 @@
-## [0.31.0-rc.3](https://github.com/holistics/anfra/compare/v0.31.0-rc.2...v0.31.0-rc.3) (2026-12-30)
-
-### Bug Fixes
-
-* setting to allow plugin exploratory queries e.g. vud on declarative apps ([700487d](https://github.com/holistics/anfra/commit/700487d081d2ff9d94dccc859009eaa2805762a1))
-## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
+## [0.31.0](https://github.com/holistics/anfra/compare/v0.30.0...v0.31.0) (2026-12-30)
 
 ### ⚠ BREAKING CHANGES
 
@@ -17,6 +12,7 @@
 
 ### Bug Fixes
 
+* setting to allow plugin exploratory queries e.g. vud on declarative apps ([700487d](https://github.com/holistics/anfra/commit/700487d081d2ff9d94dccc859009eaa2805762a1))
 * **skills:** say how long a name in an app declaration can be ([11607e6](https://github.com/holistics/anfra/commit/11607e6208f200dc16484c43e9e33001f202dd6b))
 
 ### Miscellaneous Chores
