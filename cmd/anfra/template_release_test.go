@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -241,16 +240,11 @@ func TestTemplateReleaseRefuses(t *testing.T) {
 	refuses("--non-interactive without a version", "--bump", "shop", "--non-interactive", "--yes")
 	refuses("--non-interactive without --yes", "--yes", "shop", "--bump", "patch", "--non-interactive")
 
-	t.Setenv("GITHUB_TOKEN", "")
-	bin := t.TempDir()
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
+	// gh, if installed, has no login to give a token from.
+	for _, name := range []string{"GITHUB_TOKEN", "GH_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"} {
+		t.Setenv(name, "")
 	}
-	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
+	t.Setenv("GH_CONFIG_DIR", t.TempDir())
 	refuses("no token", "GITHUB_TOKEN", "shop", "--bump", "patch", "--yes")
 }
 
