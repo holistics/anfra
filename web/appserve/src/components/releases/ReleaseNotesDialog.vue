@@ -9,9 +9,11 @@ import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Toaster } from '@/components/ui/sonner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatDate, timeline, versionLabel } from '@/lib/releaseNotes';
 import type { Release } from '@/lib/server';
+import { NOTES_TOASTER } from '@/lib/update';
 import type { NotesScope, NotesStatus } from '@/lib/whatsNew';
 import ReleaseView from './ReleaseView.vue';
 import TimelineMarker from './TimelineMarker.vue';
@@ -26,7 +28,9 @@ const props = withDefaults(defineProps<{
   isUnread?: (version: string) => boolean;
   /** The releases' page, the header's Changelog link: none until the server says. */
   changelogUrl?: string;
-}>(), { isUnread: () => false, changelogUrl: undefined });
+  /** The theme in effect, which its toasts follow. */
+  theme?: 'light' | 'dark';
+}>(), { isUnread: () => false, changelogUrl: undefined, theme: 'light' });
 
 const open = defineModel<boolean>('open', { default: false });
 const selected = defineModel<string>('selected', { default: '' });
@@ -272,6 +276,10 @@ const LOADING_RAIL = [['w-1/2', 'w-2/3'], ['w-3/4']];
               </div>
             </div>
           </motion.div>
+          <!-- The dialog is modal: a toast of the page's, such as an update's failure, would be out
+               of reach behind it. Its transform makes the dialog the toaster's frame, so the toasts
+               sit at the notes' corner. -->
+          <Toaster :id="NOTES_TOASTER" position="bottom-right" :offset="16" :theme="theme" />
         </motion.div>
       </DialogContent>
     </Dialog>
@@ -304,8 +312,5 @@ const LOADING_RAIL = [['w-1/2', 'w-2/3'], ['w-3/4']];
 }
 .pane-leave-active {
   display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .pane-enter-from { translate: none; }
 }
 </style>
