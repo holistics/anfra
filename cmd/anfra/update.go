@@ -19,7 +19,6 @@ import (
 	"github.com/holistics/anfra/internal/meta"
 	"github.com/holistics/anfra/internal/update"
 	"github.com/spf13/cobra"
-	"golang.org/x/mod/semver"
 
 	"github.com/holistics/anfra/shared/logkit"
 )
@@ -235,9 +234,24 @@ func checkUpdates(logger *slog.Logger) func(context.Context) error {
 
 // recordRun records the version serve runs, so its pages can say what an update replaced, however
 // the binary was replaced.
-func recordRun(logger *slog.Logger) {
-	if err := update.RecordRun(meta.Version); err != nil {
+func recordRun(ctx context.Context, logger *slog.Logger) {
+	if err := update.RecordRun(ctx, meta.Version); err != nil {
 		logger.Warn("Couldn't record the version serve runs", logkit.EventKey, eventServeRunNotRecorded, "version", meta.Version, "error", err.Error())
+	}
+}
+
+// newReleases is what serve's pages read of anfra's releases. Latest is the background check's, so
+// a page's load never waits on GitHub.
+func newReleases() *appserve.Releases {
+	return &appserve.Releases{
+		Running: meta.Version,
+		Latest: func() string {
+			if r := update.Cached(); r != nil && r.IsNewer() {
+				return r.Version
+			}
+			return ""
+		},
+		Notes: newReleaseNotes(),
 	}
 }
 
@@ -247,7 +261,7 @@ func newReleaseNotes() appserve.ReleaseNotes {
 	var mu sync.Mutex
 	fetched := map[string][]update.Notes{}
 	return func(ctx context.Context) ([]update.Notes, error) {
-		to, err := newestRelease(ctx)
+		to, err := notesRelease(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -267,30 +281,26 @@ func newReleaseNotes() appserve.ReleaseNotes {
 	}
 }
 
-// newestRelease is the release whose CHANGELOG.md holds the history: the newest of the one running
-// and the latest the background check knows of, as the pages' version says. It asks GitHub itself
-// only when it knows of neither, and checks are on: a request mustn't wait on a lookup that the
-// hourly check does anyway, or that ANFRA_NO_UPDATE_NOTIFIER turned off.
-func newestRelease(ctx context.Context) (string, error) {
-	newest := ""
+// notesRelease is the release whose CHANGELOG.md holds the history: the one running, so no release
+// shows its notes before it's installed. A build from source has no CHANGELOG.md of its own, so it
+// reads the newest release's: the background check's, or GitHub's when that has none and checks
+// are on, since ANFRA_NO_UPDATE_NOTIFIER turns the lookup off.
+func notesRelease(ctx context.Context) (string, error) {
 	if update.IsReleaseVersion(meta.Version) {
-		newest = meta.Version
+		return meta.Version, nil
 	}
 	latest := update.Cached()
-	if latest == nil && newest == "" && !updateNotifyDisabled() {
+	if latest == nil && !updateNotifyDisabled() {
 		checked, err := update.Check(ctx)
 		if err != nil {
 			return "", err
 		}
 		latest = checked
 	}
-	if latest != nil && (newest == "" || semver.Compare("v"+latest.Version, "v"+newest) > 0) {
-		newest = latest.Version
-	}
-	if newest == "" {
+	if latest == nil {
 		return "", clierr.Precondition("This anfra isn't a release, and update checks are off (ANFRA_NO_UPDATE_NOTIFIER), so it knows no release to show the notes of.")
 	}
-	return newest, nil
+	return latest.Version, nil
 }
 
 // autoUpdateEnabled reports whether opt-in fully-automatic update is on. When set,

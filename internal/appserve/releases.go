@@ -10,10 +10,19 @@ import (
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/httpkit"
 	"github.com/holistics/anfra/shared/jsonkit"
+	"golang.org/x/mod/semver"
 )
 
-// ReleaseNotes reads anfra's releases for the page's What's new: every one up
-// to the newest this install knows of, newest first.
+type Releases struct {
+	Running string
+	// Latest is a newer release the background check found, or "". It must
+	// never ask GitHub: every page asks for the status as it loads.
+	Latest func() string
+	Notes  ReleaseNotes
+}
+
+// ReleaseNotes reads every release in the changelog that holds the running
+// version's history, newest first.
 type ReleaseNotes func(ctx context.Context) ([]update.Notes, error)
 
 type Release struct {
@@ -21,6 +30,32 @@ type Release struct {
 	Date    string   `json:"date,omitempty"`
 	URL     string   `json:"url"`
 	Changes []Change `json:"changes"`
+	// New is a release the last update brought, whether read or not: the
+	// status says whether its notes are read.
+	New bool `json:"new"`
+	// Running is the release a reader with nothing new is shown: the one
+	// running, or the one a build from source comes after.
+	Running bool `json:"running"`
+}
+
+// ReleaseStatus never asks GitHub: the page asks for it on every load.
+type ReleaseStatus struct {
+	Running      string       `json:"running"`
+	Latest       *ReleaseLink `json:"latest,omitempty"`
+	ChangelogURL string       `json:"changelogUrl"`
+	// Updated is the update that brought the running version, while its
+	// notes are unread.
+	Updated *VersionChange `json:"updated,omitempty"`
+}
+
+type ReleaseLink struct {
+	Version string `json:"version"`
+	URL     string `json:"url"`
+}
+
+type VersionChange struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // Change is one change a release made. Text keeps the changelog's inline
@@ -76,40 +111,89 @@ func releaseOf(n update.Notes) Release {
 	return rel
 }
 
+// compareVersions orders versions as releases are ordered: a build's metadata
+// counts for nothing, so a build from source sorts with the release it comes
+// after.
+func compareVersions(a, b string) int {
+	return semver.Compare("v"+a, "v"+b)
+}
+
+func (s *Server) releaseStatus(reading update.Reading) ReleaseStatus {
+	rs := s.opts.Releases
+	st := ReleaseStatus{Running: rs.Running, ChangelogURL: update.ReleasesURL}
+	if rs.Latest != nil {
+		if v := rs.Latest(); v != "" {
+			st.Latest = &ReleaseLink{Version: v, URL: update.ReleaseURL(v)}
+		}
+	}
+	if updatedFromUnread(rs.Running, reading) {
+		st.Updated = &VersionChange{From: reading.Previous, To: rs.Running}
+	}
+	return st
+}
+
+// updatedFromUnread reports whether an update brought running and its notes
+// are still unread. A prerelease or a build from source was never updated to,
+// and after a downgrade the previous isn't older.
+func updatedFromUnread(running string, r update.Reading) bool {
+	if !update.IsReleaseVersion(running) || r.Previous == "" || compareVersions(r.Previous, running) >= 0 {
+		return false
+	}
+	return r.ReadThrough == "" || compareVersions(r.ReadThrough, running) < 0
+}
+
+// releasesThrough keeps the releases up to running: a build from source reads
+// the newest release's changelog, which can hold releases after the one it
+// comes after. With none up to it, as for a build without its base (0.0.0),
+// it keeps them all.
+func releasesThrough(notes []update.Notes, running string) []update.Notes {
+	for i, n := range notes {
+		if compareVersions(n.Version, running) <= 0 {
+			return notes[i:]
+		}
+	}
+	return notes
+}
+
 func (s *Server) releases(w http.ResponseWriter, r *http.Request) {
-	notes, err := s.opts.ReleaseNotes(r.Context())
+	rs := s.opts.Releases
+	notes, err := rs.Notes(r.Context())
 	if err != nil {
 		httpkit.WriteError(w, r, err)
 		return
 	}
-	out := make([]Release, 0, len(notes))
-	for _, n := range notes {
-		out = append(out, releaseOf(n))
+	previous := update.CurrentReading().Previous
+	brought := update.IsReleaseVersion(rs.Running) && previous != ""
+	listed := releasesThrough(notes, rs.Running)
+	out := make([]Release, 0, len(listed))
+	for i, n := range listed {
+		rel := releaseOf(n)
+		rel.Running = i == 0
+		rel.New = brought && compareVersions(n.Version, previous) > 0
+		out = append(out, rel)
 	}
 	writeJSON(w, out)
 }
 
-// readingBodyLimit bounds a mark: a few versions, as the page opens them.
-const readingBodyLimit = 4 << 10
+// markReadBodyLimit bounds a mark: one version.
+const markReadBodyLimit = 1 << 10
 
 func (s *Server) markRead(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Read []string `json:"read"`
+		Version string `json:"version"`
 	}
-	if err := jsonkit.UnmarshalRead(http.MaxBytesReader(w, r.Body, readingBodyLimit), &body); err != nil {
-		httpkit.WriteError(w, r, apperr.Encapsulate(err, apperr.InvalidRequest, `Send the releases read as JSON, such as {"read": ["0.24.0"]}.`))
+	if err := jsonkit.UnmarshalRead(http.MaxBytesReader(w, r.Body, markReadBodyLimit), &body); err != nil {
+		httpkit.WriteError(w, r, apperr.Encapsulate(err, apperr.InvalidRequest, `Send the version read through as JSON, such as {"version": "0.24.0"}.`))
 		return
 	}
-	for _, v := range body.Read {
-		if !update.IsReleaseVersion(v) {
-			httpkit.WriteError(w, r, apperr.New(apperr.InvalidRequest, fmt.Sprintf("%q is not a release's version, such as 0.24.0.", v)))
-			return
-		}
+	if !update.IsReleaseVersion(body.Version) {
+		httpkit.WriteError(w, r, apperr.New(apperr.InvalidRequest, fmt.Sprintf("%q is not a release's version, such as 0.24.0.", body.Version)))
+		return
 	}
-	reading, err := update.MarkRead(body.Read)
+	reading, err := update.MarkReadThrough(r.Context(), body.Version)
 	if err != nil {
 		httpkit.WriteError(w, r, err)
 		return
 	}
-	writeJSON(w, reading)
+	writeJSON(w, s.releaseStatus(reading))
 }

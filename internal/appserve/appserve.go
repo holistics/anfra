@@ -44,9 +44,9 @@ type Options struct {
 	// the pages redirect there, and it proxies the rest back. The built-in frontend, rebuilt only
 	// by `pnpm build:web`, would be stale.
 	DevFrontendURL string
-	// ReleaseNotes reads anfra's releases for the page's What's new. Nil: the page has none, and
-	// /appserve/releases and /appserve/releases/reading are not found.
-	ReleaseNotes ReleaseNotes
+	// Releases is what the page's What's new reads. Nil: the page has none, and /appserve/releases
+	// and the routes under it are not found.
+	Releases *Releases
 }
 
 // Server serves a repo's Data Apps. Mount it for /, /apps/ and /appserve/.
@@ -96,12 +96,12 @@ func (s *Server) Close() { s.events.closeAll() }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
-	// The two writes, from the appserve page: a Data App's report, and the releases whose notes
-	// the reader opened (anfra serve's guard has already refused another origin's, and a body not
+	// The two writes, from the appserve page: a Data App's report, and the version the reader read
+	// the notes through (anfra serve's guard has already refused another origin's, and a body not
 	// JSON).
 	case r.Method == http.MethodPost && p == "/appserve/log":
 		s.log(w, r)
-	case r.Method == http.MethodPost && p == "/appserve/releases/reading" && s.opts.ReleaseNotes != nil:
+	case r.Method == http.MethodPost && p == "/appserve/releases/mark-read" && s.opts.Releases != nil:
 		s.markRead(w, r)
 	case r.Method != http.MethodGet && r.Method != http.MethodHead:
 		httpkit.WriteError(w, r, apperr.New(apperr.NotFound, "No such endpoint."))
@@ -113,10 +113,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, Catalog(s.opts.RepoDir))
 	case p == "/appserve/context":
 		s.context(w)
-	case p == "/appserve/releases" && s.opts.ReleaseNotes != nil:
+	case p == "/appserve/releases/status" && s.opts.Releases != nil:
+		writeJSON(w, s.releaseStatus(update.CurrentReading()))
+	case p == "/appserve/releases" && s.opts.Releases != nil:
 		s.releases(w, r)
-	case p == "/appserve/releases/reading" && s.opts.ReleaseNotes != nil:
-		writeJSON(w, update.CurrentReading())
 	case p == "/appserve/events" && s.opts.Watch:
 		s.listening() //nolint:contextcheck // the watcher outlives this request: it runs while any stream is open
 		defer s.unlistening()
