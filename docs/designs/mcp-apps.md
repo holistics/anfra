@@ -53,6 +53,46 @@ The page joins two SDKs:
 
 The adapter is part of the page, so it runs only in a chat. The page connects both parts when `open_data_app`'s result arrives. Another kind of message between the two SDKs would be another part.
 
+### How the page wraps the SDK
+
+`anfra serve`'s own page shows Data Apps in a browser ([the runtime](data-apps.md#the-runtime)), and this page shows them in a chat. Both wrap the same `@holistics/anfra-sdk/host` and use the same `@holistics/anfra-sdk/api`.
+
+In a browser:
+
+```text
+browser
+  web/appserve
+    sdk/host
+      iframe: sdk/app
+```
+
+In a chat:
+
+```text
+browser
+  agent chat app
+    iframe 1: sdk/mcpapp
+      sdk/host
+        iframe 2: sdk/app
+```
+
+What each part does:
+
+| Part | In a browser | In a chat |
+|---|---|---|
+| The page around the host | appserve frontend (`web/appserve`) | anfra's page for chat apps (`web/sdk/src/mcpapp`) |
+| `@holistics/anfra-sdk/host` | Mounts the sandboxed frame and answers its calls | The same |
+| `@holistics/anfra-sdk/api` | Sends requests with the browser's `fetch` | Sends them with the adapter's `fetch` |
+| The way to anfra | HTTP, to `/api/core.*` | Tool calls through the chat app, to `/mcp` |
+
+The page (`page.ts`) puts them together in this order:
+
+1. **The client gets the adapter's `fetch`:** `coreClient(url, adapter.fetch)`. This is the only change below `@holistics/anfra-sdk/api`.
+2. **The page loads the Data App and its datasets** with that client, through `core.apps.get` and `loadDatasets`.
+3. **The host gets a `Backend` over the same client:** `coreApiBackend`, in the `core` plugin. When the Data App runs a query, the frame calls the host over the bridge, the host calls the `Backend`, and the `Backend`'s request goes out as a tool call.
+4. **The host mounts the Data App's HTML** in its frame with `host.mount()`, with the same content policy and bridge as in a browser.
+5. **The adapter listens to the mounted Data App** with `adapter.followView()`, to tell the model what is on screen.
+
 ## What a chat app sees
 
 A chat app is an MCP client. It knows only what `/mcp` offers, which is some tools and one page. It never reads the repo's files.
@@ -235,6 +275,8 @@ Data Apps in chat add these to [the trust model](security.md):
 
 ## Alternatives considered
 
+- **A host of its own for chat,** in place of `@holistics/anfra-sdk/host`. The page could be smaller. But anfra would have a second sandbox, bridge and plugin runtime to keep safe, and a mistake there could give a Data App's code the page's access to the tools.
+- **A `Backend` of its own for MCP,** in place of `coreApiBackend`. The host accepts any `Backend`, and this one wouldn't have to turn a query's result into stream events. But it would repeat how requests, filter suggestions and errors are handled, and `loadDatasets` would still need a client. It's worth another look if more ops stream.
 - **A page for each Data App,** with the definition inside. It saves a call. But a chat app may read pages ahead of time and keep them, so an edited Data App could show its old version, and every Data App would have to be listed as a tool or a resource.
 - **Showing any query's result as a chart,** without a Data App. It's useful in a chat, but anfra would have to own a chart UI, which it leaves to authors today. It can come later, on the same page and tools.
 - **Streaming rows through more calls,** page by page, so that a query could return more than 10,000. Nothing holds the result between calls, so each page would run the query again, and the pages might not match.
