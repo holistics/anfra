@@ -14,6 +14,7 @@
  * - the breakdown runner (./breakdowns.ts), which the panel controller drives.
  */
 import type { FrameKernel } from '../../app/kernel';
+import type { App } from '../../app/app';
 import type { Query } from '../../app/query';
 import type { QueryAnomalies } from '../../common/types';
 import { timeSeriesOf } from './series';
@@ -36,8 +37,25 @@ export default function setup (kernel: FrameKernel): void {
 
   const appOf = (query: Query) => kernel.sdk.apps.find((candidate) => candidate.queries[query.name] === query);
 
-  /** The query's series when it can be checked. A declared app's can't: the check is a query the app doesn't declare, which the server refuses. */
-  const checkable = (query: Query) => (appOf(query)?.isDeclared ? undefined : timeSeriesOf(query.result));
+  /**
+   * Why the check's query would be refused, whatever the chart: it's a query of its own on the
+   * dataset, which the app doesn't declare.
+   */
+  function refusalOf (app: App, query: Query): string | undefined {
+    if (!query.dataset.descriptor.permissions.can_query) {
+      return `Query '${query.name}' can't be checked for anomalies, because this reader can't query its dataset. The check is a query of its own.`;
+    }
+    if (!app.allowsPluginExploratoryQueries) {
+      return `Query '${query.name}' can't be checked for anomalies, because this app doesn't allow exploratory queries. The check is a query the app doesn't declare. To allow it, add "guardrails": { "allowPluginExploratoryQueries": true } to the app declaration.`;
+    }
+    return undefined;
+  }
+
+  /** The query's series, when it can be checked. */
+  function checkable (query: Query) {
+    const app = appOf(query);
+    return app && refusalOf(app, query) === undefined ? timeSeriesOf(query.result) : undefined;
+  }
 
   kernel.provideOnQuery((query: Query): QueryAnomalies => ({
     get available () {
@@ -61,9 +79,8 @@ export default function setup (kernel: FrameKernel): void {
     detect (options = {}) {
       const app = appOf(query);
       if (!app) return Promise.reject(invalidRequest(`Query '${query.name}' belongs to no app.`, query.name));
-      if (app.isDeclared) {
-        return Promise.reject(invalidRequest(`Query '${query.name}' can't be checked for anomalies, because its app is loaded with Anfra.loadApp(). The server runs only the queries such an app declares, and the check is a query of its own. Create the app with Anfra.createApp() to check it.`, query.name));
-      }
+      const refusal = refusalOf(app, query);
+      if (refusal) return Promise.reject(invalidRequest(refusal, query.name));
       return detections.detect(app, query, options.measures);
     },
     clear () {

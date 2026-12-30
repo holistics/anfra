@@ -57,7 +57,7 @@ export function createBreakdowns (kernel: FrameKernel, records: QueryRecords, ho
     const from = periodTime(previousAt);
     const start = periodTime(at);
     if (from === undefined || start === undefined) throw invalidRequest(`The check of query '${query.name}' names its ${grain}s in a way the breakdown can't read: ${at}.`, query.name);
-    const answer = await kernel.call<BackendQueryResult>('core.submitQuery', comparisonRequest(scope, {
+    const answer = await kernel.call<BackendQueryResult>('anomalies.runQuery', comparisonRequest(scope, {
       time, grain, field: found.id, from, to: bucketEnd(start, grain),
     }), signal, { app: target.app.name, query: query.name, variant: VARIANT });
     return comparisonOf(answer, {

@@ -1079,8 +1079,9 @@ export type AnomalyStatus = 'off' | 'checking' | 'ready' | 'failed';
 export interface QueryAnomalies {
   /**
    * Whether the query's current result is one series over time (one date dimension, number measures),
-   * which can be checked. Always false in an app from `Anfra.loadApp()`: the check is a query the
-   * app doesn't declare, which the server refuses.
+   * which can be checked. The check is a query the app doesn't declare, so it's false when the
+   * reader can't query the dataset, and in an app from `Anfra.loadApp()` whose declaration doesn't
+   * set `guardrails.allowPluginExploratoryQueries`.
    */
   readonly available: boolean;
   /** The measures that can be checked: their columns in the result. */

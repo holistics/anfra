@@ -12,7 +12,10 @@ A **bucket** is one point of the series: a day, week, month, quarter or year.
 
 A query whose result is one series over time: one date dimension and at least one number measure. The date must be a dataset field, not one worked out in the query, and grouped by day, week, month, quarter or year. A chart split by a second dimension can't be checked.
 
-**Not in a declared app.** The server runs only the queries that an app loaded with `Anfra.loadApp()` declares ([checking a call](app-declaration.md#checking-a-call)). The check and the breakdown are queries of the plugin's own, so it isn't offered there: `available` is `false`. It doesn't make them as [exploratory queries](app-declaration.md#exploratory-queries) yet, which an app's declaration can allow. It works in an app made with `Anfra.createApp()`, on a page with no app declaration or a mixed one.
+**The app and the reader have to be allowed the check's query.** The check and the breakdown are queries the app doesn't declare, so the plugin's host half makes them as [exploratory queries](app-declaration.md#exploratory-queries) (`anomalies.runQuery`), as "View underlying data" does. `available` is `false`, and `detect()` says why:
+
+- in an app loaded with `Anfra.loadApp()`, unless its declaration sets `guardrails.allowPluginExploratoryQueries`. An app made with `Anfra.createApp()` always allows them.
+- for a reader who can't query the dataset, even if they may use the app.
 
 ## How a bucket is judged
 
@@ -36,7 +39,7 @@ The Limitations tab also warns when an early flag widened every later range, and
 
 ## The check's query
 
-- **It runs on the server, in AQL,** as a variant of the chart's query (`core.submitQuery`, stamped `variant: 'anomalies'`). An earlier version worked it out in the browser from the chart's rows. It moved so that the plugin and the skill give the same answer, and so that the history can reach past the chart's dates.
+- **It runs on the server, in AQL,** as a variant of the chart's query (stamped `variant: 'anomalies'`). An earlier version worked it out in the browser from the chart's rows. It moved so that the plugin and the skill give the same answer, and so that the history can reach past the chart's dates.
 - **It covers the whole series, not the chart's dates.** Narrowing a page to the last 12 weeks must not change what counts as usual. The chart's dates only decide which verdicts show.
 - **So filters on the chart's date field are dropped,** and the chart's other filters are kept. A condition or an "or" filter that names the date field anywhere is dropped whole, so that no date range gets back in.
 - **Every measure is checked in one query, at most 5** (`MAX_MEASURES`). Each is judged on its own. Two measures that moved together are not detected as such: that is a different method.

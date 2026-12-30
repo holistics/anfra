@@ -53,7 +53,7 @@ function skillAnswerOf (request: { aql: string }, series: Record<string, [number
 
 // Each test's frame lives on in the shared document, so each gets a query name of its own.
 let made = 0;
-function frame (columns: unknown[], runs: unknown[][][], checks: ((request: { aql: string }) => unknown)[] = []) {
+function frame (columns: unknown[], runs: unknown[][][], checks: ((request: { aql: string }) => unknown)[] = [], permissions = {}) {
   made += 1;
   const name = `revenue${made}`;
   // The chart draws both kinds the plugin sets, so the kernel needs no badge (and no UI body) for them.
@@ -80,10 +80,12 @@ function frame (columns: unknown[], runs: unknown[][][], checks: ((request: { aq
           ],
         }],
         metrics: [],
+        permissions,
       } as never,
     },
     answers: {
-      'core.submitQuery': (request: { aql: string, input: unknown }) => {
+      'core.submitQuery': () => ({ columns, values: runs[Math.min(run++, runs.length - 1)] }),
+      'anomalies.runQuery': (request: { aql: string, input: unknown }) => {
         if (request.aql.includes('breakdown_value')) {
           compareRequests.push(request);
           return {
@@ -91,11 +93,8 @@ function frame (columns: unknown[], runs: unknown[][][], checks: ((request: { aq
             values: [[`${weekAt(7)}T00:00:00Z`, 'VN', '60'], [`${weekAt(8)}T00:00:00Z`, 'VN', '140'], [`${weekAt(7)}T00:00:00Z`, 'SG', '41'], [`${weekAt(8)}T00:00:00Z`, 'SG', '40']],
           };
         }
-        if (/anomaly(_\d+)?_actual/.test(request.aql)) {
-          checkRequests.push(request);
-          return checks[Math.min(checked++, checks.length - 1)](request);
-        }
-        return { columns, values: runs[Math.min(run++, runs.length - 1)] };
+        checkRequests.push(request);
+        return checks[Math.min(checked++, checks.length - 1)](request);
       },
       'anomalies.picks': (request: { dataset: string, fields?: string[] }) => {
         if (request.fields) picks.set(request.dataset, request.fields);
@@ -147,13 +146,46 @@ describe('query.anomalies', () => {
     await expect(by.anomalies().detect()).rejects.toMatchObject({ code: 'invalid_request', entity: by.query.name });
   });
 
-  it('offers no check in a declared app, whose server runs only the queries it declares', async () => {
+  it('offers no check in a declared app that doesn\'t allow exploratory queries, and says how to allow them', async () => {
     const { app, query, anomalies, checkRequests } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)]);
     app.markDeclared();
     await app.execute();
     expect(anomalies()).toMatchObject({ available: false, measures: [] });
-    await expect(anomalies().detect()).rejects.toMatchObject({ code: 'invalid_request', entity: query.name });
+    await expect(anomalies().detect()).rejects.toMatchObject({
+      code: 'invalid_request', entity: query.name, message: expect.stringContaining('"guardrails": { "allowPluginExploratoryQueries": true }'),
+    });
     expect(checkRequests).toEqual([]);
+  });
+
+  it('checks, and breaks down, in a declared app that allows them', async () => {
+    const {
+      f, app, anomalies, compareRequests,
+    } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [() => skillAnswer(SPIKY, SPIKES)]);
+    picks.set('sales', ['orders.country']);
+    app.markDeclared({ allowPluginExploratoryQueries: true });
+    await app.execute();
+    expect(anomalies()).toMatchObject({ available: true, measures: ['revenue'] });
+    await expect(anomalies().detect()).resolves.toMatchObject({ label: '2 unusual weeks' });
+    await anomalies().showDetails({ at: weekAt(8) });
+    await flush();
+    press(panel(), '[data-key="break-down"]');
+    await flush();
+    press(panel(), '.fp .a-button[data-variant="default"]');
+    await flush();
+    expect(compareRequests).toHaveLength(1);
+    // Only the chart's own query goes out as the app's.
+    expect(f.calls.filter((call) => call.name === 'core.submitQuery')).toHaveLength(1);
+    expect(f.calls.filter((call) => call.name === 'anomalies.runQuery').map((call) => call.stamp)).toEqual([
+      expect.objectContaining({ variant: 'anomalies' }), expect.objectContaining({ variant: 'anomalies' }),
+    ]);
+  });
+
+  it('offers no check to a reader who can\'t query the dataset', async () => {
+    const { app, query, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [], { can_query: false });
+    app.markDeclared({ allowPluginExploratoryQueries: true });
+    await app.execute();
+    expect(anomalies()).toMatchObject({ available: false, measures: [] });
+    await expect(anomalies().detect()).rejects.toMatchObject({ code: 'invalid_request', entity: query.name, message: expect.stringContaining("can't query its dataset") });
   });
 
   it('checks with the skill\'s query over the whole series, as a variant of the chart\'s query', async () => {
@@ -164,7 +196,7 @@ describe('query.anomalies', () => {
     await anomalies().detect();
     expect(checkRequests).toHaveLength(1);
     expect(checkRequests[0].aql).toContain('bucket: orders.ordered_at | week()');
-    expect(f.calls.find((call) => call.name === 'core.submitQuery' && (call.request as { aql: string }).aql.includes('anomaly_actual'))?.stamp)
+    expect(f.calls.find((call) => call.name === 'anomalies.runQuery')?.stamp)
       .toMatchObject({ variant: 'anomalies' });
   });
 

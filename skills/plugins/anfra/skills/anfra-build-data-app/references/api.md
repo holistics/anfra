@@ -131,7 +131,7 @@ included: a declared app runs only the queries it declares, as its controls chan
 | `dateDrills.<name>` | `default`, `label`, and `appliesTo`. |
 | `appliesTo` | For each query the control reaches, the field it conditions: `"model.field"`, or, for a filter, `{ "field", "aggregation" }`. See [Mappings are explicit](#mappings-are-explicit). |
 | `crossFilters` | For each source query, the queries its picked rows filter: `{ "source": { "target": true } }`. `true` is the only value. |
-| `guardrails` | `{ "allowPluginExploratoryQueries": true }` lets readers use "View underlying data", which runs a query the app doesn't declare. `false` when left out. See [below](#view-underlying-data-in-a-declared-app). |
+| `guardrails` | `{ "allowPluginExploratoryQueries": true }` lets readers use "View underlying data" and [anomaly detection](plugins/anomalies.md), which run queries the app doesn't declare. `false` when left out. See [below](#view-underlying-data-in-a-declared-app). |
 
 Any other key is an error, as is a wrong type, a `null`, a name that isn't declared, or one that
 breaks [the rule for names](#names). `loadApp()` throws a `ValidationError` for it, and `anfra validate` gives its line.

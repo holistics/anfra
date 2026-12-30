@@ -773,6 +773,16 @@ describe('the Anomalies panel', () => {
 });
 
 describe('the host half', () => {
+  it('runs the check\'s and the breakdown\'s queries as exploratory ones', async () => {
+    const call = vi.fn(() => Promise.resolve('answer'));
+    const { signal } = new AbortController();
+    const request = { dataset: 'sales', aql: 'explore {}', input: {} };
+    const { frame, handler } = anomaliesPlugin().host!.calls!.runQuery as { frame: boolean, handler: (request: unknown, context: never) => unknown };
+    expect(frame).toBe(true);
+    await expect(handler(request, { call, signal } as never)).resolves.toBe('answer');
+    expect(call).toHaveBeenCalledWith('core.submitQuery', request, { signal, exploratory: true });
+  });
+
   it('keeps the reader\'s picks of fields by dataset, in the host page\'s storage', () => {
     localStorage.removeItem('anfra-anomalies-fields:sales');
     const picks = anomaliesPlugin().host!.calls!.picks as { handler: (request: unknown, call: never) => unknown };

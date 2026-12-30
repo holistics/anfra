@@ -176,7 +176,7 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
     const stamp = { app: app.name, query: query.name, variant: VARIANT };
     const current = () => !controller.signal.aborted && records.watchOf(query) === watch && watch.checked === result;
     const request = combinedDetectionRequest(planned.map(({ plan }) => plan));
-    kernel.call<BackendQueryResult>('core.submitQuery', request, controller.signal, stamp).then(
+    kernel.call<BackendQueryResult>('anomalies.runQuery', request, controller.signal, stamp).then(
       (answer) => {
         if (current()) finish(query, watch, result, planned, answer);
       },

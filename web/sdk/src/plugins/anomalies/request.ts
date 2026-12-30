@@ -3,7 +3,7 @@
  * judged against all the changes before it. It keeps what narrows the chart (its controls, its
  * cross-filters, its own `filters { }`) but not what narrows its dates: the baseline reaches back to
  * the start of the series, and the chart shows only its own window of it. Sent as a variant of the
- * chart's query, through `core.submitQuery`.
+ * chart's query, through the plugin's host half.
  */
 import type { BackendQueryResult, ColumnMeta, QueryRequest } from '../../common/types';
 import {
