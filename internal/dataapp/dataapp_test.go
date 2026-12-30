@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/internal/dataapp"
@@ -27,14 +28,24 @@ func TestReadLocal(t *testing.T) {
 		}
 	}
 	for id, want := range map[string][]string{"apps/team/sales.html": {"hr", "sales"}, "apps/empty.html": nil} {
-		if got, ok := dataapp.ReadLocal(dir, id); !ok || !slices.Equal(got.Datasets(), want) {
+		if got, ok, err := dataapp.ReadLocal(dir, id); err != nil || !ok || !slices.Equal(got.Datasets(), want) {
 			t.Errorf("%s: %v, %v, want %v", id, got.Datasets(), ok, want)
 		}
 	}
 	for _, id := range []string{"apps/gone.html", "apps/notes.txt", "apps/../apps/empty.html", "team/sales.html", ""} {
-		if got, ok := dataapp.ReadLocal(dir, id); ok {
-			t.Errorf("%q: %v, want no Data App", id, got)
+		if got, ok, err := dataapp.ReadLocal(dir, id); ok || err != nil {
+			t.Errorf("%q: %v, %v, want no Data App", id, got, err)
 		}
+	}
+	// A mistake in the ignore setting is said, not taken for a missing Data App.
+	if err := os.MkdirAll(filepath.Join(dir, ".anfra"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".anfra", "config.yml"), []byte("ignore: [examples]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := dataapp.ReadLocal(dir, "apps/empty.html"); err == nil || !strings.Contains(err.Error(), "doesn't start with /") {
+		t.Errorf("with a bad ignore entry: %v, want what's wrong with it", err)
 	}
 }
 

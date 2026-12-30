@@ -146,6 +146,10 @@ query:
   cache:
     enabled: true
     max_duration: 168h
+# Files and folders that aren't part of this repo. anfra already skips node_modules
+# and names starting with ".", except .holistics.
+# ignore:
+#   - /examples
 ```
 
 The header is the one `anfra publish` writes when it creates the file. There is no link to the docs yet.
@@ -153,6 +157,8 @@ The header is the one `anfra publish` writes when it creates the file. There is 
 With `--example`, init writes this file after the sample's files, and the sample's own `.anfra/config.yml`, if it has one, is taken: so a sample's settings win over the defaults. A user's own file is never replaced, by either.
 
 `cache.duration` is written as a comment, because its default is none: a new repo's queries run uncached unless they ask. Writing `0s` instead would mean the same today, but reads as a choice the repo made.
+
+`ignore` is written as a comment too, because an older anfra refuses a setting it doesn't know, even an empty one ([project files](project-files.md)).
 
 The values init writes are the values anfra uses without the file, so a repo set up before this change and one set up after it behave the same.
 

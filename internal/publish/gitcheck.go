@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/holistics/anfra/shared/repoformat"
+	"github.com/holistics/anfra/internal/repofiles"
 )
 
 // shownPaths is how many paths a warning names before "and N more".
@@ -38,6 +38,10 @@ func readGit(ctx context.Context, dir string) (s gitState, ok bool) {
 	if err != nil {
 		return s, false
 	}
+	ignore, err := repofiles.ReadIgnore(dir)
+	if err != nil {
+		return s, false // which files a publish sends isn't known
+	}
 	for rec := range strings.SplitSeq(out, "\x00") {
 		var path string
 		switch {
@@ -60,7 +64,7 @@ func readGit(ctx context.Context, dir string) (s gitState, ok bool) {
 			path = rec[2:]
 		}
 		// git names paths from the repo's root; a publish, from its folder.
-		if rel, ok := strings.CutPrefix(path, prefix); ok && path != "" && repoformat.Publishable(rel) {
+		if rel, ok := strings.CutPrefix(path, prefix); ok && path != "" && ignore.Publishable(rel) {
 			s.uncommitted = append(s.uncommitted, rel)
 		}
 	}

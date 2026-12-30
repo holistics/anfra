@@ -31,6 +31,12 @@ func (k Key) Within(prefix Key) bool {
 // org.url, which says where a folder publishes: a platform ignores it.
 func (k Key) Local() bool { return k.Within("org") }
 
+// FileOnly reports whether only the repo's settings file may set k: ignore,
+// which says what the repo is. Neither a member's own file nor a platform's
+// override may: a publish from a folder that ignores more would delete the
+// team's files, and a platform's files are already the ones published.
+func (k Key) FileOnly() bool { return k == IgnoreKey }
+
 // child is the key of name under k.
 func (k Key) child(name string) Key {
 	if k == "" {

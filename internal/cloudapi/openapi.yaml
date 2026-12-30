@@ -3299,6 +3299,10 @@ components:
     ListFilesIn:
       additionalProperties: false
       properties:
+        project_files_version:
+          description: "Always send it: the version of the rule for which files make up a repo that the client has, as repos.status answers the server's. Any other version is refused."
+          format: int64
+          type: integer
         revision:
           description: A revision of the organization's repo, as repos.status or repos.publish answered it.
           type: string
@@ -4315,6 +4319,10 @@ components:
         message:
           description: What the publish is, for the repo's history.
           type: string
+        project_files_version:
+          description: "Always send it: the version of the rule for which files make up a repo that files were chosen by, as repos.status answers the server's. Any other version is refused."
+          format: int64
+          type: integer
         view:
           description: "The part of base that these files are, as repos.list_files answered it when they were pulled. Files are then every file in it: one not listed is deleted, and base's files outside it are kept: one listed with other content is refused with files_not_pulled. Without it, files are the whole repo, which only someone who may read all of it can publish."
           items:
@@ -6212,6 +6220,10 @@ components:
         limits:
           $ref: "#/components/schemas/Limits"
           description: "The bounds of the repo ops, to batch calls within: publishing, and reading files back."
+        project_files_version:
+          description: "The version of the rule for which files make up a repo that the server has. Pull and publish only with the same one: send it to repos.list_files and repos.publish. A server from before versions leaves it out."
+          format: int64
+          type: integer
         publish:
           $ref: "#/components/schemas/PublishSettings"
           deprecated: true
@@ -6233,6 +6245,7 @@ components:
         - published_at
         - limits
         - views
+        - project_files_version
         - publish
       type: object
     StreamEnd:

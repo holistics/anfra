@@ -49,7 +49,11 @@ func (w *warehouses) request(t *testing.T) Request {
 	w.ran = map[string]int{}
 	dir := t.TempDir()
 	r := repo.Local{Dir: dir, ID: "repo-123", DataDir: filepath.Join(t.TempDir(), "repos", "repo-123"), ConfigDir: filepath.Join(dir, ".anfra")}.Repo()
-	req := Request{Context: anfranode.CatalogContextOf(r, "unix:/canal.sock"), Source: "warehouse"}
+	catalogContext, err := anfranode.CatalogContextOf(r, "unix:/canal.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Request{Context: catalogContext, Source: "warehouse"}
 	for _, ds := range w.of {
 		req.DataSources = append(req.DataSources, DataSource{Name: ds.Name, DBType: ds.DBType, RunSQL: w.runSQLOn(ds.Name)})
 	}
@@ -83,7 +87,7 @@ func TestRunSendsTheSchemaOfEverySourceWithAConnector(t *testing.T) {
 	}
 
 	sent := captured[0]
-	if sent.Source != "warehouse" || sent.Context != req.Context {
+	if sent.Source != "warehouse" || !reflect.DeepEqual(sent.Context, req.Context) {
 		t.Fatalf("request = %+v", sent)
 	}
 	var names []string

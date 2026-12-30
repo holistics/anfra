@@ -19,6 +19,9 @@ func Show(ctx context.Context, node *anfranode.Client, r repo.Repo, sources data
 	if err != nil {
 		return anfranode.ShowResult{}, fmt.Errorf("data source dialects: %w", err)
 	}
-	req.RepoRef, req.DataSources = anfranode.RefTo(r), anfranode.CompileDataSources(dialects)
+	if req.RepoRef, err = anfranode.RefTo(r); err != nil {
+		return anfranode.ShowResult{}, err
+	}
+	req.DataSources = anfranode.CompileDataSources(dialects)
 	return node.ShowAML(ctx, req)
 }

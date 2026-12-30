@@ -42,8 +42,12 @@ func repoValid(diagnostics []anfranode.CompileError, reports []anfranode.Validat
 // file/dir/glob selectors — expanded in the node; empty validates the whole repo.
 // useV2Compiler type-checks the repo's AQL with the AQL v2 compiler.
 func Validate(ctx context.Context, node *anfranode.Client, r repo.Repo, paths []string, useV2Compiler bool) (RepoValidation, error) {
+	ref, err := anfranode.RefTo(r)
+	if err != nil {
+		return RepoValidation{}, err
+	}
 	res, err := node.ValidateAML(ctx, anfranode.ValidateAMLRequest{
-		RepoRef: anfranode.RefTo(r),
+		RepoRef: ref,
 		Paths:   paths,
 		Options: &anfranode.ValidateAMLOptions{UseV2Compiler: useV2Compiler},
 	})

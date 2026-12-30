@@ -46,6 +46,16 @@ func TestPublishable(t *testing.T) {
 		".git/config":                       false,
 		"lib/.git":                          false,
 		".hidden/x.aml":                     false,
+		".holistics/settings/tags.aml":      true,
+		".holistics/modules/m/a.aml":        true,
+		".holistics/README.md":              false, // only its AML
+		".holistics/apps/x.html":            false,
+		".holistics/.cache/a.aml":           false,
+		".holistics/node_modules/a.aml":     false,
+		".holistics":                        false, // a file of that name
+		"sub/.holistics/tags.aml":           false, // only the one at the root
+		"apps/.holistics/x.html":            false,
+		".claude/worktrees/fix/m/a.aml":     false,
 		"models/.draft.aml":                 false,
 		"apps/dash/node_modules/x/index.js": false,
 		"apps/dash/.cache/x":                false,

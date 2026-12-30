@@ -1,6 +1,6 @@
 # Which files belong to a project
 
-> Status: 2026-12-24. Proposal. Rollout Step 1 is written on an unmerged `holistics-core` branch. Nothing else is built yet.
+> Status: 2026-12-30. Proposal. All of it is written, on branches that aren't merged yet: `anfra` (this one), `holistics-core` and anfra Cloud.
 
 An anfra project is a folder. Next to the user's models, datasets and Data Apps, that folder also holds files that have nothing to do with the project: Git's data, installed packages, and files that editors and coding agents keep for themselves.
 
@@ -169,9 +169,11 @@ That's intended. `ignore` means "not part of this project", so it has the same r
 - `config.yml` is published with the project, so the whole team gets the same list.
 - On Cloud, only someone who manages the project's settings (an Admin, by default) can publish a change to `ignore`.
 
-The person who added `ignore` keeps their local copy. For teammates, the next pull removes the files, as it does for any file deleted on Cloud.
+Publish names the ignored files it removed from Cloud. The person who added `ignore` keeps their local copy. For teammates, the next pull removes the files, as it does for any file deleted on Cloud, and says why.
 
-Pull already stops if a file is on Cloud and on your disk, but anfra skips it locally. We keep this check so pull doesn't overwrite your local copy. This can happen if you ignore a published file, and a teammate publishes before you do. To fix it, remove the `ignore` entry, pull, then add it back. The error message should say so.
+Pull works as normal, even for files you ignore. If you and a teammate both changed the same file, you get a conflict. There's one exception: if a file is gone from Cloud, or you can no longer read it there, and you already ignore it, pull keeps your copy.
+
+If you have your own unpublished files in a folder a teammate ignores, they stay on your machine but are no longer published, and pull names them. Cloud also refuses a publish that includes files its own `ignore` list covers.
 
 ## What other tools do
 
@@ -209,19 +211,20 @@ Cons:
 | A separate `.anfraignore` file | Familiar | A second place for project settings, when `config.yml` is already shared and published |
 | Skip only `.claude/worktrees` | Smallest change | Breaks again with the next tool that keeps copies in its own folder |
 
-Reading `.gitignore` is deferred. We can add it later alongside `ignore`.
+Reading `.gitignore` is deferred. We can add it later as a setting that's off by default. First we need to decide what happens for people who don't use Git, because `.gitignore` isn't published.
 
 ## Rollout
 
-### Steps
+### What changes where
 
-| Step | What changes | Where |
-|---|---|---|
-| 1 | `anfra-node` skips `node_modules` and names that start with `.` when it scans the project folder, except the root `.holistics/`. This fixes the worktree bug. | `anfra-node` |
-| 2 | We remove the folder scan from `anfra-node`. The `anfra` CLI selects the files with the rule in `shared/repoformat`, and sends their paths in each compile request, in a new `files` field. The file watcher uses the same rule. | `anfra`, `anfra-node` |
-| 3 | Publish uses the same rule, so it now includes `.aml` files in the root `.holistics/`. `shared/repoconfig` accepts the `ignore` setting. Both the CLI and Cloud import these packages. | `anfra`, anfra Cloud |
+Everything ships in the same release:
 
-Steps 1 and 2 only affect local commands. Step 3 needs a new CLI and a new Cloud, so the rest of this section is about releasing it.
+| Change | Where |
+|---|---|
+| We remove the folder scan from `anfra-node`. The `anfra` CLI selects the files with the rule in `shared/repoformat`, and sends their paths in each compile request, in a new `files` field. The file watcher uses the same rule. This fixes the worktree bug. | `anfra`, `anfra-node` |
+| Publish uses the same rule, so it now includes `.aml` files in the root `.holistics/`. `shared/repoconfig` accepts the `ignore` setting. Both the CLI and Cloud import these packages. | `anfra`, anfra Cloud |
+
+The first change only affects local commands. The second needs a new CLI and a new Cloud, so the rest of this section is about releasing it.
 
 ### The release problem
 
@@ -236,7 +239,7 @@ We add a new field, `project_files_version`, to the API between the CLI and Clou
 | Publish request, and the request that lists files for a pull | CLI | Cloud |
 | Status response | Cloud | CLI |
 
-If the two sides don't match, pull and publish stop, and say which side to update:
+If the two sides don't match, `anfra pull`, `anfra publish` and `anfra publish status` stop, and say which side to update:
 
 | CLI | Cloud | Pull and publish |
 |---|---|---|
@@ -260,15 +263,15 @@ This applies to every project, even one without `.holistics/` or `ignore`. Local
 An old CLI doesn't send it, so Cloud refuses the request:
 
 ```
-Run `anfra update`, then try again.
+This anfra is too old for this organization. Run `anfra update`, then try again.
 ```
 
-**New CLI, old Cloud.** The new Cloud also returns `project_files_version: 2` in its status response, which the CLI reads before it pulls or publishes. An old Cloud doesn't return it, so the CLI stops before it sends or changes any files:
+**New CLI, old Cloud.** The new Cloud also returns `project_files_version: 2` in its status response, which the CLI reads before it pulls or publishes. An old Cloud doesn't return it, so the CLI stops before it sends or pulls any files:
 
 ```
-This CLI needs a newer anfra Cloud. Ask your admin to update it.
+Not pulled, because this anfra needs a newer anfra Cloud. Ask your admin to update it.
 To keep working until then, install the previous version:
-curl -fsSL https://anfra.ai/install.sh | ANFRA_VERSION=0.30.0 bash
+curl -fsSL https://anfra.ai/install.sh | ANFRA_VERSION=0.31.0 bash
 ```
 
 On Windows, the message shows the PowerShell command.

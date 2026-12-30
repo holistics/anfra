@@ -5,11 +5,10 @@ package workdir
 
 import (
 	"io/fs"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/holistics/anfra/internal/repofiles"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
@@ -25,31 +24,22 @@ func (e *NotRegularError) Error() string {
 	return "these files aren't regular files: " + strings.Join(e.Files, ", ")
 }
 
-// Files is the files a publish carries, slash-separated, relative to dir,
-// sorted: the repo's own, as repoformat.Publishable says, the same on every
+// Files is the files a publish of the repo at dir carries, slash-separated,
+// relative to dir, sorted: the repo's own, as repofiles says, the same on every
 // machine, with or without git. A symlink, or anything but a regular file,
 // among them fails with a NotRegularError.
-func Files(dir string) (files []string, err error) {
+func Files(dir string) ([]string, error) {
+	ignore, err := repofiles.ReadIgnore(dir)
+	if err != nil {
+		return nil, err
+	}
+	return list(dir, ignore)
+}
+
+func list(dir string, ignore repoformat.Ignore) (files []string, err error) {
 	var refused []string
-	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
+	err = repofiles.Walk(dir, ignore, func(rel string, d fs.DirEntry) error {
 		switch {
-		case rel == ".":
-			return nil
-		case d.IsDir() && rel == path.Dir(repoformat.ConfigFile):
-			return nil // walk into .anfra/ for the settings file. Publishable leaves out the rest
-		case d.IsDir() && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules"):
-			return filepath.SkipDir // nothing under it is publishable: not worth walking
-		case d.IsDir():
-			return nil
-		case !repoformat.Publishable(rel):
 		case d.Type()&fs.ModeSymlink != 0:
 			refused = append(refused, rel+" (a symlink)")
 		case !d.Type().IsRegular():

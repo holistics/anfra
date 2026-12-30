@@ -16,6 +16,7 @@ import (
 	"github.com/holistics/anfra/internal/connector"
 	"github.com/holistics/anfra/internal/datasource"
 	"github.com/holistics/anfra/internal/repo"
+	"github.com/holistics/anfra/internal/repofiles"
 	"github.com/holistics/anfra/internal/sidecar"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/jsonkit"
@@ -57,7 +58,9 @@ func NewClientHTTP(baseURL string) *Client {
 
 // RepoRef names a request's repo to anfra-node: its compile-cache identity, and
 // exactly one of where its files are, a directory (RepoPath) or a revision a host
-// keeps (Revision, "<repo>@<sha>"). RefTo builds it from a repo; every
+// keeps (Revision, "<repo>@<sha>"). With a directory go the AML files to read in
+// it (Files): which files a repo has is anfra's to say (internal/repofiles), and
+// anfra-node never lists the directory itself. RefTo builds it from a repo; every
 // repo-scoped call checks it before it leaves the process, so a caller that
 // sends neither or both fails here, with a stack that names it, rather than with
 // an error off the wire.
@@ -70,19 +73,28 @@ func NewClientHTTP(baseURL string) *Client {
 type RepoRef struct {
 	RepoID   string `json:"repoId"`
 	RepoPath string `json:"repoPath,omitempty"`
-	Revision string `json:"revision,omitempty"`
+	// Files are the paths of the AML files in RepoPath, relative to it and
+	// slash-separated: empty for a repo without any, nil only with a Revision.
+	Files    []string `json:"files,omitzero"`
+	Revision string   `json:"revision,omitempty"`
 }
 
-// RefTo is r as anfra-node names it.
-func RefTo(r repo.Repo) RepoRef {
+// RefTo is r as anfra-node names it, with a local repo's files as they are now.
+// It fails when they can't be listed, such as when the repo's ignore setting
+// can't be read.
+func RefTo(r repo.Repo) (RepoRef, error) {
 	ref := RepoRef{RepoID: r.ID()}
 	if local, ok := r.Local(); ok {
-		ref.RepoPath = local.Dir
+		files, err := repofiles.AML(local.Dir)
+		if err != nil {
+			return RepoRef{}, err
+		}
+		ref.RepoPath, ref.Files = local.Dir, files
 	}
 	if rev, ok := r.Revision(); ok {
 		ref.Revision = rev
 	}
-	return ref
+	return ref, nil
 }
 
 func (r RepoRef) check() error {
@@ -93,6 +105,8 @@ func (r RepoRef) check() error {
 			"(tenant-qualified where the deployment is shared)")
 	case (r.RepoPath == "") == (r.Revision == ""):
 		return errors.New("anfra-node: a repo-scoped request names exactly one of RepoPath and Revision; build it with RefTo")
+	case (r.RepoPath == "") != (r.Files == nil):
+		return errors.New("anfra-node: a repo-scoped request names the Files in its RepoPath, and none with a Revision; build it with RefTo")
 	}
 	return nil
 }
@@ -710,8 +724,12 @@ type CatalogDataSource struct {
 
 // CatalogContextOf is r's catalog context, its context sources reached through
 // the canal-query at canalQueryBaseURL.
-func CatalogContextOf(r repo.Repo, canalQueryBaseURL string) CatalogContext {
-	return CatalogContext{RepoRef: RefTo(r), CanalQueryBaseURL: canalQueryBaseURL}
+func CatalogContextOf(r repo.Repo, canalQueryBaseURL string) (CatalogContext, error) {
+	ref, err := RefTo(r)
+	if err != nil {
+		return CatalogContext{}, err
+	}
+	return CatalogContext{RepoRef: ref, CanalQueryBaseURL: canalQueryBaseURL}, nil
 }
 
 // IngestCatalog builds the local search catalog through anfra-node. The

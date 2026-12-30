@@ -27,6 +27,9 @@ const FilePath = repoformat.ConfigFile
 // laid over FilePath's on their machine only: never committed or published.
 const LocalFilePath = ".anfra/config.local.yml"
 
+// IgnoreKey is the setting that leaves files out of the repo.
+const IgnoreKey Key = "ignore"
+
 // ExperimentalKey is the section of either file for what may change, or go, in
 // a minor release.
 const ExperimentalKey = "experimental"
@@ -50,7 +53,11 @@ type Config struct {
 		// its server. Never a credential. A platform ignores it (Key.Local).
 		URL string `yaml:"url"`
 	} `yaml:"org"`
-	Apps struct {
+	// Ignore are the files and folders in the repo's folder that aren't part of
+	// the repo, each a path passing repoformat.Ignore's Check. Only the repo's
+	// own file sets it (Key.FileOnly).
+	Ignore []string `yaml:"ignore"`
+	Apps   struct {
 		// AllowOrigins are the origins the repo's Data Apps may load from beyond
 		// the SDK's own CDNs, each passing repoformat.CheckOrigin, at most
 		// MaxOrigins.

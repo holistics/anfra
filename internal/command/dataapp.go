@@ -143,7 +143,10 @@ func (cc CommandContext) ReadDataApp(ctx context.Context, id string) (dataapp.Ap
 	if !ok {
 		return dataapp.App{}, fmt.Errorf("a call from the Data App %s in repo %s, whose host doesn't say how to read its Data Apps (Invocation.LoadDataApp)", id, cc.Repo)
 	}
-	app, ok := dataapp.ReadLocal(local.Dir, id)
+	app, ok, err := dataapp.ReadLocal(local.Dir, id)
+	if err != nil {
+		return dataapp.App{}, err
+	}
 	if !ok {
 		return dataapp.App{}, apperr.New(apperr.NotFound, fmt.Sprintf("There's no Data App at %s.", id))
 	}

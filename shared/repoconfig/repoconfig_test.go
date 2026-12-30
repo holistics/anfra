@@ -17,6 +17,7 @@ func TestKeys(t *testing.T) {
 	}
 	want := []string{
 		"org.url",
+		"ignore",
 		"apps.allow_origins",
 		"apps.plugins.inspect.enabled",
 		"apps.plugins.lineage.enabled",

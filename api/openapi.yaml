@@ -3111,11 +3111,13 @@ paths:
               schema:
                 properties:
                   error:
-                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                      - $ref: "#/components/schemas/ErrorBodyRepoSettingsInvalid"
                 required:
                   - error
                 type: object
-          description: internal_server_error
+          description: internal_server_error, repo_settings_invalid
         "503":
           content:
             application/json:
@@ -3187,11 +3189,13 @@ paths:
               schema:
                 properties:
                   error:
-                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                      - $ref: "#/components/schemas/ErrorBodyRepoSettingsInvalid"
                 required:
                   - error
                 type: object
-          description: internal_server_error
+          description: internal_server_error, repo_settings_invalid
         "503":
           content:
             application/json:
@@ -3599,11 +3603,13 @@ paths:
               schema:
                 properties:
                   error:
-                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                      - $ref: "#/components/schemas/ErrorBodyRepoSettingsInvalid"
                 required:
                   - error
                 type: object
-          description: internal_server_error
+          description: internal_server_error, repo_settings_invalid
         "503":
           content:
             application/json:
@@ -3680,11 +3686,13 @@ paths:
               schema:
                 properties:
                   error:
-                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                      - $ref: "#/components/schemas/ErrorBodyRepoSettingsInvalid"
                 required:
                   - error
                 type: object
-          description: internal_server_error
+          description: internal_server_error, repo_settings_invalid
         "503":
           content:
             application/json:
@@ -3751,10 +3759,11 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyInternalServerError"
                       - $ref: "#/components/schemas/ErrorBodyRepoWriteFailed"
+                      - $ref: "#/components/schemas/ErrorBodyRepoSettingsInvalid"
                 required:
                   - error
                 type: object
-          description: internal_server_error, repo_write_failed
+          description: internal_server_error, repo_write_failed, repo_settings_invalid
         "503":
           content:
             application/json:
@@ -3821,10 +3830,11 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyInternalServerError"
                       - $ref: "#/components/schemas/ErrorBodyRepoWriteFailed"
+                      - $ref: "#/components/schemas/ErrorBodyRepoSettingsInvalid"
                 required:
                   - error
                 type: object
-          description: internal_server_error, repo_write_failed
+          description: internal_server_error, repo_write_failed, repo_settings_invalid
         "503":
           content:
             application/json:
@@ -3941,11 +3951,13 @@ paths:
               schema:
                 properties:
                   error:
-                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                    oneOf:
+                      - $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                      - $ref: "#/components/schemas/ErrorBodyRepoSettingsInvalid"
                 required:
                   - error
                 type: object
-          description: internal_server_error
+          description: internal_server_error, repo_settings_invalid
         "503":
           content:
             application/json:

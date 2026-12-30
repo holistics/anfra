@@ -28,13 +28,18 @@ var Lineage = command.Define(command.Def[LineageInput, LineageResult]{
 	Needs:           func(LineageInput) command.Sidecars { return command.Sidecars{Node: true, CanalQuery: true} },
 	Check:           LineageInput.check,
 	CheckCallOrigin: command.CallOriginChecks[LineageInput]{DataApp: checkDataApp},
+	Errors:          []apperr.AnyCode{errcode.RepoSettingsInvalid},
 	Run: func(ctx context.Context, cc command.CommandContext, in LineageInput) (LineageResult, error) {
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true, CanalQuery: true}); err != nil {
 			return LineageResult{}, err
 		}
+		catalogContext, err := anfranode.CatalogContextOf(cc.Repo, cc.Clients.CanalQuery.BaseURL())
+		if err != nil {
+			return LineageResult{}, err
+		}
 		targets := in.targets()
 		res, err := cc.Clients.Node.CatalogLineage(ctx, anfranode.CatalogLineageRequest{
-			Context: anfranode.CatalogContextOf(cc.Repo, cc.Clients.CanalQuery.BaseURL()),
+			Context: catalogContext,
 			Targets: targets, Limit: in.Limit, Offset: in.Offset,
 		})
 		if err != nil {

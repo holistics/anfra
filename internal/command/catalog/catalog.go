@@ -12,9 +12,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/connector/sqlrun"
+	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/ingest"
 	"github.com/holistics/anfra/internal/search"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/logkit"
 )
 
@@ -27,18 +29,23 @@ var Ingest = command.Define(command.Def[IngestInput, string]{
 	Idempotent: true, // rebuilds the same catalog
 	Timeout:    30 * time.Minute,
 	Needs:      func(IngestInput) command.Sidecars { return command.Sidecars{Node: true, CanalQuery: true} },
+	Errors:     []apperr.AnyCode{errcode.RepoSettingsInvalid},
 	Run: func(ctx context.Context, cc command.CommandContext, in IngestInput) (string, error) {
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true, CanalQuery: true}); err != nil {
 			return "", err
 		}
 
+		catalogContext, err := anfranode.CatalogContextOf(cc.Repo, cc.Clients.CanalQuery.BaseURL())
+		if err != nil {
+			return "", err
+		}
 		dataSources, err := dataSources(ctx, cc)
 		if err != nil {
 			slog.WarnContext(ctx, "Data sources left out of the catalog", logkit.EventKey, eventDataSourcesSkipped, "error", err)
 		}
 
 		err = ingest.Run(ctx, cc.Clients.Node, ingest.Request{
-			Context:     anfranode.CatalogContextOf(cc.Repo, cc.Clients.CanalQuery.BaseURL()),
+			Context:     catalogContext,
 			Source:      in.Source,
 			DataSources: dataSources,
 		})
@@ -81,6 +88,7 @@ var Search = command.Define(command.Def[SearchInput, anfranode.CatalogSearchResu
 	ReadOnly: true,
 	Needs:    func(SearchInput) command.Sidecars { return command.Sidecars{Node: true, CanalQuery: true} },
 	Check:    SearchInput.check,
+	Errors:   []apperr.AnyCode{errcode.RepoSettingsInvalid},
 	Run: func(ctx context.Context, cc command.CommandContext, in SearchInput) (anfranode.CatalogSearchResult, error) {
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true, CanalQuery: true}); err != nil {
 			return nil, err

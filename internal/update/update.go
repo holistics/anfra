@@ -82,6 +82,15 @@ func installCommand() string {
 	return "curl -fsSL https://anfra.ai/install.sh | bash"
 }
 
+// InstallVersionCommand installs one version of anfra by hand, such as an older
+// one to go back to: "0.31.0".
+func InstallVersionCommand(version string) string {
+	if runtime.GOOS == "windows" {
+		return fmt.Sprintf("$env:ANFRA_VERSION='%s'; irm https://anfra.ai/install.ps1 | iex", version)
+	}
+	return "curl -fsSL https://anfra.ai/install.sh | ANFRA_VERSION=" + version + " bash"
+}
+
 // assetName maps the running platform to its release asset's file name,
 // matching build_release.yml's: anfra-<target>.gz, gzipped for transport, or on
 // Windows anfra-windows-x64.zip, what Windows opens with a double-click.

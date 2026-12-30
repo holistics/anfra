@@ -91,7 +91,8 @@ func TestExtractLimit(t *testing.T) {
 // a managed repo its revision; never both.
 func TestCompileRequestCarriesTheRepo(t *testing.T) {
 	sources := datasource.Set{"demo": {Name: "demo", DBType: "postgresql"}}
-	local := repo.Local{Dir: "/repos/acme/sales", ID: "sales-1a2b3c4d"}.Repo()
+	dir := t.TempDir()
+	local := repo.Local{Dir: dir, ID: "sales-1a2b3c4d"}.Repo()
 	revision, err := repo.Managed("0b6f1c2e-8d4a-4f3b-9a1e-2c3d4e5f6a7b",
 		"0b6f1c2e-8d4a-4f3b-9a1e-2c3d4e5f6a7b@0123456789abcdef0123456789abcdef01234567")
 	if err != nil {
@@ -101,7 +102,7 @@ func TestCompileRequestCarriesTheRepo(t *testing.T) {
 		r    repo.Repo
 		want map[string]any
 	}{
-		"local": {local, map[string]any{"repoId": "sales-1a2b3c4d", "repoPath": "/repos/acme/sales"}},
+		"local": {local, map[string]any{"repoId": "sales-1a2b3c4d", "repoPath": dir}},
 		"revision": {revision, map[string]any{"repoId": "0b6f1c2e-8d4a-4f3b-9a1e-2c3d4e5f6a7b",
 			"revision": "0b6f1c2e-8d4a-4f3b-9a1e-2c3d4e5f6a7b@0123456789abcdef0123456789abcdef01234567"}},
 	} {
@@ -122,6 +123,9 @@ func TestCompileRequestCarriesTheRepo(t *testing.T) {
 				t.Errorf("%s: wire %s = %v, want %v", name, key, got, want)
 			}
 		}
+		if files, sent := wire["files"].([]any); sent != (name == "local") || len(files) != 0 {
+			t.Errorf("%s: wire files = %v, want an empty list for a local repo, none for a revision", name, wire["files"])
+		}
 		if ds, ok := wire["dataSources"].(map[string]any)["demo"].(map[string]any); !ok || ds["dbtype"] != "postgresql" {
 			t.Errorf("%s: wire dataSources = %v", name, wire["dataSources"])
 		}
@@ -132,7 +136,8 @@ func TestCompileRequestCarriesTheRepo(t *testing.T) {
 // to v2, so a source that says legacy must still say so on the wire.
 func TestCompileRequestCarriesTheCompiler(t *testing.T) {
 	sources := datasource.Set{"demo": {Name: "demo", DBType: "postgresql"}}
-	local := repo.Local{Dir: "/repos/acme/sales", ID: "sales-1a2b3c4d"}.Repo()
+	dir := t.TempDir()
+	local := repo.Local{Dir: dir, ID: "sales-1a2b3c4d"}.Repo()
 	for _, v2 := range []bool{false, true} {
 		req, err := CompileRequest(context.Background(), Source{Repo: local, DataSources: sources, UseV2Compiler: v2}, "ecommerce", "products | select(products.name)")
 		if err != nil {
@@ -159,7 +164,8 @@ func TestCompileRequestCarriesTheCompiler(t *testing.T) {
 // anfra-node allows them when told nothing.
 func TestCompileRequestAllowsPassthroughOnlyUngoverned(t *testing.T) {
 	sources := datasource.Set{"demo": {Name: "demo", DBType: "postgresql"}}
-	local := repo.Local{Dir: "/repos/acme/sales", ID: "sales-1a2b3c4d"}.Repo()
+	dir := t.TempDir()
+	local := repo.Local{Dir: dir, ID: "sales-1a2b3c4d"}.Repo()
 	for name, tc := range map[string]struct {
 		perms dataperm.Set
 		allow bool

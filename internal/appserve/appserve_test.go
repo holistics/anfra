@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/shared/jsonkit"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // repo is a repo with Data Apps: two at the top, one in a folder, plus what the tree leaves out.
@@ -54,7 +55,7 @@ func get(h http.Handler, path string) *httptest.ResponseRecorder {
 // The tree: folders first, then Data Apps, each alphabetical; a Data App labelled by its <title>,
 // else its file name; folders without Data Apps, and dot-entries, left out.
 func TestCatalog(t *testing.T) {
-	got, _ := jsonkit.Marshal(Catalog(repo(t)))
+	got, _ := jsonkit.Marshal(Catalog(repo(t), nil))
 	// A Data App's datasets are what it lists: none, for one that lists none, and left out for one
 	// with no list at all.
 	want := `[{"kind":"folder","path":"team","name":"team","children":[{"kind":"app","path":"team/overview.html","label":"Team"}]},` +
@@ -63,7 +64,7 @@ func TestCatalog(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("catalog =\n  %s\nwant\n  %s", got, want)
 	}
-	if got := Catalog(t.TempDir()); got == nil || len(got) != 0 {
+	if got := Catalog(t.TempDir(), nil); got == nil || len(got) != 0 {
 		t.Errorf("no apps/: %#v, want an empty tree", got)
 	}
 }
@@ -346,15 +347,19 @@ func TestClassify(t *testing.T) {
 		app     string
 		aml, ok bool
 	}{
-		"apps/sales.html":         {"sales.html", false, true},
-		"apps":                    {"", false, true},
-		"models/orders.model.aml": {"", true, true},
-		".anfra/data_sources.yml": {"", false, false},
-		"node_modules/x/y.aml":    {"", false, false},
-		"apps/.hidden/x.html":     {"", false, false},
-		"README.md":               {"", false, false},
+		".holistics/settings/tags.aml":  {"", true, true},
+		".claude/worktrees/fix/m/o.aml": {"", false, false},
+		"examples/demo.aml":             {"", false, false},
+		"apps/old/x.html":               {"", false, false},
+		"apps/sales.html":               {"sales.html", false, true},
+		"apps":                          {"", false, true},
+		"models/orders.model.aml":       {"", true, true},
+		".anfra/data_sources.yml":       {"", false, false},
+		"node_modules/x/y.aml":          {"", false, false},
+		"apps/.hidden/x.html":           {"", false, false},
+		"README.md":                     {"", false, false},
 	} {
-		app, aml, ok := classify(rel)
+		app, aml, ok := classify(rel, repoformat.Ignore{"/examples", "/apps/old"})
 		if app != want.app || aml != want.aml || ok != want.ok {
 			t.Errorf("%s: (%q, %v, %v), want %+v", rel, app, aml, ok, want)
 		}
@@ -488,4 +493,148 @@ func TestLiveReloadWatchesOnlyWhileAStreamIsOpen(t *testing.T) {
 	eventually(true, "a stream opened again, and nothing is watched")
 	s.Close()
 	eventually(false, "Close ended the streams, and the repo is still watched")
+}
+
+// A Data App the repo ignores is neither listed nor opened, and nor is what
+// every repo leaves out.
+func TestIgnoredApps(t *testing.T) {
+	dir := repo(t)
+	for name, content := range map[string]string{
+		".anfra/config.yml":            "ignore:\n  - /apps/team\n  - /apps/static.html\n",
+		"apps/node_modules/x/a.html":   "<title>x</title>",
+		"apps/lib/node_modules/lib.js": "x",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var listed []string
+	for _, e := range Catalog(dir, repoformat.Ignore{"/apps/team", "/apps/static.html"}) {
+		listed = append(listed, e.Path)
+	}
+	if strings.Join(listed, " ") != "sales.html untitled.html" {
+		t.Errorf("listed %v", listed)
+	}
+	s := New(Options{RepoDir: dir})
+	for path, want := range map[string]int{
+		"sales.html": http.StatusOK, "team/overview.html": http.StatusNotFound, "team/logo.png": http.StatusNotFound,
+		"static.html": http.StatusNotFound, "lib/node_modules/lib.js": http.StatusNotFound,
+	} {
+		if w := get(s, "/appserve/files/"+path); w.Code != want {
+			t.Errorf("%s: %d, want %d", path, w.Code, want)
+		}
+	}
+}
+
+// Changing what the repo ignores reloads the pages, and the folders it no
+// longer ignores are watched from then on.
+func TestWatchFollowsIgnore(t *testing.T) {
+	dir := repo(t)
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".anfra/config.yml", "ignore: [/models]\n")
+	s := New(Options{RepoDir: dir, Watch: true})
+	events := make(chan Event, 16)
+	s.events.mu.Lock()
+	s.events.subs[events] = struct{}{}
+	s.events.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := s.watch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	aml := func(within time.Duration) bool {
+		for deadline := time.After(within); ; {
+			select {
+			case e := <-events:
+				if e.Type == "aml" {
+					return true
+				}
+			case <-deadline:
+				return false
+			}
+		}
+	}
+	write("models/orders.model.aml", "Model orders { }")
+	if aml(500 * time.Millisecond) {
+		t.Error("an ignored file's change was an event")
+	}
+	write(".anfra/config.yml", "ignore: []\n")
+	if !aml(3 * time.Second) {
+		t.Fatal("a change to ignore was no event")
+	}
+	aml(400 * time.Millisecond) // whatever that edit still sends
+	write("models/orders.model.aml", "Model orders {  }")
+	if !aml(3 * time.Second) {
+		t.Error("a file no longer ignored isn't watched")
+	}
+}
+
+// Halfway through an edit of the settings file, an ignored app stays hidden.
+func TestIgnoredAppsWhileTheSettingsAreEdited(t *testing.T) {
+	dir := repo(t)
+	config := filepath.Join(dir, ".anfra", "config.yml")
+	edit := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := New(Options{RepoDir: dir})
+	for _, c := range []struct {
+		config string
+		want   int
+	}{{"ignore: [/apps/sales.html]\n", http.StatusNotFound}, {"ignore: [/apps/sa", http.StatusNotFound}, {"ignore: []\n", http.StatusOK}} {
+		edit(c.config)
+		if w := get(s, "/appserve/files/sales.html"); w.Code != c.want {
+			t.Errorf("%q: opened with %d, want %d", c.config, w.Code, c.want)
+		}
+		if listed := strings.Contains(get(s, "/appserve/apps").Body.String(), "sales.html"); listed != (c.want == http.StatusOK) {
+			t.Errorf("%q: listed = %v", c.config, listed)
+		}
+	}
+}
+
+// The settings folder replaced, as a git checkout may, is still watched.
+func TestWatchFollowsAReplacedConfigFolder(t *testing.T) {
+	dir := repo(t)
+	s := New(Options{RepoDir: dir, Watch: true})
+	events := make(chan Event, 64)
+	s.events.mu.Lock()
+	s.events.subs[events] = struct{}{}
+	s.events.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := s.watch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, ".anfra")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if err := os.Mkdir(filepath.Join(dir, ".anfra"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond) // watched again once its Create is seen
+	if err := os.WriteFile(filepath.Join(dir, ".anfra", "config.yml"), []byte("ignore: [/models]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.After(3 * time.Second); ; {
+		select {
+		case e := <-events:
+			if e.Type == "aml" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("a change to ignore in the new folder was missed")
+		}
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -136,7 +137,7 @@ func TestReadRefuses(t *testing.T) {
 		"a typo":                  {"query:\n  cache:\n    enabeld: false\n", "line 3: query.cache.enabeld isn't a setting. Did you mean enabled?"},
 		"no default for it": {"query:\n  default:\n    input:\n      pagination: {page: 1}\n",
 			"query.default.input.pagination isn't a setting. The settings under query.default.input are timezone and weekStartDay. If a newer anfra added it, update anfra (`anfra update`)."},
-		"an unknown section": {"queries: {}\n", "The settings at the top level are org, apps, query, and aql."},
+		"an unknown section": {"queries: {}\n", "The settings at the top level are org, ignore, apps, query, and aql."},
 		"the old key":        {"cache:\n  query:\n    enabled: false\n", "line 1: cache isn't a setting."},
 		"an unknown plugin": {"apps:\n  plugins:\n    charts:\n      enabled: false\n",
 			"line 3: apps.plugins.charts isn't a setting. The settings under apps.plugins are inspect, lineage, view-underlying-data, render, and export."},
@@ -291,6 +292,17 @@ aql:
 	}
 	if err != nil || strings.Join(names, " ") != "query.cache.max_duration apps.allow_origins aql.compiler.version" {
 		t.Errorf("LocalKeys = %v, %v", names, err)
+	}
+}
+
+// What the repo ignores is the whole team's: a member's own file can't set it.
+func TestReadLocalRefusesIgnore(t *testing.T) {
+	if c, err := Read(writeRepo(t, "ignore: [/examples]\n", "")); err != nil || !slices.Equal(c.Ignore, []string{"/examples"}) {
+		t.Errorf("Read = %v, %v", c.Ignore, err)
+	}
+	_, err := Read(writeRepo(t, "", "ignore: [/examples]\n"))
+	if err == nil || !strings.Contains(err.Error(), ".anfra/config.local.yml sets ignore, which only .anfra/config.yml can set") {
+		t.Errorf("err = %v", err)
 	}
 }
 

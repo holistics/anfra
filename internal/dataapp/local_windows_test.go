@@ -34,7 +34,7 @@ func TestFileRefusesShortNameOfDotFile(t *testing.T) {
 		if rel == f {
 			t.Skipf("this drive gives %s no short name", long)
 		}
-		if got := File(repo, rel); got != "" {
+		if got := File(repo, rel, nil); got != "" {
 			t.Errorf("File(%q) = %s, want refused: it is %s", rel, got, f)
 		}
 	}
@@ -68,11 +68,11 @@ func TestFileRefusesBackslashAndColon(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if File(repo, "x.html") == "" {
+	if File(repo, "x.html", nil) == "" {
 		t.Fatal("x.html isn't served")
 	}
 	for _, rel := range []string{`sub\.secret`, "x.html:hidden", `sub\..\x.html`} {
-		if got := File(repo, rel); got != "" {
+		if got := File(repo, rel, nil); got != "" {
 			t.Errorf("File(%q) = %s, want refused", rel, got)
 		}
 	}

@@ -2132,14 +2132,14 @@ export interface operations {
                     };
                 };
             };
-            /** @description internal_server_error */
+            /** @description internal_server_error, repo_settings_invalid */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoSettingsInvalid"];
                     };
                 };
             };
@@ -2211,14 +2211,14 @@ export interface operations {
                     };
                 };
             };
-            /** @description internal_server_error */
+            /** @description internal_server_error, repo_settings_invalid */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoSettingsInvalid"];
                     };
                 };
             };
@@ -2587,14 +2587,14 @@ export interface operations {
                     };
                 };
             };
-            /** @description internal_server_error */
+            /** @description internal_server_error, repo_settings_invalid */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoSettingsInvalid"];
                     };
                 };
             };
@@ -2666,14 +2666,14 @@ export interface operations {
                     };
                 };
             };
-            /** @description internal_server_error */
+            /** @description internal_server_error, repo_settings_invalid */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoSettingsInvalid"];
                     };
                 };
             };
@@ -2734,14 +2734,14 @@ export interface operations {
                     };
                 };
             };
-            /** @description internal_server_error, repo_write_failed */
+            /** @description internal_server_error, repo_write_failed, repo_settings_invalid */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoWriteFailed"];
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoWriteFailed"] | components["schemas"]["ErrorBodyRepoSettingsInvalid"];
                     };
                 };
             };
@@ -2802,14 +2802,14 @@ export interface operations {
                     };
                 };
             };
-            /** @description internal_server_error, repo_write_failed */
+            /** @description internal_server_error, repo_write_failed, repo_settings_invalid */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoWriteFailed"];
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoWriteFailed"] | components["schemas"]["ErrorBodyRepoSettingsInvalid"];
                     };
                 };
             };
@@ -2927,14 +2927,14 @@ export interface operations {
                     };
                 };
             };
-            /** @description internal_server_error */
+            /** @description internal_server_error, repo_settings_invalid */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                        error: components["schemas"]["ErrorBodyInternalServerError"] | components["schemas"]["ErrorBodyRepoSettingsInvalid"];
                     };
                 };
             };

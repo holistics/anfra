@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -48,10 +49,10 @@ func TestLineageDeclaresAnfraNodeAndCanalQuery(t *testing.T) {
 	}
 }
 
-func lineageContext(node *anfranode.Client) command.CommandContext {
+func lineageContext(node *anfranode.Client, dir string) command.CommandContext {
 	return command.CommandContext{
 		Clients:        command.Clients{Node: node, CanalQuery: canalquery.NewClient("http://127.0.0.1:9000/", false)},
-		Repo:           repo.Local{Dir: "/repo", ID: "repo-1", ConfigDir: "/repo/.anfra"}.Repo(),
+		Repo:           repo.Local{Dir: dir, ID: "repo-1", ConfigDir: filepath.Join(dir, ".anfra")}.Repo(),
 		AllowLocalRepo: true,
 		DataPerms:      dataperm.Ungoverned(),
 	}
@@ -65,7 +66,8 @@ func TestLineageTracesEachTarget(t *testing.T) {
 		`{"target":{"parent":"ecommerce","child":"revenue"},"query":"needed_by:(id:\"aml.metric:revenue\")","diagram":{"version":2,"query":"needed_by:(id:\"aml.metric:revenue\")","total":0,"matched":[],"schema":{"edges":{},"types":{}},"layers":[],"cards":[]}},`+
 		`{"target":{"parent":"orders","child":"amount"},"query":"","error":"parent \"orders\" has no child \"amount\""},`+
 		`{"target":{"parent":"customers"},"query":"needed_by:(id:\"aml.model:customers\")","error":"boom"}]}`)
-	cc := lineageContext(node)
+	dir := t.TempDir()
+	cc := lineageContext(node, dir)
 
 	out, err := Invoke(context.Background(), cc, "lineage", []byte(`{"targets":[{"parent":" ecommerce ","child":"revenue "},{"parent":"orders","child":"amount"},{"parent":"customers "}],"limit":5,"offset":10}`))
 	if err != nil {
@@ -73,7 +75,7 @@ func TestLineageTracesEachTarget(t *testing.T) {
 	}
 	want := anfranode.CatalogLineageRequest{
 		Context: anfranode.CatalogContext{
-			RepoRef: anfranode.RepoRef{RepoID: "repo-1", RepoPath: "/repo"}, CanalQueryBaseURL: "http://127.0.0.1:9000",
+			RepoRef: anfranode.RepoRef{RepoID: "repo-1", RepoPath: dir, Files: []string{}}, CanalQueryBaseURL: "http://127.0.0.1:9000",
 		},
 		Targets: []anfranode.LineageTarget{{Parent: "ecommerce", Child: "revenue"}, {Parent: "orders", Child: "amount"}, {Parent: "customers"}},
 		Limit:   5, Offset: 10,
@@ -96,7 +98,7 @@ func TestLineageRefusesAnAnswerForAnotherTarget(t *testing.T) {
 	node, _ := fakeLineageNode(t, `{"results":[`+
 		`{"target":{"parent":"orders","child":"amount"},"query":"needed_by:(fqn:orders.amount)","error":"boom"},`+
 		`{"target":{"parent":"ecommerce","child":"revenue"},"query":"needed_by:(fqn:ecommerce.revenue)","error":"boom"}]}`)
-	_, err := Invoke(context.Background(), lineageContext(node), "lineage",
+	_, err := Invoke(context.Background(), lineageContext(node, t.TempDir()), "lineage",
 		[]byte(`{"targets":[{"parent":"ecommerce","child":"revenue"},{"parent":"orders","child":"amount"}]}`))
 	if err == nil {
 		t.Fatal("answers out of order were taken")
@@ -107,7 +109,7 @@ func TestLineageRefusesAnAnswerForAnotherTarget(t *testing.T) {
 // before anfra-node is called.
 func TestLineageRefusesWhatIsNotATarget(t *testing.T) {
 	node, got := fakeLineageNode(t, `{"results":[]}`)
-	cc := lineageContext(node)
+	cc := lineageContext(node, t.TempDir())
 	for _, input := range []string{
 		`{}`, `{"targets":[]}`, `{"targets":[{"parent":" ","child":"amount"}]}`, `{"targets":[{"parent":" "}]}`,
 		`{"targets":[{"parent":"orders","child":" "}]}`,

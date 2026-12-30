@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/semanticlayer"
 	"github.com/holistics/anfra/shared/apperr"
@@ -19,7 +20,7 @@ var Add = command.Define(command.Def[SLAddInput, SLResult]{
 	Short: "Add tables to the semantic layer",
 	Long: "Add tables or views to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo.\n\n" +
 		"Run ingest first against the same running server.",
-	Errors:     []apperr.AnyCode{repo.WriteFailed},
+	Errors:     []apperr.AnyCode{repo.WriteFailed, errcode.RepoSettingsInvalid},
 	Idempotent: true,
 	Needs:      func(SLAddInput) command.Sidecars { return command.Sidecars{Node: true} },
 	Check:      SLAddInput.check,

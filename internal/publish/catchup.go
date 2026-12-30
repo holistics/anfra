@@ -29,6 +29,9 @@ type publishSync struct {
 	// view is the part of base that this folder holds, which the publish
 	// names too, so the server keeps the rest.
 	view syncstate.View
+	// published is the files of base in view, by path: nil when this
+	// folder has no record of them.
+	published map[string]string
 	// settings are the org's repo settings, which say whether the folder's
 	// settings file is compared and sent (orgSettings.scope).
 	settings orgSettings
@@ -74,7 +77,7 @@ func (sc *publishSync) catchUp(ctx context.Context, client *cloudapi.Client, org
 	case base == status.Revision && last.copied != nil:
 		// What the member may read can have changed since. The folder still
 		// holds what it was given, so that's what the publish names.
-		sc.view = last.copied.View
+		sc.view, sc.published = last.copied.View, last.copied.Files
 	default:
 		live, err := sc.settings.list(ctx, client, status.Revision)
 		if err != nil {
@@ -98,7 +101,7 @@ func (sc *publishSync) catchUp(ctx context.Context, client *cloudapi.Client, org
 			sc.p.Success("%s published to %s on %s, and their changes are already in this folder.",
 				who(status.PublishedBy), org, status.PublishedAt.Local().Format("2006-01-02 15:04"))
 		}
-		sc.view = c.view
+		sc.view, sc.published = c.view, live.Files
 	}
 	sc.base = status.Revision
 	return pulled, nil
@@ -134,6 +137,9 @@ func (sc *publishSync) pull(ctx context.Context, client *cloudapi.Client, org cl
 	sc.p.Success("Pulled %s: %s.", whose, countChanges(m.changes))
 	if n := len(m.noAccess); n > 0 {
 		sc.p.Step("%s", noAccessText(n))
+	}
+	for _, text := range nowIgnoredTexts(sc.dir, m, c.local) {
+		sc.p.Step("%s", text)
 	}
 	return out, nil
 }
