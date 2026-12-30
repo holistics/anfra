@@ -1,3 +1,8 @@
+## [0.31.0-rc.3](https://github.com/holistics/anfra/compare/v0.31.0-rc.2...v0.31.0-rc.3) (2026-12-30)
+
+### Bug Fixes
+
+* setting to allow plugin exploratory queries e.g. vud on declarative apps ([700487d](https://github.com/holistics/anfra/commit/700487d081d2ff9d94dccc859009eaa2805762a1))
 ## [0.31.0-rc.1](https://github.com/holistics/anfra/compare/v0.30.0-rc.1...v0.31.0-rc.1) (2026-12-28)
 
 ### ⚠ BREAKING CHANGES
