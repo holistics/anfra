@@ -8,6 +8,7 @@ import (
 
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
+	"github.com/holistics/anfra/shared/apperr"
 )
 
 // RepoValidation is the outcome of validating the repo: its verdict, what in it
@@ -51,6 +52,9 @@ func Validate(ctx context.Context, node *anfranode.Client, r repo.Repo, paths []
 		Paths:   paths,
 		Options: &anfranode.ValidateAMLOptions{UseV2Compiler: useV2Compiler},
 	})
+	if _, formal := err.(*apperr.Error); formal {
+		return RepoValidation{}, err // such as sidecar_exited: wrapping it would hide its code
+	}
 	if err != nil {
 		return RepoValidation{}, fmt.Errorf("validate AML for repo %s: %w", r, err)
 	}

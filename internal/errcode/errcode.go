@@ -20,6 +20,12 @@ var (
 	UnknownCommand     = apperr.DefinePublicCode(NS, "unknown_command", apperr.Client, "No such command.")
 	DataPermsMissing   = apperr.DefinePublicCode(NS, "data_perms_missing", apperr.Client, "No data permissions were decided.")
 	SidecarUnavailable = apperr.DefinePublicCode(NS, "sidecar_unavailable", apperr.Server, "A sidecar (a process anfra runs to compile AML or run queries) is unavailable.")
+	// SidecarExited: a sidecar exited while running the request. It may have done
+	// the work before it exited, so, unlike with SidecarUnavailable, sending the
+	// request again may do the work twice. Only a sidecar that anfra started is
+	// known to have exited: a request that one at a URL was running fails with
+	// SidecarUnavailable, though it may have done the work too.
+	SidecarExited = apperr.DefinePublicCodeWith[SidecarExit](NS, "sidecar_exited", apperr.Server, "A sidecar (a process anfra runs to compile AML or run queries) exited while running the request.")
 	// QueryFailed: the data source did not run the query — the database
 	// rejecting it, or the data source unreachable, or its credentials refused:
 	// what canal-query scopes "User", without saying which. Each is the user's to
@@ -66,6 +72,10 @@ var (
 	// doesn't declare, or which changes one in a way its controls don't. No one may
 	// run it from the app, whatever they may query elsewhere.
 	NotDeclaredInApp = apperr.DefinePublicCode(NS, "not_declared_in_app", apperr.User, "The Data App doesn't declare that query.")
+	// ExploratoryQueriesNotAllowed: a query opened from an app that a Data
+	// App declares (parent_call_origin), whose declaration doesn't allow such
+	// queries.
+	ExploratoryQueriesNotAllowed = apperr.DefinePublicCode(NS, "exploratory_queries_not_allowed", apperr.User, "This app doesn't allow exploratory queries.")
 	// AppDeclarationInvalid: a query from a Data App whose declaration has
 	// mistakes. None of its queries run until its author fixes them.
 	AppDeclarationInvalid = apperr.DefinePublicCode(NS, "app_declaration_invalid", apperr.User, "The Data App's declaration has mistakes.")
@@ -74,3 +84,11 @@ var (
 	// seeds.
 	SeedsExpired = apperr.DefinePublicCode(NS, "seeds_expired", apperr.Client, "The query's results are out of date. Run it again.")
 )
+
+// SidecarExit is which sidecar exited, and how. It holds no SQL, path or data, so
+// any client may see it. sidecar.Process.ExitCode says what the codes mean on
+// Linux, macOS and Windows, with references.
+type SidecarExit struct {
+	Sidecar  string `json:"sidecar" doc:"the sidecar's name, such as canal-query"`
+	ExitCode int    `json:"exit_code" doc:"the exit code of the sidecar's process. If a signal killed the process, 128 plus the signal's number, such as 137 for SIGKILL"`
+}

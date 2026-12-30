@@ -121,7 +121,7 @@ describe('the frame\'s calls', () => {
     call(1, 'core.submitQuery', query);
     call(2, 'core.fieldSuggestions', { dataset: 'sales', model: 'orders', field: 'status', q: '' });
     await settle();
-    expect(b.submitQuery).toHaveBeenCalledWith(query, expect.any(AbortSignal), undefined);
+    expect(b.submitQuery).toHaveBeenCalledWith(query, expect.any(AbortSignal), undefined, undefined);
     expect(replies).toEqual([
       { type: 'anfra:result', id: 1, ok: true, result: { columns: [], values: [[1]] } },
       { type: 'anfra:result', id: 2, ok: true, result: ['a', 'b'] },
@@ -274,7 +274,7 @@ describe('middleware', () => {
     call(2, 'core.submitQuery', query);
     call(3, 'core.fieldSuggestions', {});
     await settle();
-    expect(b.submitQuery).toHaveBeenCalledWith({ ...query, tagged: true }, expect.any(AbortSignal), undefined);
+    expect(b.submitQuery).toHaveBeenCalledWith({ ...query, tagged: true }, expect.any(AbortSignal), undefined, undefined);
     expect(b.fieldSuggestions).not.toHaveBeenCalled();
     const byId = (r: BridgeMessage) => (r.type === 'anfra:result' ? r.id : 0);
     expect([...replies].sort((a, b2) => byId(a) - byId(b2))).toEqual([
@@ -335,6 +335,32 @@ describe('middleware', () => {
         origin: { kind: 'frame' },
       },
       { caller: { kind: 'host' }, chain: [{ kind: 'host' }], origin: { kind: 'host' } },
+    ]);
+  });
+
+  it('are exploratory only when a plugin\'s host half says so, and then keep the frame\'s stamp', async () => {
+    const b = backend();
+    const rows = definePlugin({
+      name: 'rows',
+      version: '1',
+      host: {
+        calls: {
+          explore: { frame: true, handler: (request, context) => context.call('core.submitQuery', request, { exploratory: true }) },
+          plain: { frame: true, handler: (request, context) => context.call('core.submitQuery', request) },
+        },
+      },
+    });
+    mount([corePlugin(b), rows]);
+    const stamp = { app: '', query: 'revenue', variant: 'underlying' };
+    fromFrame({ type: 'anfra:call', id: 1, name: 'rows.explore', request: query, stamp });
+    await settle();
+    fromFrame({ type: 'anfra:call', id: 2, name: 'rows.plain', request: query, stamp });
+    await settle();
+    // The frame asking for it itself, in every place it could write it.
+    fromFrame({ type: 'anfra:call', id: 3, name: 'core.submitQuery', request: query, stamp: { ...stamp, exploratory: true }, exploratory: true } as never);
+    await settle();
+    expect(vi.mocked(b.submitQuery).mock.calls.map(([, , sent, exploratory]) => [sent, exploratory])).toEqual([
+      [stamp, true], [undefined, undefined], [stamp, undefined],
     ]);
   });
 

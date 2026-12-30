@@ -16,6 +16,7 @@ Turning them back on without this fails the first query: the Postgres plugin's `
 To do, with database context sources:
 
 - `QueryClient` dials a `unix:<path>` base URL itself, through an undici `Agent({ connect: { socketPath } })` as `fetch`'s `dispatcher`, and keeps plain `fetch` for HTTP. undici is not a dependency yet. The browser build (`apps/lineage-demo`) does not import `query-client`, so it can live there.
+- `QueryClient` tries again when it can't connect: anfra may be [restarting canal-query](../designs/sidecar-restarts.md).
 - Test it against a canal-query on a socket, and through `anfra ingest` with a `postgres` context source.
 
 ## `anfra console --no-colors`

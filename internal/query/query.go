@@ -246,6 +246,9 @@ func Compile(ctx context.Context, node *anfranode.Client, src Source, dataset, a
 	if err == nil {
 		return res, nil
 	}
+	if _, formal := err.(*apperr.Error); formal {
+		return anfranode.CompileToSQLResult{}, err // such as sidecar_exited: wrapping it would hide its code
+	}
 	err = fmt.Errorf("compile AQL for dataset %q: %w", dataset, err)
 	if d, ok := anfranode.DetailsOf[anfranode.QueryDiagnostics](err, anfranode.QueryInvalid); ok {
 		return anfranode.CompileToSQLResult{}, apperr.EncapsulateWith(err, QueryInvalid, "", QueryValidation{Valid: false, Diagnostics: d.Diagnostics})
@@ -371,14 +374,14 @@ func on(ds datasource.DataSource, st canalquery.Statement) (canalquery.Statement
 	if ds.Connection == nil {
 		return st, fmt.Errorf("data source %q is missing `connection` in data_sources.yml", ds.Name)
 	}
-	eviction, dbSetting, err := splitPoolEviction(ds.Settings)
+	pool, dbSetting, err := canalquery.SplitPoolSettings(ds.Settings)
 	if err != nil {
 		return st, fmt.Errorf("data source %q: %w", ds.Name, err)
 	}
 	st.DBConfig = ds.Connection
 	st.DBSetting = dbSetting
 	st.Unpooled = ds.Unpooled
-	st.PoolEviction = eviction
+	st.Pool = pool
 	return st, nil
 }
 

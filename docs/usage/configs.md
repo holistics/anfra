@@ -18,7 +18,7 @@ anfra reads them on every command, so an edit needs no restart, except `config.y
 
 ### A data source's connection pool
 
-`anfra serve` keeps warehouse connections open between queries, because opening one can take longer than the query. If idle connections use up the warehouse's connection limit, close them sooner in the data source's `settings`:
+`anfra serve` keeps warehouse connections open between queries, because opening one can take longer than the query. If idle connections use up the warehouse's connection limit, keep fewer of them, or close them sooner, in the data source's `settings`:
 
 ```yaml
 data_sources:
@@ -27,18 +27,57 @@ data_sources:
     connection:
       # ...
     settings:
+      pool_max_idle: 2
       pool_idle_timeout_s: 600       # 10 minutes
       pool_eviction_interval_s: 120  # 2 minutes
 ```
 
-| Setting | Effect |
-|---|---|
-| `pool_idle_timeout_s` | How long a connection may stay unused before it's closed. Default: `3600` (1 hour). |
-| `pool_eviction_interval_s` | How often to look for connections past that timeout, so a connection may stay open for up to this much longer. Each time, the idle connections that are kept are also tested. Default: `900` (15 minutes). |
+| Setting | Effect | Allowed | Default |
+|---|---|---|---|
+| `pool_enabled` | Whether to keep connections open between queries. `false` opens a connection for each query and closes it afterwards ([below](#turning-the-pool-off)). | `true` or `false` | `true`, or `false` for `type: duckdb` ([why](#duckdb-files)) |
+| `pool_max_total` | The most connections the pool holds, in use and idle. This doesn't limit how many queries run at once: when all of them are in use, a query opens a connection of its own and closes it afterwards. | `1` to `100` | `10` |
+| `pool_max_idle` | The most unused connections to keep open. The pool never keeps more than `pool_max_total`, so raise that too if you go above it. | `1` to `50` | `5` |
+| `pool_idle_timeout_s` | How long a connection may stay unused before it's closed. | `60` (1 minute) to `86400` (1 day) | `3600` (1 hour) |
+| `pool_eviction_interval_s` | How often to look for connections past that timeout, so a connection may stay open for up to this much longer. Each time, the idle connections that are kept are also tested, which runs a query on some warehouses, such as Athena and Presto. | `60` (1 minute) to `3600` (1 hour) | `900` (15 minutes), or the idle timeout if that's shorter |
 
-Each is a whole number of seconds, at least `1`. Restart `anfra serve` after changing them, because a pool keeps the durations it was created with. If you run canal-query yourself (`ANFRA_CANAL_QUERY_URL`), restart that instead.
+Numbers must be whole. anfra refuses a query on a data source whose pool settings are out of range or misspelled. Restart `anfra serve` after changing a size or a duration, because a pool keeps the sizes and durations it was created with. If you run canal-query yourself (`ANFRA_CANAL_QUERY_URL`), restart that instead.
 
-To change the defaults for every data source, set `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT` and `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` ([below](#anfra-serve)).
+To set any of these for every data source, from the environment, see [`anfra serve`](#connection-pools-for-every-data-source).
+
+#### Turning the pool off
+
+If the warehouse shouldn't have any idle connections, set `pool_enabled: false`:
+
+```yaml
+    settings:
+      pool_enabled: false
+```
+
+Each query then waits for a new connection, and the other pool settings have no effect. The setting applies from the next query. Connections that are already in the pool stay open until they pass their idle timeout, so restart `anfra serve` to close them now.
+
+#### DuckDB files
+
+A `type: duckdb` data source has its pool off by default, because an idle connection keeps the DuckDB file open. While it's open:
+
+- Other programs, such as a dbt run, can't write to the file, even if anfra opens it with `access_mode=read_only`.
+- If the file is replaced by a new one, queries can keep reading the old one.
+- The data that queries have read stays in memory, up to DuckDB's own memory limit.
+
+The pool doesn't save memory for queries that run at the same time. DuckDB itself shares the data it has read between all the connections one canal-query has open to a file, with the pool on or off. Each query's own work, such as grouping or sorting, takes memory of its own either way.
+
+With the pool off, a query that starts while no other is using the file opens it again, and reads what it needs from disk again. If nothing else writes to the file or replaces it while `anfra serve` runs, turn the pool on for faster queries:
+
+```yaml
+data_sources:
+  shop:
+    type: duckdb
+    connection:
+      path: /data/shop.duckdb
+    settings:
+      pool_enabled: true
+```
+
+An in-memory DuckDB (no `path`, or `:memory:`) is never pooled, whatever the settings say. MotherDuck (`type: motherduck`) has its pool on by default, like other warehouses.
 
 ### `config.yml`
 
@@ -229,7 +268,7 @@ See [designs/query-cache.md](../designs/query-cache.md).
 
 ### Sidecars
 
-See [designs/sidecars.md](../designs/sidecars.md).
+See [designs/sidecars.md](../designs/sidecars.md). How `anfra serve` restarts them is set [below](#anfra-serve-1).
 
 | Variable | Effect |
 |---|---|
@@ -279,7 +318,37 @@ If several anfras write to one canal-lake storage, replicas included, give each 
 |---|---|
 | `ANFRA_SITE_URL` | The URL callers reach the server at, when it is not the one their requests name: behind a proxy that terminates TLS or serves it under a path, say `https://data.example.com/anfra`. Links the server makes (an export's) start with it. Default: unset, and a link starts with the scheme and host the caller used. |
 | `TMPDIR` | Where exports' files go until their links expire (`anfra-exports-<uid>/` in it). Default: the system's temp directory, `/tmp` on Linux. Where `/tmp` is held in memory (`tmpfs`), point it at a disk for large exports. |
-| `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT`, `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL` | `pool_idle_timeout_s` and `pool_eviction_interval_s` for every data source that doesn't set its own ([above](#a-data-sources-connection-pool)), but written as durations in whole seconds, such as `90s`, `10m` or `1h`. Defaults: `1h` and `15m`. |
+| `ANFRA_CONNECTION_POOL_DEFAULT_*`, `ANFRA_CONNECTION_POOL_OVERRIDE_*` | Connection pool settings for every data source ([below](#connection-pools-for-every-data-source)). |
+| `ANFRA_SIDECAR_RESTART_ENABLED` | Whether `anfra serve` restarts a sidecar that exits. With `0`, the sidecar stays down until you restart `anfra serve`, and requests that need it fail at once. Default: `1`. |
+| `ANFRA_SIDECAR_RESTART_MAX_ATTEMPTS` | How many attempts in a row may fail before anfra gives up on the sidecar, which then stays down until you restart `anfra serve`. An attempt has failed if the sidecar doesn't start, or exits within 30 seconds of starting. Default: `10`. |
+| `ANFRA_SIDECAR_RESTART_MAX_DELAY` | The longest delay between two attempts. The delay starts at 100ms and doubles after each failed attempt, up to this. A duration of at least `100ms`, such as `10s` or `1m30s`. Default: `30s`. |
+| `ANFRA_SIDECAR_RESTART_MAX_WAIT` | How long after a sidecar exits requests wait for it to come back, before they fail with `sidecar_unavailable`. `0s` makes them fail at once. A query waits at most 1 second for canal-lake, then runs uncached. A duration, such as `500ms` or `1m`. Default: `10s`. |
+
+#### Connection pools for every data source
+
+These variables set the [connection pool settings](#a-data-sources-connection-pool) of every data source at once:
+
+- `ANFRA_CONNECTION_POOL_OVERRIDE_<setting>` replaces what a data source sets.
+- `ANFRA_CONNECTION_POOL_DEFAULT_<setting>` applies to the data sources that don't set it themselves.
+
+| `<setting>` | In `data_sources.yml` |
+|---|---|
+| `ENABLED` | `pool_enabled` |
+| `MAX_TOTAL` | `pool_max_total` |
+| `MAX_IDLE` | `pool_max_idle` |
+| `IDLE_TIMEOUT_S` | `pool_idle_timeout_s` |
+| `EVICTION_INTERVAL_S` | `pool_eviction_interval_s` |
+
+They take the same values as in `data_sources.yml`. For example, this keeps at most 2 unused connections for each data source, whatever `data_sources.yml` says, and closes them after 10 minutes unless a data source sets its own timeout:
+
+```sh
+ANFRA_CONNECTION_POOL_OVERRIDE_MAX_IDLE=2
+ANFRA_CONNECTION_POOL_DEFAULT_IDLE_TIMEOUT_S=600
+```
+
+Each setting is looked up separately: first the override, then the data source, then the default, and last anfra's own default. `anfra serve` reads the variables when it starts, and doesn't start if one has a value that isn't allowed.
+
+They replace `ANFRA_CONNECTION_POOL_IDLE_TIMEOUT` and `ANFRA_CONNECTION_POOL_EVICTION_INTERVAL`, which only anfra 0.30.0 reads.
 
 ### Logs
 

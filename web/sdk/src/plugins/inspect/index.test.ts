@@ -4,6 +4,7 @@ import {
 import {
   byTestId, inspect, revenueResult, salesSnapshot, type Harness,
 } from './tabs/testSupport';
+import { viewUnderlyingDataPlugin } from '../view-underlying-data';
 
 let harness: Harness | undefined;
 
@@ -34,6 +35,18 @@ describe('inspect', () => {
       call: 'core.submitQuery', caller: 'frame', status: 'ok', dataset: 'sales', aql: 'explore sales {}', input: request.input,
       numRows: 2, columns: ['region', 'revenue'], preview: revenueResult.values,
     });
+  });
+
+  it("logs a plugin's exploratory query once, as the query it runs, under the frame's stamp", async () => {
+    harness = await inspect({ plugins: [viewUnderlyingDataPlugin()] });
+    const request = { dataset: 'sales', aql: 'explore rows {}', input: { filters: [], pagination: { page: 1, pageSize: 10 } } };
+    const stamp = { app: '', query: 'revenue', variant: 'underlying' };
+    await harness.frameCall('view-underlying-data.fetchRows', request, stamp);
+    await harness.frameCall('view-underlying-data.fetchRows', request, stamp);
+    const entry = {
+      call: 'core.submitQuery', caller: 'plugin view-underlying-data', status: 'ok', aql: 'explore rows {}', stamp, numRows: 2,
+    };
+    expect(harness.state.requests.entries()).toEqual([expect.objectContaining(entry), expect.objectContaining(entry)]);
   });
 
   it('logs a failed call as an error', async () => {

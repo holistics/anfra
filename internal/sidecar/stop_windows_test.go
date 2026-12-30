@@ -39,6 +39,14 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	case "no-console": // an anfra started with no console, stopping a sidecar like canal
 		os.Exit(stopWithoutConsole())
+	case "with-worker": // a sidecar like anfra-node: starts a process, and says its pid
+		worker := exec.Command(os.Args[0], "-test.run=^$") //nolint:gosec // the test binary itself
+		worker.Env = append(os.Environ(), helperEnv+"=ctrl-break")
+		if err := worker.Start(); err != nil {
+			os.Exit(1)
+		}
+		fmt.Println(worker.Process.Pid)
+		select {}
 	case "host": // an anfra that starts a sidecar, says its pid, and waits to be killed
 		p, err := StartProcess(context.Background(), ProcSpec{
 			Name: "helper-ctrl-break", Path: os.Args[0], Args: []string{"-test.run=^$"},

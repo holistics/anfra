@@ -19,6 +19,9 @@ const Name = "anfra-node"
 // its NODE_OPTIONS (sidecar.ProcSpec.EnvPrefix).
 const EnvPrefix = "ANFRA_NODE_ENV_"
 
+// binary is the anfra-node a release embeds.
+var binary = sidecar.NewEmbeddedBinary(Name, embedded)
+
 // Config is what only anfra-node's supervisor takes.
 type Config struct {
 	// URL addresses an anfra-node this process does not own, as in a
@@ -35,11 +38,10 @@ type Config struct {
 // (which also works against external sidecars, so consumers don't depend on
 // host-spawning).
 type Sidecar struct {
-	shared     sidecar.Config
-	cfg        Config
-	socketPath string
-	proc       *sidecar.Process
-	client     *Client
+	shared            sidecar.Config
+	cfg               Config
+	processSupervisor *sidecar.ProcessSupervisor // nil for an external one
+	client            *Client
 }
 
 // New is anfra-node's supervisor, not yet started.
@@ -48,7 +50,8 @@ func New(shared sidecar.Config, cfg Config) *Sidecar {
 }
 
 // Start connects to the sidecar and waits until it reports healthy: to an
-// external one when Config.URL is set, otherwise to one it spawns.
+// external one when Config.URL is set, otherwise to one it spawns, which is
+// started again if it exits, as sidecar.Config.Restart says.
 func (a *Sidecar) Start(ctx context.Context) error {
 	// Before binary resolution: a build with no embedded sidecar must still be
 	// able to use a remote one.
@@ -62,24 +65,42 @@ func (a *Sidecar) Start(ctx context.Context) error {
 		return nil
 	}
 
-	binPath, err := sidecar.Binary(Name, "ANFRA_NODE_BIN", embedded)
-	if err != nil {
-		return fmt.Errorf("resolve anfra-node binary: %w", err)
-	}
-
-	a.socketPath, err = sidecar.SocketPath(Name)
+	processSupervisor, err := sidecar.NewProcessSupervisor(sidecar.ProcessSupervisorSpec{
+		Name: Name,
+		Proc: a.procSpec,
+		Ready: func(ctx context.Context, socketPath string) error {
+			return NewClientUnix(socketPath).WaitReady(ctx) // not a.client, whose requests wait for what Ready decides
+		},
+		Restart: a.shared.Restart,
+		Logger:  a.shared.Log(),
+	})
 	if err != nil {
 		return err
 	}
+	if err := processSupervisor.Start(ctx); err != nil {
+		processSupervisor.Close(ctx)
+		return err
+	}
+	a.processSupervisor = processSupervisor
+	a.client = NewClientUnix(processSupervisor.Socket()).WithTransport(processSupervisor.Transport())
+	a.shared.Wrap(Name, a.client.http)
+	return nil
+}
 
+// procSpec is how to spawn an anfra-node that listens at socketPath.
+func (a *Sidecar) procSpec(ctx context.Context, socketPath string) (sidecar.ProcSpec, error) {
+	binPath, err := sidecar.Binary(ctx, a.shared, binary, "ANFRA_NODE_BIN")
+	if err != nil {
+		return sidecar.ProcSpec{}, fmt.Errorf("resolve anfra-node binary: %w", err)
+	}
 	env := []string{"ANFRA_REPO_ID=" + a.shared.RepoID}
 	if a.cfg.CompileCachePath != "" {
 		env = append(env, "ANFRA_COMPILE_CACHE_PATH="+a.cfg.CompileCachePath)
 	}
-	proc, err := sidecar.StartProcess(ctx, sidecar.ProcSpec{
+	return sidecar.ProcSpec{
 		Name:     Name,
 		Path:     binPath,
-		Args:     []string{"--socket=" + a.socketPath},
+		Args:     []string{"--socket=" + socketPath},
 		ExtraEnv: env,
 		// It serves this one repo, so it keeps that repo's compiled program in
 		// memory between requests: anfra-node keeps none unless told how many.
@@ -93,33 +114,22 @@ func (a *Sidecar) Start(ctx context.Context) error {
 		Stderr:     a.shared.StderrWriter,
 		Logger:     a.shared.Logger,
 		PipeStdin:  true, // the Node sidecar uses stdin-EOF as a parent-death watchdog
-	})
-	if err != nil {
-		return err
-	}
-	a.proc = proc
-	a.client = NewClientUnix(a.socketPath)
-
-	if err := a.client.WaitReady(ctx); err != nil {
-		a.Close(ctx)
-		return err
-	}
-	a.shared.Wrap(Name, a.client.http)
-	a.proc.Logger().InfoContext(ctx, "Sidecar ready", logkit.EventKey, sidecar.EventReady, "name", Name, "socket", a.socketPath)
-	return nil
+	}, nil
 }
 
 // Client returns the RPC client for the spawned sidecar.
 func (a *Sidecar) Client() *Client { return a.client }
 
+// Status is how the anfra-node that anfra runs has fared (sidecar.Supervised).
+func (a *Sidecar) Status() (sidecar.Status, bool) { return a.processSupervisor.Status() }
+
 // Close stops the sidecar and removes its socket. A no-op for an external
 // sidecar, which this process never owned.
 //
 // ctx carries the trace its log record joins; it is not for cancellation
-// (sidecar.Process.Close).
+// (sidecar.ProcessSupervisor.Close).
 func (a *Sidecar) Close(ctx context.Context) {
-	if a.proc != nil {
-		a.proc.Close(ctx)
+	if a.processSupervisor != nil {
+		a.processSupervisor.Close(ctx)
 	}
-	sidecar.RemoveSocket(a.socketPath)
 }

@@ -36,7 +36,7 @@ func checkPrivate(t *testing.T, dir string) {
 
 // With TMP at a folder everyone may open, as C:\Temp can be, the socket's
 // folder is still this user's alone.
-func TestSocketPathInSharedTemp(t *testing.T) {
+func TestCreateSocketPathInSharedTemp(t *testing.T) {
 	shared := filepath.Join(t.TempDir(), "shared")
 	sd, err := windows.SecurityDescriptorFromString("D:(A;OICI;FA;;;WD)") // Everyone: full access, passed down
 	if err != nil {
@@ -54,11 +54,11 @@ func TestSocketPathInSharedTemp(t *testing.T) {
 	}
 	t.Setenv("TMP", shared)
 
-	path, err := SocketPath("canal-query")
+	path, err := createSocketPath("canal-query")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer RemoveSocket(path)
+	defer removeSocket(path)
 	if !strings.HasPrefix(path, shared) {
 		t.Fatalf("socket %s isn't in TMP %s", path, shared)
 	}

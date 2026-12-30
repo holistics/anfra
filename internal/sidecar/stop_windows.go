@@ -14,9 +14,6 @@ func (p *Process) interrupt() {
 	_ = ctrlBreak(uint32(p.cmd.Process.Pid)) //nolint:gosec // G115: a pid fits a DWORD
 }
 
-// kill ends the sidecar at once (TerminateProcess).
-func (p *Process) kill() { _ = p.cmd.Process.Kill() }
-
 var (
 	kernel32      = windows.NewLazySystemDLL("kernel32.dll")
 	attachConsole = kernel32.NewProc("AttachConsole")

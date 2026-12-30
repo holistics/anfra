@@ -122,7 +122,7 @@ func TestCacheParity(t *testing.T) {
 func startCanal(ctx context.Context, t *testing.T) *canalquery.Client {
 	t.Helper()
 	cfg := sidecar.Config{StderrWriter: logWriter{t}}
-	lake, err := canallake.New(cfg, filepath.Join(t.TempDir(), "lake"))
+	lake, err := canallake.New(ctx, cfg, filepath.Join(t.TempDir(), "lake"))
 	if err != nil {
 		t.Fatal(err)
 	}

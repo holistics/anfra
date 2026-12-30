@@ -23,6 +23,7 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 | `go` | tidy, generated SQL code, vet (for Windows too), build, the Go tests | the Go folders whole (`cmd/`, `internal/`, `engine/`, `shared/`), the Go modules |
 | `windows` | the Go tests of the packages whose code differs on Windows, on a Windows runner | `go`'s area: the two jobs share it, and its pass is recorded only once both passed |
 | `sidecars` | the Go tests against the real anfra-node and anfra-canal, at the pinned releases | the Go folders whole, the Go modules, `manifest.yml`, `scripts/sidecars.sh`, the dev warehouse's files |
+| `sidecars-windows` | the tests of `internal/sidecar` against the real sidecars, on a Windows runner, without the dev warehouse | `sidecars`' area: the two jobs share it, as `go` and `windows` do |
 | `observability-stack` | the local observability stack starts on Docker, and a span anfra exports lands in its ClickHouse | the Go folders whole, the Go modules |
 | `api` | the API contract is fresh | Go files, `api/` |
 | `web` | the SDK, the design package and the frontend | `web/`, the pnpm workspace, `api/openapi.yaml` |
@@ -31,7 +32,7 @@ The repo is split into **areas**, one per CI job. An area is the files its job r
 
 The Go tests against the real sidecars are found by which tests import `internal/sidecar/sidecartest`. They catch what the other Go tests can't: anfra relying on something the pinned sidecars don't do yet. `make ci-sidecars` starts the dev warehouse and runs them with `ANFRA_TEST_REQUIRE_SIDECARS` set, so a missing sidecar fails them. Without it, they skip.
 
-The job downloads the sidecars with `ANFRA_DIST_TOKEN`, as a release does. That token can also read the sidecars' private source, so only the download step gets it. GitHub gives a fork's pull request no secrets, so **the job is skipped there**, and the run says so. The change is checked on `main` once it's merged. To check it before that, a maintainer reviews the branch and pushes it to this repo.
+Both sidecars jobs download the sidecars with `ANFRA_DIST_TOKEN`, as a release does. That token can also read the sidecars' private source, so only the download step gets it. GitHub gives a fork's pull request no secrets, so **the jobs are skipped there**, and the run says so. The change is checked on `main` once it's merged. To check it before that, a maintainer reviews the branch and pushes it to this repo.
 
 Three rules complete the lists:
 

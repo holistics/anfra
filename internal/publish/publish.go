@@ -284,6 +284,9 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 		warnOfIgnored(t, tg.tree, sc.published)
 	}
 	warnOfSharesRemoved(t, res.SharesRemoved)
+	for _, w := range res.Warnings {
+		t.Warn(w.Code, "%s", w.Message)
+	}
 	warnOfGit(ctx, t, dir)
 	t.Hint("Open it at %s.", org)
 	out.Hints = t.hints

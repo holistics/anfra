@@ -35,18 +35,22 @@ type Client struct {
 
 // NewClientUnix dials a host-spawned sidecar over its Unix socket.
 func NewClientUnix(socketPath string) *Client {
-	return &Client{
-		baseURL:    "http://unix",
-		socketPath: socketPath,
-		http: &http.Client{
-			Transport: &http.Transport{
-				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-					var d net.Dialer
-					return d.DialContext(ctx, "unix", socketPath)
-				},
-			},
+	c := &Client{baseURL: "http://unix", socketPath: socketPath}
+	return c.WithTransport(&http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socketPath)
 		},
-	}
+	})
+}
+
+// WithTransport is the client sending its requests over transport, such as one
+// whose requests wait for an anfra-node that is being restarted. Its HTTP client
+// is a new one, so anything that wraps the HTTP client has to come after.
+func (c *Client) WithTransport(transport http.RoundTripper) *Client {
+	t := *c
+	t.http = &http.Client{Transport: transport}
+	return &t
 }
 
 // NewClientHTTP connects to an anfra-node reachable over TCP, e.g. a
@@ -122,30 +126,35 @@ var readyWait = 10 * time.Second
 // is kept to say why.
 func (c *Client) WaitReady(ctx context.Context) error {
 	wait := readyWait
-	deadline := time.Now().Add(wait)
+	// Ends a health check that never answers, too.
+	checkCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	last := errors.New("the health check got no answer")
 	for {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/health", nil)
-		resp, last := c.http.Do(req)
-		if last == nil {
+		req, _ := http.NewRequestWithContext(checkCtx, http.MethodGet, c.baseURL+"/health", nil)
+		resp, err := c.http.Do(req)
+		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return nil
 			}
-			last = fmt.Errorf("health check returned %s", resp.Status)
+			err = fmt.Errorf("health check returned %s", resp.Status)
 		}
-		if time.Now().After(deadline) {
-			if c.socketPath == "" {
-				return fmt.Errorf("anfra-node at %s didn't respond within %s: %v", c.baseURL, wait, last)
-			}
-			return fmt.Errorf("anfra-node didn't start within %s", wait)
+		if checkCtx.Err() == nil { // else it failed only because the wait ended
+			last = err
 		}
-		// Give up immediately if the caller is done; otherwise an unreachable
-		// address blocks for the whole deadline.
 		select {
-		case <-ctx.Done():
-			return fmt.Errorf("anfra-node not ready: %w", ctx.Err())
+		case <-checkCtx.Done():
 		case <-time.After(20 * time.Millisecond):
+			continue
 		}
+		if ctx.Err() != nil { // the caller is done, before the deadline
+			return fmt.Errorf("anfra-node not ready: %w", ctx.Err())
+		}
+		if c.socketPath == "" {
+			return fmt.Errorf("anfra-node at %s didn't respond within %s: %v", c.baseURL, wait, last)
+		}
+		return fmt.Errorf("anfra-node didn't start within %s", wait)
 	}
 }
 
@@ -335,7 +344,11 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 
 	var rpcResp rpcResponse
 	if err := jsonkit.UnmarshalRead(resp.Body, &rpcResp); err != nil {
-		return fmt.Errorf("decode %s response: %w", method, err)
+		err = fmt.Errorf("decode %s response: %w", method, err)
+		if exited, ok := sidecar.Exited(ctx, Name, err); ok {
+			return exited
+		}
+		return err
 	}
 	if rpcResp.Error != nil {
 		// Left as anfra-node answered it: what a public error means is the
@@ -348,10 +361,11 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 	return nil
 }
 
-// Ping is the liveness check.
+// Ping is the liveness check. It doesn't wait for an anfra-node that is being
+// restarted.
 func (c *Client) Ping(ctx context.Context) (map[string]any, error) {
 	var res map[string]any
-	err := c.Call(ctx, "ping", nil, &res)
+	err := c.Call(sidecar.WithoutWait(ctx), "ping", nil, &res)
 	return res, err
 }
 
@@ -380,10 +394,10 @@ type PoolInfo struct {
 }
 
 // Info asks anfra-node about itself. Its main process answers, so it answers
-// while every worker is busy.
+// while every worker is busy. As Ping, it doesn't wait for a restart.
 func (c *Client) Info(ctx context.Context) (Info, error) {
 	var res Info
-	err := c.Call(ctx, "info", nil, &res)
+	err := c.Call(sidecar.WithoutWait(ctx), "info", nil, &res)
 	return res, err
 }
 

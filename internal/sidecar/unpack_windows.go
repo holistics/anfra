@@ -3,61 +3,53 @@
 package sidecar
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/holistics/anfra/internal/home"
 	"github.com/holistics/anfra/internal/robustio"
 )
 
-// extractRuntime writes an embedded sidecar binary to anfra's folder, as
-// <home>\sidecars\<name>-<hash>\<name>.exe, and libs beside it: Windows runs
-// only a file named .exe, and can't replace or delete one while it runs, so
-// each version gets a folder of its own, and an anfra still running an older
-// one keeps it. The hash covers libs too, so a new library is a new version.
-func extractRuntime(name string, data []byte, libs []Library) (string, error) {
-	home.RemoveLegacy()
-	h := sha256.New()
-	h.Write(data)
-	for _, lib := range libs {
-		h.Write([]byte(lib.Name))
-		h.Write(lib.Data)
-	}
-	version := name + "-" + hex.EncodeToString(h.Sum(nil)[:8])
-	sidecars := filepath.Join(home.Dir(), "sidecars")
-	dir := filepath.Join(sidecars, version)
-	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // G703: anfra's own folder
-		return "", unpackErr(name, err)
-	}
+// denyOthersWrite does nothing: on Windows, dir has the access rules of the folder
+// above it.
+func denyOthersWrite(string) error { return nil }
 
-	for _, lib := range libs {
-		if err := writeOnce(filepath.Join(dir, lib.Name), lib.Data); err != nil {
-			return "", unpackErr(name, err)
+// unpackInto writes the binary, unless it's there already, to a folder of its
+// version in dir, <name>-<hash>\<name>.exe, and libs beside it: Windows runs
+// only a file named .exe, and can't replace or delete one while it runs, so an
+// anfra still running an older version keeps it, with no lock. replaced is
+// whether another file was in the place of one of them.
+func (b *EmbeddedBinary) unpackInto(_ context.Context, dir string, shouldRead bool) (path string, replaced bool, err error) {
+	dir = filepath.Join(dir, b.version)
+	if err := os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // G703: anfra's own folder
+		return "", false, err
+	}
+	path = filepath.Join(dir, b.name+".exe")
+	for _, file := range append([]Library{{Name: b.name + ".exe", Data: b.data}}, b.libs...) {
+		fileReplaced, err := writeUnlessThere(filepath.Join(dir, file.Name), file.Data, shouldRead)
+		if err != nil {
+			return "", false, err
 		}
+		replaced = replaced || fileReplaced
 	}
-	path := filepath.Join(dir, name+".exe")
-	if err := writeOnce(path, data); err != nil {
-		return "", unpackErr(name, err)
-	}
-
-	pruneRuntimes(sidecars, name, version)
-	return path, nil
+	return path, replaced, nil
 }
 
-// writeOnce writes data to path unless it is there, through a temporary file
-// of its own, so several anfras unpacking at once don't write into each
+// writeUnlessThere writes data to path unless it is there, through a temporary
+// file of its own, so several anfras unpacking at once don't write into each
 // other's. When the rename fails because another anfra's copy is in place, and
-// running, theirs is kept.
-func writeOnce(path string, data []byte) error {
-	if hasSize(path, len(data)) {
-		return nil
+// running, theirs is kept. replaced is whether another file was at path.
+func writeUnlessThere(path string, data []byte, shouldRead bool) (replaced bool, err error) {
+	_, statErr := os.Lstat(path) //nolint:gosec // G703: anfra's own folder
+	if isThere(path, data, shouldRead) {
+		return false, nil
 	}
+	replaced = statErr == nil
+
 	tmp, err := os.CreateTemp(filepath.Dir(path), "*.tmp")
 	if err != nil {
-		return err
+		return false, err
 	}
 	_, err = tmp.Write(data)
 	if cerr := tmp.Close(); err == nil {
@@ -68,22 +60,27 @@ func writeOnce(path string, data []byte) error {
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name()) //nolint:gosec // G703: anfra's own folder
-		if hasSize(path, len(data)) {
-			return nil
+		if !isThere(path, data, shouldRead) {
+			return false, err
 		}
 	}
-	return err
+	return replaced, nil
 }
 
-func hasSize(path string, size int) bool {
-	info, err := os.Stat(path) //nolint:gosec // G703: anfra's own folder
-	return err == nil && info.Size() == int64(size)
+// isThere reports whether the file at path holds data (hasContents).
+func isThere(path string, data []byte, shouldRead bool) bool {
+	f, err := os.Open(path) //nolint:gosec // G703: anfra's own folder
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return hasContents(f, data, shouldRead)
 }
 
-// pruneRuntimes removes the folders of name's other versions (best-effort). A
+// pruneBinaries removes the folders of name's other versions (best-effort). A
 // folder whose binary Windows won't delete, because an anfra still runs it, is
 // left whole, for a later prune.
-func pruneRuntimes(sidecars, name, keep string) {
+func pruneBinaries(sidecars, name, keep string) {
 	entries, err := os.ReadDir(sidecars)
 	if err != nil {
 		return

@@ -29,9 +29,10 @@ type Config struct {
 	// EnablePooling turns on connection pooling. Only useful when canal-query is
 	// long-lived: the pool is reused across requests under `anfra serve`.
 	EnablePooling bool
-	// PoolEviction is when a pooled connection left idle is closed, for the data
-	// sources that don't set it themselves. Only used with EnablePooling.
-	PoolEviction PoolEviction
+	// DefaultPoolSettings are for what a data source's settings don't say of its
+	// pool, and OverridePoolSettings win over what they do. Only used with
+	// EnablePooling.
+	DefaultPoolSettings, OverridePoolSettings PoolSettings
 	// CanalLakeSocket is where canal-lake listens, for a spawned canal-query to
 	// reach it (CANAL_LAKE_SOCKET); empty, when the query cache is off. canal-lake
 	// may start later: canal-query connects for each query.
@@ -42,11 +43,10 @@ type Config struct {
 // it. Consumers talk to the client (which also works against an external
 // canal-query).
 type Sidecar struct {
-	shared     sidecar.Config
-	cfg        Config
-	socketPath string
-	proc       *sidecar.Process
-	client     *Client
+	shared            sidecar.Config
+	cfg               Config
+	processSupervisor *sidecar.ProcessSupervisor // nil with Config.URL: anfra doesn't run that one's process
+	client            *Client
 }
 
 // New is canal-query's supervisor, not yet started.
@@ -55,13 +55,13 @@ func New(shared sidecar.Config, cfg Config) *Sidecar {
 }
 
 // Start connects to canal-query and waits until it's healthy: to an external one
-// when Config.URL is set, otherwise to one it spawns on a Unix
-// socket.
+// when Config.URL is set, otherwise to one it spawns on a Unix socket, which is
+// started again if it exits, as Config.Restart says.
 func (c *Sidecar) Start(ctx context.Context) error {
 	// Before binary resolution: a build with no embedded sidecar must still be
 	// able to use a remote one.
 	if c.cfg.URL != "" {
-		c.client = NewClient(c.cfg.URL, c.cfg.EnablePooling).WithPoolEviction(c.cfg.PoolEviction)
+		c.client = NewClient(c.cfg.URL, c.cfg.EnablePooling).WithPoolSettings(c.cfg.DefaultPoolSettings, c.cfg.OverridePoolSettings)
 		if err := c.client.WaitReady(ctx); err != nil {
 			return err
 		}
@@ -70,21 +70,40 @@ func (c *Sidecar) Start(ctx context.Context) error {
 		return nil
 	}
 
-	cmd, err := anfracanal.Query.Command()
-	if err != nil {
-		return fmt.Errorf("resolve canal-query binary: %w", err)
-	}
-	c.socketPath, err = sidecar.SocketPath(Name)
+	processSupervisor, err := sidecar.NewProcessSupervisor(sidecar.ProcessSupervisorSpec{
+		Name: Name,
+		Proc: c.procSpec,
+		Ready: func(ctx context.Context, socketPath string) error {
+			return NewClientUnix(socketPath, false).WaitReady(ctx) // not c.client, whose requests wait for what Ready decides
+		},
+		Restart: c.shared.Restart,
+		Logger:  c.shared.Log(),
+	})
 	if err != nil {
 		return err
 	}
+	if err := processSupervisor.Start(ctx); err != nil {
+		processSupervisor.Close(ctx)
+		return err
+	}
+	c.processSupervisor = processSupervisor
+	c.client = NewClientUnix(processSupervisor.Socket(), c.cfg.EnablePooling).WithTransport(processSupervisor.Transport()).WithPoolSettings(c.cfg.DefaultPoolSettings, c.cfg.OverridePoolSettings)
+	c.shared.Wrap(Name, c.client.http)
+	return nil
+}
 
-	proc, err := sidecar.StartProcess(ctx, sidecar.ProcSpec{
+// procSpec is how to spawn a canal-query that listens at socketPath.
+func (c *Sidecar) procSpec(ctx context.Context, socketPath string) (sidecar.ProcSpec, error) {
+	cmd, err := anfracanal.Query.Command(ctx, c.shared)
+	if err != nil {
+		return sidecar.ProcSpec{}, fmt.Errorf("resolve canal-query binary: %w", err)
+	}
+	return sidecar.ProcSpec{
 		Name: Name,
 		Path: cmd.Path,
 		Args: cmd.Args,
 		ExtraEnv: []string{
-			"SOCKET=" + c.socketPath,
+			"SOCKET=" + socketPath,
 			"SKIP_HOLISTICS_DB=1",       // standalone: no monolith DB / job ops
 			"ENABLE_DUCKDB_CONNECTOR=1", // duckdb connector on by default under anfra
 			"ANFRA_REPO_ID=" + c.shared.RepoID,
@@ -100,33 +119,22 @@ func (c *Sidecar) Start(ctx context.Context) error {
 		Stderr:     c.shared.StderrWriter,
 		Logger:     c.shared.Logger,
 		PipeStdin:  false, // canal-query relies on Pdeathsig/process-group, not a stdin watchdog
-	})
-	if err != nil {
-		return err
-	}
-	c.proc = proc
-	c.client = NewClientUnix(c.socketPath, c.cfg.EnablePooling).WithPoolEviction(c.cfg.PoolEviction)
-
-	if err := c.client.WaitReady(ctx); err != nil {
-		c.Close(ctx)
-		return err
-	}
-	c.shared.Wrap(Name, c.client.http)
-	c.proc.Logger().InfoContext(ctx, "Sidecar ready", logkit.EventKey, sidecar.EventReady, "name", Name, "socket", c.socketPath)
-	return nil
+	}, nil
 }
 
 // Client returns the query client for the spawned canal-query.
 func (c *Sidecar) Client() *Client { return c.client }
 
+// Status is how the canal-query that anfra runs has fared (sidecar.Supervised).
+func (c *Sidecar) Status() (sidecar.Status, bool) { return c.processSupervisor.Status() }
+
 // Close stops canal-query and removes its socket, which one killed before it
 // could leaves. A no-op for an external one, which this process never owned.
 //
 // ctx carries the trace its log record joins; it is not for cancellation
-// (sidecar.Process.Close).
+// (sidecar.ProcessSupervisor.Close).
 func (c *Sidecar) Close(ctx context.Context) {
-	if c.proc != nil {
-		c.proc.Close(ctx)
+	if c.processSupervisor != nil {
+		c.processSupervisor.Close(ctx)
 	}
-	sidecar.RemoveSocket(c.socketPath)
 }

@@ -41,15 +41,19 @@ func tieToHost(cmd *exec.Cmd) error {
 	if err != nil {
 		return err
 	}
+	if err := addToJob(job, cmd); err != nil {
+		return fmt.Errorf("add it to anfra's job: %w", err)
+	}
+	return nil
+}
+
+func addToJob(job windows.Handle, cmd *exec.Cmd) error {
 	proc, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid)) //nolint:gosec // G115: a pid fits a DWORD
 	if err != nil {
 		return fmt.Errorf("open the process: %w", err)
 	}
 	defer windows.CloseHandle(proc) //nolint:errcheck // nothing to do if it fails
-	if err := windows.AssignProcessToJobObject(job, proc); err != nil {
-		return fmt.Errorf("add it to anfra's job: %w", err)
-	}
-	return nil
+	return windows.AssignProcessToJobObject(job, proc)
 }
 
 // hostJob is anfra's Job Object, made on the first sidecar start.

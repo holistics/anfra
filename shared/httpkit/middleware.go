@@ -28,15 +28,17 @@ import (
 var eventRequest = logkit.DefineEvent("http.request",
 	"A request was answered: its outcome, and its error's code and scope if it failed, at the scope's level.",
 	"request_id", "method", "path", "status", "duration", "op", "canceled", "code", "scope", "internal_code", "error",
-	"data_app", "data_app_call")
+	"data_app", "data_app_call", "data_app_exploratory")
 
 // annotatable are the attributes of the request's record that the op serving
 // it adds (Annotate), beside the ones the request itself gives:
 //   - data_app: the id of the Data App the call comes from, as its input says;
 //   - data_app_call: what in the Data App it's for: the kind and the name,
 //     after the app's name if it has one, such as query/byDept or
-//     builder/filter/region.
-var annotatable = []string{"data_app", "data_app_call"}
+//     builder/filter/region;
+//   - data_app_exploratory: true for a query opened from the Data App, which
+//     isn't one of the app's own.
+var annotatable = []string{"data_app", "data_app_call", "data_app_exploratory"}
 
 // assignRequestID mints the request's id, returns it in the Request-Id header —
 // so a failure without a body still carries it — and puts it in the context for

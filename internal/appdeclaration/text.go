@@ -28,6 +28,9 @@ func appOf(d *repoformat.AppDeclaration) *App {
 	if input := (AppInputDefaults{Timezone: d.Query.Default.Input.Timezone, WeekStartDay: d.Query.Default.Input.WeekStartDay}); input != (AppInputDefaults{}) {
 		a.Query = &AppQuerySettings{Default: &AppQueryDefaults{Input: &input}}
 	}
+	if d.Guardrails.AllowPluginExploratoryQueries {
+		a.Guardrails = &AppGuardrails{AllowPluginExploratoryQueries: true}
+	}
 	for name, q := range d.Queries {
 		a.Queries[name] = Query{Dataset: q.Dataset, AQL: q.AQL, PageSize: int(q.PageSize)}
 	}

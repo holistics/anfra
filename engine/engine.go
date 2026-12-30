@@ -160,6 +160,10 @@ type (
 	// and the dangerous privilege its login has.
 	DangerousPrivilege = query.DangerousPrivilege
 
+	// SidecarExit is the details of SidecarExited: the sidecar that exited, and
+	// how.
+	SidecarExit = errcode.SidecarExit
+
 	// QueryDefaults are what a repo's queries get when they set none (a time
 	// zone, a week start day, a cache duration), and which of them a query
 	// can't change, set on an Invocation as QueryDefaults. The zero value is
@@ -226,6 +230,11 @@ var (
 	// SidecarUnavailable: a sidecar the command needs did not respond, or is
 	// not connected.
 	SidecarUnavailable = errcode.SidecarUnavailable
+	// SidecarExited: a sidecar that anfra started exited while running the
+	// request, and may have done the work before it exited. Its details are
+	// SidecarExit. No sidecar given to Connect fails with it, as anfra can't see
+	// that one exit.
+	SidecarExited = errcode.SidecarExited
 	// QueryInvalid: a query that cannot run or compile, with its diagnostics.
 	QueryInvalid = query.QueryInvalid
 	// QueryFailed: the data source did not run the query — the database
@@ -279,6 +288,9 @@ var (
 	// NotDeclaredInApp: a query from an app that a Data App declares, which it
 	// doesn't declare, or which changes one in a way the app's controls don't.
 	NotDeclaredInApp = errcode.NotDeclaredInApp
+	// ExploratoryQueriesNotAllowed: a query opened from an app that a Data
+	// App declares (ParentCallOrigin), whose declaration doesn't allow such queries.
+	ExploratoryQueriesNotAllowed = errcode.ExploratoryQueriesNotAllowed
 	// AppDeclarationInvalid: a query from a Data App whose app declaration has
 	// mistakes. None run until they're fixed.
 	AppDeclarationInvalid = errcode.AppDeclarationInvalid
@@ -398,6 +410,11 @@ type (
 	// core.lineage started, as its caller says it: their call_origin. A host may
 	// read it to decide how to authorize the call, never to change what runs.
 	CallOrigin = command.CallOrigin
+	// ParentCallOrigin is where a call to core.query or core.query.export was
+	// opened from, when it isn't held to that app's declared queries: their
+	// parent_call_origin. It can only limit a call, never widen it, so a host
+	// requires at least what it would if the call named no app.
+	ParentCallOrigin = command.ParentCallOrigin
 	// DataAppCall is a CallOrigin's Data App, and which of its queries or filter
 	// controls the call is for.
 	DataAppCall = command.DataAppCall
@@ -480,9 +497,6 @@ func Connect(ctx context.Context, nodeURL, canalQueryURL string, opts ...Connect
 	for _, o := range opts {
 		o(&opt)
 	}
-	if err := opt.poolEviction.Check(); err != nil {
-		return Clients{}, nil, fmt.Errorf("engine.Connect: %w", err)
-	}
 	shared := sidecar.Config{WrapTransport: opt.wrap}
 
 	node := anfranode.New(shared, anfranode.Config{URL: nodeURL})
@@ -493,7 +507,6 @@ func Connect(ctx context.Context, nodeURL, canalQueryURL string, opts ...Connect
 		URL: canalQueryURL,
 		// Long-lived host: canal reuses warehouse connections across requests.
 		EnablePooling: true,
-		PoolEviction:  opt.poolEviction,
 	})
 	if err := canal.Start(ctx); err != nil {
 		node.Close(ctx)
@@ -513,23 +526,7 @@ func Connect(ctx context.Context, nodeURL, canalQueryURL string, opts ...Connect
 type ConnectOption func(*connectConfig)
 
 type connectConfig struct {
-	wrap         func(sidecar string, rt http.RoundTripper) http.RoundTripper
-	poolEviction PoolEviction
-}
-
-// PoolEviction is when canal-query closes the idle warehouse connections in
-// its pools: those unused for IdleTimeout (default 1 hour), which it looks for
-// every Interval (default 15 minutes). Both are whole seconds. WithPoolEviction
-// sets it for every data source, and a data source's Settings for one
-// (pool_idle_timeout_s and pool_eviction_interval_s).
-type PoolEviction = canalquery.PoolEviction
-
-// WithPoolEviction sets when canal-query closes idle warehouse connections, for
-// data sources that don't set it. A duration left at zero keeps its default. canal-query applies it to the pools
-// it creates from then on: one it already has keeps the durations it was
-// created with until canal-query restarts.
-func WithPoolEviction(eviction PoolEviction) ConnectOption {
-	return func(c *connectConfig) { c.poolEviction = eviction }
+	wrap func(sidecar string, rt http.RoundTripper) http.RoundTripper
 }
 
 // WithTransport wraps each sidecar client's HTTP transport, e.g. with

@@ -565,6 +565,34 @@ components:
         - message
         - request_id
       type: object
+    ErrorBodyExploratoryQueriesNotAllowed:
+      additionalProperties: false
+      description: This app doesn't allow exploratory queries.
+      properties:
+        code:
+          const: exploratory_queries_not_allowed
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: user
+          type: string
+        status:
+          const: 403
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
     ErrorBodyExportsUnavailable:
       additionalProperties: false
       description: This server cannot make exports.
@@ -881,6 +909,36 @@ components:
         - message
         - request_id
       type: object
+    ErrorBodySidecarExited:
+      additionalProperties: false
+      description: A sidecar (a process anfra runs to compile AML or run queries) exited while running the request.
+      properties:
+        code:
+          const: sidecar_exited
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        details:
+          $ref: "#/components/schemas/SidecarExit"
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: server
+          type: string
+        status:
+          const: 502
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
     ErrorBodySidecarUnavailable:
       additionalProperties: false
       description: A sidecar (a process anfra runs to compile AML or run queries) is unavailable.
@@ -1079,11 +1137,18 @@ components:
       additionalProperties: false
       properties:
         health:
-          description: "\"ok\" when anfra-node answers. Otherwise why it doesn't: \"unavailable\" when the server has no connection to it, or the error it gave."
+          description: "\"ok\" when the sidecar works. \"restarting\": it exited, and anfra is starting it again. \"stopped\": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. \"unavailable\": the server has no connection to it. Otherwise, the error it gave."
           type: string
+        last_exit:
+          $ref: "#/components/schemas/SidecarLastExit"
+          description: the last time the sidecar exited unexpectedly since the server started. Absent if it never did.
         pool:
           $ref: "#/components/schemas/NodePool"
           description: anfra-node's pool of worker processes, which run its requests. Absent when anfra-node runs every request in its main process, or doesn't answer.
+        restarts:
+          description: how many times anfra has tried to start the sidecar again since the server started, failed attempts included. Absent if it never exited.
+          format: int64
+          type: integer
       required:
         - health
       type: object
@@ -1251,6 +1316,13 @@ components:
           type: integer
       required:
         - pageSize
+      type: object
+    ParentCallOrigin:
+      additionalProperties: false
+      properties:
+        data_app:
+          $ref: "#/components/schemas/DataAppCall"
+          description: the Data App the call was opened from, and which of its queries it was opened on
       type: object
     PivotPage:
       additionalProperties: false
@@ -1516,6 +1588,9 @@ components:
             - aql
             - sql
           type: string
+        parent_call_origin:
+          $ref: "#/components/schemas/ParentCallOrigin"
+          description: "where the call was opened from, when it isn't one of the Data App's own queries, such as one for the rows behind a chart's point. Use it instead of call_origin. The query isn't held to the queries the Data App declares, but is refused when its declaration doesn't allow such queries, when it queries a dataset the Data App doesn't list, or is in SQL. It never gives access: the caller needs the same access as without it. anfra logs it with the request."
         query:
           description: the query
           minLength: 1
@@ -1743,6 +1818,9 @@ components:
           maximum: 10000
           minimum: 1
           type: integer
+        parent_call_origin:
+          $ref: "#/components/schemas/ParentCallOrigin"
+          description: "where the call was opened from, when it isn't one of the Data App's own queries, such as one for the rows behind a chart's point. Use it instead of call_origin. The query isn't held to the queries the Data App declares, but is refused when its declaration doesn't allow such queries, when it queries a dataset the Data App doesn't list, or is in SQL. It never gives access: the caller needs the same access as without it. anfra logs it with the request."
         query:
           description: the query
           minLength: 1
@@ -2141,6 +2219,10 @@ components:
           type: string
         sidecars:
           $ref: "#/components/schemas/SidecarsStatus"
+        started_at:
+          description: when the server started. The sidecars' restarts are counted from then.
+          format: date-time
+          type: string
         state:
           enum:
             - healthy
@@ -2515,18 +2597,56 @@ components:
       required:
         - name
       type: object
+    SidecarExit:
+      additionalProperties: false
+      properties:
+        exit_code:
+          description: the exit code of the sidecar's process. If a signal killed the process, 128 plus the signal's number, such as 137 for SIGKILL
+          format: int64
+          type: integer
+        sidecar:
+          description: the sidecar's name, such as canal-query
+          type: string
+      required:
+        - sidecar
+        - exit_code
+      type: object
+    SidecarLastExit:
+      additionalProperties: false
+      properties:
+        at:
+          format: date-time
+          type: string
+        exit_code:
+          description: the exit code of the sidecar's process. If a signal killed it, 128 plus the signal's number, such as 137 for SIGKILL, which often means that the machine ran out of memory.
+          format: int64
+          type: integer
+      required:
+        - at
+        - exit_code
+      type: object
     SidecarStatus:
       additionalProperties: false
       properties:
         health:
-          description: "\"ok\" when the sidecar answers. Otherwise why it doesn't: \"unavailable\" when the server has no connection to it, or the error it gave."
+          description: "\"ok\" when the sidecar works. \"restarting\": it exited, and anfra is starting it again. \"stopped\": it exited, and anfra won't start it again, so it stays down until anfra serve is restarted. \"unavailable\": the server has no connection to it. Otherwise, the error it gave."
           type: string
+        last_exit:
+          $ref: "#/components/schemas/SidecarLastExit"
+          description: the last time the sidecar exited unexpectedly since the server started. Absent if it never did.
+        restarts:
+          description: how many times anfra has tried to start the sidecar again since the server started, failed attempts included. Absent if it never exited.
+          format: int64
+          type: integer
       required:
         - health
       type: object
     SidecarsStatus:
       additionalProperties: false
       properties:
+        canal-lake:
+          $ref: "#/components/schemas/SidecarStatus"
+          description: canal-lake, which stores the query cache's results. Queries still run without it, uncached. Absent until a cached query first needs it.
         canal-query:
           $ref: "#/components/schemas/SidecarStatus"
           description: canal-query, which runs queries
@@ -2871,6 +2991,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, cache_disabled, cache_unavailable
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3118,6 +3249,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_settings_invalid
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3196,6 +3338,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_settings_invalid
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3277,11 +3430,12 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
                       - $ref: "#/components/schemas/ErrorBodyNotDeclaredInApp"
+                      - $ref: "#/components/schemas/ErrorBodyExploratoryQueriesNotAllowed"
                       - $ref: "#/components/schemas/ErrorBodyAppDeclarationInvalid"
                 required:
                   - error
                 type: object
-          description: dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid
+          description: dataset_not_listed_in_app, not_declared_in_app, exploratory_queries_not_allowed, app_declaration_invalid
         "422":
           content:
             application/json:
@@ -3315,6 +3469,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_settings_invalid, cache_miss, cache_disabled, cache_unavailable
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3383,6 +3548,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_settings_invalid
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3435,11 +3611,12 @@ paths:
                     oneOf:
                       - $ref: "#/components/schemas/ErrorBodyDatasetNotListedInApp"
                       - $ref: "#/components/schemas/ErrorBodyNotDeclaredInApp"
+                      - $ref: "#/components/schemas/ErrorBodyExploratoryQueriesNotAllowed"
                       - $ref: "#/components/schemas/ErrorBodyAppDeclarationInvalid"
                 required:
                   - error
                 type: object
-          description: dataset_not_listed_in_app, not_declared_in_app, app_declaration_invalid
+          description: dataset_not_listed_in_app, not_declared_in_app, exploratory_queries_not_allowed, app_declaration_invalid
         "422":
           content:
             application/json:
@@ -3479,6 +3656,17 @@ paths:
                   - error
                 type: object
           description: exports_unavailable
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3543,6 +3731,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3610,6 +3809,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_settings_invalid
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3693,6 +3903,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_settings_invalid
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3764,6 +3985,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_write_failed, repo_settings_invalid
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3835,6 +4067,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_write_failed, repo_settings_invalid
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:
@@ -3958,6 +4201,17 @@ paths:
                   - error
                 type: object
           description: internal_server_error, repo_settings_invalid
+        "502":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodySidecarExited"
+                required:
+                  - error
+                type: object
+          description: sidecar_exited
         "503":
           content:
             application/json:

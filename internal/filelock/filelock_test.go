@@ -52,3 +52,31 @@ func TestLock(t *testing.T) {
 	}
 	filelock.Unlock(b)
 }
+
+// Any number may hold a shared lock at once, and none beside the exclusive one.
+func TestLockShared(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	a, b, c := open(t, path), open(t, path), open(t, path)
+	for _, f := range []*os.File{a, b} {
+		if err := filelock.TryLockShared(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filelock.Unlock(a)
+	if err := filelock.TryLock(c); !errors.Is(err, filelock.ErrHeld) {
+		t.Fatalf("TryLock while one shared lock is left: %v", err)
+	}
+	filelock.Unlock(b)
+	if err := filelock.TryLock(c); err != nil {
+		t.Fatalf("TryLock after both shared locks are released: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	if err := filelock.LockShared(ctx, a); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("LockShared while the exclusive lock is held: %v", err)
+	}
+	filelock.Unlock(c)
+	if err := filelock.LockShared(context.Background(), a); err != nil {
+		t.Fatalf("LockShared after release: %v", err)
+	}
+}

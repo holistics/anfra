@@ -8,7 +8,7 @@ import { ValidationError } from '../common/errors';
 import { withSuggestion } from '../common/suggest';
 import type { FilterAggregation } from '../common/aggregations';
 import type {
-  AppDeclaration, DateDrillDeclaration, DateGrain, FilterDeclaration, FilterValueType, QueryDeclaration,
+  AppDeclaration, AppGuardrails, DateDrillDeclaration, DateGrain, FilterDeclaration, FilterValueType, QueryDeclaration,
 } from '../common/types';
 import type { App } from './app';
 import { assertGrain, type Control, type DateDrillControl, type Filter } from './controls';
@@ -66,6 +66,7 @@ export interface AppDeclarationParts {
   filters: [name: string, declaration: FilterDeclaration & { dataset?: string }, appliesTo: ControlTarget[]][];
   dateDrills: [name: string, declaration: DateDrillDeclaration, appliesTo: ControlTarget[]][];
   crossFilters: [from: string, to: string][];
+  guardrails: AppGuardrails;
 }
 
 /** The app declaration in `doc`, as far as the page is parsed: what is above the running script. */
@@ -232,14 +233,18 @@ const FILTER_TYPES: readonly FilterValueType[] = ['string', 'number', 'date', 'b
 /** What `root` declares, once each part of it is what it has to be. What `App` checks is left to it. */
 function partsOf (root: unknown): AppDeclarationParts {
   assertReadable(root, []);
-  const declared = objectOf(root, [], ['name', 'title', 'timezone', 'weekStartDay', 'query', 'queries', 'filters', 'dateDrills', 'crossFilters']);
-  const { queries, filters, dateDrills, crossFilters, ...app } = declared;
+  const declared = objectOf(root, [], ['name', 'title', 'timezone', 'weekStartDay', 'query', 'queries', 'filters', 'dateDrills', 'crossFilters', 'guardrails']);
+  const { queries, filters, dateDrills, crossFilters, guardrails, ...app } = declared;
 
   assertStrings(app, [], ['name', 'title', 'timezone', 'weekStartDay']);
   const defaults = objectOf(objectOf(app.query, ['query'], ['default']).default, ['query', 'default'], ['input', 'cache']);
   const input = objectOf(defaults.input, ['query', 'default', 'input'], ['timezone', 'weekStartDay']);
   assertStrings(input, ['query', 'default', 'input'], ['timezone', 'weekStartDay']);
   cacheAt(defaults.cache, ['query', 'default', 'cache']);
+  const { allowPluginExploratoryQueries } = objectOf(guardrails, ['guardrails'], ['allowPluginExploratoryQueries']);
+  if (allowPluginExploratoryQueries !== undefined && typeof allowPluginExploratoryQueries !== 'boolean') {
+    refuse(['guardrails', 'allowPluginExploratoryQueries'], 'must be true or false');
+  }
 
   const queryEntries = Object.entries(objectAt(queries, ['queries']));
   const queryNames = queryEntries.map(([name]) => name);
@@ -317,6 +322,7 @@ function partsOf (root: unknown): AppDeclarationParts {
         return [from, to];
       });
     }),
+    guardrails: { allowPluginExploratoryQueries },
   };
 }
 
@@ -331,6 +337,6 @@ export function buildDeclaredApp (parts: AppDeclarationParts, newApp: (declarati
   parts.filters.forEach(([name, declaration, appliesTo]) => map(app.createFilter(name, declaration), appliesTo));
   parts.dateDrills.forEach(([name, declaration, appliesTo]) => map(app.createDateDrill(name, declaration), appliesTo));
   parts.crossFilters.forEach(([from, to]) => app.mapCrossFilter(queries[from], queries[to]));
-  app.markDeclared();
+  app.markDeclared(parts.guardrails);
   return app;
 }

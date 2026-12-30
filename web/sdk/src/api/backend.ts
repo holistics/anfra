@@ -130,9 +130,9 @@ function toColumns (columns: QueryResultColumn[]): ColumnMeta[] {
  * shape: the page with `input.pagination`, and every row without — which one JSON answer, a page, cannot
  * carry. Every query goes this way, so there is one path; the server holds one batch at a time.
  */
-async function runQuery (post: PostFromApp, body: QueryRequestParams, signal: AbortSignal, part?: OriginPart): Promise<QueryResult> {
+async function runQuery (post: PostFromApp, body: QueryRequestParams, signal: AbortSignal, part?: OriginPart, exploratory?: boolean): Promise<QueryResult> {
   const stream = await post<'/core.query', ReadableStream<Uint8Array>>('/core.query', body, signal, part, {
-    parseAs: 'stream', headers: { Accept: 'application/x-ndjson' },
+    parseAs: 'stream', headers: { Accept: 'application/x-ndjson' }, exploratory,
   });
   const result: QueryResult = { sql: '', columns: [], result: { fields: [], records: [] }, has_more: false, timings: { steps: [], end_ms: 0 } };
   try {
@@ -174,8 +174,8 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
   const post = postFromApp(typeof base === 'string' ? coreClient(base) : base, options.dataApp);
 
   return {
-    async submitQuery (request: BackendQueryRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<BackendQueryResult> {
-      const data = await runQuery(post, toQueryRequestParams(request), signal, fromQuery(stamp));
+    async submitQuery (request: BackendQueryRequest, signal: AbortSignal, stamp?: QueryStamp, exploratory?: boolean): Promise<BackendQueryResult> {
+      const data = await runQuery(post, toQueryRequestParams(request), signal, fromQuery(stamp), exploratory);
       const values = data.result.records;
       const { pagination } = request.input;
       const cache = data.cache ? toCacheResult(data.cache) : undefined;
@@ -238,8 +238,8 @@ export function coreApiBackend (base: string | CoreClient, options: CoreApiBacke
     },
 
     /** An export as `core.query.export`: the server runs the query to completion, then answers its link. */
-    async exportQuery (request: BackendExportRequest, signal: AbortSignal, stamp?: QueryStamp): Promise<ExportResult> {
-      const link = await post('/core.query.export', toExportRequestParams(request), signal, fromQuery(stamp));
+    async exportQuery (request: BackendExportRequest, signal: AbortSignal, stamp?: QueryStamp, exploratory?: boolean): Promise<ExportResult> {
+      const link = await post('/core.query.export', toExportRequestParams(request), signal, fromQuery(stamp), { exploratory });
       return {
         url: link.url,
         filename: link.filename,

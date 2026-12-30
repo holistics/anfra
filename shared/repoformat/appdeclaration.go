@@ -40,8 +40,16 @@ type AppDeclaration struct {
 	Filters      map[string]AppFilter                `json:"filters"`
 	DateDrills   map[string]AppDateDrill             `json:"dateDrills"`
 	CrossFilters map[string]map[string]AllDimensions `json:"crossFilters"`
+	Guardrails   AppGuardrails                       `json:"guardrails"`
 
 	source appDeclarationSource
+}
+
+// AppGuardrails is what an app lets a page do beyond what it declares. None of it is access control.
+type AppGuardrails struct {
+	// AllowPluginExploratoryQueries lets the host's plugins run queries the app doesn't declare, such
+	// as the rows behind a chart's point.
+	AllowPluginExploratoryQueries bool `json:"allowPluginExploratoryQueries"`
 }
 
 // AppQuerySettings is what the app's queries get when they set none.

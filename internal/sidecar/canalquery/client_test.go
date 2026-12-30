@@ -63,7 +63,7 @@ func streaming(t *testing.T, lines ...string) (*Client, *map[string]any) {
 	return NewClient(srv.URL, false).ForTenant("org_1"), &sent
 }
 
-// A pooling client pools a query, except an unpooled one, or one on an
+// A pooling client told to pool does, except an unpooled query, or one on an
 // in-memory DuckDB, whose every connection is a database of its own.
 func TestPoolOptions(t *testing.T) {
 	canal := NewClient("http://canal", true)
@@ -84,38 +84,10 @@ func TestPoolOptions(t *testing.T) {
 		{"duckdb", map[string]any{"path": ":memory:?threads=4"}, false, false},
 		{"duckdb", map[string]any{"path": "?threads=4"}, false, false},
 	} {
-		got := canal.poolFor(Statement{DBType: tc.dbtype, DBConfig: tc.dbconfig, Unpooled: tc.unpooled})
+		got := canal.poolFor(Statement{DBType: tc.dbtype, DBConfig: tc.dbconfig, Unpooled: tc.unpooled, Pool: PoolSettings{Enabled: ptr(true)}})
 		if got["enabled"] != tc.pooled {
 			t.Errorf("%s %v, unpooled %v: pool %v, want enabled=%v", tc.dbtype, tc.dbconfig, tc.unpooled, got, tc.pooled)
 		}
-	}
-}
-
-// A pooling client sends its eviction's durations in seconds, the defaults for
-// those not set; one that doesn't pool stays so.
-func TestPoolEviction(t *testing.T) {
-	for _, tc := range []struct {
-		eviction       PoolEviction
-		idle, interval int
-	}{
-		{PoolEviction{}, 60 * 60, 15 * 60},
-		{PoolEviction{IdleTimeout: 10 * time.Minute}, 10 * 60, 15 * 60},
-		{PoolEviction{Interval: 30 * time.Second}, 60 * 60, 30},
-		{PoolEviction{IdleTimeout: 90 * time.Second, Interval: time.Minute}, 90, 60},
-	} {
-		got := NewClient("http://canal", true).WithPoolEviction(tc.eviction).poolFor(Statement{DBType: "postgres"})
-		if got["enabled"] != true || got["min_evictable_idle_s"] != tc.idle || got["evict_interval_s"] != tc.interval {
-			t.Errorf("%+v: pool %v, want idle %d, interval %d", tc.eviction, got, tc.idle, tc.interval)
-		}
-	}
-	canal := NewClient("http://canal", true).WithPoolEviction(PoolEviction{IdleTimeout: time.Minute, Interval: 30 * time.Second})
-	got := canal.poolFor(Statement{DBType: "postgres", PoolEviction: PoolEviction{IdleTimeout: 5 * time.Minute}})
-	if got["min_evictable_idle_s"] != 5*60 || got["evict_interval_s"] != 30 {
-		t.Errorf("a statement's own idle timeout: pool %v, want it, and the client's interval", got)
-	}
-	unpooled := NewClient("http://canal", false).WithPoolEviction(PoolEviction{IdleTimeout: time.Minute})
-	if got := unpooled.poolFor(Statement{DBType: "postgres"}); got["enabled"] != false {
-		t.Errorf("a client that doesn't pool: pool %v", got)
 	}
 }
 
@@ -290,7 +262,7 @@ func TestExternalDoesNotSpawn(t *testing.T) {
 	if err := canal.Start(context.Background()); err != nil {
 		t.Fatalf("Start against an external canal-query: %v", err)
 	}
-	if canal.proc != nil {
+	if canal.processSupervisor != nil {
 		t.Error("a process was spawned for an external canal-query")
 	}
 	if canal.Client() == nil {
@@ -400,6 +372,26 @@ func TestWaitReadyNamesTheLastFailure(t *testing.T) {
 	err = NewClientUnix(t.TempDir()+"/none.sock", false).WaitReady(context.Background())
 	if err == nil || err.Error() != "canal-query didn't start within 100ms" {
 		t.Errorf("spawned: %v, want it didn't start", err)
+	}
+}
+
+// One that takes the health check and never answers it fails at the deadline
+// too, so that a restart of it counts as failed and is tried again.
+func TestWaitReadyEndsACheckThatHangs(t *testing.T) {
+	defer func(w time.Duration) { readyWait = w }(readyWait)
+	readyWait = 50 * time.Millisecond
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := NewClient(srv.URL, false).WaitReady(ctx)
+	want := "canal-query at " + srv.URL + " didn't respond within 50ms: the health check got no answer"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
 	}
 }
 

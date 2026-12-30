@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/holistics/anfra/internal/sidecar"
 )
 
 // A build from source runs a service alone when its own variable names one,
@@ -21,7 +23,7 @@ func TestCommand(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv(Query.BinEnv, c.service)
 			t.Setenv(BinEnv, c.both)
-			got, err := Query.Command()
+			got, err := Query.Command(t.Context(), sidecar.Config{})
 			if err != nil || got.Path != c.want.Path || !slices.Equal(got.Args, c.want.Args) {
 				t.Errorf("Command() = %+v, %v; want %+v", got, err, c.want)
 			}
@@ -30,7 +32,7 @@ func TestCommand(t *testing.T) {
 
 	t.Setenv(Query.BinEnv, "")
 	t.Setenv(BinEnv, "")
-	_, err := Query.Command()
+	_, err := Query.Command(t.Context(), sidecar.Config{})
 	if err == nil || !strings.Contains(err.Error(), "ANFRA_CANAL_BIN") || !strings.Contains(err.Error(), "ANFRA_CANAL_QUERY_BIN") {
 		t.Errorf("neither: %v, want an error naming both variables", err)
 	}

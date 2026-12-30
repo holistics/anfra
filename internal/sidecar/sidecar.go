@@ -13,8 +13,8 @@ import (
 )
 
 // Config is what every sidecar's supervisor takes: how to tag and forward its
-// output, and wrap its client. What only one sidecar takes is in its own
-// package's Config.
+// output, restart it, and wrap its client. What only one sidecar takes is in
+// its own package's Config.
 type Config struct {
 	// RepoID is passed to the sidecar as ANFRA_REPO_ID, which tags the sidecar's
 	// logs and nothing else. It is deliberately not a cache or isolation identity:
@@ -30,6 +30,16 @@ type Config struct {
 	// sidecar's name (telemetry.SidecarTraceEnv). One set with the sidecar's
 	// prefix wins over it (ProcSpec.DefaultEnv). Empty sets none.
 	TraceEnv map[string][]string
+
+	// Restart is how a sidecar that exits is restarted. The zero policy, a
+	// one-shot command's, restarts none.
+	Restart RestartPolicy
+
+	// ShouldCheckBinary is whether an embedded binary's unpacked file is compared
+	// with the embedded one, byte by byte, before each start. Otherwise only their
+	// sizes are. A server sets it: it may start a sidecar again weeks after
+	// unpacking it. A one-shot command doesn't, as reading the file takes a while.
+	ShouldCheckBinary bool
 
 	// WrapTransport, if set, wraps each sidecar client's transport once the
 	// sidecar is ready — e.g. with otelhttp, so a host traces the calls and

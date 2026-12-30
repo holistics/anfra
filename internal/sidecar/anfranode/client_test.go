@@ -103,11 +103,8 @@ func TestExternalDoesNotSpawn(t *testing.T) {
 	if err := node.Start(context.Background()); err != nil {
 		t.Fatalf("Start against an external sidecar: %v", err)
 	}
-	if node.proc != nil {
+	if node.processSupervisor != nil {
 		t.Error("a process was spawned for an external sidecar")
-	}
-	if node.socketPath != "" {
-		t.Errorf("socketPath = %q, want empty for an external sidecar", node.socketPath)
 	}
 	if node.Client() == nil {
 		t.Fatal("Client() is nil")
@@ -133,7 +130,7 @@ func TestExternalUnreachable(t *testing.T) {
 	if elapsed > 3*time.Second {
 		t.Errorf("Start took %v; it should stop when the context does, not run the full deadline", elapsed)
 	}
-	if node.proc != nil {
+	if node.processSupervisor != nil {
 		t.Error("a process was spawned after the external sidecar failed")
 	}
 }
@@ -226,6 +223,26 @@ func TestWaitReadyNamesTheLastFailure(t *testing.T) {
 	err = NewClientUnix(t.TempDir() + "/none.sock").WaitReady(context.Background())
 	if err == nil || err.Error() != "anfra-node didn't start within 50ms" {
 		t.Errorf("spawned: %v, want it didn't start", err)
+	}
+}
+
+// One that takes the health check and never answers it fails at the deadline
+// too, so that a restart of it counts as failed and is tried again.
+func TestWaitReadyEndsACheckThatHangs(t *testing.T) {
+	defer func(w time.Duration) { readyWait = w }(readyWait)
+	readyWait = 50 * time.Millisecond
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := NewClientHTTP(srv.URL).WaitReady(ctx)
+	want := "anfra-node at " + srv.URL + " didn't respond within 50ms: the health check got no answer"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
 	}
 }
 

@@ -27,6 +27,7 @@ import type {
   Backend,
   BackendExportRequest,
   AppDeclaration,
+  AppGuardrails,
   AppJson,
   DateDrillDeclaration,
   ExecuteOptions,
@@ -265,6 +266,8 @@ export class App extends Observable implements AppContext {
 
   private declared = false;
 
+  private guardrails: AppGuardrails = {};
+
   /**
    * @internal Whether it was loaded from its app declaration (`Anfra.loadApp()`): code can't change
    * it, and the server runs only what it declares.
@@ -273,9 +276,18 @@ export class App extends Observable implements AppContext {
     return this.declared;
   }
 
+  /**
+   * @internal Whether a plugin may run queries that the app doesn't declare. An app that code makes
+   * declares none, so nothing holds it to them.
+   */
+  get allowsPluginExploratoryQueries (): boolean {
+    return !this.declared || this.guardrails.allowPluginExploratoryQueries === true;
+  }
+
   /** @internal `Anfra.loadApp()`'s, once it has built everything the app declaration declares. */
-  markDeclared (): void {
+  markDeclared (guardrails: AppGuardrails = {}): void {
     this.declared = true;
+    this.guardrails = guardrails;
   }
 
   /** @internal The one refusal that keeps a page from mixing what it declares with what it creates. */
@@ -998,6 +1010,7 @@ export class App extends Observable implements AppContext {
         ...this._mappings.map((mapping) => mapping.toJSON()),
         ...this._crossFilters.map((edge) => edge.toJSON()),
       ],
+      ...(this.guardrails.allowPluginExploratoryQueries ? { guardrails: { allowPluginExploratoryQueries: true } } : {}),
     };
   }
 
