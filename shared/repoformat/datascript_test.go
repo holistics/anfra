@@ -17,7 +17,7 @@ type writtenString struct {
 // is off.
 const spanPage = "<title>Bán hàng 😀</title>\n" +
 	"<!-- <script type=\"application/anfra-app\">{}</script> \x00 -->\n" +
-	"<script type=\"application/anfra-names\">\n" +
+	"<script type=\"application/anfra-template-params\">\n" +
 	"{ \"datasets\": { \"cửa hàng\": \"ecommerce\" }, \"models\": { \"orders\" : \"đơn_hàng\" },\n" +
 	"  \"fields\": { \"revenue\": `\n    (sum(orders.amount)\n     - 1)\n  `, \"status\"\n:\n\"orders.status\", \"q\": \"a \\\"b\\\" \\u00e9\" },\n" +
 	"  \"values\": { \"done\": { \"field\": \"status\", \"value\": `đã\x00\rxong\n` }, \"none\": { \"value\": \"\", \"field\": `q` } } }\n" +
@@ -64,8 +64,8 @@ func checkSpans(t *testing.T, content string, want []writtenString, span func(pa
 	}
 }
 
-func TestEachStringOfANamesBlockHasItsSpan(t *testing.T) {
-	b, issues := ReadNamesBlock([]byte(crlf(spanPage)))
+func TestEachStringOfTemplateParamsHasItsSpan(t *testing.T) {
+	b, issues := ReadTemplateParams([]byte(crlf(spanPage)))
 	if b == nil {
 		t.Fatal(issues)
 	}
@@ -112,14 +112,14 @@ func TestEachStringOfAnAppDeclarationHasItsSpan(t *testing.T) {
 func TestAStringWrittenInItsSpanIsRead(t *testing.T) {
 	content := crlf(spanPage)
 	for _, path := range [][]string{{"datasets", "cửa hàng"}, {"fields", "revenue"}, {"fields", "status"}, {"values", "done", "value"}, {"values", "none", "value"}} {
-		b, issues := ReadNamesBlock([]byte(content))
+		b, issues := ReadTemplateParams([]byte(content))
 		if b == nil {
 			t.Fatal(issues)
 		}
 		at, _ := b.Span(path...)
 		content = content[:at.Start] + "tên mới" + content[at.End:]
 	}
-	b, issues := ReadNamesBlock([]byte(content))
+	b, issues := ReadTemplateParams([]byte(content))
 	if b == nil {
 		t.Fatal(issues)
 	}

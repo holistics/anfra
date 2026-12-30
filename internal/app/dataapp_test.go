@@ -89,7 +89,7 @@ func invokeErr(cc command.CommandContext, cmd, input string) error {
 // is held to none.
 func TestACallFromADataApp(t *testing.T) {
 	const list = `<meta name="anfra-datasets" content="sales">`
-	// Neither an app declaration, right or not, nor a names block adds to the list.
+	// Neither an app declaration, right or not, nor a template params block adds to the list.
 	const declares = `<script type="application/anfra-app">{ "queries": { "q": { "dataset": "hr", "aql": "x" } } `
 	cc := dataAppContext(t, map[string]string{
 		"apps/board.html":    list,
@@ -97,7 +97,7 @@ func TestACallFromADataApp(t *testing.T) {
 		"apps/declared.html": list + declares + `}</script>`,
 		"apps/broken.html":   list + declares + `</script>`,
 		"apps/nolist.html":   declares + `}</script>`,
-		"apps/named.html":    list + `<script type="application/anfra-names">{ "datasets": { "d": "hr" } }</script>`,
+		"apps/named.html":    list + `<script type="application/anfra-template-params">{ "datasets": { "d": "hr" } }</script>`,
 	})
 	const sales, hr, sql = `"query": "x", "dataset": "sales"`, `"query": "x", "dataset": "hr"`, `"query": "select 1", "lang": "sql", "data_source": "warehouse"`
 	// passed is a call let through to the op's own work.

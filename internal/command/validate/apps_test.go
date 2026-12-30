@@ -237,14 +237,14 @@ func TestAppDeclarationReports(t *testing.T) {
 	}
 }
 
-// naming is an app that lists sales and hr, and writes its names block from line 2.
+// naming is an app that lists sales and hr, and writes its template params block from line 2.
 func naming(lines ...string) string {
-	return `<meta name="anfra-datasets" content="sales hr">` + "\n" + `<script type="application/anfra-names">` + "\n" + strings.Join(lines, "\n") + "\n</script>\n"
+	return `<meta name="anfra-datasets" content="sales hr">` + "\n" + `<script type="application/anfra-template-params">` + "\n" + strings.Join(lines, "\n") + "\n</script>\n"
 }
 
-// What in a names block won't work is a warning with its line in the file, and an app without one
-// gets none.
-func TestNamesBlockReports(t *testing.T) {
+// What in a template params block won't work is a warning with its line in the file, and an app
+// without one gets none.
+func TestTemplateParamsReports(t *testing.T) {
 	repo := repoReader{
 		datasets: func() map[string]bool { return map[string]bool{"sales": true, "hr": true} },
 		names:    func(dataset string) (datasetNames, error) { return testNames[dataset], nil },
@@ -260,9 +260,9 @@ func TestNamesBlockReports(t *testing.T) {
 		{"no block", list + `<script>Anfra.createApp()</script>`, repo, nil},
 		{"a good one, its names from two datasets", naming(`{ "datasets": { "a": "sales", "b": "hr" }, "models": { "o": "orders", "s": "staff" },`,
 			`  "fields": { "aov": "aov", "status": "orders.status", "team": "staff.team" }, "values": { "v": { "field": "status", "value": "done" } } }`), repo, nil},
-		{"a broken one", naming(`{`, `  "metrics": {}`, `}`), repo, []string{"line 4: In the names block, metrics isn't a key"}},
+		{"a broken one", naming(`{`, `  "metrics": {}`, `}`), repo, []string{"line 4: In the template params block, metrics isn't a key"}},
 		{"a broken one, in a repo that doesn't compile", naming(`{`, `  "fields": { "a": null }`, `}`), unread, []string{"line 4: "}},
-		{"a dataset the app doesn't list", list + `<script type="application/anfra-names">{ "datasets": {` + "\n" + `"b": "hr" } }</script>`, repo,
+		{"a dataset the app doesn't list", list + `<script type="application/anfra-template-params">{ "datasets": {` + "\n" + `"b": "hr" } }</script>`, repo,
 			[]string{`line 3: datasets.b names dataset "hr", which the app doesn't list`}},
 		{"a dataset the repo doesn't have", naming(`{ "datasets": { "a": "sales",`, `"b": "slaes" },`, `"fields": { "x": "gone" } }`), repo,
 			[]string{`line 4: datasets.b names dataset "slaes", which the app doesn't list`, `line 4: datasets.b names dataset "slaes", which isn't a dataset in this folder`}},
@@ -272,14 +272,14 @@ func TestNamesBlockReports(t *testing.T) {
 			[]string{`line 4: fields.x names "gone", which isn't a field or metric of dataset "hr" or "sales"`}},
 		{"expressions, which aren't checked", naming(`{ "datasets": { "a": "sales" }, "fields": { "x": "(sum(orders.gone))", "y": "gone + 1", "z": `+"`", `  gone | month()`, "` } }"), repo, nil},
 		{"names with no dataset to check them in", naming(`{`, `"models": { "o": "orders" },`, `"fields": { "x": "aov" } }`), repo,
-			[]string{`line 4: The names block names models or fields but no dataset`}},
+			[]string{`line 4: The template params block names models or fields but no dataset`}},
 		{"a repo that doesn't compile", naming(`{ "datasets": { "a": "sales" }, "fields": { "x": "gone" } }`), unread, nil},
 		{"a dataset that can't be shown", naming(`{ "datasets": {`, `"a": "sales" }, "fields": { "x": "gone" } }`), unshown,
 			[]string{`line 4: The names of dataset "sales" couldn't be checked: no node`}},
-		{"an app with no list, said once", `<script type="application/anfra-names">{ "datasets": { "a": "sales" } }</script>`, repo,
+		{"an app with no list, said once", `<script type="application/anfra-template-params">{ "datasets": { "a": "sales" } }</script>`, repo,
 			[]string{"It doesn't list the datasets it uses"}},
 		{"beside an app declaration, each with its own", naming(`{ "fields": 1 }`) + `<script type="application/anfra-app">{ "title": 1 }</script>`, repo,
-			[]string{"line 5: In the app declaration, ", "line 3: In the names block, "}},
+			[]string{"line 5: In the app declaration, ", "line 3: In the template params block, "}},
 	} {
 		t.Run(c.name, func(t *testing.T) { checkReports(t, c.html, c.repo, c.want) })
 	}

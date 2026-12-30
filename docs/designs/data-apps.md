@@ -94,7 +94,7 @@ The app can use only those, whoever opens it. The list narrows what an app can u
 - It keeps the app from using a dataset by mistake.
 - It limits what malicious code in the page can reach, such as a tampered library.
 
-**The list is the only place that gives an app a dataset**, whether its page [writes its declaration out as data](app-declaration.md#written-as-data) or creates it in code. A dataset that an app declaration names and the list lacks is refused like any other, and `anfra validate` says to add it. The same goes for one in a [names block](app-declaration.md#the-names-block), the optional list of names that an app's code uses.
+**The list is the only place that gives an app a dataset**, whether its page [writes its declaration out as data](app-declaration.md#written-as-data) or creates it in code. A dataset that an app declaration names and the list lacks is refused like any other, and `anfra validate` says to add it. The same goes for one in a [template params block](app-declaration.md#the-template-params-block), the optional list of names that an app's code uses.
 
 **anfra reads the list from the definition's text**, without running it (`repoformat.AppDatasets`), so `anfra serve` and a platform read the same list, and a script can't add to it. `anfra validate` warns about an app with no list, which can't query anything, and about each name on it that isn't a dataset of the repo. An app that queries nothing has an empty list, so that it isn't warned about.
 
