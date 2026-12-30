@@ -2,6 +2,12 @@
 // them import these types.
 import type { ThemeChoice } from '@/lib/theme';
 
+/** A folder with an anfra project in it. */
+export interface Project { name: string, dir: string }
+
+/** A project opened before. `openedAt` is when it last was, in milliseconds, if the app knows. */
+export interface RecentProject extends Project { openedAt?: number }
+
 /** Each request the page can make: what it sends, and what it gets back. */
 export interface Requests {
   /** The theme of the whole app. */
