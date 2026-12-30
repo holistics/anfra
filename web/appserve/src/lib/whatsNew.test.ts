@@ -2,23 +2,31 @@ import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { effectScope, nextTick, ref } from 'vue';
-import type { Reading, Release, Version } from './server';
+import type { Release, ReleaseStatus, Version } from './server';
 import { useWhatsNew } from './whatsNew';
 
-const release = (version: string, date: string): Release => ({ version, date, url: `https://example.com/v${version}`, changes: [] });
-const HISTORY = [release('0.24.0', '2026-12-02'), release('0.23.1', '2026-11-28'), release('0.21.0', '2026-11-04')];
+const CHANGELOG = 'https://github.com/holistics/anfra/releases';
 
-let reading: Reading;
-let releasesFail = false;
+// The history as the server answers it, up to the release running: those the last update brought
+// are new.
+function historyOf (running: string, brought: string[] = []): Release[] {
+  const all = [['0.24.0', '2026-12-02'], ['0.23.1', '2026-11-28'], ['0.21.0', '2026-11-04']];
+  return all.slice(all.findIndex(([v]) => v === running)).map(([version, date]) => ({
+    version, date, url: `https://example.com/v${version}`, changes: [], new: brought.includes(version), running: version === running,
+  }));
+}
+
+let status: ReleaseStatus;
 let served: Release[];
-// Answers to hold back, to settle in the order a test picks.
+let releasesFail = false;
+// History answers to hold back, to settle in the order a test picks.
 let held: ((answer: Release[]) => void)[] | undefined;
-const marked: string[][] = [];
+const marked: string[] = [];
 
 beforeEach(() => {
-  reading = { read: [] };
+  status = { running: '0.23.1', changelogUrl: CHANGELOG };
+  served = historyOf('0.23.1');
   releasesFail = false;
-  served = HISTORY;
   held = undefined;
   marked.length = 0;
   sessionStorage.clear();
@@ -30,12 +38,12 @@ beforeEach(() => {
       }
       return releasesFail ? new Response('{}', { status: 502 }) : Response.json(served);
     }
-    if (path === '/appserve/releases/reading' && init?.method === 'POST') {
-      const { read } = JSON.parse(init.body as string) as { read: string[] };
-      marked.push(read);
-      reading = { ...reading, read: [...reading.read, ...read] };
+    if (path === '/appserve/releases/mark-read' && init?.method === 'POST') {
+      const { version } = JSON.parse(init.body as string) as { version: string };
+      marked.push(version);
+      if (status.updated?.to === version) status = { running: status.running, changelogUrl: status.changelogUrl };
     }
-    return Response.json(reading);
+    return Response.json(status);
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -47,178 +55,170 @@ const settle = async (): Promise<void> => {
   }
 };
 
-const historyLoads = (): number => (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter(([path]) => path === '/appserve/releases').length;
+const loads = (of: string): number => (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter(([path]) => path === of).length;
 
 function start (version: Version) {
-  const scope = effectScope();
-  const news = scope.run(() => useWhatsNew(ref(version)))!;
-  return news;
+  const page = ref<Version | undefined>(version);
+  const news = effectScope().run(() => useWhatsNew(page))!;
+  return { news, page };
 }
 
+const versions = (releases: Release[]): string[] => releases.map((r) => r.version);
+
 describe('useWhatsNew', () => {
-  it('offers the update while behind, and keeps offering it once its notes are read', async () => {
-    const news = start({ current: '0.21.0', latest: '0.24.0' });
+  it('offers the update while behind with the changelog, never the notes of a release not installed', async () => {
+    status = {
+      running: '0.21.0', latest: { version: '0.24.0', url: 'https://example.com/v0.24.0' }, changelogUrl: CHANGELOG,
+    };
+    served = historyOf('0.21.0');
+    const { news } = start({ current: '0.21.0', latest: '0.24.0' });
     await settle();
-    expect(news.card.value).toEqual({ kind: 'update', from: '0.21.0', to: '0.24.0' });
-    expect(news.hasUnread.value).toBe(true);
+    expect(news.card.value).toEqual({
+      kind: 'update', from: '0.21.0', to: '0.24.0', changelogUrl: CHANGELOG,
+    });
+    expect(news.hasUnread.value).toBe(false);
+    expect(loads('/appserve/releases')).toBe(0);
 
     news.openNew();
     await settle();
-    // The update's releases, the newest open, and shown means read.
-    expect(news.list.value.map((r) => r.version)).toEqual(['0.24.0', '0.23.1']);
-    expect(news.selected.value).toBe('0.24.0');
-    expect(marked).toEqual([['0.24.0']]);
-    expect(news.isUnread('0.24.0')).toBe(false);
-    expect(news.isUnread('0.23.1')).toBe(true);
-    expect(news.card.value?.kind).toBe('update');
+    expect(versions(news.list.value)).toEqual(['0.21.0']);
   });
 
-  it('says what an update brought, and goes once the notes are opened', async () => {
-    reading = { previous: '0.21.0', read: [] };
-    const news = start({ current: '0.24.0' });
+  it('says what an update brought, with dots through the visit, and reads it all when the notes close', async () => {
+    status = { running: '0.24.0', changelogUrl: CHANGELOG, updated: { from: '0.21.0', to: '0.24.0' } };
+    served = historyOf('0.24.0', ['0.24.0', '0.23.1']);
+    const { news } = start({ current: '0.24.0' });
     await settle();
     expect(news.card.value).toEqual({ kind: 'updated', version: '0.24.0' });
-    news.openNew();
-    await settle();
-    expect(news.card.value).toBeUndefined();
-    expect(news.list.value.map((r) => r.version)).toEqual(['0.24.0', '0.23.1']);
-  });
-
-  it('leaves the card gone in a new tab once the version running is read, older ones unread or not', async () => {
-    reading = { previous: '0.21.0', read: ['0.24.0'] };
-    const news = start({ current: '0.24.0' });
-    await settle();
-    expect(news.card.value).toBeUndefined();
-    expect(news.isUnread('0.23.1')).toBe(true);
     expect(news.hasUnread.value).toBe(true);
-  });
 
-  it('loads the history again for open notes when the server comes back on another version', async () => {
-    served = HISTORY.slice(1);
-    const version = ref<Version>({ current: '0.23.1' });
-    const news = effectScope().run(() => useWhatsNew(version))!;
-    await settle();
     news.openNew();
     await settle();
-    expect(news.status.value).toBe('ready');
-    served = HISTORY;
-    version.value = { current: '0.24.0' };
+    expect(versions(news.list.value)).toEqual(['0.24.0', '0.23.1']);
+    expect(news.selected.value).toBe('0.24.0');
+    news.selected.value = '0.23.1';
     await settle();
-    expect(news.status.value).toBe('ready');
-    expect(news.list.value.map((r) => r.version)).toEqual(['0.24.0']);
+    expect(news.isUnread('0.24.0')).toBe(true);
+    expect(news.isUnread('0.23.1')).toBe(true);
+    expect(news.isUnread('0.21.0')).toBe(false);
+    expect(marked).toEqual([]);
+
+    news.open.value = false;
+    await settle();
+    expect(marked).toEqual(['0.24.0']);
+    expect(news.card.value).toBeUndefined();
+    expect(news.hasUnread.value).toBe(false);
+    expect(news.isUnread('0.23.1')).toBe(false);
   });
 
-  it('loads the history again when serve finds a newer release after it loaded', async () => {
-    served = HISTORY.slice(1);
-    const version = ref<Version>({ current: '0.21.0', latest: '0.23.1' });
-    const news = effectScope().run(() => useWhatsNew(version))!;
-    await settle();
-    expect(news.status.value).toBe('ready');
-    served = HISTORY;
-    version.value = { current: '0.21.0', latest: '0.24.0' };
-    await settle();
-    news.openNew();
-    await settle();
-    expect(news.card.value).toEqual({ kind: 'update', from: '0.21.0', to: '0.24.0' });
-    expect(news.list.value.map((r) => r.version)).toEqual(['0.24.0', '0.23.1']);
-  });
-
-  it('keeps the history of the version serve runs now, when it changed while the history loaded', async () => {
-    held = [];
-    const version = ref<Version>({ current: '0.23.1' });
-    const news = effectScope().run(() => useWhatsNew(version))!;
-    await settle();
-    news.openNew();
-    await settle();
-    version.value = { current: '0.24.0' };
-    await settle();
-    expect(held).toHaveLength(2);
-    held[1](HISTORY);
-    held[0](HISTORY.slice(1));
-    await settle();
-    expect(news.status.value).toBe('ready');
-    expect(news.list.value.map((r) => r.version)).toEqual(['0.24.0']);
-  });
-
-  it('loads a history that failed once, when the same version is read again', async () => {
+  it('keeps the update\'s card and reads nothing when the notes open but can\'t load, then retries', async () => {
     releasesFail = true;
-    reading = { previous: '0.21.0', read: [] };
-    const version = ref<Version>({ current: '0.24.0' });
-    const news = effectScope().run(() => useWhatsNew(version))!;
+    status = { running: '0.24.0', changelogUrl: CHANGELOG, updated: { from: '0.21.0', to: '0.24.0' } };
+    const { news } = start({ current: '0.24.0' });
+    await settle();
+    news.openNew();
     await settle();
     expect(news.status.value).toBe('error');
-    version.value = { current: '0.24.0' };
+    news.open.value = false;
     await settle();
-    expect(news.status.value).toBe('error');
-    expect(historyLoads()).toBe(1);
+    expect(marked).toEqual([]);
+    expect(news.card.value).toEqual({ kind: 'updated', version: '0.24.0' });
+
+    releasesFail = false;
+    served = historyOf('0.24.0', ['0.24.0', '0.23.1']);
+    news.openNew();
+    await settle();
+    expect(news.status.value).toBe('ready');
+    expect(versions(news.list.value)).toEqual(['0.24.0', '0.23.1']);
   });
 
-  it('opens on the release run, alone, when nothing is new', async () => {
-    const news = start({ current: '0.23.1' });
+  it('opens on the release run, alone, when nothing is new, and reads nothing', async () => {
+    const { news } = start({ current: '0.23.1' });
     await settle();
     expect(news.card.value).toBeUndefined();
     expect(news.hasUnread.value).toBe(false);
     news.openNew();
     await settle();
-    expect(news.list.value.map((r) => r.version)).toEqual(['0.23.1']);
+    expect(versions(news.list.value)).toEqual(['0.23.1']);
     news.showAll();
     await nextTick();
-    expect(news.list.value).toHaveLength(3);
+    expect(versions(news.list.value)).toEqual(['0.23.1', '0.21.0']);
     expect(news.selected.value).toBe('0.23.1');
+    news.open.value = false;
+    await settle();
     expect(marked).toEqual([]);
   });
 
+  it('loads the history once the notes open, once for the version running', async () => {
+    const { news } = start({ current: '0.23.1' });
+    await settle();
+    expect(loads('/appserve/releases')).toBe(0);
+    news.openNew();
+    await settle();
+    news.open.value = false;
+    await settle();
+    news.openNew();
+    await settle();
+    expect(loads('/appserve/releases')).toBe(1);
+  });
+
+  it('asks for the status when the page\'s version changes, not on each health check', async () => {
+    const { page } = start({ current: '0.23.1' });
+    await settle();
+    expect(loads('/appserve/releases/status')).toBe(1);
+    page.value = { current: '0.23.1' };
+    await settle();
+    expect(loads('/appserve/releases/status')).toBe(1);
+
+    status = { ...status, latest: { version: '0.24.0', url: 'https://example.com/v0.24.0' } };
+    page.value = { current: '0.23.1', latest: '0.24.0' };
+    await settle();
+    expect(loads('/appserve/releases/status')).toBe(2);
+  });
+
+  it('loads the history again for open notes when serve comes back on another version', async () => {
+    const { news, page } = start({ current: '0.23.1' });
+    await settle();
+    news.openNew();
+    await settle();
+    expect(versions(news.list.value)).toEqual(['0.23.1']);
+
+    status = { running: '0.24.0', changelogUrl: CHANGELOG, updated: { from: '0.23.1', to: '0.24.0' } };
+    served = historyOf('0.24.0', ['0.24.0']);
+    page.value = { current: '0.24.0' };
+    await settle();
+    expect(news.status.value).toBe('ready');
+    expect(versions(news.list.value)).toEqual(['0.24.0']);
+    expect(loads('/appserve/releases')).toBe(2);
+  });
+
+  it('keeps the history of the version serve runs now, when it changed while the history loaded', async () => {
+    held = [];
+    const { news, page } = start({ current: '0.23.1' });
+    await settle();
+    news.openNew();
+    await settle();
+    status = { running: '0.24.0', changelogUrl: CHANGELOG };
+    page.value = { current: '0.24.0' };
+    await settle();
+    expect(held).toHaveLength(2);
+    held[1](historyOf('0.24.0'));
+    held[0](historyOf('0.23.1'));
+    await settle();
+    expect(news.status.value).toBe('ready');
+    expect(versions(news.list.value)).toEqual(['0.24.0']);
+  });
+
   it('hides a dismissed card for the session, leaving the notes unread', async () => {
-    reading = { previous: '0.21.0', read: [] };
-    const news = start({ current: '0.24.0' });
+    status = { running: '0.24.0', changelogUrl: CHANGELOG, updated: { from: '0.21.0', to: '0.24.0' } };
+    const { news } = start({ current: '0.24.0' });
     await settle();
     news.dismissCard();
     await nextTick();
     expect(news.card.value).toBeUndefined();
     expect(news.hasUnread.value).toBe(true);
-    expect(start({ current: '0.24.0' }).card.value).toBeUndefined();
-  });
-
-  it('reads the rest of what is new when the notes close, the rail having kept its dots', async () => {
-    reading = { previous: '0.21.0', read: [] };
-    const news = start({ current: '0.24.0' });
+    const again = start({ current: '0.24.0' }).news;
     await settle();
-    news.openNew();
-    await settle();
-    expect(marked).toEqual([['0.24.0']]);
-    expect(news.isUnread('0.23.1')).toBe(true);
-    news.open.value = false;
-    await settle();
-    expect(marked).toEqual([['0.24.0'], ['0.23.1']]);
-    expect(news.hasUnread.value).toBe(false);
-  });
-
-  it('keeps the update\'s card and reads nothing when the notes open but can\'t load', async () => {
-    releasesFail = true;
-    reading = { previous: '0.21.0', read: [] };
-    const news = start({ current: '0.24.0' });
-    await settle();
-    news.openNew();
-    await settle();
-    expect(news.status.value).toBe('error');
-    expect(news.card.value).toEqual({ kind: 'updated', version: '0.24.0' });
-    news.open.value = false;
-    await settle();
-    expect(marked).toEqual([]);
-    expect(news.card.value).toEqual({ kind: 'updated', version: '0.24.0' });
-  });
-
-  it('still says what an update brought when the history is out of reach, and fails the notes', async () => {
-    releasesFail = true;
-    reading = { previous: '0.21.0', read: [] };
-    const news = start({ current: '0.24.0' });
-    await settle();
-    expect(news.status.value).toBe('error');
-    expect(news.card.value).toEqual({ kind: 'updated', version: '0.24.0' });
-
-    releasesFail = false;
-    news.retry();
-    await settle();
-    expect(news.status.value).toBe('ready');
+    expect(again.card.value).toBeUndefined();
   });
 });

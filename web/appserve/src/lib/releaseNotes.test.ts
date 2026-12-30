@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Release } from './server';
 import {
-  cardFor, changesByKind, compareVersions, formatDate, isRelease, newRange, spansOf, timeline, versionsIn,
+  cardOf, changesByKind, formatDate, spansOf, timeline,
 } from './releaseNotes';
 
 const release = (version: string, date: string, changes: Release['changes'] = []): Release => ({
-  version, date, url: `https://github.com/holistics/anfra/releases/tag/v${version}`, changes,
+  version, date, url: `https://github.com/holistics/anfra/releases/tag/v${version}`, changes, new: false, running: false,
 });
 // Newest first, as the server answers: two releases on one day.
 const HISTORY = [
@@ -15,66 +15,23 @@ const HISTORY = [
   release('0.21.0', '2026-11-04'),
 ];
 
-describe('compareVersions', () => {
-  it('orders by number, a prerelease before its release, and ignores a build', () => {
-    expect(compareVersions('0.10.0', '0.9.1')).toBeGreaterThan(0);
-    expect(compareVersions('0.25.0-rc.2', '0.25.0')).toBeLessThan(0);
-    expect(compareVersions('0.24.0', '0.25.0-rc.2+f4fb358')).toBeLessThan(0);
-    expect(compareVersions('0.24.0+f4fb358', '0.24.0')).toBe(0);
-    expect(compareVersions('dev', '0.1.0')).toBeLessThan(0);
+describe('cardOf', () => {
+  const changelogUrl = 'https://github.com/holistics/anfra/releases';
+  const latest = { version: '0.24.0', url: 'https://github.com/holistics/anfra/releases/tag/v0.24.0' };
+
+  it('offers an update to run with the changelog, before what the last one brought', () => {
+    expect(cardOf({ running: '0.21.0', latest, changelogUrl })).toEqual({
+      kind: 'update', from: '0.21.0', to: '0.24.0', changelogUrl,
+    });
+    expect(cardOf({
+      running: '0.23.0', latest, changelogUrl, updated: { from: '0.21.0', to: '0.23.0' },
+    })?.kind).toBe('update');
   });
 
-  it('orders the prereleases of one version as semver does', () => {
-    expect(compareVersions('0.25.0-rc.2', '0.25.0-rc.1')).toBeGreaterThan(0);
-    expect(compareVersions('0.25.0-rc.10', '0.25.0-rc.2')).toBeGreaterThan(0);
-    expect(compareVersions('0.25.0-alpha', '0.25.0-alpha.1')).toBeLessThan(0);
-    expect(compareVersions('0.25.0-alpha.1', '0.25.0-alpha.beta')).toBeLessThan(0);
-    expect(compareVersions('0.25.0-beta', '0.25.0-alpha.1')).toBeGreaterThan(0);
-    expect(compareVersions('0.25.0-rc.1+a', '0.25.0-rc.1+b')).toBe(0);
-  });
-
-  it("tells a release from a prerelease and a build from source", () => {
-    expect(isRelease('0.24.0')).toBe(true);
-    expect(isRelease('0.25.0-rc.2')).toBe(false);
-    expect(isRelease('0.24.0+f4fb358')).toBe(false);
-    expect(isRelease('dev')).toBe(false);
-  });
-});
-
-describe('what is new', () => {
-  it('is what an update would bring, while behind', () => {
-    expect(newRange('0.21.0', '0.24.0', undefined)).toEqual({ after: '0.21.0', through: '0.24.0' });
-    // Behind again after an update: the update still to run is the news.
-    expect(newRange('0.23.0', '0.24.0', '0.21.0')).toEqual({ after: '0.23.0', through: '0.24.0' });
-  });
-
-  it('is what the update brought, after one', () => {
-    expect(newRange('0.24.0', undefined, '0.21.0')).toEqual({ after: '0.21.0', through: '0.24.0' });
-    expect(versionsIn({ after: '0.21.0', through: '0.24.0' }, HISTORY)).toEqual(['0.24.0', '0.23.1', '0.23.0']);
-  });
-
-  it('is nothing for a build that was never updated to, or a downgrade', () => {
-    expect(newRange('0.24.0', undefined, undefined)).toBeUndefined();
-    expect(newRange('0.25.0-rc.2+f4fb358', undefined, '0.24.0')).toBeUndefined();
-    expect(newRange('0.23.0', undefined, '0.24.0')).toBeUndefined();
-  });
-
-  it('counts the version it names when the history is out of reach', () => {
-    expect(versionsIn({ after: '0.21.0', through: '0.24.0' }, [])).toEqual(['0.24.0']);
-  });
-});
-
-describe('cardFor', () => {
-  it('offers the update while behind, read or not', () => {
-    expect(cardFor('0.21.0', '0.24.0', { read: ['0.24.0', '0.23.1', '0.23.0'] }))
-      .toEqual({ kind: 'update', from: '0.21.0', to: '0.24.0' });
-  });
-
-  it('says what an update brought until the version running is read, however many it brought', () => {
-    const previous = '0.21.0';
-    expect(cardFor('0.24.0', undefined, { previous, read: ['0.23.1'] })).toEqual({ kind: 'updated', version: '0.24.0' });
-    expect(cardFor('0.24.0', undefined, { previous, read: ['0.24.0'] })).toBeUndefined();
-    expect(cardFor('0.24.0', undefined, { read: [] })).toBeUndefined();
+  it('says what an update brought while its notes are unread, and nothing otherwise', () => {
+    expect(cardOf({ running: '0.24.0', changelogUrl, updated: { from: '0.21.0', to: '0.24.0' } }))
+      .toEqual({ kind: 'updated', version: '0.24.0' });
+    expect(cardOf({ running: '0.24.0', changelogUrl })).toBeUndefined();
   });
 });
 
