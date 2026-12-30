@@ -26,11 +26,12 @@ import {
 import { declarationProblem, type AppProblem } from '@/lib/appProblem';
 import { listProblem } from '@/lib/datasetList';
 import { layerOpen } from '@/lib/layers';
-import { commandIcon, overflowMenus } from '@/lib/pluginUI';
+import { overflowMenus } from '@/lib/pluginUI';
 import * as server from '@/lib/server';
 import { startEdgeDrag } from '@/lib/edgeDrag';
 import { useFolders } from '@/lib/folders';
 import { platformOf } from '@/lib/platform';
+import { commandEntries, commandOfEntry, type DataAppCommand } from '@/lib/dataAppCommands';
 import {
   isSidebarKey, keptOpen, keptWidth, SIDEBAR_SHORTCUT,
 } from '@/lib/sidebar';
@@ -338,17 +339,25 @@ watch(selectedPath, () => {
 
 // The command palette: the shell's own commands, the plugins', and every Data App to open.
 const paletteOpen = ref(false);
-const paletteEntries = computed<PaletteEntry[]>(() => {
+const dataAppCommands = computed(() => {
   const noApp = selected.value ? undefined : 'Open a Data App first';
-  const plugins = chromeCommands.value.map((command): PaletteEntry => {
+  return chromeCommands.value.map((command): DataAppCommand => {
     const state = commandState(command);
     return {
-      id: `command:${command.id}`, title: command.title, group: 'Data App', icon: commandIcon(command), shortcut: command.shortcut, disabled: noApp ?? state.disabled, pressed: state.pressed,
+      id: command.id, title: command.title, icon: command.icon, shortcut: command.shortcut, disabled: noApp ?? state.disabled, pressed: state.pressed,
     };
   });
-  if (!platform.sidebar) return plugins;
+});
+function runDataAppCommand (id: string): void {
+  const command = runtime.value?.commands.find((candidate) => candidate.id === id);
+  if (command) void runCommand(command);
+}
+
+const paletteEntries = computed<PaletteEntry[]>(() => {
+  const commands = commandEntries(dataAppCommands.value);
+  if (!platform.sidebar) return commands;
   return [
-    ...plugins,
+    ...commands,
     {
       id: 'sidebar', title: sidebarOpen.value ? 'Hide sidebar' : 'Show sidebar', group: 'View', icon: PanelLeft, shortcut: SIDEBAR_SHORTCUT,
     },
@@ -359,9 +368,9 @@ const paletteEntries = computed<PaletteEntry[]>(() => {
   ];
 });
 function runPaletteEntry (id: string): void {
-  if (id.startsWith('command:')) {
-    const command = runtime.value?.commands.find((candidate) => `command:${candidate.id}` === id);
-    if (command) void runCommand(command);
+  const command = commandOfEntry(id);
+  if (command) {
+    runDataAppCommand(command);
   } else if (id.startsWith('app:')) {
     select(id.slice('app:'.length));
   } else if (id === 'sidebar') {

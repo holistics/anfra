@@ -28,7 +28,7 @@ const commandIcons: Record<string, Component> = {
 const known = (icons: Record<string, Component>, name?: string) => (name && Object.hasOwn(icons, name) ? icons[name] : undefined);
 
 /** A command in the header or the palette; one with an icon appserve doesn't draw gets the app's. */
-export const commandIcon = (command: Command): Component => known(commandIcons, command.icon) ?? LayoutDashboard;
+export const commandIcon = (command: Pick<Command, 'icon'>): Component => known(commandIcons, command.icon) ?? LayoutDashboard;
 
 /** A command in the panel's strip, before its tabs. */
 export const panelCommandIcon = (command: Command): Component => known({ pick: Crosshair }, command.icon) ?? LayoutDashboard;
