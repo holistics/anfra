@@ -89,6 +89,30 @@ export function preambleOf (aql: string): string {
   return explore ? aql.slice(0, explore.start).trim() : '';
 }
 
+/**
+ * What the query's `explore` is made of: the names of its parts at its top level (`dimensions { }`,
+ * `limit: 10`), and whether anything but a comment follows it (`| filter(...)`). Undefined when the
+ * query has no `explore`.
+ */
+export function exploreParts (aql: string): { names: string[], followed: boolean } | undefined {
+  const explore = blockNamed(aql, 'explore');
+  if (!explore) return undefined;
+  const names: string[] = [];
+  for (let i = explore.open + 1; i < explore.end - 1;) {
+    const next = skipLiteral(aql, i);
+    if (next !== i) { i = next; continue; }
+    if (aql[i] in OPENERS) {
+      i = closing(aql, i) ?? explore.end;
+      continue;
+    }
+    IDENTIFIER.lastIndex = i;
+    const word = IDENTIFIER.exec(aql);
+    if (word) names.push(word[0]);
+    i += word ? word[0].length : 1;
+  }
+  return { names, followed: splitTopLevel(aql.slice(explore.end)).some((part) => part !== ';') };
+}
+
 /** The text with its comments taken out, and its parts split at the top level's commas. */
 function splitTopLevel (text: string): string[] {
   const parts: string[] = [];

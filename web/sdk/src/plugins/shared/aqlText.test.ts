@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bareNames, exploreFilters, fieldNames, preambleOf,
+  bareNames, exploreFilters, exploreParts, fieldNames, preambleOf,
 } from './aqlText';
 
 describe('preambleOf', () => {
@@ -45,6 +45,27 @@ describe('exploreFilters', () => {
     expect(exploreFilters('explore { measures { n: count(orders.id) } }')).toEqual([]);
     expect(exploreFilters('explore { dimensions { filters { orders.a == 1 } } }')).toEqual([]);
     expect(exploreFilters('orders | count(orders.id)')).toEqual([]);
+  });
+});
+
+describe('exploreParts', () => {
+  it('names the parts at the explore\'s top level, and not what they hold', () => {
+    expect(exploreParts(`metric m = 1;
+      explore {
+        dimensions { d: orders.day } // limit: 5
+        filters { orders.note == 'rows {' }
+        relationships { orders.user_id > users.id }
+        limit: 10
+      }`)).toEqual({ names: ['dimensions', 'filters', 'relationships', 'limit'], followed: false });
+  });
+
+  it('says whether a step follows the explore, not counting a comment or a closing semicolon', () => {
+    expect(exploreParts('explore { measures { n } } | filter(n > 1)')?.followed).toBe(true);
+    expect(exploreParts('explore { measures { n } }; // done')?.followed).toBe(false);
+  });
+
+  it('is undefined without an explore', () => {
+    expect(exploreParts('orders | count(orders.id)')).toBeUndefined();
   });
 });
 

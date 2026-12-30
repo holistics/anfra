@@ -79,6 +79,13 @@ describe('detectAnomalies', () => {
     expect(detectAnomalies(series, { grain: 'week', now: lastStart + 8 * 86_400_000 }).buckets[7].verdict).toBe('unusual');
   });
 
+  it('leaves every bucket that ends after now not assessed: a series of bookings has future ones', () => {
+    const series = rows([100, 100, 100, 100, 100, 100, 100, 100, 10, 100, 100], { 8: -6 });
+    const { buckets, unusual } = detectAnomalies(series, { grain: 'week', now: START + 8 * WEEK + 86_400_000 });
+    expect(buckets.slice(6).map((bucket) => bucket.reason ?? bucket.verdict)).toEqual(['normal', 'normal', 'in-progress', 'in-progress', 'in-progress']);
+    expect(unusual).toEqual([]);
+  });
+
   it('ends the last bucket at midnight in the query\'s timezone, not in UTC', () => {
     const series = rows([100, 100, 100, 100, 100, 100, 100, 10], { 7: -6 });
     const end = START + 8 * WEEK;

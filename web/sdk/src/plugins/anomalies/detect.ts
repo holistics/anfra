@@ -190,9 +190,9 @@ function bucketOf (row: SkillRow, position: number): Bucket {
 /**
  * What detection found in the chart's window, from the skill's rows for the whole series, oldest
  * first. `inWindow` says whether a bucket's time is one the chart shows (every bucket, when absent).
- * `now` decides whether the series' last bucket is still in progress: a partial period would read
- * as a false drop, so it gets no verdict. The bucket ends at midnight in `timeZone`, the query's,
- * since its dates are the query's local dates; in UTC without one.
+ * `now` decides which buckets aren't over yet: a partial period would read as a false drop, so it
+ * gets no verdict, nor does any after it (a series of bookings has future ones). A bucket ends at
+ * midnight in `timeZone`, the query's, since its dates are the query's local dates; in UTC without one.
  */
 export function detectAnomalies (rows: readonly SkillRow[], options: {
   grain: Grain, k?: number, now?: number, timeZone?: string, inWindow?: (time: number) => boolean,
@@ -200,11 +200,15 @@ export function detectAnomalies (rows: readonly SkillRow[], options: {
   const { grain } = options;
   const k = options.k ?? DEFAULT_K;
   const all = rows.map((row, position) => bucketOf(row, position));
-  const last = all[all.length - 1];
-  const lastTime = last && periodTime(last.at);
-  if (last && lastTime !== undefined && options.now !== undefined && zonedInstant(bucketEnd(lastTime, grain), options.timeZone) > options.now && last.actual !== null) {
-    Object.assign(last, { verdict: 'not-assessed', reason: 'in-progress' });
-    delete last.direction;
+  // The rows are oldest first, so the buckets that aren't over are the last ones.
+  for (let at = all.length - 1; at >= 0 && options.now !== undefined; at -= 1) {
+    const bucket = all[at];
+    const time = periodTime(bucket.at);
+    if (time !== undefined && zonedInstant(bucketEnd(time, grain), options.timeZone) <= options.now) break;
+    if (time !== undefined && bucket.actual !== null) {
+      Object.assign(bucket, { verdict: 'not-assessed', reason: 'in-progress' });
+      delete bucket.direction;
+    }
   }
   // A rebound is judged against the bucket before it in the whole series, which may be off the chart.
   all.forEach((bucket, at) => {

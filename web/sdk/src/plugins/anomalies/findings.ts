@@ -17,8 +17,10 @@ export interface Findings {
   /** How many buckets got a verdict, and how many didn't. */
   assessed: number;
   notAssessed: number;
-  /** The last bucket, when it is still in progress and was left out. */
-  inProgress?: string;
+  /** The buckets that aren't over yet, so were left out: the first of them, and how many. */
+  inProgress?: { from: string, count: number };
+  /** The buckets the chart shows another value for than the one judged, earliest first. */
+  differs?: readonly string[];
   /** Ranges are shown from zero. */
   nonNegative: boolean;
   /** Earliest first. */
@@ -70,8 +72,18 @@ export function periodLabel (at: string, grain: Grain | undefined): string {
   return grain === 'month' ? `${month} ${year}` : `${date.getUTCDate()} ${month} ${year}`;
 }
 
-/** A value with its thousands separated, to at most two decimals: "278,322", "3.42". */
-export const formatValue = (value: number): string => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
+/** Below this, a value is what adding up decimals leaves over, and reads as 0. */
+const LEFTOVER = 1e-9;
+
+/**
+ * A value with its thousands separated, to at most two decimals ("278,322", "3.42"), or below 1, to
+ * three significant digits, so a small rate keeps its digits ("0.021", "0.00213").
+ */
+export const formatValue = (value: number): string => {
+  const size = Math.abs(value);
+  const small = size < 1 && size >= LEFTOVER;
+  return new Intl.NumberFormat('en-US', small ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }).format(value);
+};
 
 /** A change with its sign, as `formatValue` writes the value: "+1,234", "−56.5". */
 export const formatChange = (value: number): string => `${value < 0 ? '−' : '+'}${formatValue(Math.abs(value))}`;

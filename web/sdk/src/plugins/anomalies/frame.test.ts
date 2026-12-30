@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import {
+  afterEach, describe, expect, it, vi,
+} from 'vitest';
 import { testFrame, flush } from '../../app/testFrame';
 import type { QueryAnomalies } from '../../common/types';
 import ui from '../../app/ui/body';
@@ -270,6 +272,28 @@ describe('query.anomalies', () => {
     closePanel();
     await flush();
     expect(panel()).toBeUndefined();
+  });
+
+  it('opens again on the next click after the panel failed to open', async () => {
+    const { app, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [() => skillAnswer(SPIKY, SPIKES)]);
+    await app.execute();
+    await anomalies().detect();
+    const draw = vi.spyOn(ui, 'popover').mockImplementationOnce(() => { throw new Error('no room'); });
+    await expect(anomalies().showDetails()).rejects.toThrow('no room');
+    draw.mockRestore();
+    await expect(anomalies().showDetails()).resolves.toBe(true);
+    await flush();
+    expect(panel()?.querySelectorAll('.bucket')).toHaveLength(2);
+  });
+
+  it('warns when the chart shows other values than the ones checked', async () => {
+    const other = SPIKY.map((value, at) => (at === 8 ? 90 : value));
+    const { app, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks(other)], [() => skillAnswer(SPIKY, SPIKES)]);
+    await app.execute();
+    await anomalies().detect();
+    await anomalies().showDetails();
+    await flush();
+    expect(panel()?.querySelector('.notes')?.textContent).toContain('The chart shows other values than the ones checked for 2 Mar 2026.');
   });
 
   it('checks each new result again until cleared, then clears its annotations and closes the panel', async () => {

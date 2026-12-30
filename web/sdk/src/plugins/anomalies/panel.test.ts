@@ -250,9 +250,21 @@ describe('the Anomalies panel', () => {
     expect(asked.showMeasure).toEqual(['orders']);
   });
 
+  it('notes the weeks that aren\'t over, and those the chart shows otherwise, in the list and on the week\'s page', () => {
+    const { root, report } = mountPanel(findings('revenue', { inProgress: { from: '2026-11-23', count: 3 }, differs: ['2026-01-12', '2026-01-26'] }));
+    expect(text(root, '.notes p')).toEqual([
+      '23 Nov 2026 and the 2 weeks after it aren\'t over yet, so they\'re left out',
+      'The chart shows other values than the ones checked for 2 weeks, the first 12 Jan 2026. The check may not cover the same rows as the chart, so read what it found with care.',
+    ]);
+    (root.querySelector('.bucket') as HTMLElement).click();
+    expect(text(root, '.notes p')).toEqual(['The chart shows another value for this week. The check may not cover the same rows as the chart, so read this with care.']);
+    report(findings('revenue', { inProgress: { from: '2026-11-23', count: 2 } }));
+    expect(text(root, '.notes p')).toEqual([]);
+  });
+
   it('notes an unfinished week and weeks with no data, and puts the conditional limits in Limitations', () => {
     const { root } = mountPanel(findings('revenue', {
-      inProgress: '2026-11-23', missing: 2, firstMissing: '2026-04-06', widenedBy: '2026-01-12',
+      inProgress: { from: '2026-11-23', count: 1 }, missing: 2, firstMissing: '2026-04-06', widenedBy: '2026-01-12',
     }));
     expect(text(root, '.notes p')).toEqual([
       '23 Nov 2026 isn\'t over yet, so it\'s left out',
@@ -558,6 +570,30 @@ describe('the Anomalies panel', () => {
       panel.changed();
       press(root, '[data-key="field:orders.region"]');
       expect(text(root, '.field-notes li')[0]).toBe('C, E, F and 2 more moved the other way, offsetting part of the increase');
+    });
+
+    it('names at most three new and three gone values, then how many more', () => {
+      const panel = mountPanel(withPrevious());
+      const { root } = panel;
+      press(root, '.bucket');
+      const breakdown = panel.breakdown('2026-01-12', ['orders.region']);
+      breakdown.results.set('orders.region', {
+        status: 'ready',
+        comparison: {
+          ...regions,
+          segments: [
+            { value: 'Old', previous: 1000, current: null },
+            ...Array.from({ length: 500 }, (_, at) => ({ value: `N${at}`, previous: null, current: 1000 - at })),
+          ],
+        },
+      });
+      panel.changed();
+      press(root, '[data-key="field:orders.region"]');
+      const notes = text(root, '.field-notes li').filter((note) => note?.includes('rows in'));
+      expect(notes).toEqual([
+        'N0, N1, N2 and 497 more have rows in 12 Jan 2026 only: they\'re new, not a change in rate',
+        'Old has rows in 5 Jan 2026 only: it left the data',
+      ]);
     });
 
     it('says a field with one value has no other values, rather than opening on nothing', async () => {

@@ -93,6 +93,13 @@ export function fieldCatalog (dataset: DatasetDescriptor | undefined, options: {
   });
 }
 
+/** Whether a filter's field is a measure: a dataset metric, named alone, or a measure of a model, as `model.field`. */
+export function isMeasureField (dataset: DatasetDescriptor | undefined, id: string): boolean {
+  const [model, name] = id.split('.');
+  if (name === undefined) return true;
+  return !!dataset?.data_models.find((one) => one.name === model)?.fields.find((field) => field.name === name)?.is_custom_measure;
+}
+
 /** The field's id, when the catalog lists it. */
 export function findField (catalog: readonly FieldGroup[], id: string): BreakdownField | undefined {
   for (const group of catalog) {

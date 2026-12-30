@@ -127,11 +127,12 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
     }
     const body = await kernel.body<Body>();
     if (!records.watchOf(query)?.checks.has(target.measure)) return false;
+    const anchor = anchorOf(app, query);
     const entry: ShownPanel = { target, close: () => {}, replacing: false };
     shown = entry;
     const opened = await kernel.popover({
       about: { app: app.name, query: query.name },
-      anchor: anchorOf(app, query),
+      anchor,
       grip: true,
       ...(dropped?.query === query ? { dropped: dropped.place } : {}),
       onDrop: (place) => { dropped = { query, place }; },
@@ -145,6 +146,10 @@ export function createPanels (kernel: FrameKernel, records: QueryRecords, detect
           if (dropped?.query === query) dropped = undefined;
         }
       },
+    }).catch((err: unknown) => {
+      // It never opened, so it isn't shown: the next click tries again.
+      if (shown === entry) shown = undefined;
+      throw err;
     });
     entry.close = opened.close;
     if (shown !== entry) opened.close();

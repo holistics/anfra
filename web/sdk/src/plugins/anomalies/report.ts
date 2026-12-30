@@ -5,6 +5,7 @@
  */
 import type { AnnotationInput, AnomalySummary, UnusualBucket } from '../../common/types';
 import { periodTime, shownLower, type Detection } from './detect';
+import type { DroppedFilters } from './request';
 import { statusLabel, unusualDetail, type Findings } from './findings';
 
 /** One measure's detection, as the summary reads it: its column, what was found, and its values in the chart's rows. */
@@ -48,8 +49,8 @@ export function summaryOf (checked: readonly MeasureDetection[]): AnomalySummary
 
 /**
  * The annotations the chart draws for one measure: each unusual bucket marked, and with `band`, the
- * expected range as a band, over the buckets that were judged (not the opening ones, nor one still
- * in progress). On a chart of several measures, `label` names the measure in each mark's detail.
+ * expected range as a band, over the buckets that were judged (not the opening ones, nor those
+ * that aren't over yet). On a chart of several measures, `label` names the measure in each mark's detail.
  */
 export function annotationsFor (detection: Detection, period: string, measure: string, options: { band: boolean, label?: string }): AnnotationInput[] {
   const text = (value: number) => String(Number(value.toPrecision(12)));
@@ -81,10 +82,35 @@ export function annotationsFor (detection: Detection, period: string, measure: s
   return annotations;
 }
 
-/** What the panel shows of one measure's detection: the series judged, its notes and its unusual buckets. */
-export function findingsOf (detection: Detection, measure: { name: string, label: string }): Findings {
+/** How far apart two values of a bucket can be and still be the same: sums of the same rows differ in their last digits. */
+const SAME = 1e-4;
+
+/**
+ * The buckets whose value in the chart isn't the one the check judged, by the bucket's period: the
+ * check couldn't carry over something that narrows the chart, or the data changed between the two.
+ * Buckets that aren't over are left out, as their values still change. So are the first and the last
+ * when only a date range was dropped, since the range may cut them short.
+ */
+export function differencesOf (detection: Detection, values: ReadonlyMap<string, string>, dropped: DroppedFilters): string[] {
+  const { buckets } = detection;
+  const whole = dropped.dates && !dropped.other ? buckets.slice(1, -1) : buckets;
+  return whole.filter((bucket) => {
+    const raw = values.get(bucket.at);
+    if (bucket.reason === 'in-progress' || raw === undefined) return false;
+    const shown = raw === 'null' || raw === 'undefined' ? null : Number(raw);
+    if (shown === null || bucket.actual === null) return shown !== bucket.actual;
+    return Math.abs(shown - bucket.actual) > SAME * Math.max(Math.abs(shown), Math.abs(bucket.actual));
+  }).map((bucket) => bucket.at);
+}
+
+/**
+ * What the panel shows of one measure's detection: the series judged, its notes and its unusual
+ * buckets. `differs` is the buckets the chart shows another value for (`differencesOf`).
+ */
+export function findingsOf (detection: Detection, measure: { name: string, label: string }, differs: readonly string[] = []): Findings {
   const { buckets } = detection;
   const last = buckets[buckets.length - 1];
+  const unfinished = buckets.filter((bucket) => bucket.reason === 'in-progress');
   const flatValue = detection.unjudged === 'flat' ? buckets.find((bucket) => bucket.actual !== null)?.actual : undefined;
   return {
     measure: measure.name,
@@ -95,7 +121,8 @@ export function findingsOf (detection: Detection, measure: { name: string, label
     k: detection.k,
     assessed: detection.counts.assessed,
     notAssessed: buckets.length - detection.counts.assessed,
-    ...(last?.reason === 'in-progress' ? { inProgress: last.at } : {}),
+    ...(unfinished.length ? { inProgress: { from: unfinished[0].at, count: unfinished.length } } : {}),
+    ...(differs.length ? { differs } : {}),
     nonNegative: detection.nonNegative,
     unusual: detection.unusual,
     missing: detection.gaps.count,

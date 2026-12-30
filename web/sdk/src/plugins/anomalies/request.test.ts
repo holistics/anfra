@@ -129,6 +129,58 @@ describe('detectionPlan', () => {
     expect(plan.request.aql).not.toContain('aov > 10');
   });
 
+  it('takes the grain its query truncates the date to over the one its rows step by: sparse months are still months', () => {
+    const monthly = { ...period, transform: { kind: 'date_trunc', grain: 'month' } } as ColumnMeta;
+    expect(detectionPlan(chart(), monthly, revenue, 'quarter')).toMatchObject({ grain: 'month' });
+    // One row has no step to read.
+    expect(detectionPlan(chart(), monthly, revenue, undefined)).toMatchObject({ grain: 'month' });
+    expect(detectionPlan(chart(), { ...monthly, transform: { kind: 'date_trunc', grain: 'hour' } }, revenue, 'day')).toMatchObject({ refused: expect.stringContaining('by hour') });
+  });
+
+  it('refuses a query with parts it would lose, and keeps to one whose parts only choose which dates show', () => {
+    const body = 'dimensions { period: orders.ordered_at }\n measures { revenue: revenue }';
+    const plan = (aql: string) => detectionPlan(chart({ aql }), period, revenue, 'week');
+    expect(plan(`explore { ${body} relationships { orders.user_id > users.id } }`)).toMatchObject({ refused: expect.stringContaining('`relationships`') });
+    expect(plan(`explore { ${body} } | filter(revenue > 10)`)).toMatchObject({ refused: expect.stringContaining('steps after') });
+    expect(plan('orders | group(orders.ordered_at) | select(revenue)')).toMatchObject({ refused: expect.stringContaining("isn't an `explore { }`") });
+    expect(plan(`explore { ${body} having { revenue > 10 } sorts { period asc } limit: 10 }; // by week`)).toMatchObject({ grain: 'week' });
+  });
+
+  it('says which filters it dropped: on the dates alone, or on something else too', () => {
+    const dropped = (input: Partial<QueryRequest['input']>) => (detectionPlan(chart({}, input), period, revenue, 'week') as { dropped: unknown }).dropped;
+    const onDate = { field: 'orders.ordered_at', operator: 'is' as const, values: ['2026-01-05'] };
+    const onCountry = { field: 'orders.country', operator: 'is' as const, values: ['VN'] };
+    expect(dropped({ filters: [onCountry] })).toEqual({ dates: false, other: false });
+    expect(dropped({ filters: [onDate, onCountry] })).toEqual({ dates: true, other: false });
+    expect(dropped({ filters: [{ or: [{ filters: [onDate] }] }] })).toEqual({ dates: true, other: false });
+    expect(dropped({ filters: [{ or: [{ filters: [onDate, onCountry] }] }] })).toEqual({ dates: false, other: true });
+  });
+
+  it('asks for answers no older than the chart\'s rows, in the check and in a breakdown', () => {
+    const plan = detectionPlan({ ...chart(), minCachedAt: '2026-12-30T09:00:00.000Z' }, period, revenue, 'week');
+    if ('refused' in plan) throw new Error(plan.refused);
+    expect(combinedDetectionRequest([plan]).minCachedAt).toBe('2026-12-30T09:00:00.000Z');
+    expect(comparisonRequest(plan.scope, {
+      time: plan.time, grain: 'week', field: 'orders.country', from: 0, to: 1, isMeasure: () => false,
+    }).minCachedAt).toBe('2026-12-30T09:00:00.000Z');
+  });
+
+  it('leaves filters on aggregates out of a breakdown, which would hold each value to them, but not out of the check', () => {
+    const country = { field: 'orders.country', operator: 'is', values: ['VN'] };
+    const filters = [
+      { field: 'orders.amount', aggregation: 'sum', operator: 'greater_than', values: ['1000'] },
+      { field: 'revenue', operator: 'greater_than', values: ['1000'] },
+      country,
+    ] as never;
+    const plan = detectionPlan(chart({}, { filters }), period, revenue, 'week');
+    if ('refused' in plan) throw new Error(plan.refused);
+    expect(plan.request.input.filters).toEqual(filters);
+    const request = comparisonRequest(plan.scope, {
+      time: plan.time, grain: 'week', field: 'orders.channel', from: 0, to: 1, isMeasure: (field) => field === 'revenue',
+    });
+    expect(request.input.filters).toEqual([country]);
+  });
+
   it('refuses a date column worked out in the query, and dates of no grain it knows', () => {
     expect(detectionPlan(chart(), { ...period, adhoc: true }, revenue, 'week')).toMatchObject({ refused: expect.stringContaining('worked out in the query') });
     expect(detectionPlan(chart(), period, revenue, undefined)).toMatchObject({ refused: expect.stringContaining('day, week, month') });
@@ -141,7 +193,7 @@ describe('detectionPlan', () => {
     const plan = detectionPlan(chart({ aql }, { filters: [{ field: 'orders.country', operator: 'is', values: ['VN'] }] }), period, { ...revenue, name: 'aov', expression: 'aov' }, 'week');
     if ('refused' in plan) throw new Error(plan.refused);
     const request = comparisonRequest(plan.scope, {
-      time: plan.time, grain: 'week', field: 'products.category', from: Date.UTC(2026, 7, 31), to: Date.UTC(2026, 8, 14),
+      time: plan.time, grain: 'week', field: 'products.category', from: Date.UTC(2026, 7, 31), to: Date.UTC(2026, 8, 14), isMeasure: () => false,
     });
     expect(request.aql).toBe([
       'metric aov = revenue / order_count;',

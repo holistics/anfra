@@ -5,9 +5,9 @@
  * the start of the series, and the chart shows only its own window of it. Sent as a variant of the
  * chart's query, through the plugin's host half.
  */
-import type { BackendQueryResult, ColumnMeta, QueryRequest } from '../../common/types';
+import type { BackendQueryRequest, BackendQueryResult, ColumnMeta, QueryRequest } from '../../common/types';
 import {
-  bareNames, exploreFilters, fieldNames, preambleOf,
+  bareNames, exploreFilters, exploreParts, fieldNames, preambleOf,
 } from '../shared/aqlText';
 import {
   DEFAULT_K, GRAINS, type Grain, type SkillRow,
@@ -18,10 +18,22 @@ export type DetectionPlan = MeasurePlan | { refused: string };
 
 /** The skill's query for one measure of a chart, and the date field and grain it groups by. */
 export interface MeasurePlan {
-  request: QueryRequest;
+  request: PluginRequest;
   time: string;
   grain: Grain;
   scope: ChartScope;
+  dropped: DroppedFilters;
+}
+
+/** A query of the plugin's own: the chart's, and how old a cached answer to it may be. */
+export type PluginRequest = QueryRequest & Pick<BackendQueryRequest, 'minCachedAt'>;
+
+/** Which of the chart's filters the check leaves out, since they name its date field or an alias. */
+export interface DroppedFilters {
+  /** One on the dates alone: it may cut the chart's first and last buckets short. */
+  dates: boolean;
+  /** One that narrows by something else too: the check may cover rows the chart leaves out. */
+  other: boolean;
 }
 
 /**
@@ -35,6 +47,21 @@ export interface ChartScope {
   filters: readonly string[];
   input: QueryRequest['input'];
   cacheDuration?: QueryRequest['cacheDuration'];
+  /** When the chart's rows were read, if they were cached: an answer cached before then would be of older data. */
+  minCachedAt?: BackendQueryRequest['minCachedAt'];
+}
+
+/** The parts of an `explore` the check can carry over, or that don't change a bucket's value, only which buckets show. */
+const KNOWN_PARTS = new Set(['dimensions', 'measures', 'filters', 'having', 'sorts', 'limit']);
+
+/** Why the chart's query has a part the check would lose, and so judge other values than the chart's. */
+function unreadPart (aql: string): string | undefined {
+  const parts = exploreParts(aql);
+  if (!parts) return "Its query isn't an `explore { }`, the only kind the check can read.";
+  const unread = parts.names.filter((name) => !KNOWN_PARTS.has(name));
+  if (unread.length) return `The check can't carry over ${[...new Set(unread)].map((name) => `\`${name}\``).join(', ')} from its query, so it could judge other values than the chart's.`;
+  if (parts.followed) return "Its query has steps after its `explore { }`, which the check can't carry over, so it could judge other values than the chart's.";
+  return undefined;
 }
 
 /** The words a condition may hold that aren't a name of the chart's own. */
@@ -117,24 +144,39 @@ export function detectionAql (options: SkillQueryParams & { measure: string }): 
 
 /**
  * The skill's query for `measure` in `chart`, a query whose result is one series over `period`.
- * `rowsGrain` is the grain the chart's dates step by, for a chart that sets none with a date drill.
+ * The grain is its date drill's, or the one its query truncates the date to; `rowsGrain`, the one
+ * its dates step by, is only for a query that groups by the date field as it is.
  */
-export function detectionPlan (chart: QueryRequest, period: ColumnMeta, measure: ColumnMeta, rowsGrain: Grain | undefined, k = DEFAULT_K): DetectionPlan {
+export function detectionPlan (chart: PluginRequest, period: ColumnMeta, measure: ColumnMeta, rowsGrain: Grain | undefined, k = DEFAULT_K): DetectionPlan {
   if (period.adhoc || !period.modelId) {
     return { refused: `Its date column '${period.name}' is worked out in the query, not a dataset field, so the check can't group by it.` };
   }
+  const unread = unreadPart(chart.aql);
+  if (unread) return { refused: unread };
   const time = `${period.modelId}.${period.fieldName}`;
   const expression = measure.expression?.trim() || (measure.adhoc ? undefined : measure.fieldName);
   if (!expression) return { refused: `Its measure '${measure.name}' has no AQL the check can reuse.` };
   const drilled = chart.input.dateDrills.find((drill) => drill.field === time)?.grain;
-  const grain = (drilled ?? rowsGrain) as Grain | undefined;
+  const named = drilled ?? period.transform?.grain;
+  const grain = (named ?? rowsGrain) as Grain | undefined;
   if (!grain || !GRAINS.includes(grain)) {
-    return { refused: `Its dates aren't by day, week, month, quarter or year${drilled ? ` (it is by ${drilled})` : ''}, so the check can't tell how to group them.` };
+    return { refused: `Its dates aren't by day, week, month, quarter or year${named ? ` (it is by ${named})` : ''}, so the check can't tell how to group them.` };
   }
   // The chart's own conditions, but none on its dates, and none naming what only the chart declares (an alias).
+  const dropped: DroppedFilters = { dates: false, other: false };
+  /** Whether to keep a filter that reads `fields`: not when one is the date field. */
+  const keeps = (fields: ReadonlySet<string>): boolean => {
+    if (!fields.has(time)) return true;
+    dropped[fields.size > 1 ? 'other' : 'dates'] = true;
+    return false;
+  };
   const filters = exploreFilters(chart.aql)
-    .filter((condition) => !fieldNames(condition).has(time))
-    .filter((condition) => [...bareNames(condition)].every((name) => KEYWORDS.has(name.toLowerCase())));
+    .filter((condition) => keeps(fieldNames(condition)))
+    .filter((condition) => {
+      if ([...bareNames(condition)].every((name) => KEYWORDS.has(name.toLowerCase()))) return true;
+      dropped.other = true;
+      return false;
+    });
   const scope: ChartScope = {
     dataset: chart.dataset,
     preamble: preambleOf(chart.aql),
@@ -142,30 +184,32 @@ export function detectionPlan (chart: QueryRequest, period: ColumnMeta, measure:
     filters,
     input: {
       // An "or" naming the date field anywhere goes whole, as a mixed condition does, so no date range gets back in.
-      filters: chart.input.filters.filter((filter) => ('or' in filter
-        ? !filter.or.some((branch) => branch.filters.some((inner) => inner.field === time))
-        : filter.field !== time)),
-      conditions: chart.input.conditions.filter((condition) => !fieldNames(condition.expr).has(time)),
+      filters: chart.input.filters.filter((filter) => keeps(new Set('or' in filter
+        ? filter.or.flatMap((branch) => branch.filters.map((inner) => inner.field))
+        : [filter.field]))),
+      conditions: chart.input.conditions.filter((condition) => keeps(fieldNames(condition.expr))),
       sorts: [],
       dateDrills: [],
       ...(chart.input.timezone ? { timezone: chart.input.timezone } : {}),
       ...(chart.input.weekStartDay ? { weekStartDay: chart.input.weekStartDay } : {}),
     },
     ...(chart.cacheDuration ? { cacheDuration: chart.cacheDuration } : {}),
+    ...(chart.minCachedAt ? { minCachedAt: chart.minCachedAt } : {}),
   };
   const request = requestOf(scope, detectionAql({
     preamble: scope.preamble, measure: expression, time, grain, k, filters,
   }));
   return {
-    request, time, grain, scope,
+    request, time, grain, scope, dropped,
   };
 }
 
-const requestOf = (scope: ChartScope, aql: string): QueryRequest => ({
+const requestOf = (scope: ChartScope, aql: string): PluginRequest => ({
   dataset: scope.dataset,
   aql,
   input: scope.input,
   ...(scope.cacheDuration ? { cacheDuration: scope.cacheDuration } : {}),
+  ...(scope.minCachedAt ? { minCachedAt: scope.minCachedAt } : {}),
 });
 
 /**
@@ -174,7 +218,7 @@ const requestOf = (scope: ChartScope, aql: string): QueryRequest => ({
  * plans share the chart's scope and grain, and differ only in their measure. For one plan, its own
  * query as it is.
  */
-export function combinedDetectionRequest (plans: readonly { time: string, grain: Grain, scope: ChartScope }[], k = DEFAULT_K): QueryRequest {
+export function combinedDetectionRequest (plans: readonly { time: string, grain: Grain, scope: ChartScope }[], k = DEFAULT_K): PluginRequest {
   const [first] = plans;
   return requestOf(first.scope, skillAql({
     preamble: first.scope.preamble, time: first.time, grain: first.grain, k, filters: first.scope.filters,
@@ -190,14 +234,19 @@ function dateLiteral (time: number): string {
 /**
  * A breakdown's query: the measure in each bucket from `from` up to (not including) `to`, split by
  * `field`, in the chart's scope. Its rows are the values as they are, a bucket and a value of the
- * field each; how the change splits is worked out from them.
+ * field each; how the change splits is worked out from them. A filter on an aggregate ("revenue over
+ * 1,000") is left out: the chart holds each bucket's total to it, and here it would hold each value
+ * of the field to it, and hide the small ones. `isMeasure` says whether a filter's field is a measure.
  */
-export function comparisonRequest (scope: ChartScope, options: { time: string, grain: Grain, field: string, from: number, to: number }): QueryRequest {
+export function comparisonRequest (scope: ChartScope, options: {
+  time: string, grain: Grain, field: string, from: number, to: number, isMeasure: (field: string) => boolean,
+}): PluginRequest {
   const {
-    time, grain, field, from, to,
+    time, grain, field, from, to, isMeasure,
   } = options;
+  const input = { ...scope.input, filters: scope.input.filters.filter((filter) => 'or' in filter || !(filter.aggregation || isMeasure(filter.field))) };
   const filters = [`${time} >= ${dateLiteral(from)}`, `${time} < ${dateLiteral(to)}`, ...scope.filters];
-  return requestOf(scope, [
+  return requestOf({ ...scope, input }, [
     ...(scope.preamble ? [scope.preamble] : []),
     `metric breakdown_value = ${scope.measure};`,
     'explore {',

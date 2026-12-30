@@ -284,11 +284,20 @@ function filtersTip (doc: Document, filters: readonly string[]): Children {
       : h(doc, 'span', {}, 'Filters applied: all'));
 }
 
-/** What isn't judged, said under the summary: an unfinished last bucket, and buckets with no data. */
+/** What isn't judged or may mislead, said under the summary: buckets that aren't over, those with no data, and those the chart shows otherwise. */
 function notes (doc: Document, findings: Findings): Children {
   const many = grainWord(findings.grain, 2);
   const lines: string[] = [];
-  if (findings.inProgress) lines.push(`${periodLabel(findings.inProgress, findings.grain)} isn't over yet, so it's left out`);
+  if (findings.inProgress) {
+    const { from, count } = findings.inProgress;
+    const first = periodLabel(from, findings.grain);
+    lines.push(count === 1 ? `${first} isn't over yet, so it's left out` : `${first} and the ${count === 2 ? grainWord(findings.grain) : `${count - 1} ${many}`} after it aren't over yet, so they're left out`);
+  }
+  if (findings.differs?.length) {
+    const count = findings.differs.length;
+    const first = periodLabel(findings.differs[0], findings.grain);
+    lines.push(`The chart shows other values than the ones checked ${count === 1 ? `for ${first}` : `for ${count} ${many}, the first ${first}`}. The check may not cover the same rows as the chart, so read what it found with care.`);
+  }
   if (findings.missing === 1 && findings.firstMissing) {
     lines.push(`${periodLabel(findings.firstMissing, findings.grain)} has no data, so the change across it counts as one step`);
   } else if (findings.missing > 1 && findings.firstMissing) {
@@ -583,8 +592,10 @@ function fieldNotes (doc: Document, findings: Findings, contribution: FieldContr
   const offsets = values.filter((value) => value.impact === 'offset').sort((a, b) => Math.abs(b.share) - Math.abs(a.share));
   const notes: string[] = [];
   if (offsets.length) notes.push(`${names(offsets)} moved the other way, offsetting part of the ${change}`);
-  for (const value of values.filter((v) => v.isNew)) notes.push(`${valueName(value)} has rows in ${periodLabel(comparison.at, findings.grain)} only: it's new, not a change in rate`);
-  for (const value of values.filter((v) => v.gone)) notes.push(`${valueName(value)} has rows in ${periodLabel(comparison.previousAt, findings.grain)} only: it left the data`);
+  const fresh = values.filter((value) => value.isNew);
+  const gone = values.filter((value) => value.gone);
+  if (fresh.length) notes.push(`${names(fresh)} ${fresh.length === 1 ? 'has' : 'have'} rows in ${periodLabel(comparison.at, findings.grain)} only: ${fresh.length === 1 ? "it's" : "they're"} new, not a change in rate`);
+  if (gone.length) notes.push(`${names(gone)} ${gone.length === 1 ? 'has' : 'have'} rows in ${periodLabel(comparison.previousAt, findings.grain)} only: ${gone.length === 1 ? 'it' : 'they'} left the data`);
   const top = contribution.top;
   if (top && Math.abs(top.share) > 100) {
     notes.push(`${valueName(top)} moved ${shareWords(top.share, change)}. The net change is small because some values' drops and rises offset each other, not because things were stable`);
@@ -763,6 +774,8 @@ function bucketView (doc: Document, filters: readonly string[], findings: Findin
       h(doc, 'p', { class: 'hero' }, formatValue(bucket.actual)),
       h(doc, 'p', { class: 'verdict' }, `${below ? '↓' : '↑'} ${formatValue(gap)} ${below ? 'below' : 'above'} the expected range`),
       valueGauge(doc, findings, bucket)),
+    findings.differs?.includes(bucket.at) && h(doc, 'div', { class: 'notes' },
+      h(doc, 'p', {}, `The chart shows another value for this ${one}. The check may not cover the same rows as the chart, so read this with care.`)),
     h(doc, 'div', { class: 'a-tabs bucket-tabs', 'data-size': 'sm', role: 'tablist', 'aria-label': `What to show for this ${one}` },
       BUCKET_TABS.map(([id, label]) => h(doc, 'button', {
         type: 'button', class: 'a-tab', role: 'tab', 'aria-selected': String(id === nav.tab), 'data-key': `tab:${id}`, onclick: () => nav.onTab(id),

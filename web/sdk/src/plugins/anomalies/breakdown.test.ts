@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DatasetDescriptor, QueryRequest } from '../../common/types';
-import { comparisonOf, fieldCatalog, findField } from './breakdown';
+import {
+  comparisonOf, fieldCatalog, findField, isMeasureField,
+} from './breakdown';
 
 const field = (name: string, type: string, extra: Record<string, unknown> = {}) => ({
   name, label: name[0].toUpperCase() + name.slice(1), type, is_custom_measure: false, ...extra,
@@ -30,6 +32,12 @@ const dataset = {
 } as DatasetDescriptor;
 const input = (filters: QueryRequest['input']['filters'] = []): QueryRequest['input'] => ({
   filters, conditions: [], sorts: [], dateDrills: [],
+});
+
+describe('isMeasureField', () => {
+  it('is a metric of the dataset, or a measure of one of its models', () => {
+    expect(['revenue', 'orders.total', 'orders.country', 'gone.field'].map((id) => isMeasureField(dataset, id))).toEqual([true, true, false, false]);
+  });
 });
 
 describe('fieldCatalog', () => {

@@ -31,7 +31,7 @@ The method is the detect-anomaly skill's. It judges the **change** from the buck
 The skill leaves the rest to its caller, and the plugin decides it:
 
 - **Too little history.** The first 6 buckets get no verdict (`LEAD_IN`). The skill's query answers from the 4th, but its text says fewer than 6 earlier buckets can't decide.
-- **An unfinished last bucket** gets no verdict: a part of a week would read as a drop. It ends at midnight in the query's timezone.
+- **A bucket that isn't over** gets no verdict, nor does any after it (a series of bookings has future ones): a part of a week would read as a drop. A bucket ends at midnight in the query's timezone.
 - **A rebound** is an unusual bucket right after an unusual one in the other direction. Because the method judges changes, a return to normal looks like a jump too. It is still flagged, but labelled, and counted apart from "above" and "below".
 - **A range below zero** is shown from zero when no value of the series is negative.
 
@@ -42,6 +42,10 @@ The Limitations tab also warns when an early flag widened every later range, and
 - **It runs on the server, in AQL,** as a variant of the chart's query (stamped `variant: 'anomalies'`). An earlier version worked it out in the browser from the chart's rows. It moved so that the plugin and the skill give the same answer, and so that the history can reach past the chart's dates.
 - **It covers the whole series, not the chart's dates.** Narrowing a page to the last 12 weeks must not change what counts as usual. The chart's dates only decide which verdicts show.
 - **So filters on the chart's date field are dropped,** and the chart's other filters are kept. A condition or an "or" filter that names the date field anywhere is dropped whole, so that no date range gets back in.
+- **The grain is the query's own:** its date drill's, or the one it truncates the date to. Only a query that groups by the date field as it is has its grain read from the step between its rows.
+- **A query with parts the check would lose is refused:** `relationships`, pivot blocks, steps after the `explore`, or no `explore` at all. `having`, `sorts` and `limit` are dropped, since they choose which buckets show and don't change a bucket's value.
+- **The check's values are compared with the chart's,** and the panel says for which buckets they differ. This catches what the check can't carry over, such as a cross-filter on dates and countries together. When only a date range was dropped, the first and last buckets are left out of the comparison, since the range may cut them short.
+- **An answer cached before the chart's rows were read isn't used** (`minCachedAt`), in the check and in a breakdown, so a refreshed chart isn't judged on old data.
 - **Every measure is checked in one query, at most 5** (`MAX_MEASURES`). Each is judged on its own. Two measures that moved together are not detected as such: that is a different method.
 - **Each new result of the chart is checked again** until `clear()`. Meanwhile, or when that check failed, the panel says so instead of showing findings that no longer match the chart. The bucket the reader had open opens again if it is still unusual.
 
@@ -60,6 +64,7 @@ The breakdown splits a bucket's change from the bucket before across the values 
 - **A value's share** is its change divided by the net change. Values are ranked by change, and the key finding is the field whose top value has the largest share.
 - **When the values don't add up to the total** in both buckets (within 0.5%), the panel says the shares are approximate.
 - **The reader picks the fields.** The skill picks them by judgement, which code can't reproduce. The picker offers the visible text fields of the models that active relationships join to the date field's model, since a field of any other model can't split the measure. A field the chart filters to one value is listed but can't be picked.
+- **A filter on an aggregate is left out** ("revenue over 1,000"). The chart holds each bucket's total to it. In a breakdown it would hold each value to it, and hide the small ones.
 - **Each field is a query,** so one that fails or is slow doesn't hold back the others.
 - **The last picks are ticked again,** per dataset, for the page's other charts and buckets. The frame keeps them in memory, so a reload forgets them.
 
@@ -68,9 +73,9 @@ The breakdown splits a bucket's change from the bucket before across the values 
 **The check's history**
 
 - A date range on another date field, or inside the measure itself, still narrows the history.
-- A condition on a name only the chart declares, such as `revenue > 100` on a measure's alias, is dropped, because the name means nothing in the check's query. The check then sees more rows than the chart, though the panel still lists the filter.
+- A condition on a name only the chart declares, such as `revenue > 100` on a measure's alias, is dropped, because the name means nothing in the check's query. The check then sees more rows than the chart. The panel still lists the filter, and says when values differ.
 - When neither the app nor the host sets a timezone, the last bucket is taken to end at midnight UTC, because the frame can't see the repo's default. In a repo behind UTC, a day can count as finished a few hours early.
-- A chart filtered down to one bucket is refused with a message about its grain, since one row has no step to read the grain from.
+- A chart that groups by the date field as it is, with no truncation or date drill, has its grain guessed from its rows. One row is refused with a message about its grain, and sparse rows can read as a longer grain.
 
 **Several measures**
 

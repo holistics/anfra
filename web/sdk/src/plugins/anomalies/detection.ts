@@ -15,7 +15,9 @@ import { detectAnomalies, grainOf, periodTime } from './detect';
 import {
   columnSuffix, combinedDetectionRequest, detectionPlan, skillRows, type MeasurePlan,
 } from './request';
-import { annotationsFor, findingsOf, summaryOf } from './report';
+import {
+  annotationsFor, differencesOf, findingsOf, summaryOf,
+} from './report';
 import { timeSeriesOf } from './series';
 import type {
   MeasureCheck, QueryRecords, Watch,
@@ -119,7 +121,7 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
       rows,
       detection,
       values,
-      findings: findingsOf(detection, { name: measure.name, label: measure.label || measure.name }),
+      findings: findingsOf(detection, { name: measure.name, label: measure.label || measure.name }, differencesOf(detection, values, plan.dropped)),
     };
   }
 
@@ -160,7 +162,9 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
     watch.controller = controller;
     const times = result.rows.map((row) => periodTime(String(row[series.period.name] ?? ''))).filter((time): time is number => time !== undefined);
     const rowsGrain = grainOf(times.sort((a, b) => a - b));
-    const chart = kernel.queryRequest(query);
+    // The chart's rows may be newer than what the check's query has in the cache (a refresh): never judge older ones.
+    const cachedAt = result.debug?.cache?.cachedAt?.toISOString();
+    const chart = { ...kernel.queryRequest(query), ...(cachedAt ? { minCachedAt: cachedAt } : {}) };
     const planned: PlannedMeasure[] = [];
     for (const measure of measures as ColumnMeta[]) {
       const plan = detectionPlan(chart, series.period, measure, rowsGrain);

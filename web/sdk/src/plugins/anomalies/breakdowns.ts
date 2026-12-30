@@ -8,7 +8,7 @@ import type { BackendQueryResult } from '../../common/types';
 import { bucketEnd, periodTime } from './detect';
 import { comparisonRequest } from './request';
 import {
-  comparisonOf, fieldCatalog, findField, type Comparison,
+  comparisonOf, fieldCatalog, findField, isMeasureField, type Comparison,
 } from './breakdown';
 import { VARIANT } from './detection';
 import type {
@@ -60,7 +60,7 @@ export function createBreakdowns (kernel: FrameKernel, records: QueryRecords, ho
     const start = periodTime(at);
     if (from === undefined || start === undefined) throw invalidRequest(`The check of query '${query.name}' names its ${grain}s in a way the breakdown can't read: ${at}.`, query.name);
     const answer = await kernel.call<BackendQueryResult>('anomalies.runQuery', comparisonRequest(scope, {
-      time, grain, field: found.id, from, to: bucketEnd(start, grain),
+      time, grain, field: found.id, from, to: bucketEnd(start, grain), isMeasure: (id) => isMeasureField(kernel.sdk.datasets[scope.dataset], id),
     }), signal, { app: target.app.name, query: query.name, variant: VARIANT });
     return comparisonOf(answer, {
       field: found.id, label: found.label, previousAt, at,
