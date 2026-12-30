@@ -206,8 +206,8 @@ func appReports(dir string, apps, globs []string, repo repoReader) []anfranode.V
 	return reports
 }
 
-// scriptIssues is what won't work in an app's declaration and names block, and an app that can't
-// load: declarationIssues, namesIssues and repoformat.LoadAppIssue.
+// scriptIssues is what won't work in an app's declaration and template params block, and an app
+// that can't load: declarationIssues, templateParamsIssues and repoformat.LoadAppIssue.
 func scriptIssues(content []byte, listed []string, hasList bool, repo repoReader) []repoformat.AppIssue {
 	declaration, issues := repoformat.ReadAppDeclaration(content)
 	if declaration != nil {
@@ -224,8 +224,8 @@ func scriptIssues(content []byte, listed []string, hasList bool, repo repoReader
 }
 
 // AppProblems is what anfra validate says won't work in each of apps, Data Apps by their content,
-// keyed by path: in its app declaration and names block, checked against the repo of cc, and that
-// it can't load.
+// keyed by path: in its app declaration and template params block, checked against the repo of cc,
+// and that it can't load.
 func AppProblems(ctx context.Context, cc command.CommandContext, apps map[string][]byte) map[string][]repoformat.AppIssue {
 	repo := compiledRepo(ctx, cc)
 	out := map[string][]repoformat.AppIssue{}
