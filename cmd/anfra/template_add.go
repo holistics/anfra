@@ -59,9 +59,10 @@ func newTemplateAddCmd() *cobra.Command {
 			"Only releases of the official templates repo install as they are. Anything else, a commit or a\n" +
 			"folder included, needs --untrusted. Be careful installing third-party templates: their apps' code runs\n" +
 			"with the access of each person who opens them, and can send what it reads out.\n\n" +
-			"The apps go into apps/<the template's folder name>/, or the folder --into names, under apps/. A folder\n" +
-			"that exists is refused. Each app gets a template block in its <head>, which names the install by a\n" +
-			"random ID: add prints it, and anfra template remove takes it.\n\n" +
+			"The apps go into apps/<the template's folder name>/, or the folder --into names, as a path from the\n" +
+			"repo's root that starts with apps/, such as apps/sales. A folder that exists is refused. Each app gets\n" +
+			"a template block in its <head>, which names the install by a random ID: add prints it, and anfra\n" +
+			"template remove takes it.\n\n" +
 			"--modeling --data installs the template's models, datasets and data at their paths in the template,\n" +
 			"and adds its data source to .anfra/data_sources.yml and its example, so its apps run on its data as\n" +
 			"they are. A file your repo has already, with the same bytes at the same path, is reused. A file,\n" +
@@ -91,7 +92,7 @@ func newTemplateAddCmd() *cobra.Command {
 	fs.BoolVar(&f.modeling, "modeling", false, "install the template's models and datasets at their paths in the template. Needs --data")
 	fs.BoolVar(&f.data, "data", false, "install the template's data and add its data source, so its apps run on it as they are. Needs --modeling")
 	fs.StringVar(&f.listed, "datasets", "", "for a template without modeling, the datasets of yours its apps may use, comma-separated, or all for every dataset the repo has now")
-	fs.StringVar(&f.into, "into", "", "the folder to put the apps in, under apps/ (default: apps/<the template's folder name>)")
+	fs.StringVar(&f.into, "into", "", "the folder to put the apps in, a path that starts with apps/, such as apps/sales (default: apps/<the template's folder name>)")
 	fs.BoolVar(&f.plan, "plan", false, "print the parts and the recommended mapping, and write nothing")
 	fs.BoolVarP(&f.yes, "yes", "y", false, "take the recommended mapping without asking, and leave the names with none unmapped. Every dataset must still be mapped")
 	fs.BoolVar(&f.trust, "untrusted", false, "install a template that isn't a release of the official templates repo: a third party's, a commit, or a folder")
