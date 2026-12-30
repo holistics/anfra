@@ -69,9 +69,11 @@ func TestNotesRelease(t *testing.T) {
 	}
 }
 
-// The pages hear of a release the check found only when it's newer than the one running.
+// The pages hear of a release the check found only when it's newer than the one running, and
+// only with update notices on.
 func TestReleasesLatest(t *testing.T) {
 	t.Setenv("ANFRA_HOME", t.TempDir())
+	t.Setenv("ANFRA_NO_UPDATE_NOTIFIER", "")
 	setVersion(t, "0.24.0")
 	latest := newReleases().Latest
 	if got := latest(); got != "" {
@@ -84,6 +86,10 @@ func TestReleasesLatest(t *testing.T) {
 	update.RecordCheck(&update.Release{Version: "0.26.0", Tag: "v0.26.0"})
 	if got := latest(); got != "0.26.0" {
 		t.Errorf("a newer release: %q, want 0.26.0", got)
+	}
+	t.Setenv("ANFRA_NO_UPDATE_NOTIFIER", "1")
+	if got := latest(); got != "" {
+		t.Errorf("update notices off: %q, want none", got)
 	}
 }
 

@@ -241,11 +241,15 @@ func recordRun(ctx context.Context, logger *slog.Logger) {
 }
 
 // newReleases is what serve's pages read of anfra's releases. Latest is the background check's, so
-// a page's load never waits on GitHub.
+// a page's load never waits on GitHub, and like the version op's, it's none with update notices
+// off: a cache from before they were turned off would otherwise still offer an update.
 func newReleases() *appserve.Releases {
 	return &appserve.Releases{
 		Running: meta.Version,
 		Latest: func() string {
+			if updateNotifyDisabled() {
+				return ""
+			}
 			if r := update.Cached(); r != nil && r.IsNewer() {
 				return r.Version
 			}
