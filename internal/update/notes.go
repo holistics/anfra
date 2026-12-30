@@ -19,6 +19,11 @@ import (
 // ReleasesURL is the page listing every release and its notes.
 const ReleasesURL = "https://github.com/" + repoSlug + "/releases"
 
+// ReleaseURL is version's release page, under the tag it was released as.
+func ReleaseURL(version string) string {
+	return fmt.Sprintf("%s/%s/releases/tag/%s", webBase, repoSlug, url.PathEscape(tagOf(version)))
+}
+
 // ChangelogURL is where CHANGELOG.md is as of version's release: its notes, and
 // every release's before it. Each release uploads it beside its binaries
 // (build_release.yml), rather than anfra reading it at the release's tag: a
@@ -101,7 +106,7 @@ func notesBetween(changes, from, to string) []Notes {
 		out = append(out, Notes{
 			Version:   ver,
 			Date:      m[2],
-			URL:       fmt.Sprintf("%s/%s/releases/tag/%s", webBase, repoSlug, url.PathEscape(tagOf(ver))),
+			URL:       ReleaseURL(ver),
 			Changelog: changelog(body),
 		})
 	}

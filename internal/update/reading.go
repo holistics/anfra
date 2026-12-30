@@ -1,11 +1,13 @@
 package update
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"sync"
+	"time"
 
+	"github.com/holistics/anfra/internal/filelock"
 	"github.com/holistics/anfra/internal/home"
 	"github.com/holistics/anfra/shared/jsonkit"
 	"golang.org/x/mod/semver"
@@ -14,23 +16,25 @@ import (
 // Reading is kept per install rather than in the browser: serve moves port
 // while another repo's runs, and a browser keeps its storage per port.
 type Reading struct {
-	Previous string   `json:"previous,omitempty"`
-	Read     []string `json:"read"`
+	// Previous is the release serve ran before the newest it has run.
+	Previous string
+	// ReadThrough is the newest release whose notes were read, with every one
+	// before it.
+	ReadThrough string
 }
 
 // notesRecord is release-notes.json. Running is the version anfra serve last
 // started on, so the next one to start on a newer one knows what it replaced,
 // whichever way the binary was replaced.
 type notesRecord struct {
-	Running  string   `json:"running"`
-	Previous string   `json:"previous,omitempty"`
-	Read     []string `json:"read,omitempty"`
+	Running     string `json:"running"`
+	Previous    string `json:"previous,omitempty"`
+	ReadThrough string `json:"read_through,omitempty"`
 }
 
-// notesMu keeps one process's reads and writes of the record in order. Two
-// servers writing at once can lose a read mark, which only shows its dot again,
-// or the previous version, which leaves "Updated to" for the next start.
-var notesMu sync.Mutex
+// notesLockWait bounds the wait for another anfra's change, which reads and
+// writes a file of a few bytes.
+const notesLockWait = 5 * time.Second
 
 func notesRecordPath() string {
 	return filepath.Join(home.Dir(), "release-notes.json")
@@ -49,9 +53,6 @@ func readNotesRecord() notesRecord {
 // never meets half of it.
 func writeNotesRecord(r notesRecord) error {
 	p := notesRecordPath()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil { //nolint:gosec // G301: anfra's home
-		return err
-	}
 	data, err := jsonkit.Marshal(r)
 	if err != nil {
 		return err
@@ -71,59 +72,90 @@ func writeNotesRecord(r notesRecord) error {
 	return os.Rename(tmp.Name(), p)
 }
 
-// RecordRun records that anfra serve runs version. When it last ran another,
-// that one becomes the previous, and marks of releases up to it go: no range
-// of new releases reaches them any more. A server starting again on the same
-// version changes nothing, so every repo's server agrees on what it replaced.
-// A prerelease or a build from source records nothing: it was never updated
-// to.
-func RecordRun(version string) error {
+// lockNotesRecord takes release-notes.lock: every serve on this install,
+// whichever repo it serves, writes the one record.
+func lockNotesRecord(ctx context.Context) (unlock func(), err error) {
+	if err := os.MkdirAll(home.Dir(), 0o755); err != nil { //nolint:gosec // G301: anfra's home
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(home.Dir(), "release-notes.lock"), os.O_CREATE|os.O_RDWR, 0o644) //nolint:gosec // G302,G304: our own lock file
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, notesLockWait)
+	defer cancel()
+	if err := filelock.Lock(ctx, f); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
+	}
+	return func() {
+		filelock.Unlock(f)
+		f.Close()
+	}, nil
+}
+
+// changeNotesRecord reads the record and writes what change made of it, under
+// the lock, so no other anfra writes between the two. change reports whether
+// it changed anything.
+func changeNotesRecord(ctx context.Context, change func(*notesRecord) bool) (notesRecord, error) {
+	unlock, err := lockNotesRecord(ctx)
+	if err != nil {
+		return notesRecord{}, err
+	}
+	defer unlock()
+	r := readNotesRecord()
+	if !change(&r) {
+		return r, nil
+	}
+	return r, writeNotesRecord(r)
+}
+
+// RecordRun on the version already recorded changes nothing, so every repo's
+// server agrees on what an update replaced. A prerelease or a build from source
+// was never updated to, so it records nothing.
+func RecordRun(ctx context.Context, version string) error {
 	if !IsReleaseVersion(version) {
 		return nil
 	}
-	notesMu.Lock()
-	defer notesMu.Unlock()
-	r := readNotesRecord()
-	if r.Running == version {
-		return nil
-	}
-	// A downgrade replaced nothing newer: what was read stays read for the
-	// update that comes next.
-	if r.Running != "" && semver.Compare(canonicalVersion(version), canonicalVersion(r.Running)) > 0 {
-		r.Previous = r.Running
-		r.Read = slices.DeleteFunc(r.Read, func(v string) bool {
-			return semver.Compare(canonicalVersion(v), canonicalVersion(r.Previous)) <= 0
-		})
-	}
-	r.Running = version
-	return writeNotesRecord(r)
+	_, err := changeNotesRecord(ctx, func(r *notesRecord) bool {
+		if r.Running == version {
+			return false
+		}
+		// A downgrade replaced nothing newer: the previous stays the one the
+		// last update replaced.
+		if r.Running != "" && semver.Compare(canonicalVersion(version), canonicalVersion(r.Running)) > 0 {
+			r.Previous = r.Running
+		}
+		r.Running = version
+		return true
+	})
+	return err
 }
 
+// CurrentReading reads the record without the lock: a write replaces it whole.
 func CurrentReading() Reading {
-	notesMu.Lock()
-	defer notesMu.Unlock()
 	return readingOf(readNotesRecord())
 }
 
-// MarkRead records that the reader opened the notes of versions, and answers
-// where that leaves them.
-func MarkRead(versions []string) (Reading, error) {
-	notesMu.Lock()
-	defer notesMu.Unlock()
-	r := readNotesRecord()
-	for _, v := range versions {
-		if !slices.Contains(r.Read, v) {
-			r.Read = append(r.Read, v)
+// MarkReadThrough records that the notes were read up to version, and answers
+// where that leaves the reader. A version older than one already read changes
+// nothing: another page may have read further.
+func MarkReadThrough(ctx context.Context, version string) (Reading, error) {
+	r, err := changeNotesRecord(ctx, func(r *notesRecord) bool {
+		if r.ReadThrough != "" && semver.Compare(canonicalVersion(version), canonicalVersion(r.ReadThrough)) <= 0 {
+			return false
 		}
-	}
-	if err := writeNotesRecord(r); err != nil {
+		r.ReadThrough = version
+		return true
+	})
+	if err != nil {
 		return Reading{}, err
 	}
 	return readingOf(r), nil
 }
 
 func readingOf(r notesRecord) Reading {
-	return Reading{Previous: r.Previous, Read: append([]string{}, r.Read...)}
+	return Reading{Previous: r.Previous, ReadThrough: r.ReadThrough}
 }
 
 // IsReleaseVersion reports whether v names a release as the notes write it:
