@@ -360,3 +360,13 @@ func readFixture(t *testing.T, p string) string {
 	}
 	return string(b)
 }
+
+func TestCheckTarballRefusesFilesThatAreNotTheReleases(t *testing.T) {
+	release := tarball(t, commit, templateFiles)
+	if err := templates.CheckTarball(release, "ecommerce", filesHash(t, templateFiles, "ecommerce")); err != nil {
+		t.Errorf("a release's own tarball is refused: %v", err)
+	}
+	if err := templates.CheckTarball(release, "ecommerce", filesHash(t, oldFiles, "ecommerce")); err == nil || !strings.Contains(err.Error(), "hash") {
+		t.Errorf("CheckTarball() = %v, want a tarball of other files than the release's refused", err)
+	}
+}

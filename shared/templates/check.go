@@ -101,7 +101,11 @@ func (c Checker) Check(ctx context.Context, repo fs.FS, dir string) ([]Finding, 
 		if err != nil {
 			return nil, err
 		}
-		if err := CheckTarball(tarball, dir); err != nil {
+		hash, err := t.FilesHash()
+		if err != nil {
+			return nil, err
+		}
+		if err := CheckTarball(tarball, dir, hash); err != nil {
 			out.add(Error, "", 0, "a release of the template can't be installed: %v", err)
 		}
 	}

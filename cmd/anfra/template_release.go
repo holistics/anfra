@@ -203,7 +203,7 @@ func (r templateRelease) steps(asset string, res *templateReleaseResult) []relea
 			if release, _, tarball, err = buildRelease(r.repo, r.dir, r.id, r.tag); err != nil {
 				return err
 			}
-			if err := templates.CheckTarball(tarball, r.dir); err != nil {
+			if err := templates.CheckTarball(tarball, r.dir, release.Hash); err != nil {
 				return err
 			}
 			res.Tarball = release.Tarball

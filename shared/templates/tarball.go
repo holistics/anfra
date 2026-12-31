@@ -13,18 +13,26 @@ import (
 )
 
 // CheckTarball refuses tarball, a release of the template in dir of its
-// repo, as add refuses it once fetched: over limits.tarball, or what untar
-// refuses, such as more entries or more bytes unpacked than it allows.
-func CheckTarball(tarball []byte, dir string) error {
+// repo, as add refuses it once fetched: over limits.tarball, what untar
+// refuses, such as more entries or more bytes unpacked than it allows, or
+// files that don't hash to hash, which the index lists for the release.
+func CheckTarball(tarball []byte, dir, hash string) error {
 	if int64(len(tarball)) > limits.tarball {
 		return fmt.Errorf("the tarball is %d bytes, and add refuses one over %d bytes", len(tarball), limits.tarball)
 	}
-	_, _, err := untar(tarball, dir)
+	_, files, err := untar(tarball, dir)
 	switch {
 	case errors.Is(err, errTooBig):
 		return fmt.Errorf("the tarball unpacks to over %d bytes, and add refuses more", limits.unpacked)
 	case err != nil:
 		return fmt.Errorf("add refuses the tarball: %w", err)
+	}
+	held, err := Template{Files: files}.FilesHash()
+	if err != nil {
+		return fmt.Errorf("add refuses the tarball: %w", err)
+	}
+	if held != hash {
+		return fmt.Errorf("add refuses the tarball, because its files hash to %s and the release's to %s", held, hash)
 	}
 	return nil
 }
