@@ -146,3 +146,17 @@ func TestCheckAnfraVersionRefusesAnOlderAnfra(t *testing.T) {
 		t.Errorf("a manifest that doesn't read is no error")
 	}
 }
+
+// The hash is the one `sha256sum manifest.json apps/overview.html`, sorted by
+// path and piped to sha256sum, gives in base64.
+func TestFilesHashIsGosDirectoryHashOfPathsAndContent(t *testing.T) {
+	files := map[string][]byte{"manifest.json": []byte("{}"), "apps/overview.html": []byte("<!doctype html>")}
+	hash, err := templates.Template{Files: files}.FilesHash()
+	if err != nil || hash != "h1:6jKeGRCdGNtb3a5hqOF8kxFcXAZI1nbcPjLpQ9/anrc=" {
+		t.Errorf("FilesHash() = %s, %v", hash, err)
+	}
+	moved := map[string][]byte{"manifest.json": []byte("{}"), "apps/other.html": []byte("<!doctype html>")}
+	if other, _ := (templates.Template{Files: moved}).FilesHash(); other == hash {
+		t.Error("a file under another name has the same hash")
+	}
+}

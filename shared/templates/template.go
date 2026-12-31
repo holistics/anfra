@@ -1,14 +1,17 @@
 package templates
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"path"
 	"slices"
 	"strings"
 
 	"golang.org/x/mod/semver"
+	"golang.org/x/mod/sumdb/dirhash"
 
 	"github.com/holistics/anfra/shared/jsonkit"
 )
@@ -28,6 +31,15 @@ type Template struct {
 	Fields map[string]Field
 	// Models are the template's models that its apps name.
 	Models []string
+}
+
+// FilesHash is the hash of t's files, which identifies a release: each file's
+// path within the template and its content, as Go's h1 hash of a module
+// (dirhash.Hash1). File modes aren't part of it.
+func (t Template) FilesHash() (string, error) {
+	return dirhash.Hash1(slices.Collect(maps.Keys(t.Files)), func(p string) (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(t.Files[p])), nil
+	})
 }
 
 // FieldKind is whether a field is a metric or a dimension.
