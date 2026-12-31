@@ -1503,7 +1503,7 @@ export interface components {
         SLAddInput: {
             /** @description the ingested data source that holds the tables */
             data_source: string;
-            /** @description the tables to add, each named in the data source's SQL dialect */
+            /** @description the tables to add, by name, with or without the schema and database, such as public.orders. Quotes and letter case don't matter. If a name matches several tables, the error lists their full names to choose from. */
             tables?: string[];
         };
         SLModel: {

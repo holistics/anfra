@@ -37,7 +37,7 @@ var Add = command.Define(command.Def[SLAddInput, SLResult]{
 
 // SLAddInput is the tables to add, and the data source that holds them.
 type SLAddInput struct {
-	Tables     []string `json:"tables,omitempty" cli:"positional" doc:"the tables to add, each named in the data source's SQL dialect"`
+	Tables     []string `json:"tables,omitempty" cli:"positional" doc:"the tables to add, by name, with or without the schema and database, such as public.orders. Quotes and letter case don't matter. If a name matches several tables, the error lists their full names to choose from."`
 	DataSource string   `json:"data_source" doc:"the ingested data source that holds the tables"`
 }
 
