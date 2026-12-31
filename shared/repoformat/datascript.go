@@ -38,31 +38,42 @@ func (s dataScript) is(script AppScript) bool {
 // read reads the one script of s in content into v, and answers where its values are. It answers
 // nil and no issues when there is none, and nil and the issues when it isn't right.
 func (s dataScript) read(content []byte, v any) (*scriptValues, []AppIssue) {
-	var found *AppScript
+	found, issue := s.find(content)
+	switch {
+	case issue != nil:
+		return nil, []AppIssue{*issue}
+	case len(found) == 0:
+		return nil, nil
+	case len(found) > 1:
+		return nil, []AppIssue{{Line: found[1].Line, Message: fmt.Sprintf(`This is a second <script type=%q>, and an app has only one. Put everything in the first, on line %d`, s.scriptType, found[0].Line)}}
+	}
+	return s.parse(newScriptText(found[0], asPageReads(found[0].Source)), v)
+}
+
+// DataScripts is each <script type=scriptType> in content, in order, as long as the document a
+// browser builds from content has the same ones with the same text. Otherwise it answers why not:
+// the HTML leaves it unclear where they are or what they hold. A page has at most one of a kind, and
+// the caller says so about a second in its own words.
+func DataScripts(content []byte, scriptType string) ([]AppScript, *AppIssue) {
+	return dataScript{scriptType: scriptType}.find(content)
+}
+
+func (s dataScript) find(content []byte) ([]AppScript, *AppIssue) {
+	var found []AppScript
 	for _, script := range AppScripts(content) {
-		if !s.is(script) {
-			continue
+		if s.is(script) {
+			found = append(found, script)
 		}
-		if found != nil {
-			return nil, []AppIssue{{Line: script.Line, Message: fmt.Sprintf(`This is a second <script type=%q>, and an app has only one. Put everything in the first, on line %d`, s.scriptType, found.Line)}}
-		}
-		found = &script
 	}
 	page, ok := s.inPage(content)
-	if found == nil && len(page) == 0 && ok {
-		return nil, nil
+	if ok && slices.EqualFunc(found, page, func(f AppScript, text string) bool { return asPageReads(f.Source).text == text }) {
+		return found, nil
 	}
-	unclear := func(line int) []AppIssue {
-		return []AppIssue{{Line: line, Message: fmt.Sprintf(`The page's HTML leaves it unclear where its <script type=%q> is or what it holds. Close the script, put it directly in the <head> or <body>, outside any <svg> or <math>, and fix any tag before it that isn't closed`, s.scriptType)}}
+	line := 1
+	if len(found) > 0 {
+		line = found[0].Line
 	}
-	if found == nil {
-		return nil, unclear(1)
-	}
-	text := asPageReads(found.Source)
-	if !ok || len(page) != 1 || page[0] != text.text {
-		return nil, unclear(found.Line)
-	}
-	return s.parse(newScriptText(*found, text), v)
+	return nil, &AppIssue{Line: line, Message: fmt.Sprintf(`The page's HTML leaves it unclear where its <script type=%q> is or what it holds. Close the script, put it directly in the <head> or <body>, outside any <svg> or <math>, and fix any tag before it that isn't closed`, s.scriptType)}
 }
 
 // inPage is the text of each script of s in the document a browser builds from content. AppScripts

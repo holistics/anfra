@@ -181,7 +181,8 @@ func TestReadAppBlockIssues(t *testing.T) {
 		"a repeated key":     {open + "{\"install\":\"a\",\n\"install\":\"b\"}</script>", 2},
 		"no install or file": {"\n" + open + `{}</script>`, 2},
 		"a second block":     {open + good + "</script>\n" + open + good + "</script>", 2},
-		"never closed":       {"\n\n" + open + good, 3},
+		"never closed":       {"\n\n" + open + good, 1},
+		"in an svg":          {"<svg>\n" + open + good + "</script></svg>", 2},
 	} {
 		b, issue := ReadAppBlock([]byte(c.content))
 		if b != nil || issue == nil || issue.Line != c.line {
@@ -193,7 +194,7 @@ func TestReadAppBlockIssues(t *testing.T) {
 	if issue != nil || b == nil || b.Install != "a" {
 		t.Errorf("a block with keys of a newer anfra: %+v, %v", b, issue)
 	}
-	for _, content := range []string{"<!-- " + open + good + "</script> -->", "<template>" + open + good + "</script></template>"} {
+	for _, content := range []string{"<!-- " + open + good + "</script> -->", "<template>" + open + good + "</script></template>", "<script type=\"\u00a0application/anfra-template\">" + good + "</script>"} {
 		if b, issue := ReadAppBlock([]byte(content)); b != nil || issue != nil {
 			t.Errorf("%s: %+v, %v, want no block", content, b, issue)
 		}

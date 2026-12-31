@@ -88,29 +88,19 @@ func ReadAppBlock(content []byte) (*AppBlock, *repoformat.AppIssue) {
 }
 
 // findAppBlock is the script content has its block in, or nil: it has none, or
-// the issue says why no one script is its block.
+// the issue says why no one script is its block. It finds the script as the
+// app's other data scripts are found.
 func findAppBlock(content []byte) (*repoformat.AppScript, *repoformat.AppIssue) {
-	// AppScripts leaves out a script that is never closed. Two end tags close one,
-	// even when it opened a comment, and mean nothing after the end of any other.
-	closed := slices.Concat(content, []byte("</script></script>"))
-	var block *repoformat.AppScript
-	for _, s := range repoformat.AppScripts(closed) {
-		if !isAppBlock(s) {
-			continue
-		}
-		if block != nil {
-			return nil, &repoformat.AppIssue{Line: s.Line, Message: fmt.Sprintf("This is a second <script type=%q>, and an app has only one. Keep the one that anfra wrote when it installed the app, and remove the other. The first is on line %d", appBlockType, block.Line)}
-		}
-		if s.End > len(content) {
-			return nil, unreadable(s.Line, "its script is never closed")
-		}
-		block = &s
+	scripts, issue := repoformat.DataScripts(content, appBlockType)
+	switch {
+	case issue != nil:
+		return nil, issue
+	case len(scripts) == 0:
+		return nil, nil
+	case len(scripts) > 1:
+		return nil, &repoformat.AppIssue{Line: scripts[1].Line, Message: fmt.Sprintf("This is a second <script type=%q>, and an app has only one. Keep the one that anfra wrote when it installed the app, and remove the other. The first is on line %d", appBlockType, scripts[0].Line)}
 	}
-	return block, nil
-}
-
-func isAppBlock(s repoformat.AppScript) bool {
-	return strings.EqualFold(strings.TrimSpace(s.Attrs["type"]), appBlockType)
+	return &scripts[0], nil
 }
 
 func unreadable(line int, why string) *repoformat.AppIssue {
@@ -247,15 +237,16 @@ func Hash(content []byte) string {
 }
 
 // withoutAppBlock is content with LF line endings, and without its block and the
-// line break before it. A second block stays, as any other edit does.
+// line break before it. A second block stays, as any other edit does, and so
+// does a block the HTML leaves unclear.
 func withoutAppBlock(content []byte) []byte {
 	content = bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
-	for _, s := range repoformat.AppScripts(content) {
-		if isAppBlock(s) {
-			return slices.Concat(bytes.TrimSuffix(content[:s.Start], []byte("\n")), content[s.End:])
-		}
+	scripts, issue := repoformat.DataScripts(content, appBlockType)
+	if issue != nil || len(scripts) == 0 {
+		return content
 	}
-	return content
+	s := scripts[0]
+	return slices.Concat(bytes.TrimSuffix(content[:s.Start], []byte("\n")), content[s.End:])
 }
 
 // InstalledApp is an app of an install: the install's ID, and the app's file in
