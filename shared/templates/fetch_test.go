@@ -5,8 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"maps"
 	"net/http"
@@ -67,20 +65,23 @@ func tarball(t *testing.T, commit string, files map[string]string) []byte {
 }
 
 const (
-	commit    = "3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d"
-	oldCommit = "0ddc0ffee0ddc0ffee0ddc0ffee0ddc0ffee0dd0"
-	wipCommit = "1111111111111111111111111111111111111111"
+	commit     = "3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d"
+	oldCommit  = "0ddc0ffee0ddc0ffee0ddc0ffee0ddc0ffee0dd0"
+	wipCommit  = "1111111111111111111111111111111111111111"
+	nextCommit = "2222222222222222222222222222222222222222"
 )
 
-// server stands in for GitHub, over TLS: each repo's index.json at HEAD and at
-// each commit, the release tarballs the indexes list, and the repos'
-// archives. It counts the requests for each index.
+// server stands in for GitHub, over TLS: each repo's index.json at HEAD, at
+// the tag of ecommerce's older release and at the commits that have one, the
+// release tarballs the indexes list, and the repos' archives. It counts the
+// requests for each index.
 type server struct {
 	*httptest.Server
 	indexHits map[string]int
-	tarball   []byte
-	sha256    string
-	old       []byte
+	// tarball is the latest release's, and hash what the indexes give for it.
+	tarball []byte
+	hash    string
+	old     []byte
 	// index, when set, answers in place of the indexes.
 	index func(w http.ResponseWriter, r *http.Request)
 }
@@ -93,45 +94,90 @@ var templateFiles = map[string]string{
 	"cohorts/apps/cohorts.html":    "<!doctype html>",
 }
 
-func sum(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:])
+// oldFiles are the repo at ecommerce's release 1.1.0, and nextFiles at a
+// commit after its latest release.
+var (
+	oldFiles = map[string]string{
+		"ecommerce/manifest.json":      "{}",
+		"ecommerce/apps/overview.html": "<!doctype html><!-- 1.1.0 -->",
+	}
+	nextFiles = map[string]string{
+		"ecommerce/manifest.json":      "{}",
+		"ecommerce/apps/overview.html": "<!doctype html><!-- next -->",
+	}
+)
+
+// filesHash is the hash of the files of the template in dir of a repo.
+func filesHash(t *testing.T, repo map[string]string, dir string) string {
+	t.Helper()
+	tpl := templates.Template{Files: map[string][]byte{}}
+	for p, content := range repo {
+		if rel, ok := strings.CutPrefix(p, dir+"/"); ok {
+			tpl.Files[rel] = []byte(content)
+		}
+	}
+	hash, err := tpl.FilesHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hash
+}
+
+// releaseLine is a release as an index lists it, its tarball an asset of
+// repo's release of that version.
+func releaseLine(repo, version, hash string) string {
+	return fmt.Sprintf(`{"version": %q, "hash": %q, "tarball": "https://github.com/%s/releases/download/%s/t.tar.gz"}`, version, hash, repo, version)
+}
+
+const (
+	oldTag      = "ecommerce@1.1.0"
+	oldTagIndex = "/acme/anfra-templates/refs/tags/" + oldTag + "/index.json"
+)
+
+// oldIndex is the index.json at the tag of ecommerce's release 1.1.0, which
+// describes that release.
+func oldIndex(t *testing.T) string {
+	return fmt.Sprintf(`{"templates": {"acme/anfra-templates/ecommerce": {
+		"latest": "1.1.0",
+		"releases": [%s],
+		"fields": {"orders": {"kind": "metric", "type": "number", "datasets": ["ecommerce"]}}
+	}}}`, releaseLine("acme/anfra-templates", "1.1.0", filesHash(t, oldFiles, "ecommerce")))
 }
 
 func newServer(t *testing.T) *server {
-	s := &server{indexHits: map[string]int{}, old: tarball(t, oldCommit, templateFiles)}
+	s := &server{indexHits: map[string]int{}, old: tarball(t, oldCommit, oldFiles)}
 	s.setTarball(t, templateFiles)
-	release := "https://github.com/%s/releases/download/%s"
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.index != nil && strings.HasSuffix(r.URL.Path, "/index.json") {
 			s.index(w, r)
 			return
 		}
 		switch r.URL.Path {
-		case "/acme/anfra-templates/HEAD/index.json", "/acme/anfra-templates/" + commit + "/index.json":
+		case "/acme/anfra-templates/HEAD/index.json", "/acme/anfra-templates/" + commit + "/index.json", "/acme/anfra-templates/" + nextCommit + "/index.json":
 			s.indexHits[r.URL.Path]++
 			fmt.Fprintf(w, `{"templates": {"acme/anfra-templates/ecommerce": {
 				"latest": "1.2.0",
-				"releases": [
-					{"version": "1.1.0", "commit": %q, "tarball": %q, "sha256": "%s"},
-					{"version": "1.2.0", "commit": %q, "tarball": %q, "sha256": "%s"}
-				],
+				"releases": [%s, %s],
 				"fields": {"revenue": {"kind": "metric", "type": "number", "datasets": ["ecommerce"]}}
-			}}}`, oldCommit, fmt.Sprintf(release, "acme/anfra-templates", "1.1.0/t.tar.gz"), sum(s.old),
-				commit, fmt.Sprintf(release, "acme/anfra-templates", "1.2.0/t.tar.gz"), s.sha256)
+			}}}`, releaseLine("acme/anfra-templates", "1.1.0", filesHash(t, oldFiles, "ecommerce")), releaseLine("acme/anfra-templates", "1.2.0", s.hash))
+		case oldTagIndex:
+			s.indexHits[r.URL.Path]++
+			fmt.Fprint(w, oldIndex(t))
 		case "/globex/cohorts/HEAD/index.json":
 			s.indexHits[r.URL.Path]++
 			fmt.Fprintf(w, `{"templates": {"globex/cohorts/cohorts": {
 				"latest": "0.3.0",
-				"releases": [{"version": "0.3.0", "commit": %q, "tarball": %q, "sha256": "%s"}],
+				"releases": [%s],
 				"fields": {"retention": {"kind": "metric", "type": "number", "datasets": ["cohorts"]}}
-			}}}`, commit, fmt.Sprintf(release, "globex/cohorts", "0.3.0/t.tar.gz"), s.sha256)
+			}}}`, releaseLine("globex/cohorts", "0.3.0", filesHash(t, templateFiles, "cohorts")))
 		case "/acme/anfra-templates/releases/download/1.1.0/t.tar.gz":
 			_, _ = w.Write(s.old)
 		case "/acme/anfra-templates/releases/download/1.2.0/t.tar.gz", "/globex/cohorts/releases/download/0.3.0/t.tar.gz", "/acme/anfra-templates/tar.gz/main":
 			_, _ = w.Write(s.tarball)
 		case "/acme/anfra-templates/tar.gz/wip":
 			_, _ = w.Write(tarball(t, wipCommit, templateFiles))
+		case "/acme/anfra-templates/tar.gz/next":
+			_, _ = w.Write(tarball(t, nextCommit, nextFiles))
 		default:
 			http.NotFound(w, r)
 		}
@@ -140,10 +186,11 @@ func newServer(t *testing.T) *server {
 	return s
 }
 
-// setTarball makes files the release's tarball.
-func (s *server) setTarball(t *testing.T, files map[string]string) {
-	s.tarball = tarball(t, commit, files)
-	s.sha256 = sum(s.tarball)
+// setTarball makes repo the latest release of ecommerce: what its tarball
+// holds, and what the indexes list.
+func (s *server) setTarball(t *testing.T, repo map[string]string) {
+	s.tarball = tarball(t, commit, repo)
+	s.hash = filesHash(t, repo, "ecommerce")
 }
 
 func (s *server) fetcher(t *testing.T, cache string) *templates.IndexFetcher {
@@ -197,6 +244,9 @@ func TestFetchGetsTheLatestReleaseFromTheIndex(t *testing.T) {
 	if err != nil || old.Version != "1.1.0" || old.Commit != oldCommit {
 		t.Errorf("fetched @1.1.0 as %s (%s): %v", old.Version, old.Commit, err)
 	}
+	if !tpl.Described || !old.Described {
+		t.Errorf("a release came undescribed: 1.2.0 %v, 1.1.0 %v", tpl.Described, old.Described)
+	}
 	if _, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce", Version: "9.0.0"}); err == nil {
 		t.Error("fetched a version the index doesn't list")
 	}
@@ -205,12 +255,28 @@ func TestFetchGetsTheLatestReleaseFromTheIndex(t *testing.T) {
 	}
 }
 
-func TestFetchRefusesATarballThatFailsItsChecksum(t *testing.T) {
+func TestFetchDescribesAnOlderReleaseByTheIndexAtItsTag(t *testing.T) {
 	s := newServer(t)
-	s.tarball = append(s.tarball, 0)
-	_, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce"})
-	if err == nil || !strings.Contains(err.Error(), "checksum") {
-		t.Fatalf("Fetch() = %v, want a checksum mismatch", err)
+	old, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce", Version: "1.1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(maps.Keys(old.Fields)); !slices.Equal(got, []string{"orders"}) {
+		t.Errorf("1.1.0's fields = %v, want its own, orders, and not revenue, the latest release's", got)
+	}
+	if string(old.Files["apps/overview.html"]) != oldFiles["ecommerce/apps/overview.html"] {
+		t.Errorf("1.1.0's app = %q", old.Files["apps/overview.html"])
+	}
+	if s.indexHits[oldTagIndex] != 1 {
+		t.Errorf("the index at the tag %s was read %d times, want once", oldTag, s.indexHits[oldTagIndex])
+	}
+
+	latest, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce", Version: "1.2.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(maps.Keys(latest.Fields)); !slices.Equal(got, []string{"revenue"}) || s.indexHits[oldTagIndex] != 1 {
+		t.Errorf("the latest release's fields = %v, with %d more reads of an index at a tag", got, s.indexHits[oldTagIndex]-1)
 	}
 }
 
@@ -261,12 +327,13 @@ func TestFetchReusesTheIndexWithinADay(t *testing.T) {
 
 func TestFetchFindsAReleaseMadeSinceTheIndexWasCached(t *testing.T) {
 	s := newServer(t)
-	release := func(version, c, sha string) string {
-		return fmt.Sprintf(`{"version": %q, "commit": %q, "tarball": "https://github.com/acme/anfra-templates/releases/download/%s/t.tar.gz", "sha256": %q}`, version, c, version, sha)
-	}
-	releases := []string{release("1.1.0", oldCommit, sum(s.old))}
+	releases := []string{releaseLine("acme/anfra-templates", "1.1.0", filesHash(t, oldFiles, "ecommerce"))}
 	hits := 0
 	s.index = func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == oldTagIndex {
+			fmt.Fprint(w, oldIndex(t))
+			return
+		}
 		hits++
 		fmt.Fprintf(w, `{"templates": {"acme/anfra-templates/ecommerce": {"latest": %q, "releases": [%s], "fields": {}}}}`,
 			[]string{"1.1.0", "1.2.0"}[len(releases)-1], strings.Join(releases, ","))
@@ -277,7 +344,7 @@ func TestFetchFindsAReleaseMadeSinceTheIndexWasCached(t *testing.T) {
 		t.Fatalf("fetched %q: %v", tpl.Version, err)
 	}
 
-	releases = append(releases, release("1.2.0", commit, s.sha256))
+	releases = append(releases, releaseLine("acme/anfra-templates", "1.2.0", s.hash))
 	for _, ref := range []templates.Ref{{ID: ref.ID, Version: "1.2.0"}, ref} {
 		before := hits
 		tpl, err := s.fetcher(t, cache).Fetch(context.Background(), ref)
@@ -323,7 +390,7 @@ func TestFetchByRefReadsTheIndexAtThatRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tpl.Version != "" || tpl.Commit != commit || len(tpl.Files) != 3 || tpl.Fields["revenue"].Kind != templates.Metric {
+	if tpl.Version != "" || tpl.Commit != commit || len(tpl.Files) != 3 || !tpl.Described || tpl.Fields["revenue"].Kind != templates.Metric {
 		t.Errorf("fetched %+v", tpl)
 	}
 	if s.indexHits["/acme/anfra-templates/"+commit+"/index.json"] != 1 || s.indexHits["/acme/anfra-templates/HEAD/index.json"] != 0 {

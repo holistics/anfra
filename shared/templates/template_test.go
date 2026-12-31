@@ -18,7 +18,7 @@ func fixture(t *testing.T, name string) templates.Template {
 		t.Fatal(err)
 	}
 	return templates.Template{
-		ID: "acme/anfra-templates/" + name, Version: "1.2.0", Commit: "3f2a9c1", Files: read.Files,
+		ID: "acme/anfra-templates/" + name, Version: "1.2.0", Commit: "3f2a9c1", Files: read.Files, Described: true,
 		Fields: map[string]templates.Field{
 			"ecommerce_orders.status": {
 				Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce"},

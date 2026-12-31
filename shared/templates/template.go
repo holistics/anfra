@@ -22,10 +22,17 @@ type Template struct {
 	ID string
 	// Version is the release fetched: "" for a commit fetched by #ref.
 	Version string
-	Commit  string
+	// Commit is the commit the files came from. A release's is the one its
+	// tarball names, kept as the install's provenance and checked against
+	// nothing: a release's files are checked by their hash.
+	Commit string
 	// Files are the template folder's files, by slash-separated path within
 	// it: apps/overview.html, models/ecommerce/orders.model.aml.
 	Files map[string][]byte
+	// Described is whether Fields and Models are filled, from the index that
+	// describes these files. A commit that is no release's, and a folder,
+	// come undescribed.
+	Described bool
 	// Fields are what the index says of each field the template's apps use,
 	// keyed by model.field or a bare dataset-level name.
 	Fields map[string]Field

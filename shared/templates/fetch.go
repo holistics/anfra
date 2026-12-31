@@ -58,7 +58,8 @@ var (
 	gitRefRe  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,254}$`)
 	shortRe   = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 	commitRe  = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	sha256Re  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// filesHashRe is a Template.FilesHash: h1: and a SHA-256 in base64.
+	filesHashRe = regexp.MustCompile(`^h1:[A-Za-z0-9+/]{43}=$`)
 )
 
 // check refuses r when a part of it isn't what GitHub would name, so none can
@@ -108,10 +109,10 @@ type Fetcher interface {
 }
 
 // IndexFetcher fetches templates as their repo's index.json lists them: a
-// release is a GitHub Release asset of the same repo, whose SHA-256 and commit
-// the index gives, and a commit is its repo's archive on GitHub. The index is
-// read from the repo, public, on GitHub: at its default branch, or at the
-// commit fetched. It calls no GitHub API, reads only over HTTPS from GitHub's
+// release is a GitHub Release asset of the same repo, whose files' hash the
+// index gives, and a commit is its repo's archive on GitHub. The index is
+// read from the repo, public, on GitHub: at its default branch, at an older
+// release's tag, or at the commit fetched. It calls no GitHub API, reads only over HTTPS from GitHub's
 // hosts, and gives up on an answer over its size limit or one that stalls.
 type IndexFetcher struct {
 	// CacheDir is where each index is kept between fetches. A fetch of a
@@ -148,90 +149,139 @@ const (
 // assetHosts are where GitHub redirects a release asset's download.
 var assetHosts = []string{"objects.githubusercontent.com", "release-assets.githubusercontent.com", "github-releases.githubusercontent.com"}
 
-// Fetch gets ref's files and the fields its repo's index describes. A
-// release's tarball must match the index's checksum and commit. A commit's
-// files come from its repo's archive, with the fields of the index at the
-// full commit the archive holds.
+// Fetch gets ref's files, and what its repo's index says of them.
+//
+// A release's files must hash to what the index at the repo's default branch
+// gives for that version (Template.FilesHash). The entry of that index
+// describes the latest release, and the index at an older release's tag
+// describes that one.
+//
+// A commit's files come from its repo's archive. The index at the full commit
+// the archive holds describes them only when they are its latest release's.
+// Otherwise the template comes back with Described false.
 func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
 	if err := ref.check(); err != nil {
 		return Template{}, err
 	}
-	owner, repo := ref.repo()
-	repoID := owner + "/" + repo
-	at := repoID
 	if ref.Commit != "" {
-		at += "#" + ref.Commit
+		return f.fetchCommit(ctx, ref)
 	}
-	t := Template{ID: ref.ID}
-	var url, sum string
-	var idx Index
-	if ref.Commit != "" {
-		url = strings.TrimSuffix(cmp.Or(f.GitHubURL, archiveHost), "/") + "/" + owner + "/" + repo + "/tar.gz/" + escapeRef(ref.Commit)
-	} else {
-		var err error
-		// The latest release is read from a fresh index, and a version from
-		// the cached one unless it predates that version.
-		var reused bool
-		if idx, reused, err = f.index(ctx, ref, "HEAD", at, ref.Version == ""); err != nil {
-			return Template{}, err
-		}
-		rel, err := release(idx, ref, at)
-		if err != nil && reused {
-			if idx, _, err = f.index(ctx, ref, "HEAD", at, true); err != nil {
-				return Template{}, err
-			}
-			rel, err = release(idx, ref, at)
-		}
-		if err != nil {
-			return Template{}, err
-		}
-		t.Version, t.Commit, sum = rel.Version, rel.Commit, strings.ToLower(rel.SHA256)
-		if url, err = f.releaseURL(rel.Tarball, owner, repo); err != nil {
-			return Template{}, fmt.Errorf("the index.json of %s gives %s@%s %w", at, ref.ID, t.Version, err)
-		}
-	}
+	return f.fetchRelease(ctx, ref)
+}
 
+func (f *IndexFetcher) fetchRelease(ctx context.Context, ref Ref) (Template, error) {
+	owner, repo := ref.repo()
+	at := owner + "/" + repo
+	// The latest release is read from a fresh index, and a version from the
+	// cached one unless it predates that version.
+	idx, reused, err := f.index(ctx, ref, "HEAD", at, ref.Version == "")
+	if err != nil {
+		return Template{}, err
+	}
+	rel, err := release(idx, ref, at)
+	if err != nil && reused {
+		if idx, _, err = f.index(ctx, ref, "HEAD", at, true); err != nil {
+			return Template{}, err
+		}
+		rel, err = release(idx, ref, at)
+	}
+	if err != nil {
+		return Template{}, err
+	}
+	url, err := f.releaseURL(rel.Tarball, owner, repo)
+	if err != nil {
+		return Template{}, fmt.Errorf("the index.json of %s gives %s@%s %w", at, ref.ID, rel.Version, err)
+	}
 	body, err := f.get(ctx, ref, url, limits.tarball)
 	if err != nil {
 		return Template{}, err
 	}
-	if sum != "" {
-		got := sha256.Sum256(body)
-		if hex.EncodeToString(got[:]) != sum {
-			return Template{}, fmt.Errorf("the tarball %s doesn't match the checksum the index.json of %s gives for %s@%s, so it wasn't used", url, at, ref.ID, t.Version)
+	commit, files, err := untar(body, templatePath(ref.ID))
+	if err != nil {
+		return Template{}, fmt.Errorf("read %s: %w", url, err)
+	}
+	if len(files) == 0 {
+		return Template{}, fmt.Errorf("%s holds no template %s", url, ref.ID)
+	}
+	t := Template{ID: ref.ID, Version: rel.Version, Commit: commit, Files: files}
+	hash, err := t.FilesHash()
+	if err != nil {
+		return Template{}, fmt.Errorf("read %s: %w", url, err)
+	}
+	switch {
+	case hash != rel.Hash:
+		return Template{}, fmt.Errorf("the tarball %s doesn't hold the files the index.json of %s lists for %s@%s, so it wasn't used. Their hash is %s, and the index.json gives %s", url, at, ref.ID, rel.Version, hash, rel.Hash)
+	case !commitRe.MatchString(commit):
+		return Template{}, fmt.Errorf("the tarball %s names no full commit, so where %s@%s comes from can't be recorded and it wasn't used", url, ref.ID, rel.Version)
+	}
+	entry := idx.Templates[ref.ID]
+	if !entry.describes(rel) {
+		if entry, err = f.entryAtTag(ctx, ref, rel, at); err != nil {
+			return Template{}, err
 		}
+	}
+	t.Fields, t.Models, t.Described = entry.Fields, entry.Models, true
+	return t, nil
+}
+
+// entryAtTag is ref's entry in the index.json at rel's tag, which describes
+// rel: the release flow commits it with the release. It refuses an index
+// that describes another release.
+func (f *IndexFetcher) entryAtTag(ctx context.Context, ref Ref, rel Release, at string) (IndexEntry, error) {
+	tag := templatePath(ref.ID) + "@" + rel.Version
+	idx, _, err := f.index(ctx, ref, "refs/tags/"+tag, at+" at its tag "+tag, false)
+	if errors.Is(err, errNoIndex) {
+		return IndexEntry{}, fmt.Errorf("%s has no index.json at its tag %s, so nothing describes %s@%s and it wasn't used. A release that `anfra template release` makes has one", at, tag, ref.ID, rel.Version)
+	}
+	if err != nil {
+		return IndexEntry{}, err
+	}
+	entry := idx.Templates[ref.ID]
+	if !entry.describes(rel) {
+		return IndexEntry{}, fmt.Errorf("the index.json of %s at its tag %s doesn't describe %s@%s, so it wasn't used. A release that `anfra template release` makes has one that does", at, tag, ref.ID, rel.Version)
+	}
+	return entry, nil
+}
+
+func (f *IndexFetcher) fetchCommit(ctx context.Context, ref Ref) (Template, error) {
+	owner, repo := ref.repo()
+	at := owner + "/" + repo + "#" + ref.Commit
+	url := strings.TrimSuffix(cmp.Or(f.GitHubURL, archiveHost), "/") + "/" + owner + "/" + repo + "/tar.gz/" + escapeRef(ref.Commit)
+	body, err := f.get(ctx, ref, url, limits.tarball)
+	if err != nil {
+		return Template{}, err
 	}
 	commit, files, err := untar(body, templatePath(ref.ID))
 	if err != nil {
 		return Template{}, fmt.Errorf("read %s: %w", url, err)
 	}
 	switch {
-	case ref.Commit == "" && commit != t.Commit:
-		return Template{}, fmt.Errorf("the tarball %s holds commit %q, and the index.json of %s gives %s for %s@%s, so it wasn't used", url, commit, at, t.Commit, ref.ID, t.Version)
-	case ref.Commit != "" && !commitRe.MatchString(commit):
+	case !commitRe.MatchString(commit):
 		return Template{}, fmt.Errorf("the archive of %s names no full commit, so what it holds can't be told", at)
 	case shortRe.MatchString(ref.Commit) && !strings.HasPrefix(commit, ref.Commit):
 		return Template{}, fmt.Errorf("the archive of %s holds commit %s, not %s, so it wasn't used", at, commit, ref.Commit)
 	}
-	if ref.Commit != "" {
-		t.Commit = commit
-		if idx, _, err = f.index(ctx, ref, commit, at, false); err != nil {
-			return Template{}, err
-		}
-	}
-	entry, listed := idx.Templates[ref.ID]
-	if !listed {
-		return Template{}, fmt.Errorf("the index.json of %s lists no template %s", at, ref.ID)
+	idx, _, err := f.index(ctx, ref, commit, at, false)
+	if err != nil {
+		return Template{}, err
 	}
 	if len(files) == 0 {
 		return Template{}, fmt.Errorf("%s holds no template %s", url, ref.ID)
 	}
-	t.Fields, t.Models, t.Files = entry.Fields, entry.Models, files
+	t := Template{ID: ref.ID, Commit: commit, Files: files}
+	hash, err := t.FilesHash()
+	if err != nil {
+		return Template{}, fmt.Errorf("read %s: %w", url, err)
+	}
+	entry := idx.Templates[ref.ID]
+	if entry.describes(Release{Version: entry.Latest, Hash: hash}) {
+		t.Fields, t.Models, t.Described = entry.Fields, entry.Models, true
+	}
 	return t, nil
 }
 
 // release is the release of ref idx lists: the version ref names, or the
-// latest. Its checksum and commit must be whole.
+// latest. Its hash must be whole.
 func release(idx Index, ref Ref, at string) (Release, error) {
 	entry, listed := idx.Templates[ref.ID]
 	if !listed {
@@ -243,11 +293,8 @@ func release(idx Index, ref Ref, at string) (Release, error) {
 		return Release{}, fmt.Errorf("the index.json of %s lists no version %s of %s", at, version, ref.ID)
 	}
 	rel := entry.Releases[i]
-	switch {
-	case !sha256Re.MatchString(strings.ToLower(rel.SHA256)):
-		return Release{}, fmt.Errorf("the index.json of %s gives %s@%s no SHA-256 of 64 hex digits, so its tarball can't be checked", at, ref.ID, version)
-	case !commitRe.MatchString(rel.Commit):
-		return Release{}, fmt.Errorf("the index.json of %s gives %s@%s no full commit, so its tarball can't be checked", at, ref.ID, version)
+	if !filesHashRe.MatchString(rel.Hash) {
+		return Release{}, fmt.Errorf("the index.json of %s gives %s@%s no hash of its files, so its tarball can't be checked", at, ref.ID, version)
 	}
 	return rel, nil
 }
@@ -316,7 +363,7 @@ func (f *IndexFetcher) index(ctx context.Context, ref Ref, gitRef, at string, re
 				_ = os.WriteFile(cache, got, 0o644)         //nolint:gosec // G306: a public index
 			}
 		case cached == nil && errors.Is(err, errNotFound):
-			return Index{}, false, fmt.Errorf("there is no index.json in %s: a templates repo must be public on GitHub, with the index.json `anfra template index` writes committed at its root", at)
+			return Index{}, false, fmt.Errorf("there is no index.json in %s: %w", at, errNoIndex)
 		case cached == nil:
 			return Index{}, false, fmt.Errorf("fetch the index.json of %s: %w", at, err)
 		}
@@ -329,6 +376,9 @@ func (f *IndexFetcher) index(ctx context.Context, ref Ref, gitRef, at string, re
 	}
 	return idx, fresh && !f.Off, nil
 }
+
+// errNoIndex is a repo with no index.json at the ref asked for.
+var errNoIndex = errors.New("a templates repo must be public on GitHub, with the index.json `anfra template index` writes committed at its root")
 
 // errNotFound is a GET answered 404: on GitHub, a missing file, or a repo
 // that is missing or private.

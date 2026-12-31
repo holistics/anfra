@@ -1,13 +1,16 @@
 package templates
 
+import "slices"
+
 // Index is index.json, which anfra template index builds for a templates
 // repo, and which every gallery, the CLI and cloud read.
 type Index struct {
 	Templates map[string]IndexEntry `json:"templates"`
 }
 
-// IndexEntry is one template of the index: its manifest's keys, its
-// releases, its parts, and what its apps use.
+// IndexEntry is one template of the index: its releases, and its latest
+// release's manifest keys, parts, and what its apps use. An older release is
+// described by the index.json at its tag.
 type IndexEntry struct {
 	Title           string   `json:"title"`
 	Description     string   `json:"description"`
@@ -35,13 +38,21 @@ type IndexEntry struct {
 	Models []string `json:"models,omitempty"`
 }
 
-// Release is a released version: its commit, and the tarball that holds it,
-// an asset of its tag's GitHub Release, with its SHA-256.
+// Release is a released version: the hash of its files (Template.FilesHash),
+// which is what identifies it, and the tarball that holds them, an asset of
+// its tag's GitHub Release. A release's line is written once and never
+// changes.
 type Release struct {
 	Version string `json:"version"`
-	Commit  string `json:"commit"`
+	Hash    string `json:"hash"`
 	Tarball string `json:"tarball"`
-	SHA256  string `json:"sha256"`
+}
+
+// describes reports whether e's fields and models are those of rel: an entry
+// describes its latest release alone.
+func (e IndexEntry) describes(rel Release) bool {
+	i := slices.IndexFunc(e.Releases, func(r Release) bool { return r.Version == rel.Version })
+	return e.Latest == rel.Version && i >= 0 && e.Releases[i].Hash == rel.Hash
 }
 
 // PartFiles are the files of each part a template ships, and whether its
