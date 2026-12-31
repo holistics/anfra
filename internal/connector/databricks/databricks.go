@@ -7,8 +7,8 @@ import (
 	"github.com/holistics/anfra/internal/connector"
 )
 
-// Connector fetches the tables and views of a Databricks data source's catalog,
-// their columns, and their declared keys, by SQL on the catalog's information
+// Connector fetches the tables of a Databricks data source's catalog, not its
+// views, with their columns and declared keys, by SQL on the catalog's information
 // schema. Databricks does not enforce the keys, but a declared primary key still
 // says which column identifies a row. Only a Unity Catalog catalog has an
 // information schema, so a hive_metastore data source fails.
@@ -34,9 +34,8 @@ func (Connector) FetchForeignKeys(ctx context.Context, run connector.RunSQL) (co
 	return connector.ForeignKeysOf(rows), err
 }
 
-// tableTypes are the table types to read. Listing them leaves out one that
-// isn't queried as a table, such as a metric view.
-const tableTypes = `('MANAGED', 'EXTERNAL', 'FOREIGN', 'STREAMING_TABLE', 'MANAGED_SHALLOW_CLONE', 'EXTERNAL_SHALLOW_CLONE', 'VIEW', 'MATERIALIZED_VIEW')`
+// tableTypes are the table types to read: every one but the kinds of view.
+const tableTypes = `('MANAGED', 'EXTERNAL', 'FOREIGN', 'STREAMING_TABLE', 'MANAGED_SHALLOW_CLONE', 'EXTERNAL_SHALLOW_CLONE')`
 
 // information_schema is the one of the connection's catalog, and holds only the
 // objects its token can see.
@@ -45,7 +44,6 @@ SELECT
   t.table_catalog AS database_name,
   t.table_schema  AS schema_name,
   t.table_name    AS table_name,
-  CASE WHEN t.table_type IN ('VIEW', 'MATERIALIZED_VIEW') THEN 'view' ELSE 'table' END AS kind,
   t.comment       AS description
 FROM information_schema.tables t
 WHERE t.table_schema <> 'information_schema'

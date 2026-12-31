@@ -12,22 +12,11 @@ package connector
 
 import "context"
 
-// Connector fetches each part of a data source's schema in the way its dbtype
-// needs, with run, which runs SQL on the data source: one statement, several,
-// or none. A connector whose dbtype has no such part, such as ClickHouse's
-// foreign keys, fetches nothing for it.
+// Connector fetches each part of a data source's schema.
 type Connector interface {
-	// FetchTables fetches the data source's tables and views, without their
-	// columns or constraints.
 	FetchTables(ctx context.Context, run RunSQL) (List[Table], error)
-	// FetchColumns fetches every table's columns, each with its table, in the
-	// order the data source declares them.
 	FetchColumns(ctx context.Context, run RunSQL) (List[TableColumn], error)
-	// FetchPrimaryKeys fetches one Key for each column of each table's primary
-	// key.
 	FetchPrimaryKeys(ctx context.Context, run RunSQL) (List[Key], error)
-	// FetchForeignKeys fetches one Key for each column of each table's foreign
-	// keys, each with the column it refers to.
 	FetchForeignKeys(ctx context.Context, run RunSQL) (List[Key], error)
 }
 

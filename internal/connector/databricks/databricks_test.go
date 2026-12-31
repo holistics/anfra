@@ -69,13 +69,10 @@ func TestFetchesTheSchemaFromTheInformationSchema(t *testing.T) {
 		return c
 	}
 	want := connector.SchemaSnapshot{Tables: []connector.Table{
-		{FQName: name("big_orders"), Kind: "view"},
-		{FQName: name("crm_orders"), Kind: "table"},
-		{FQName: name("daily_orders"), Kind: "view"},
-		{FQName: name("order_events"), Kind: "table"},
+		{FQName: name("crm_orders")},
+		{FQName: name("order_events")},
 		{
 			FQName:  name("order_lines"),
-			Kind:    "table",
 			Columns: []connector.Column{{Name: "order_number", DataType: "int"}, {Name: "order_region", DataType: "string"}, {Name: "total", DataType: "decimal(10,2)"}},
 			Constraints: []connector.Constraint{
 				key("order_number", "lines_orders_fk", "FOREIGN KEY", 1, "number"),
@@ -84,7 +81,6 @@ func TestFetchesTheSchemaFromTheInformationSchema(t *testing.T) {
 		},
 		{
 			FQName:      name("orders"),
-			Kind:        "table",
 			Description: "Order facts",
 			Columns:     []connector.Column{{Name: "region", DataType: "string", Description: "Sales region"}, {Name: "number", DataType: "int"}},
 			Constraints: []connector.Constraint{

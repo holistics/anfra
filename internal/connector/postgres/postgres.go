@@ -39,7 +39,6 @@ SELECT
   current_database()                 AS database_name,
   n.nspname                          AS schema_name,
   c.relname                          AS table_name,
-  'table'                            AS kind,
   obj_description(c.oid, 'pg_class') AS description
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace

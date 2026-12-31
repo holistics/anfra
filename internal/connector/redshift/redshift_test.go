@@ -16,7 +16,7 @@ func TestEachPartRunsItsStatement(t *testing.T) {
 	var ran []string
 	run := func(_ context.Context, sql string) ([]connector.Row, error) {
 		ran = append(ran, sql)
-		return []connector.Row{{"database_name": "db", "schema_name": "s", "table_name": "t", "kind": "table"}}, nil
+		return []connector.Row{{"database_name": "db", "schema_name": "s", "table_name": "t"}}, nil
 	}
 
 	tables, err := Connector{}.FetchTables(context.Background(), run)
@@ -35,7 +35,7 @@ func TestEachPartRunsItsStatement(t *testing.T) {
 // commands, which sqlrun.PrimaryKeysOf and ForeignKeysOf read.
 func TestQueriesNameTheColumnsTheRowReadersRead(t *testing.T) {
 	for sql, columns := range map[string][]string{
-		tablesSQL:      {"database_name", "schema_name", "table_name", "kind", "description"},
+		tablesSQL:      {"database_name", "schema_name", "table_name", "description"},
 		columnsSQL:     {"database_name", "schema_name", "table_name", "column_name", "data_type", "description"},
 		primaryKeysSQL: {"database_name", "schema_name", "table_name", "column_name", "constraint_name", "key_sequence"},
 		foreignKeysSQL: {

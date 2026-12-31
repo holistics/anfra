@@ -79,9 +79,28 @@ data_sources:
 
 An in-memory DuckDB (no `path`, or `:memory:`) is never pooled, whatever the settings say. MotherDuck (`type: motherduck`) has its pool on by default, like other warehouses.
 
+### What `anfra ingest` reads from a data source
+
+`anfra ingest` reads the tables that a data source's `connection` covers, with their columns:
+
+| `type` | Tables it reads | Primary and foreign keys |
+|---|---|---|
+| `postgresql`, `redshift`, `snowflake` | Those of the database that `dbname` names, in every schema | Yes, as declared |
+| `mysql` | Those of the database that `dbname` names | Yes, as declared |
+| `clickhouse` | Those of the database that `dbname` names | No, because a ClickHouse primary key can repeat |
+| `databricks` | Those of the catalog that `catalog` names, in every schema. It must be a Unity Catalog one | Yes, as declared |
+| `aws_athena` | Those of the database that `database` names, or of `default` without it | No, because Athena doesn't list any |
+| `bigquery` | Those of the datasets [its `settings` choose](#which-bigquery-datasets-anfra-ingest-reads) in the project that `project_id` names | Yes, as declared |
+
+To read another database or catalog, add a data source with its name.
+
+`anfra ingest` reads no views, materialized or not, so `anfra sl add` can't find them. To use a view, write its model yourself, with the view's name as `table_name`.
+
+`anfra sl update` sets each dimension's `primary_key` to match the table's own primary key. If you marked one yourself on a table that has none, the update sets it back to `false`.
+
 ### Which BigQuery datasets `anfra ingest` reads
 
-For a `bigquery` data source, `anfra ingest` reads the tables, columns and keys of the datasets you list in its `settings`:
+For a `bigquery` data source, `anfra ingest` reads the datasets you list in its `settings`:
 
 ```yaml
 data_sources:
@@ -100,23 +119,11 @@ data_sources:
 
 List the datasets when the service account has access to only some of them, because BigQuery refuses to read a whole region without permissions on the project. Listing the ones you need also keeps other datasets out of the catalog. These settings don't limit what a query can read.
 
-### What `anfra ingest` reads from Redshift
+### What `anfra ingest` can't read from Redshift
 
-For a `redshift` data source, `anfra ingest` reads the tables and views of the database that `dbname` names, with their columns and declared keys. The views include materialized and late-binding ones (`WITH NO SCHEMA BINDING`). It doesn't read:
-
-- **External tables**, such as those of Redshift Spectrum or a federated query, so `anfra sl add` can't find them.
-- **Other databases** of the cluster, and datashares. To read another database, add a data source with its `dbname`.
-- **The columns of a late-binding view that is broken**, because Redshift reports none when a table the view reads is gone.
+`anfra ingest` doesn't read a Redshift data source's **external tables**, such as those of Redshift Spectrum or a federated query, or its **datashares**.
 
 A table can be in the catalog even when the login has no permission to query it. Redshift then refuses the query.
-
-### What `anfra ingest` reads from Athena
-
-For an `aws_athena` data source, `anfra ingest` reads the tables and views of the database that `database` names, with their columns and the columns' comments. Without `database`, it reads the one Athena uses by default, `default`. It doesn't read:
-
-- **Other databases** of the data catalog. To read another database, add a data source with its `database`.
-- **Primary and foreign keys**, because Athena doesn't list any. Mark a model's primary key yourself, with `primary_key: true` on its dimension. `anfra sl update` keeps it.
-- **The descriptions of tables**, because Athena's `information_schema` doesn't have them.
 
 ### `config.yml`
 

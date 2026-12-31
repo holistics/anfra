@@ -7,10 +7,10 @@ import (
 	"github.com/holistics/anfra/internal/connector"
 )
 
-// Connector fetches the tables and views of every database a MySQL data
-// source's login can read, their columns, and their keys, by SQL on the
-// information schema. A MySQL database is the schema of its tables, with no
-// level above it, so the queries select no database_name.
+// Connector fetches the tables of the database a MySQL data source connects to,
+// not its views, with their columns and keys, by SQL on the information schema.
+// A MySQL database is the schema of its tables, with no level above it, so the
+// queries select no database_name.
 type Connector struct{}
 
 func (Connector) FetchTables(ctx context.Context, run connector.RunSQL) (connector.List[connector.Table], error) {
@@ -33,21 +33,16 @@ func (Connector) FetchForeignKeys(ctx context.Context, run connector.RunSQL) (co
 	return connector.ForeignKeysOf(rows), err
 }
 
-// systemDatabases are the databases MySQL keeps for itself.
-const systemDatabases = `('information_schema', 'mysql', 'performance_schema', 'sys')`
-
-// SYSTEM VERSIONED is a MariaDB table that keeps its history. A view has no
-// comment of its own: MySQL writes VIEW there, or why the view is broken.
+// SYSTEM VERSIONED is a MariaDB table that keeps its history.
 const tablesSQL = `
 SELECT
-  t.table_schema AS schema_name,
-  t.table_name   AS table_name,
-  CASE WHEN t.table_type = 'VIEW' THEN 'view' ELSE 'table' END AS kind,
-  CASE WHEN t.table_type = 'VIEW' THEN NULL ELSE t.table_comment END AS description
+  t.table_schema  AS schema_name,
+  t.table_name    AS table_name,
+  t.table_comment AS description
 FROM information_schema.tables t
-WHERE t.table_schema NOT IN ` + systemDatabases + `
-  AND t.table_type IN ('BASE TABLE', 'SYSTEM VERSIONED', 'VIEW')
-ORDER BY t.table_schema, t.table_name
+WHERE t.table_schema = DATABASE()
+  AND t.table_type IN ('BASE TABLE', 'SYSTEM VERSIONED')
+ORDER BY t.table_name
 `
 
 // column_type is the type as declared, such as decimal(10,2), which data_type
@@ -61,8 +56,8 @@ SELECT
   c.column_type    AS data_type,
   c.column_comment AS description
 FROM information_schema.columns c
-WHERE c.table_schema NOT IN ` + systemDatabases + `
-ORDER BY c.table_schema, c.table_name, c.ordinal_position
+WHERE c.table_schema = DATABASE()
+ORDER BY c.table_name, c.ordinal_position
 `
 
 // MySQL names every primary key PRIMARY, and no other key.
@@ -75,8 +70,8 @@ SELECT
   CAST(k.ordinal_position AS CHAR) AS key_sequence
 FROM information_schema.key_column_usage k
 WHERE k.constraint_name = 'PRIMARY'
-  AND k.table_schema NOT IN ` + systemDatabases + `
-ORDER BY k.table_schema, k.table_name, k.ordinal_position
+  AND k.table_schema = DATABASE()
+ORDER BY k.table_name, k.ordinal_position
 `
 
 // Only a foreign key's columns refer to a table, which may be in another
@@ -93,6 +88,6 @@ SELECT
   CAST(k.ordinal_position AS CHAR) AS key_sequence
 FROM information_schema.key_column_usage k
 WHERE k.referenced_table_name IS NOT NULL
-  AND k.table_schema NOT IN ` + systemDatabases + `
-ORDER BY k.table_schema, k.table_name, k.constraint_name, k.ordinal_position
+  AND k.table_schema = DATABASE()
+ORDER BY k.table_name, k.constraint_name, k.ordinal_position
 `

@@ -17,7 +17,7 @@ import (
 var Add = command.Define(command.Def[SLAddInput, SLResult]{
 	Name:  "sl.add",
 	Short: "Add tables to the semantic layer",
-	Long: "Add tables or views to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo.\n\n" +
+	Long: "Add tables to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo. A view can't be added.\n\n" +
 		"Run ingest first against the same running server.",
 	Errors:     []apperr.AnyCode{repo.WriteFailed},
 	Idempotent: true,

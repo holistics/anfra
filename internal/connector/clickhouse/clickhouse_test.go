@@ -1,7 +1,9 @@
 package clickhouse
 
 import (
+	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/internal/connector"
@@ -34,12 +36,22 @@ INSERT INTO system.columns VALUES
   ('shop', 'orders', 'raw', 'String', 4, 'EPHEMERAL', 0, ''),
   ('shop', '.inner_id.0f1e', 'day', 'Date', 1, '', 1, ''),
   ('shop', '.tmp.inner_id.0f1e', 'day', 'Date', 1, '', 1, ''),
+  ('shop', 'daily_orders', 'day', 'Date', 1, '', 0, ''),
   ('crm', 'customers', 'id', 'UUID', 1, '', 1, ''),
   ('system', 'tables', 'name', 'String', 1, '', 0, '');
 `
 
-func TestFetchesTheSchemaFromTheSystemTables(t *testing.T) {
-	snapshot, err := connector.FetchSchema(t.Context(), Connector{}, connectortest.RunSQLOnSQLite(t, systemTables))
+// runIn is a connector.RunSQL on systemTables, for a connection to the
+// database. SQLite has no currentDatabase().
+func runIn(t *testing.T, database string) connector.RunSQL {
+	run := connectortest.RunSQLOnSQLite(t, systemTables)
+	return func(ctx context.Context, sql string) ([]connector.Row, error) {
+		return run(ctx, strings.ReplaceAll(sql, "currentDatabase()", "'"+database+"'"))
+	}
+}
+
+func TestFetchesOnlyTheConnectionsDatabase(t *testing.T) {
+	snapshot, err := connector.FetchSchema(t.Context(), Connector{}, runIn(t, "shop"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,12 +61,8 @@ func TestFetchesTheSchemaFromTheSystemTables(t *testing.T) {
 	}
 	// No table has a primary key, though every MergeTree table declares one.
 	want := connector.SchemaSnapshot{Tables: []connector.Table{
-		{FQName: name("crm", "customers"), Kind: "table", Columns: []connector.Column{{Name: "id", DataType: "UUID"}}},
-		{FQName: name("shop", "big_orders"), Kind: "view"},
-		{FQName: name("shop", "daily_orders"), Kind: "view"},
 		{
 			FQName:      name("shop", "orders"),
-			Kind:        "table",
 			Description: "Order facts",
 			Columns: []connector.Column{
 				{Name: "id", DataType: "UInt64"},

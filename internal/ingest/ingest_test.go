@@ -69,7 +69,7 @@ func (w *warehouses) runSQLOn(dataSource string) connector.RunSQL {
 		if w.ran[dataSource] > 2 {
 			return nil, nil
 		}
-		return []connector.Row{{"database_name": dataSource, "schema_name": "public", "table_name": "orders", "kind": "table", "column_name": "id", "data_type": "bigint"}}, nil
+		return []connector.Row{{"database_name": dataSource, "schema_name": "public", "table_name": "orders", "column_name": "id", "data_type": "bigint"}}, nil
 	}
 }
 

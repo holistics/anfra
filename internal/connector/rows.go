@@ -15,25 +15,17 @@ import (
 // the schema: its tables then have no Catalog.
 type Row map[string]any
 
-// TablesOf is the tables in rows: database_name, schema_name, table_name, kind
-// ("view", or else a table) and description.
 func TablesOf(rows []Row) List[Table] {
 	var list List[Table]
 	for _, row := range rows {
 		if !row.complete("table", &list.Warnings, row.fqnameFields("")...) {
 			continue
 		}
-		kind := "table"
-		if row.text("kind") == "view" {
-			kind = "view"
-		}
-		list.Items = append(list.Items, Table{FQName: row.fqname(""), Kind: kind, Description: row.text("description")})
+		list.Items = append(list.Items, Table{FQName: row.fqname(""), Description: row.text("description")})
 	}
 	return list
 }
 
-// ColumnsOf is the columns in rows, each with its table: database_name,
-// schema_name, table_name, column_name, data_type and description.
 func ColumnsOf(rows []Row) List[TableColumn] {
 	var list List[TableColumn]
 	for _, row := range rows {
@@ -48,8 +40,6 @@ func ColumnsOf(rows []Row) List[TableColumn] {
 	return list
 }
 
-// PrimaryKeysOf is the primary keys' columns in rows: database_name,
-// schema_name, table_name, column_name, constraint_name and key_sequence.
 func PrimaryKeysOf(rows []Row) List[Key] {
 	var list List[Key]
 	for _, row := range rows {
@@ -60,10 +50,8 @@ func PrimaryKeysOf(rows []Row) List[Key] {
 	return list
 }
 
-// ForeignKeysOf is the foreign keys' columns in rows, each with the column it
-// refers to, which may be in another database: fk_name, key_sequence, and the
-// database_name, schema_name, table_name and column_name of the key's column
-// prefixed with fk_, and of the column it refers to prefixed with pk_.
+// ForeignKeysOf reads the key's own column from fk_ fields, and the one it
+// refers to from pk_ fields.
 func ForeignKeysOf(rows []Row) List[Key] {
 	var list List[Key]
 	for _, row := range rows {

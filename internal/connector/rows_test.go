@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-func tableRow(table, kind string) Row {
-	return Row{"database_name": "ANALYTICS", "schema_name": "PUBLIC", "table_name": table, "kind": kind}
+func tableRow(table string) Row {
+	return Row{"database_name": "ANALYTICS", "schema_name": "PUBLIC", "table_name": table}
 }
 
 func columnRow(table, column string) Row {
@@ -15,14 +15,13 @@ func columnRow(table, column string) Row {
 
 func TestRowReaders(t *testing.T) {
 	orders := FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ORDERS"}
-	described := tableRow("ORDERS", "table")
+	described := tableRow("ORDERS")
 	described["description"] = "Order facts"
 
-	tables := TablesOf([]Row{described, tableRow("ACTIVE_ORDERS", "view"), tableRow("SNAPSHOT", "materialized")})
+	tables := TablesOf([]Row{described, tableRow("CUSTOMERS")})
 	wantTables := []Table{
-		{FQName: orders, Kind: "table", Description: "Order facts"},
-		{FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ACTIVE_ORDERS"}, Kind: "view"},
-		{FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "SNAPSHOT"}, Kind: "table"},
+		{FQName: orders, Description: "Order facts"},
+		{FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "CUSTOMERS"}},
 	}
 	if !reflect.DeepEqual(tables, List[Table]{Items: wantTables}) {
 		t.Errorf("tables = %+v", tables)
@@ -65,7 +64,7 @@ func TestRowReadersOfASourceWithoutCatalogs(t *testing.T) {
 	name := FQName{Schema: "shop", Name: "orders"}
 
 	tables := TablesOf([]Row{{"schema_name": "shop", "table_name": "orders"}})
-	if !reflect.DeepEqual(tables, List[Table]{Items: []Table{{FQName: name, Kind: "table"}}}) {
+	if !reflect.DeepEqual(tables, List[Table]{Items: []Table{{FQName: name}}}) {
 		t.Errorf("tables = %+v", tables)
 	}
 	columns := ColumnsOf([]Row{{"schema_name": "shop", "table_name": "orders", "column_name": "id", "data_type": "int"}})

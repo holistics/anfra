@@ -48,8 +48,7 @@ func TestFetchesOnlyTheConnectionsDatabase(t *testing.T) {
 		return connector.FQName{Catalog: "awsdatacatalog", Schema: "shop", Name: table}
 	}
 	want := connector.SchemaSnapshot{Tables: []connector.Table{
-		{FQName: name("big-orders"), Kind: "view", Columns: []connector.Column{{Name: "id", DataType: "bigint"}}},
-		{FQName: name("orders"), Kind: "table", Columns: []connector.Column{
+		{FQName: name("orders"), Columns: []connector.Column{
 			{Name: "id", DataType: "bigint"},
 			{Name: "address", DataType: "row(city varchar, zip varchar)", Description: "Where it ships"},
 			{Name: "day", DataType: "date"},
@@ -57,15 +56,5 @@ func TestFetchesOnlyTheConnectionsDatabase(t *testing.T) {
 	}}
 	if !reflect.DeepEqual(snapshot, want) {
 		t.Fatalf("snapshot = %+v\nwant %+v", snapshot, want)
-	}
-}
-
-func TestWarnsThatTheDatabaseHasNoTables(t *testing.T) {
-	snapshot, err := connector.FetchSchema(t.Context(), Connector{}, runIn(t, "default"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snapshot.Tables) != 0 || len(snapshot.Warnings) != 1 || !strings.Contains(snapshot.Warnings[0], "connection.database") {
-		t.Fatalf("snapshot = %+v\nwant no tables, and a warning that names connection.database", snapshot)
 	}
 }

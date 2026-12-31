@@ -7,8 +7,8 @@ import (
 	"github.com/holistics/anfra/internal/connector"
 )
 
-// Connector fetches the tables and views of an Athena data source's database,
-// and their columns, by SQL on the information schema. The database is the one
+// Connector fetches the tables of an Athena data source's database, not its
+// views, with their columns, by SQL on the information schema. The database is the one
 // the connection names, or else the one Athena itself uses, so it is where a
 // query finds a table named without its database. An Athena database is the
 // schema of its tables, and a data catalog, such as AwsDataCatalog, is above it.
@@ -16,13 +16,7 @@ type Connector struct{}
 
 func (Connector) FetchTables(ctx context.Context, run connector.RunSQL) (connector.List[connector.Table], error) {
 	rows, err := run(ctx, tablesSQL)
-	tables := connector.TablesOf(rows)
-	if err == nil && len(rows) == 0 {
-		// Athena doesn't say that a database doesn't exist: it has no tables.
-		tables.Warnings = append(tables.Warnings,
-			"Athena has no tables in the database that this data source uses. If your tables are in another database, set connection.database of the data source to it.")
-	}
-	return tables, err
+	return connector.TablesOf(rows), err
 }
 
 func (Connector) FetchColumns(ctx context.Context, run connector.RunSQL) (connector.List[connector.TableColumn], error) {
@@ -48,10 +42,10 @@ const tablesSQL = `
 SELECT
   t.table_catalog AS database_name,
   t.table_schema  AS schema_name,
-  t.table_name    AS table_name,
-  CASE WHEN t.table_type = 'VIEW' THEN 'view' ELSE 'table' END AS kind
+  t.table_name    AS table_name
 FROM information_schema.tables t
 WHERE t.table_schema = lower(current_schema)
+  AND t.table_type <> 'VIEW'
 ORDER BY t.table_schema, t.table_name
 `
 

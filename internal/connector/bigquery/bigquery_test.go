@@ -39,7 +39,8 @@ INSERT INTO shop.COLUMNS VALUES
   ('acme', 'shop', 'orders', '_PARTITIONTIME', NULL, 'YES', 'TIMESTAMP'),
   ('acme', 'shop', 'order_lines', 'order_number', 1, 'NO', 'INT64'),
   ('acme', 'shop', 'order_lines', 'order_region', 2, 'NO', 'STRING'),
-  ('acme', 'shop', 'order_lines', 'address', 3, 'NO', 'STRUCT<city STRING>');
+  ('acme', 'shop', 'order_lines', 'address', 3, 'NO', 'STRUCT<city STRING>'),
+  ('acme', 'shop', 'big_orders', 'number', 1, 'NO', 'INT64');
 CREATE TABLE shop.COLUMN_FIELD_PATHS (table_schema, table_name, column_name, field_path, description);
 INSERT INTO shop.COLUMN_FIELD_PATHS VALUES
   ('shop', 'orders', 'region', 'region', 'Sales region'),
@@ -107,13 +108,10 @@ func TestFetchesTheSchemaOfTheListedDatasets(t *testing.T) {
 		return c
 	}
 	want := connector.SchemaSnapshot{Tables: []connector.Table{
-		{FQName: name("big_orders"), Kind: "view"},
-		{FQName: name("daily_orders"), Kind: "view"},
-		{FQName: name("events_20261229"), Kind: "table"},
-		{FQName: name("events_20261230"), Kind: "table"},
+		{FQName: name("events_20261229")},
+		{FQName: name("events_20261230")},
 		{
 			FQName: name("order_lines"),
-			Kind:   "table",
 			Columns: []connector.Column{
 				{Name: "order_number", DataType: "INT64"},
 				{Name: "order_region", DataType: "STRING"},
@@ -126,7 +124,6 @@ func TestFetchesTheSchemaOfTheListedDatasets(t *testing.T) {
 		},
 		{
 			FQName:      name("orders"),
-			Kind:        "table",
 			Description: `The shop's "orders"`,
 			Columns:     []connector.Column{{Name: "region", DataType: "STRING", Description: "Sales region"}, {Name: "number", DataType: "INT64"}},
 			Constraints: []connector.Constraint{
@@ -134,10 +131,9 @@ func TestFetchesTheSchemaOfTheListedDatasets(t *testing.T) {
 				key("number", "orders.pk$", "PRIMARY KEY", 2, ""),
 			},
 		},
-		{FQName: name("sheet_orders"), Kind: "table"},
+		{FQName: name("sheet_orders")},
 		{
 			FQName:  connector.FQName{Catalog: "acme", Schema: "crm", Name: "leads"},
-			Kind:    "table",
 			Columns: []connector.Column{{Name: "id", DataType: "INT64"}},
 		},
 	}}
@@ -153,7 +149,7 @@ func TestReadsAWholeRegionWhenNoDatasetIsListed(t *testing.T) {
 		"asia-southeast1": {"region": "asia-southeast1", "maximum_bytes_billed": 1},
 	} {
 		var ran []string
-		snapshot, err := connector.FetchSchema(t.Context(), newConnector(t, settings), func(_ context.Context, sql string) ([]connector.Row, error) {
+		_, err := connector.FetchSchema(t.Context(), newConnector(t, settings), func(_ context.Context, sql string) ([]connector.Row, error) {
 			ran = append(ran, sql)
 			return nil, nil
 		})
@@ -165,10 +161,6 @@ func TestReadsAWholeRegionWhenNoDatasetIsListed(t *testing.T) {
 			if views == 0 || strings.Count(sql, "`region-"+region+"`.INFORMATION_SCHEMA.") != views {
 				t.Errorf("%s: a view isn't the region's in %s", region, sql)
 			}
-		}
-		// A wrong region has no tables, which BigQuery doesn't report as an error.
-		if len(snapshot.Warnings) != 1 || !strings.Contains(snapshot.Warnings[0], `"`+region+`"`) || !strings.Contains(snapshot.Warnings[0], "settings.region") {
-			t.Errorf("%s: warnings = %q", region, snapshot.Warnings)
 		}
 	}
 }

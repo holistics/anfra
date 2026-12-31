@@ -7,8 +7,8 @@ import (
 	"github.com/holistics/anfra/internal/connector"
 )
 
-// Connector fetches the tables and views of the database a Redshift data source
-// connects to, their columns, and their declared keys, by SQL on its system
+// Connector fetches the tables of the database a Redshift data source connects
+// to, not its views, with their columns and declared keys, by SQL on its system
 // catalog. Redshift does not enforce the keys, but a declared primary key still
 // says which column identifies a row. The system catalog holds no external
 // tables, such as Redshift Spectrum's, and no other database's, so those are
@@ -40,53 +40,36 @@ func (Connector) FetchForeignKeys(ctx context.Context, run connector.RunSQL) (co
 
 // Redshift reserves the names of schemas that start with pg_ for itself. Among
 // them are pg_internal, and pg_mv, which holds the tables behind materialized
-// views. A materialized view is a view to the system catalog too.
+// views. A materialized view itself is a view to the system catalog.
 const tablesSQL = `
 SELECT
   current_database()                 AS database_name,
   n.nspname                          AS schema_name,
   c.relname                          AS table_name,
-  CASE WHEN c.relkind = 'v' THEN 'view' ELSE 'table' END AS kind,
   obj_description(c.oid, 'pg_class') AS description
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-WHERE c.relkind IN ('r', 'v')
+WHERE c.relkind = 'r'
   AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 ORDER BY n.nspname, c.relname
 `
 
-// The system catalog has no columns for a late-binding view (WITH NO SCHEMA
-// BINDING): Redshift works them out from the tables the view reads, and gives
-// none when one of those is gone. The casts give both halves the same types.
 const columnsSQL = `
 SELECT
-  current_database() AS database_name,
-  schema_name        AS schema_name,
-  table_name         AS table_name,
-  column_name        AS column_name,
-  data_type          AS data_type,
-  description        AS description
-FROM (
-  SELECT
-    n.nspname::varchar                            AS schema_name,
-    c.relname::varchar                            AS table_name,
-    a.attname::varchar                            AS column_name,
-    format_type(a.atttypid, a.atttypmod)::varchar AS data_type,
-    col_description(c.oid, a.attnum)::varchar     AS description,
-    a.attnum::int                                 AS position
-  FROM pg_catalog.pg_attribute a
-  JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
-  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-  WHERE a.attnum > 0
-    AND NOT a.attisdropped
-    AND c.relkind IN ('r', 'v')
-  UNION ALL
-  SELECT view_schema::varchar, view_name::varchar, col_name::varchar, col_type::varchar, NULL::varchar, col_num::int
-  FROM pg_catalog.pg_get_late_binding_view_cols()
-    AS late(view_schema name, view_name name, col_name name, col_type varchar, col_num int)
-) all_columns
-WHERE schema_name !~ '^pg_' AND schema_name <> 'information_schema'
-ORDER BY schema_name, table_name, position
+  current_database()                   AS database_name,
+  n.nspname                            AS schema_name,
+  c.relname                            AS table_name,
+  a.attname                            AS column_name,
+  format_type(a.atttypid, a.atttypmod) AS data_type,
+  col_description(c.oid, a.attnum)     AS description
+FROM pg_catalog.pg_attribute a
+JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE a.attnum > 0
+  AND NOT a.attisdropped
+  AND c.relkind = 'r'
+  AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+ORDER BY n.nspname, c.relname, a.attnum
 `
 
 // A key's columns are an array, in the key's order. It has 32 at most, the

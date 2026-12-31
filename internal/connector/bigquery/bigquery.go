@@ -20,8 +20,8 @@ const (
 // defaultRegion is the region BigQuery itself uses when none is given.
 const defaultRegion = "us"
 
-// Connector fetches the tables and views of a BigQuery data source's project,
-// their columns, and their declared keys, by SQL on its information schema.
+// Connector fetches the tables of a BigQuery data source's project, not its
+// views, with their columns and declared keys, by SQL on its information schema.
 // BigQuery does not enforce the keys, but a declared primary key still says
 // which column identifies a row. A dataset is the schema of its tables, and its
 // project is their catalog.
@@ -80,13 +80,7 @@ func datasetNames(value any) ([]string, error) {
 
 func (c Connector) FetchTables(ctx context.Context, run connector.RunSQL) (connector.List[connector.Table], error) {
 	rows, err := c.fetch(ctx, run, tablesSQL)
-	tables := connector.TablesOf(rows)
-	if err == nil && len(rows) == 0 && c.datasets == nil {
-		// BigQuery doesn't say that a region is the wrong one: it has no tables.
-		tables.Warnings = append(tables.Warnings, fmt.Sprintf(
-			"BigQuery has no tables in the region %q. If the project's datasets are in another region, set settings.%s of the data source to it.", c.region, regionSetting))
-	}
-	return tables, err
+	return connector.TablesOf(rows), err
 }
 
 func (c Connector) FetchColumns(ctx context.Context, run connector.RunSQL) (connector.List[connector.TableColumn], error) {
@@ -143,11 +137,11 @@ SELECT
   t.table_catalog AS database_name,
   t.table_schema  AS schema_name,
   t.table_name    AS table_name,
-  CASE WHEN t.table_type IN ('VIEW', 'MATERIALIZED VIEW') THEN 'view' ELSE 'table' END AS kind,
   JSON_VALUE(SAFE.PARSE_JSON(o.option_value)) AS description
 FROM INFORMATION_SCHEMA.TABLES t
 LEFT JOIN INFORMATION_SCHEMA.TABLE_OPTIONS o
   ON o.table_schema = t.table_schema AND o.table_name = t.table_name AND o.option_name = 'description'
+WHERE t.table_type NOT IN ('VIEW', 'MATERIALIZED VIEW')
 ORDER BY t.table_schema, t.table_name
 `
 

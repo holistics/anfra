@@ -7,11 +7,11 @@ import (
 	"github.com/holistics/anfra/internal/connector"
 )
 
-// Connector fetches the tables and views of every database a ClickHouse data
-// source's login can read, and their columns, by SQL on the system tables,
-// which show any login the objects it can read. The information schema doesn't:
-// it needs a grant of its own. A ClickHouse database is the schema of its
-// tables, with no level above it, so the queries select no database_name.
+// Connector fetches the tables of the database a ClickHouse data source connects
+// to, not its views, with their columns, by SQL on the system tables, which show
+// any login the objects it can read. The information schema doesn't: it needs a
+// grant of its own. A ClickHouse database is the schema of its tables, with no
+// level above it, so the queries select no database_name.
 type Connector struct{}
 
 func (Connector) FetchTables(ctx context.Context, run connector.RunSQL) (connector.List[connector.Table], error) {
@@ -36,24 +36,21 @@ func (Connector) FetchForeignKeys(context.Context, connector.RunSQL) (connector.
 	return connector.List[connector.Key]{}, nil
 }
 
-// systemDatabases are the databases ClickHouse keeps for itself.
-const systemDatabases = `('system', 'information_schema', 'INFORMATION_SCHEMA')`
-
-// A materialized view without a target table keeps its rows in a table named
+// The engine of every kind of view ends in View, such as MaterializedView. A
+// materialized view without a target table keeps its rows in a table named
 // .inner.<view> or .inner_id.<uuid>, and a refresh of one fills a .tmp table
-// first. The view itself is the one to query. The engine of every kind of view
-// ends in View, such as MaterializedView.
+// first. Those are parts of the view, so they are left out with it.
 const tablesSQL = `
 SELECT
   t.database AS schema_name,
   t.name     AS table_name,
-  CASE WHEN t.engine LIKE '%View' THEN 'view' ELSE 'table' END AS kind,
   t.comment  AS description
 FROM system.tables t
-WHERE t.database NOT IN ` + systemDatabases + `
+WHERE t.database = currentDatabase()
+  AND t.engine NOT LIKE '%View'
   AND t.name NOT LIKE '.inner%'
   AND t.name NOT LIKE '.tmp%'
-ORDER BY t.database, t.name
+ORDER BY t.name
 `
 
 // An EPHEMERAL column can only be inserted into, not selected.
@@ -65,9 +62,7 @@ SELECT
   c.type     AS data_type,
   c.comment  AS description
 FROM system.columns c
-WHERE c.database NOT IN ` + systemDatabases + `
-  AND c."table" NOT LIKE '.inner%'
-  AND c."table" NOT LIKE '.tmp%'
+WHERE c.database = currentDatabase()
   AND c.default_kind <> 'EPHEMERAL'
-ORDER BY c.database, c."table", c.position
+ORDER BY c."table", c.position
 `

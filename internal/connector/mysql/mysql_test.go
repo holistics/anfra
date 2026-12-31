@@ -1,7 +1,9 @@
 package mysql
 
 import (
+	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/holistics/anfra/internal/connector"
@@ -34,6 +36,8 @@ INSERT INTO information_schema.columns VALUES
   ('shop', 'order_lines', 'order_number', 1, 'int', 'int', ''),
   ('shop', 'order_lines', 'order_region', 2, 'char', 'char(2)', ''),
   ('shop', 'order_lines', 'total', 3, 'decimal', 'decimal(10,2)', ''),
+  ('shop', 'big_orders', 'number', 1, 'int', 'int', ''),
+  ('shop', 'order_numbers', 'start_value', 1, 'bigint', 'bigint(21)', ''),
   ('crm', 'customers', 'region', 1, 'char', 'char(2)', ''),
   ('mysql', 'user', 'Host', 1, 'char', 'char(255)', '');
 CREATE TABLE information_schema.key_column_usage (constraint_name, table_schema, table_name, column_name, ordinal_position, referenced_table_schema, referenced_table_name, referenced_column_name);
@@ -47,8 +51,17 @@ INSERT INTO information_schema.key_column_usage VALUES
   ('PRIMARY', 'mysql', 'user', 'Host', 1, NULL, NULL, NULL);
 `
 
-func TestFetchesTheSchemaFromTheInformationSchema(t *testing.T) {
-	snapshot, err := connector.FetchSchema(t.Context(), Connector{}, connectortest.RunSQLOnSQLite(t, informationSchema))
+// runIn is a connector.RunSQL on informationSchema, for a connection to the
+// database. SQLite has no DATABASE().
+func runIn(t *testing.T, database string) connector.RunSQL {
+	run := connectortest.RunSQLOnSQLite(t, informationSchema)
+	return func(ctx context.Context, sql string) ([]connector.Row, error) {
+		return run(ctx, strings.ReplaceAll(sql, "DATABASE()", "'"+database+"'"))
+	}
+}
+
+func TestFetchesOnlyTheConnectionsDatabase(t *testing.T) {
+	snapshot, err := connector.FetchSchema(t.Context(), Connector{}, runIn(t, "shop"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,11 +79,8 @@ func TestFetchesTheSchemaFromTheInformationSchema(t *testing.T) {
 		}
 	}
 	want := connector.SchemaSnapshot{Tables: []connector.Table{
-		{FQName: name("crm", "customers"), Kind: "table", Columns: []connector.Column{{Name: "region", DataType: "char(2)"}}},
-		{FQName: name("shop", "big_orders"), Kind: "view"},
 		{
 			FQName:  name("shop", "order_lines"),
-			Kind:    "table",
 			Columns: []connector.Column{{Name: "order_number", DataType: "int"}, {Name: "order_region", DataType: "char(2)"}, {Name: "total", DataType: "decimal(10,2)"}},
 			Constraints: []connector.Constraint{
 				foreign("order_region", "lines_customers_fk", 1, name("crm", "customers"), "region"),
@@ -80,12 +90,11 @@ func TestFetchesTheSchemaFromTheInformationSchema(t *testing.T) {
 		},
 		{
 			FQName:      name("shop", "orders"),
-			Kind:        "table",
 			Description: "Order facts",
 			Columns:     []connector.Column{{Name: "region", DataType: "char(2)", Description: "Sales region"}, {Name: "number", DataType: "int"}},
 			Constraints: []connector.Constraint{primary("region", 1), primary("number", 2)},
 		},
-		{FQName: name("shop", "prices"), Kind: "table"},
+		{FQName: name("shop", "prices")},
 	}}
 	if !reflect.DeepEqual(snapshot, want) {
 		t.Fatalf("snapshot = %+v\nwant %+v", snapshot, want)

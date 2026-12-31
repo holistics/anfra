@@ -14,12 +14,8 @@ type FQName struct {
 	Name    string `json:"name"`
 }
 
-// Table is a table or a view with its columns and constraints, which name it
-// only by being in it.
 type Table struct {
-	FQName FQName `json:"fqname"`
-	// Kind is "table", or "view" for a view or a materialized view.
-	Kind        string `json:"kind"`
+	FQName      FQName `json:"fqname"`
 	Description string `json:"description,omitempty"`
 	// Columns are in the order the data source declares them.
 	Columns     []Column     `json:"columns"`
