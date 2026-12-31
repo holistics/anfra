@@ -237,17 +237,27 @@ func TestTemplateIndexKeepsThePublishedReleases(t *testing.T) {
 	if len(releases) != 2 || releases[0].Hash != listed {
 		t.Fatalf("releases %+v, want 1.0.0 kept as committed", releases)
 	}
-	if _, err := os.Stat(filepath.Join(tarballs, "ecommerce-overview_v1.0.0.tar.gz")); !os.IsNotExist(err) {
-		t.Errorf("index wrote 1.0.0's tarball to upload again (%v)", err)
-	}
-	if _, err := os.Stat(filepath.Join(tarballs, "ecommerce-overview_v1.1.0.tar.gz")); err != nil {
-		t.Errorf("index didn't write 1.1.0's tarball to upload: %v", err)
+	for _, asset := range []string{"ecommerce-overview_v1.0.0.tar.gz", "ecommerce-overview_v1.1.0.tar.gz"} {
+		if _, err := os.Stat(filepath.Join(tarballs, asset)); err != nil {
+			t.Errorf("index didn't write %s to upload: %v", asset, err)
+		}
 	}
 
 	// A machine whose git converts line endings reads the same files.
 	gitIn(t, repo, "config", "core.autocrlf", "true")
 	if again := indexed(t.TempDir()).Templates[id].Releases[1].Hash; again != releases[1].Hash {
 		t.Errorf("with core.autocrlf=true, 1.1.0's hash is %s, want %s", again, releases[1].Hash)
+	}
+
+	// The latest release's tag moves after index.json listed it: the entry
+	// would describe other files than its line's hash lets add install.
+	gitIn(t, repo, "add", "index.json")
+	gitIn(t, repo, "commit", "-q", "-m", "index.json for "+overview+"@1.1.0")
+	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/manifest.json"), "Shop Overview", "Store Overview", 1))
+	gitIn(t, repo, "commit", "-q", "-am", "retitle")
+	gitIn(t, repo, "tag", "--force", overview+"@1.1.0")
+	if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates"); code == 0 || !strings.Contains(stderr, "the tag moved") {
+		t.Errorf("index of a moved tag exited %d: %s", code, stderr)
 	}
 }
 

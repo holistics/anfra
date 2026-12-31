@@ -2,14 +2,17 @@ package main
 
 import (
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/holistics/anfra/internal/sidecar/sidecartest"
 	"github.com/holistics/anfra/shared/jsonkit"
 	"github.com/holistics/anfra/shared/templates"
 )
@@ -53,6 +56,8 @@ type githubAPI struct {
 	assets     map[string][]byte
 	// mainAtUpload is the subject of origin's main when an asset came.
 	mainAtUpload string
+	// atUpload, when set, runs when an asset comes.
+	atUpload func()
 }
 
 func serveGitHubAPI(t *testing.T, origin string, failUpload bool) *githubAPI {
@@ -88,6 +93,9 @@ func serveGitHubAPI(t *testing.T, origin string, failUpload bool) *githubAPI {
 			name := r.URL.Query().Get("name")
 			api.calls = append(api.calls, "upload "+name)
 			api.mainAtUpload, _ = git(api.origin, "log", "-1", "--format=%s", "main")
+			if api.atUpload != nil {
+				api.atUpload()
+			}
 			if api.failUpload {
 				http.Error(w, `{"message":"Server Error"}`, http.StatusBadGateway)
 				return
@@ -115,6 +123,16 @@ func releaseRepo(t *testing.T) (string, string) {
 	return repo, withOrigin(t, repo)
 }
 
+// originIndex is the index.json origin holds at rev.
+func originIndex(t *testing.T, origin, rev string) templates.Index {
+	t.Helper()
+	var idx templates.Index
+	if err := jsonkit.Unmarshal([]byte(gitOut(t, origin, "show", rev+":index.json")), &idx); err != nil {
+		t.Fatal(err)
+	}
+	return idx
+}
+
 func TestTemplateReleasePublishesInOrder(t *testing.T) {
 	repo, origin := releaseRepo(t)
 	gitIn(t, repo, "tag", overview+"@1.0.0")
@@ -130,8 +148,8 @@ func TestTemplateReleasePublishesInOrder(t *testing.T) {
 	if strings.Join(api.calls, ", ") != "release "+tag+", upload "+asset {
 		t.Errorf("the GitHub API got %v", api.calls)
 	}
-	if api.mainAtUpload != tag {
-		t.Errorf("origin's main was at %q when the asset came, not at the release's commit", api.mainAtUpload)
+	if api.mainAtUpload != "templates" {
+		t.Errorf("origin's main was at %q when the asset came, so its index.json listed a tarball that wasn't uploaded", api.mainAtUpload)
 	}
 	var res templateReleaseResult
 	if err := jsonkit.Unmarshal([]byte(stdout), &res); err != nil {
@@ -141,11 +159,14 @@ func TestTemplateReleasePublishesInOrder(t *testing.T) {
 		t.Errorf("result %+v", res)
 	}
 
-	if got := gitOut(t, origin, "log", "--format=%s", "-2", "main"); got != "index.json for "+tag+"\n"+tag {
-		t.Errorf("origin's main is\n%s", got)
+	if got := gitOut(t, origin, "log", "--format=%s", "main"); got != tag+"\ntemplates" {
+		t.Errorf("origin's main is\n%s\nwant the release as one commit", got)
 	}
-	if gitOut(t, origin, "rev-parse", tag+"^{commit}") != gitOut(t, origin, "rev-parse", "main~1") {
+	if gitOut(t, origin, "rev-parse", tag+"^{commit}") != gitOut(t, origin, "rev-parse", "main") {
 		t.Error("the tag isn't the release's commit")
+	}
+	if got := gitOut(t, origin, "show", "--format=", "--name-only", "main"); got != overview+"/manifest.json\nindex.json" {
+		t.Errorf("the release's commit changes\n%s", got)
 	}
 	var m templates.Manifest
 	if err := jsonkit.Unmarshal([]byte(gitOut(t, origin, "show", tag+":"+overview+"/manifest.json")), &m); err != nil {
@@ -154,11 +175,7 @@ func TestTemplateReleasePublishesInOrder(t *testing.T) {
 	if m.Version != "1.1.0" {
 		t.Errorf("the release's manifest has version %s", m.Version)
 	}
-	var idx templates.Index
-	if err := jsonkit.Unmarshal([]byte(gitOut(t, origin, "show", "main:index.json")), &idx); err != nil {
-		t.Fatal(err)
-	}
-	e := idx.Templates[releaseID+"/"+overview]
+	e := originIndex(t, origin, tag).Templates[releaseID+"/"+overview]
 	latest := e.Releases[len(e.Releases)-1]
 	released, err := templates.ReadTemplate(os.DirFS(repo), overview)
 	if err != nil {
@@ -166,30 +183,172 @@ func TestTemplateReleasePublishesInOrder(t *testing.T) {
 	}
 	hash, err := released.FilesHash()
 	if e.Latest != "1.1.0" || err != nil || latest.Hash != hash || !strings.HasSuffix(latest.Tarball, "/releases/download/"+tag+"/"+asset) {
-		t.Errorf("the index lists %+v; the released files hash to %s (%v)", e, hash, err)
+		t.Errorf("the index at the tag lists %+v; the released files hash to %s (%v)", e, hash, err)
+	}
+	if err := templates.CheckTarball(api.assets[asset], overview, latest.Hash); err != nil {
+		t.Errorf("the asset uploaded isn't the release the index lists: %v", err)
 	}
 	if status := gitOut(t, repo, "status", "--porcelain"); status != "" {
 		t.Errorf("release left changes:\n%s", status)
+	}
+
+	// The index.json the release committed is the one index builds again.
+	if _, stderr, code := anfra(t, "template", "index", ".", "--id", releaseID); code != 0 {
+		t.Fatalf("index failed: %s", stderr)
+	}
+	if status := gitOut(t, repo, "status", "--porcelain"); status != "" {
+		t.Errorf("index, run after the release, changes:\n%s", gitOut(t, repo, "diff"))
+	}
+}
+
+// A version that is no longer the latest installs as its own release
+// describes it, from the index.json its release committed at its tag.
+func TestTemplateAddOfAnOlderReleaseReadsTheIndexAtItsTag(t *testing.T) {
+	sidecartest.NeedCanal(t)
+	repo, origin := releaseRepo(t)
+	api := serveGitHubAPI(t, origin, false)
+	release := func(version string) {
+		t.Helper()
+		if _, stderr, code := anfra(t, "template", "release", overview, version, "--yes", "--id", releaseID); code != 0 {
+			t.Fatalf("release %s failed: %s", version, stderr)
+		}
+	}
+	release("1.1.0")
+	// 1.2.0 drops the refunds app, and with it the fields only that app uses.
+	gitIn(t, repo, "rm", "-q", overview+"/apps/refunds.html")
+	manifest := filepath.Join(repo, overview, "manifest.json")
+	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/manifest.json"), `, "apps/refunds.html"`, "", 1))
+	gitIn(t, repo, "commit", "-q", "-am", "drop refunds")
+	gitIn(t, repo, "push", "-q", "origin", "main")
+	release("1.2.0")
+
+	const id = releaseID + "/" + overview
+	served := map[string][]byte{"/" + releaseID + "/HEAD/index.json": []byte(gitOut(t, origin, "show", "main:index.json"))}
+	for _, version := range []string{"1.1.0", "1.2.0"} {
+		tag := overview + "@" + version
+		asset := overview + "_v" + version + ".tar.gz"
+		served["/"+releaseID+"/refs/tags/"+tag+"/index.json"] = []byte(gitOut(t, origin, "show", tag+":index.json"))
+		served["/"+releaseID+"/releases/download/"+tag+"/"+asset] = api.assets[asset]
+	}
+	serveGitHub(t, served)
+
+	fetch := func(version string) templates.Template {
+		t.Helper()
+		tpl, err := newTemplateFetcher().Fetch(t.Context(), templates.Ref{ID: id, Version: version})
+		if err != nil {
+			t.Fatalf("fetch %s: %v", version, err)
+		}
+		return tpl
+	}
+	old, latest := fetch("1.1.0"), fetch("")
+	const onlyInRefunds = "apps/refunds.html"
+	oldEntry, latestEntry := originIndex(t, origin, overview+"@1.1.0").Templates[id], originIndex(t, origin, "main").Templates[id]
+	if _, ok := old.Files[onlyInRefunds]; !ok || latest.Version != "1.2.0" || latest.Files[onlyInRefunds] != nil {
+		t.Fatalf("1.1.0 holds %v, and the latest, %s, holds %v", slices.Sorted(maps.Keys(old.Files)), latest.Version, slices.Sorted(maps.Keys(latest.Files)))
+	}
+	if len(oldEntry.Fields) <= len(latestEntry.Fields) {
+		t.Fatalf("the test needs 1.1.0 to use fields 1.2.0 doesn't: %d and %d", len(oldEntry.Fields), len(latestEntry.Fields))
+	}
+	if !old.Described || !maps.EqualFunc(old.Fields, oldEntry.Fields, func(a, b templates.Field) bool { return a.Kind == b.Kind && a.Type == b.Type }) {
+		t.Errorf("1.1.0 is described with the fields %v, want its own release's, %v", slices.Sorted(maps.Keys(old.Fields)), slices.Sorted(maps.Keys(oldEntry.Fields)))
+	}
+	if !maps.EqualFunc(latest.Fields, latestEntry.Fields, func(a, b templates.Field) bool { return a.Kind == b.Kind }) {
+		t.Errorf("the latest is described with the fields %v", slices.Sorted(maps.Keys(latest.Fields)))
+	}
+
+	data := t.TempDir()
+	if _, err := initRepo(t.Context(), data, initOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(data)
+	if _, stderr, code := anfra(t, "template", "add", id+"@1.1.0", "--untrusted", "--modeling", "--data", "--yes"); code != 0 {
+		t.Fatalf("add of 1.1.0 failed: %s", stderr)
+	}
+	block, issue := templates.ReadAppBlock([]byte(readFile(t, data, "apps/"+overview+"/refunds.html")))
+	if commit := gitOut(t, origin, "rev-parse", overview+"@1.1.0^{commit}"); issue != nil || block == nil || block.Version != "1.1.0" || block.Commit != commit {
+		t.Errorf("installed %+v (%v), want 1.1.0 at its tag's commit, %s", block, issue, commit)
 	}
 }
 
 func TestTemplateReleaseSaysWhatsLeftWhenTheUploadFails(t *testing.T) {
 	repo, origin := releaseRepo(t)
 	serveGitHubAPI(t, origin, true)
+	const tag = overview + "@0.2.0"
 	_, stderr, code := anfra(t, "template", "release", overview, "0.2.0", "--yes", "--id", releaseID)
 	if code == 0 {
 		t.Fatal("release passed with the upload failing")
 	}
-	for _, want := range []string{"upload", "Done", "Left", "index.json"} {
+	for _, want := range []string{"upload", "Done", "Left", "--tarballs", "git push origin main"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("release's failure doesn't say %s:\n%s", want, stderr)
 		}
 	}
-	if gitOut(t, origin, "log", "-1", "--format=%s", "main") != overview+"@0.2.0" {
-		t.Error("origin's main isn't the release's commit")
+	if got := gitOut(t, origin, "log", "-1", "--format=%s", "main"); got != "templates" {
+		t.Errorf("origin's main is at %q, so its index.json lists a tarball that isn't uploaded", got)
 	}
-	if out := gitOut(t, repo, "log", "--format=%s", "--", "index.json"); out != "" {
-		t.Errorf("index.json was committed: %s", out)
+	if gitOut(t, origin, "rev-parse", tag+"^{commit}") != gitOut(t, repo, "rev-parse", "HEAD") {
+		t.Error("the tag on origin isn't the release's commit, which the checkout holds")
+	}
+
+	// What the failure says to run finishes the release.
+	tarballs := t.TempDir()
+	if _, stderr, code := anfra(t, "template", "index", ".", "--id", releaseID, "--tarballs", tarballs); code != 0 {
+		t.Fatalf("index failed: %s", stderr)
+	}
+	if status := gitOut(t, repo, "status", "--porcelain"); status != "" {
+		t.Errorf("index changes the release's commit:\n%s", status)
+	}
+	tarball, err := os.ReadFile(filepath.Join(tarballs, overview+"_v0.2.0.tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := originIndex(t, repo, "HEAD").Templates[releaseID+"/"+overview]
+	if err := templates.CheckTarball(tarball, overview, e.Releases[len(e.Releases)-1].Hash); err != nil {
+		t.Errorf("the tarball index writes isn't the release the index lists: %v", err)
+	}
+	gitIn(t, repo, "push", "-q", "origin", "main")
+	if gitOut(t, origin, "rev-parse", "main") != gitOut(t, origin, "rev-parse", tag+"^{commit}") {
+		t.Error("the push left origin's main off the tag")
+	}
+}
+
+// Someone pushes to origin's main while the release runs, so its last step,
+// the push of its commit, is refused.
+func TestTemplateReleaseSaysHowToFinishWhenOriginMoved(t *testing.T) {
+	repo, origin := releaseRepo(t)
+	api := serveGitHubAPI(t, origin, false)
+	api.atUpload = func() {
+		other := t.TempDir()
+		gitIn(t, other, "clone", "-q", origin, ".")
+		gitIn(t, other, "config", "user.name", "t")
+		gitIn(t, other, "config", "user.email", "t@example.com")
+		gitIn(t, other, "commit", "-q", "--allow-empty", "-m", "elsewhere")
+		gitIn(t, other, "push", "-q", "origin", "main")
+	}
+	const tag = overview + "@0.2.0"
+	asset := overview + "_v0.2.0.tar.gz"
+	_, stderr, code := anfra(t, "template", "release", overview, "0.2.0", "--yes", "--id", releaseID)
+	if code == 0 {
+		t.Fatal("release passed with origin's main moved under it")
+	}
+	for _, want := range []string{"Done", "create the GitHub Release", "Left", "push the commit to origin's main", "git pull --no-rebase origin main", "git push origin main"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("release's failure doesn't say %s:\n%s", want, stderr)
+		}
+	}
+	if api.assets[asset] == nil || gitOut(t, origin, "log", "-1", "--format=%s", "main") != "elsewhere" {
+		t.Fatalf("the asset is uploaded: %v, and origin's main is at %q", api.assets[asset] != nil, gitOut(t, origin, "log", "-1", "--format=%s", "main"))
+	}
+
+	// What the failure says to run finishes the release.
+	gitIn(t, repo, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
+	gitIn(t, repo, "push", "-q", "origin", "main")
+	if _, err := git(origin, "merge-base", "--is-ancestor", tag, "main"); err != nil {
+		t.Errorf("origin's main doesn't hold the tag's commit: %v", err)
+	}
+	e := originIndex(t, origin, "main").Templates[releaseID+"/"+overview]
+	if e.Latest != "0.2.0" || templates.CheckTarball(api.assets[asset], overview, e.Releases[len(e.Releases)-1].Hash) != nil {
+		t.Errorf("origin's index lists %+v, which isn't the asset uploaded", e)
 	}
 }
 

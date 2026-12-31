@@ -41,18 +41,22 @@ func newTemplateIndexCmd() *cobra.Command {
 		Example: "  anfra template index .",
 		Long: "Build index.json for a templates repo: the index `anfra template add` reads from the repo, as galleries\n" +
 			"and cloud do. <repo> is the repo's checkout, with its tags. index writes index.json at the repo's root.\n" +
-			"Commit it, and keep the repo public on GitHub: add reads index.json there, at the default branch, or\n" +
-			"at the commit a <template>#<commit> names.\n\n" +
+			"Commit it, and keep the repo public on GitHub: add reads index.json there, at the default branch, at\n" +
+			"an older release's tag, or at the commit a <template>#<commit> names. `anfra template release` builds\n" +
+			"index.json itself and commits it in the release's commit, so run index to build it again, such as\n" +
+			"after featured.json changes.\n\n" +
 			"Each template is a folder of the repo, released by a tag <folder>@<version>, such as\n" +
 			"ecommerce-overview@1.2.0, on the history of the checked-out commit: a tag on another branch is left\n" +
 			"out, as is a template no tag releases. A release's tarball is an asset of the GitHub Release of its\n" +
 			"tag, named after the tag with each _ written __, each / written _-, each @ written _v and each +\n" +
 			"written _p, since an asset's name keeps only letters, digits, and . - _: retail/ecommerce-overview@1.2.0\n" +
-			"is the asset retail_-ecommerce-overview_v1.2.0.tar.gz. The index lists its URL and the hash of\n" +
-			"the template's files, which add checks the tarball against. A release the committed index.json\n" +
-			"already lists is kept as listed. Each other release's tarball is built from its tag, as GitHub's\n" +
-			"archive of the tag would hold the template: --tarballs writes them into a folder, to\n" +
-			"upload.\n\n" +
+			"is the asset retail_-ecommerce-overview_v1.2.0.tar.gz.\n\n" +
+			"The index lists each release's version, its tarball's URL, and the hash of the template's files as\n" +
+			"the tag holds them, which add checks the tarball's files against. A release is listed once: one\n" +
+			"that the committed index.json already lists is kept as listed, and index fails when the latest\n" +
+			"release's tag no longer holds the files listed for it. --tarballs writes every release's tarball\n" +
+			"into a folder, to upload, each built from its tag as GitHub's archive of the tag would hold the\n" +
+			"template.\n\n" +
 			"Per template the index has the manifest's keys, its rank in featured.json, its latest release and\n" +
 			"when it was made, the files of each part with their sizes, the datasets each app lists, whether its\n" +
 			"models are portable, and its models. Per app it says when add can't map it: an app of a template with\n" +
@@ -60,7 +64,9 @@ func newTemplateIndexCmd() *cobra.Command {
 			"are read from their app declarations and template params blocks, never from their code: per dataset\n" +
 			"the fields used, and per field its kind, type, label and definition, the manifest's meaning, and\n" +
 			"some of a text field's values from the template's data. It reads each template as its latest\n" +
-			"release's tag holds it, and runs none of its apps: it needs anfra-node and canal-query.",
+			"release's tag holds it, and runs none of its apps: it needs anfra-node and canal-query. All of that\n" +
+			"describes the latest release alone. An older release is described by the index.json committed at\n" +
+			"its tag, which add reads when it installs that version.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repo, err := filepath.Abs(args[0])
@@ -137,7 +143,7 @@ func buildIndex(ctx context.Context, repo, id, tarballs string) (templates.Index
 		}
 		latest := releases[len(releases)-1]
 		tag := dir + "@" + latest.Version
-		entry, err := releasedEntry(ctx, repo, dir, tag)
+		entry, err := releasedEntry(ctx, repo, dir, tag, latest.Hash)
 		if err != nil {
 			return idx, res, fmt.Errorf("index %s@%s: %w", dir, latest.Version, err)
 		}
@@ -173,8 +179,8 @@ func publishedIndex(repo string) (templates.Index, error) {
 // templateReleases are the releases of the template in dir, from tags,
 // oldest first, each a release asset on GitHub of the repo id. A release
 // published lists is kept as it is listed, since a release's line is
-// written once. Each other release's tarball is written into tarballs,
-// unless it is "".
+// written once. Every release's tarball is written into tarballs, unless it
+// is "".
 func templateReleases(repo, dir, id string, tags []string, tarballs string, published []templates.Release) ([]templates.Release, error) {
 	prefix := dir + "@"
 	var releases []templates.Release
@@ -183,55 +189,52 @@ func templateReleases(repo, dir, id string, tags []string, tarballs string, publ
 		if !ok {
 			continue
 		}
-		if i := slices.IndexFunc(published, func(p templates.Release) bool {
-			return p.Version == version && p.Hash != "" && p.Tarball != ""
-		}); i >= 0 {
-			releases = append(releases, published[i])
-			continue
-		}
-		release, asset, tarball, err := buildRelease(repo, dir, id, tag)
+		asset, err := releaseAsset(tag)
 		if err != nil {
 			return nil, err
 		}
-		if tarballs != "" {
-			if err := os.MkdirAll(tarballs, 0o755); err != nil { //nolint:gosec // G301: public releases
+		listed := slices.IndexFunc(published, func(p templates.Release) bool {
+			return p.Version == version && p.Hash != "" && p.Tarball != ""
+		})
+		if listed >= 0 {
+			releases = append(releases, published[listed])
+		} else {
+			t, tree, err := templateAt(repo, dir, tag)
+			if err != nil {
 				return nil, err
 			}
-			if err := os.WriteFile(filepath.Join(tarballs, asset), tarball, 0o644); err != nil { //nolint:gosec // G306: a public release
+			_ = os.RemoveAll(tree)
+			hash, err := t.FilesHash()
+			if err != nil {
 				return nil, err
 			}
+			releases = append(releases, templates.Release{
+				Version: version, Hash: hash,
+				Tarball: "https://github.com/" + id + "/releases/download/" + url.PathEscape(tag) + "/" + asset,
+			})
 		}
-		releases = append(releases, release)
+		if tarballs == "" {
+			continue
+		}
+		tarball, err := tagTarball(repo, dir, id, tag)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(tarballs, 0o755); err != nil { //nolint:gosec // G301: public releases
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(tarballs, asset), tarball, 0o644); err != nil { //nolint:gosec // G306: a public release
+			return nil, err
+		}
 	}
 	slices.SortFunc(releases, func(a, b templates.Release) int { return semver.Compare("v"+a.Version, "v"+b.Version) })
 	return releases, nil
 }
 
-// buildRelease is the release tag makes of the template in dir, with its
-// tarball and the tarball's name as a GitHub Release asset.
-func buildRelease(repo, dir, id, tag string) (templates.Release, string, []byte, error) {
-	version := strings.TrimPrefix(tag, dir+"@")
-	asset, err := releaseAsset(tag)
-	if err != nil {
-		return templates.Release{}, "", nil, err
-	}
-	tarball, err := archive(repo, dir, path.Base(id)+"-"+version, tag)
-	if err != nil {
-		return templates.Release{}, "", nil, err
-	}
-	t, tree, err := templateAt(repo, dir, tag)
-	if err != nil {
-		return templates.Release{}, "", nil, err
-	}
-	defer os.RemoveAll(tree)
-	hash, err := t.FilesHash()
-	if err != nil {
-		return templates.Release{}, "", nil, err
-	}
-	return templates.Release{
-		Version: version, Hash: hash,
-		Tarball: "https://github.com/" + id + "/releases/download/" + url.PathEscape(tag) + "/" + asset,
-	}, asset, tarball, nil
+// tagTarball is the tarball of the release tag makes of the template in
+// dir, of the repo id: the template as GitHub's archive of the tag holds it.
+func tagTarball(repo, dir, id, tag string) ([]byte, error) {
+	return archive(repo, dir, path.Base(id)+"-"+strings.TrimPrefix(tag, dir+"@"), tag)
 }
 
 // assetName is what GitHub keeps of a release asset's name as it is: it
@@ -325,14 +328,21 @@ func readTar(body []byte, tree, dir string) (templates.Template, error) {
 
 // releasedEntry is the index entry of the template in dir as tag holds it,
 // so the index describes the release its tarball installs, not the
-// checkout. The template is read from a copy, where its data source opens
+// checkout. The tag must hold the files that hash to hash, the release's as
+// the index lists it, or the entry would describe other files than add
+// installs. The template is read from a copy, where its data source opens
 // its data at the copy, for its fields' samples.
-func releasedEntry(ctx context.Context, repo, dir, tag string) (templates.IndexEntry, error) {
+func releasedEntry(ctx context.Context, repo, dir, tag, hash string) (templates.IndexEntry, error) {
 	t, tree, err := templateAt(repo, dir, tag)
 	if err != nil {
 		return templates.IndexEntry{}, err
 	}
 	defer os.RemoveAll(tree)
+	if held, err := t.FilesHash(); err != nil {
+		return templates.IndexEntry{}, err
+	} else if held != hash {
+		return templates.IndexEntry{}, fmt.Errorf("the tag %s doesn't hold the files the committed index.json lists for that release, so the tag moved after the release. Their hash is %s, and index.json lists %s. Move the tag back to the release's commit, or release a new version", tag, held, hash)
+	}
 	staged := filepath.Join(tree, filepath.FromSlash(dir))
 	if sources, ok := t.Files[templates.DataSourcesFile]; ok {
 		// A relative path opens from where anfra runs, not from the template.

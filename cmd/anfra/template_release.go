@@ -47,7 +47,7 @@ func newTemplateReleaseCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "release <folder> [<version>]",
-		Short: "Release a template: tag it, upload it to a GitHub Release, and index it",
+		Short: "Release a template: index it, tag it, and upload it to a GitHub Release",
 		Example: "  anfra template release ecommerce-overview --bump minor\n" +
 			"  anfra template release ecommerce-overview 2.0.0 --yes",
 		Long: "Release the template in <folder> as <version>, or as its latest release with --bump's part of the\n" +
@@ -56,12 +56,15 @@ func newTemplateReleaseCmd() *cobra.Command {
 			"release runs from the templates repo's default branch, with no uncommitted change, and level with its\n" +
 			"origin remote. It prints what it will do and asks to go ahead (--yes skips the question), then:\n\n" +
 			"  1. checks the template, as `anfra template check` does\n" +
-			"  2. sets the version in its manifest.json, commits it, and tags the commit <folder>@<version>\n" +
-			"  3. pushes the commit and the tag to origin\n" +
+			"  2. sets the version in its manifest.json, builds index.json, as `anfra template index` does,\n" +
+			"     commits both in one commit, and tags the commit <folder>@<version>\n" +
+			"  3. pushes the tag to origin\n" +
 			"  4. creates the tag's GitHub Release, and uploads the template's tarball to it\n" +
-			"  5. builds index.json, as `anfra template index` does, commits it, and pushes it\n\n" +
-			"If a step fails, release stops and says which steps are done and which are left. The tarball is\n" +
-			"uploaded before index.json lists it, so `anfra template add` never reads a link that isn't there.\n\n" +
+			"  5. pushes the commit to origin's default branch\n\n" +
+			"If a step fails, release stops and says which steps are done and which are left. The commit\n" +
+			"reaches the default branch last, so the index.json that `anfra template add` reads there never\n" +
+			"lists a tarball that isn't uploaded. The index.json in a release's commit describes that release,\n" +
+			"and add reads it at the release's tag when it installs a version that is no longer the latest.\n\n" +
 			"release creates the GitHub Release with the token in GITHUB_TOKEN, or, without it, the one\n" +
 			"`gh auth token` prints. The templates workflow that `anfra template init` sets up runs release from\n" +
 			"a button in GitHub Actions.",
@@ -186,36 +189,45 @@ func releaseTemplate(cmd *cobra.Command, folder, version, bump, id string, yes b
 }
 
 // steps are r's steps, in order, each setting what it makes in res. The
-// tarball is uploaded as asset.
+// tarball is uploaded as asset. The commit reaches origin's branch last, so
+// the index there never lists a release whose tarball isn't uploaded.
 func (r templateRelease) steps(asset string, res *templateReleaseResult) []releaseStep {
+	var release templates.Release
 	var tarball []byte
-	undo := fmt.Sprintf("The version commit and the tag are only in this checkout. Undo them with `git tag -d %s` and `git reset --hard origin/%s`, then release again.", r.tag, r.branch)
-	finish := "The tag is pushed, so finish by hand: `anfra template index . --tarballs <dir>` writes the tarball to upload, and index.json to commit and push."
+	undo := fmt.Sprintf("The release's commit and the tag are only in this checkout. Undo them with `git tag -d %s` and `git reset --hard origin/%s`, then release again.", r.tag, r.branch)
+	upload := fmt.Sprintf("The tag is on origin, and the release's commit is only in this checkout, so finish by hand. Run `anfra template index . --tarballs <dir>`, which writes %s into <dir>. Upload it to the GitHub Release of the tag %s, creating that release if it isn't there. Then run `git push origin %s`, so that index.json lists %s only once its tarball is uploaded.", asset, r.tag, r.branch, r.version)
+	push := fmt.Sprintf("The release is on GitHub, and only its commit isn't on origin's %s. Run `git push origin %s`. If origin's %s has moved since the release began, run `git pull --no-rebase origin %s` first, because a merge keeps the commit the tag names, and a rebase would replace it. If index.json conflicts in that merge, run `anfra template index .` and commit the index.json it writes.", r.branch, r.branch, r.branch, r.branch)
 	return []releaseStep{
 		{"check the template", func(ctx context.Context) error {
 			_, err := checkTemplates(ctx, []string{filepath.Join(r.repo, filepath.FromSlash(r.dir))})
 			return err
 		}, ""},
-		{fmt.Sprintf("set version %s in %s, commit it, and tag the commit %s", r.version, filepath.ToSlash(filepath.Join(r.dir, "manifest.json")), r.tag), r.commitVersion, undo},
-		{fmt.Sprintf("push the commit and the tag %s to origin", r.tag), func(context.Context) error {
-			var release templates.Release
+		{fmt.Sprintf("set version %s in %s, build index.json, commit both, and tag the commit %s", r.version, filepath.ToSlash(filepath.Join(r.dir, "manifest.json")), r.tag), func(ctx context.Context) error {
 			var err error
-			if release, _, tarball, err = buildRelease(r.repo, r.dir, r.id, r.tag); err != nil {
+			release, err = r.commit(ctx)
+			res.Tarball = release.Tarball
+			return err
+		}, undo},
+		{fmt.Sprintf("push the tag %s to origin", r.tag), func(context.Context) error {
+			var err error
+			if tarball, err = tagTarball(r.repo, r.dir, r.id, r.tag); err != nil {
 				return err
 			}
 			if err := templates.CheckTarball(tarball, r.dir, release.Hash); err != nil {
 				return err
 			}
-			res.Tarball = release.Tarball
-			_, err = git(r.repo, "push", "--quiet", "--atomic", "origin", "HEAD:refs/heads/"+r.branch, "refs/tags/"+r.tag)
+			_, err = git(r.repo, "push", "--quiet", "origin", "refs/tags/"+r.tag)
 			return err
 		}, undo},
 		{fmt.Sprintf("create the GitHub Release %s, and upload %s to it", r.tag, asset), func(ctx context.Context) error {
 			page, err := r.publish(ctx, asset, tarball)
 			res.Release = page
 			return err
-		}, finish},
-		{"build index.json, commit it, and push it", r.commitIndex, finish},
+		}, upload},
+		{fmt.Sprintf("push the commit to origin's %s", r.branch), func(context.Context) error {
+			_, err := git(r.repo, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)
+			return err
+		}, push},
 	}
 }
 
@@ -424,28 +436,72 @@ func manifestWithVersion(manifest []byte, version string) ([]byte, error) {
 	return nil, errors.New("has no version")
 }
 
-// commitVersion writes r's version into the template's manifest, commits it
-// unless the manifest has it already, and tags the commit.
-func (r templateRelease) commitVersion(context.Context) error {
+// commit makes r's commit and tags it: the template's manifest at r's
+// version, and the index.json that lists the release, which it returns.
+//
+// The index is built from the release's tag, so the commit is made and
+// tagged without the index first, then amended with it, and the tag moved
+// to the amended commit. Nothing is pushed yet. The template's folder is
+// the same in both commits, so the release's hash and what the index says of
+// it hold for the amended one, and so does the index's updated_at, since the
+// amended commit keeps the first one's date.
+func (r templateRelease) commit(ctx context.Context) (templates.Release, error) {
 	manifest := filepath.Join(r.repo, filepath.FromSlash(r.dir), "manifest.json")
 	content, err := os.ReadFile(manifest) //nolint:gosec // G304: the template's own manifest
 	if err != nil {
-		return err
+		return templates.Release{}, err
 	}
 	updated, err := manifestWithVersion(content, r.version)
 	if err != nil {
-		return fmt.Errorf("%s %w", manifest, err)
+		return templates.Release{}, fmt.Errorf("%s %w", manifest, err)
 	}
-	if !bytes.Equal(updated, content) {
-		if err := os.WriteFile(manifest, updated, 0o644); err != nil { //nolint:gosec // G306: a public manifest
-			return err
-		}
-		if _, err := git(r.repo, "commit", "--quiet", "-m", r.tag, "--", manifest); err != nil {
-			return err
+	if err := os.WriteFile(manifest, updated, 0o644); err != nil { //nolint:gosec // G306: a public manifest
+		return templates.Release{}, err
+	}
+	// The manifest may hold the version already, and the release still gets a
+	// commit of its own, for its index.json.
+	for _, args := range [][]string{
+		{"add", "--", manifest},
+		{"commit", "--quiet", "--allow-empty", "-m", r.tag},
+		{"tag", r.tag},
+	} {
+		if _, err := git(r.repo, args...); err != nil {
+			return templates.Release{}, err
 		}
 	}
-	_, err = git(r.repo, "tag", r.tag)
-	return err
+	idx, _, err := buildIndex(ctx, r.repo, r.id, "")
+	if err != nil {
+		return templates.Release{}, err
+	}
+	entry := idx.Templates[r.id+"/"+r.dir]
+	listed := slices.IndexFunc(entry.Releases, func(l templates.Release) bool { return l.Version == r.version })
+	if listed < 0 {
+		return templates.Release{}, fmt.Errorf("the index built from the tag %s doesn't list %s", r.tag, r.version)
+	}
+	body, err := jsonkit.MarshalIndent(idx)
+	if err != nil {
+		return templates.Release{}, err
+	}
+	if err := os.WriteFile(filepath.Join(r.repo, "index.json"), append(body, '\n'), 0o644); err != nil { //nolint:gosec // G306: a public index
+		return templates.Release{}, err
+	}
+	if _, err := git(r.repo, "add", "index.json"); err != nil {
+		return templates.Release{}, err
+	}
+	committed, err := git(r.repo, "log", "-1", "--format=%cI")
+	if err != nil {
+		return templates.Release{}, err
+	}
+	amend := exec.Command("git", "commit", "--quiet", "--amend", "--no-edit")
+	amend.Dir = r.repo
+	amend.Env = append(os.Environ(), "GIT_COMMITTER_DATE="+committed)
+	if out, err := amend.CombinedOutput(); err != nil {
+		return templates.Release{}, fmt.Errorf("git commit --amend: %w: %s", err, bytes.TrimSpace(out))
+	}
+	if _, err := git(r.repo, "tag", "--force", r.tag); err != nil {
+		return templates.Release{}, err
+	}
+	return entry.Releases[listed], nil
 }
 
 // publish creates the GitHub Release of r's tag, and uploads the tarball to
@@ -502,28 +558,4 @@ func (r templateRelease) github(ctx context.Context, u, contentType string, body
 		return nil
 	}
 	return jsonkit.Unmarshal(answer, out)
-}
-
-// commitIndex builds the repo's index.json, commits it, and pushes it.
-func (r templateRelease) commitIndex(ctx context.Context) error {
-	idx, _, err := buildIndex(ctx, r.repo, r.id, "")
-	if err != nil {
-		return err
-	}
-	body, err := jsonkit.MarshalIndent(idx)
-	if err != nil {
-		return err
-	}
-	index := filepath.Join(r.repo, "index.json")
-	if err := os.WriteFile(index, append(body, '\n'), 0o644); err != nil { //nolint:gosec // G306: a public index
-		return err
-	}
-	if _, err := git(r.repo, "add", "index.json"); err != nil {
-		return err
-	}
-	if _, err := git(r.repo, "commit", "--quiet", "-m", "index.json for "+r.tag); err != nil {
-		return err
-	}
-	_, err = git(r.repo, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)
-	return err
 }

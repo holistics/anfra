@@ -54,7 +54,7 @@ Release from the default branch, with a clean checkout:
 anfra template release <folder> --bump minor
 ```
 
-`release` checks the template, sets its version in `manifest.json`, commits and tags it `<folder>@<version>`, uploads its tarball to the tag's GitHub Release, and commits the new `index.json`. It reads a GitHub token from `GITHUB_TOKEN`, or from `gh auth token`.
+`release` checks the template, sets its version in `manifest.json`, builds `index.json`, and commits both in one commit, tagged `<folder>@<version>`. It pushes the tag, uploads the template's tarball to the tag's GitHub Release, then pushes the commit. It reads a GitHub token from `GITHUB_TOKEN`, or from `gh auth token`.
 
 Or release from GitHub: open **Actions**, pick the **templates** workflow, click **Run workflow**, and enter the template's folder and the part of the version to raise. The button needs an anfra release that has `anfra template release`, so it fails until that release is out.
 
