@@ -23,12 +23,13 @@ type Request struct {
 	DataSources []DataSource
 }
 
-// DataSource is a data source whose schema the catalog holds, with the RunSQL
-// that fetches it.
+// DataSource is a data source whose schema the catalog holds, with what a
+// Connector fetches it with.
 type DataSource struct {
-	Name   string
-	DBType string
-	RunSQL connector.RunSQL
+	Name         string
+	DBType       string
+	RunSQL       connector.RunSQL
+	ReadSettings connector.ReadSettings
 }
 
 // Run builds the catalog through node, with the schema of each data source
@@ -37,12 +38,15 @@ type DataSource struct {
 func Run(ctx context.Context, node *anfranode.Client, req Request) error {
 	var dataSources []anfranode.CatalogDataSource
 	for _, ds := range req.DataSources {
-		c, ok := connectors.For(ds.DBType)
+		c, ok, err := connectors.For(ctx, ds.DBType, ds.ReadSettings)
 		if !ok {
 			continue
 		}
 
-		snapshot, err := connector.FetchSchema(ctx, c, ds.RunSQL)
+		var snapshot connector.SchemaSnapshot
+		if err == nil {
+			snapshot, err = connector.FetchSchema(ctx, c, ds.RunSQL)
+		}
 		if err != nil {
 			slog.WarnContext(ctx, "Data source left out of the catalog", logkit.EventKey, eventSnapshotSkipped, "data_source", ds.Name, "error", err)
 			continue

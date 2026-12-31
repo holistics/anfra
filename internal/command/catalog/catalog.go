@@ -13,6 +13,7 @@ import (
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/connector/sqlrun"
 	"github.com/holistics/anfra/internal/ingest"
+	"github.com/holistics/anfra/internal/query"
 	"github.com/holistics/anfra/internal/search"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/logkit"
@@ -51,8 +52,7 @@ var Ingest = command.Define(command.Def[IngestInput, string]{
 	},
 })
 
-// dataSources are the repo's data sources, each with the RunSQL that fetches its
-// schema.
+// dataSources are the repo's data sources, each with what fetches its schema.
 func dataSources(ctx context.Context, cc command.CommandContext) ([]ingest.DataSource, error) {
 	sources, err := cc.ResolveDataSources()
 	if err != nil {
@@ -69,6 +69,9 @@ func dataSources(ctx context.Context, cc command.CommandContext) ([]ingest.DataS
 			Name:   d.Name,
 			DBType: d.DBType,
 			RunSQL: sqlrun.CreateRunner(cc, sources, d.Name),
+			ReadSettings: func(ctx context.Context) (map[string]any, error) {
+				return query.SettingsUngoverned(ctx, cc.DataPerms, sources, d.Name)
+			},
 		})
 	}
 	return out, nil

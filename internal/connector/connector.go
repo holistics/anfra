@@ -35,6 +35,10 @@ type Connector interface {
 // rows: sqlrun.RunSQLOn's, through canal-query.
 type RunSQL func(ctx context.Context, sql string) ([]Row, error)
 
+// ReadSettings reads a data source's settings, for a dbtype whose Connector
+// depends on them.
+type ReadSettings func(ctx context.Context) (map[string]any, error)
+
 // List is what one of a Connector's methods fetched, and a warning for each
 // item it skipped, such as a row missing a name.
 type List[T any] struct {

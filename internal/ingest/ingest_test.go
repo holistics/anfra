@@ -118,6 +118,28 @@ func TestRunLeavesOutADataSourceItCannotRead(t *testing.T) {
 	}
 }
 
+func TestRunReadsABigQuerySourceByItsSettings(t *testing.T) {
+	var captured []anfranode.CatalogIngestRequest
+	w := warehouses{of: []datasource.Dialect{{Name: "bq", DBType: "bigquery"}, {Name: "bq_typo", DBType: "bigquery"}, {Name: "bq_unset", DBType: "bigquery"}, {Name: "pg", DBType: "postgresql"}}}
+	req := w.request(t)
+	settings := func(s map[string]any, err error) connector.ReadSettings {
+		return func(context.Context) (map[string]any, error) { return s, err }
+	}
+	req.DataSources[0].ReadSettings = settings(map[string]any{"datasets": []any{"shop"}}, nil)
+	req.DataSources[1].ReadSettings = settings(map[string]any{"datasets": "shop"}, nil)
+	req.DataSources[2].ReadSettings = settings(nil, errors.New("a variable isn't set"))
+
+	if err := Run(context.Background(), node(t, &captured), req); err != nil {
+		t.Fatal(err)
+	}
+	if sent := captured[0].DataSources; len(sent) != 2 || sent[0].Name != "bq" || sent[1].Name != "pg" {
+		t.Fatalf("data sources = %+v", sent)
+	}
+	if w.ran["bq"] != 4 || w.ran["bq_typo"] != 0 || w.ran["bq_unset"] != 0 {
+		t.Fatalf("statements run = %v", w.ran)
+	}
+}
+
 func TestRunStopsWhenItsContextEnds(t *testing.T) {
 	var captured []anfranode.CatalogIngestRequest
 	w := warehouses{of: []datasource.Dialect{{Name: "pg", DBType: "postgresql"}}}

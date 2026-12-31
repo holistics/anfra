@@ -8,7 +8,7 @@ A repo's config is its `.anfra/` folder, committed with it (`anfra init` creates
 
 | File | What it is |
 |---|---|
-| `data_sources.yml` | The data sources the repo's models query, by name: a `type`, a `connection` passed to the database driver unchanged, and optional `settings` for the query engine (timeouts such as `statement_timeout_ms`, `require_ssl` and the like; see [sidecars](../designs/sidecars.md#what-canal-query-is-given)), and for [its connection pool](#a-data-sources-connection-pool). It holds credentials, so it is git-ignored; `anfra init` also creates `data_sources.yml.example`, the same without them, to commit. Any value can instead be a reference to an environment variable, such as `password: ${PG_PASSWORD}`, read from anfra's environment or from `.env` at the repo's root ([design](../designs/data-sources-env.md)). Each type's connection keys, and how to write references, are in the anfra skills' [data source reference](https://github.com/holistics/anfra-skills/blob/main/plugins/anfra/skills/setup-repo/references/data-sources.md). |
+| `data_sources.yml` | The data sources the repo's models query, by name: a `type`, a `connection` passed to the database driver unchanged, and optional `settings` for the query engine (timeouts such as `statement_timeout_ms`, `require_ssl` and the like; see [sidecars](../designs/sidecars.md#what-canal-query-is-given)), for [its connection pool](#a-data-sources-connection-pool), and for [which BigQuery datasets are ingested](#which-bigquery-datasets-anfra-ingest-reads). It holds credentials, so it is git-ignored; `anfra init` also creates `data_sources.yml.example`, the same without them, to commit. Any value can instead be a reference to an environment variable, such as `password: ${PG_PASSWORD}`, read from anfra's environment or from `.env` at the repo's root ([design](../designs/data-sources-env.md)). Each type's connection keys, and how to write references, are in the anfra skills' [data source reference](https://github.com/holistics/anfra-skills/blob/main/plugins/anfra/skills/setup-repo/references/data-sources.md). |
 | `../.env` | Not in `.anfra/`, but at the repo's root: values for the references in `data_sources.yml`, one `NAME=value` per line. A variable set in anfra's environment wins. Read on every command, and only for those references. `anfra init` adds it to `.gitignore`. |
 | `context_sources.yml` | What `anfra ingest` reads into the local catalog that `anfra search` searches and `anfra lineage` traces through; by default, the repo's own semantic layer. |
 | `config.yml` | The repo's settings, written by hand and committed ([below](#configyml)). `anfra init` creates it with every setting at its default. `anfra publish` publishes it with the repo. |
@@ -78,6 +78,27 @@ data_sources:
 ```
 
 An in-memory DuckDB (no `path`, or `:memory:`) is never pooled, whatever the settings say. MotherDuck (`type: motherduck`) has its pool on by default, like other warehouses.
+
+### Which BigQuery datasets `anfra ingest` reads
+
+For a `bigquery` data source, `anfra ingest` reads the tables, columns and keys of the datasets you list in its `settings`:
+
+```yaml
+data_sources:
+  warehouse:
+    type: bigquery
+    connection:
+      # ...
+    settings:
+      datasets: [sales, marketing]
+```
+
+| Setting | Effect |
+|---|---|
+| `datasets` | The datasets to read, by name, without their project. They must be in the connection's own project, and can be in different regions. |
+| `region` | The region whose datasets are all read when `datasets` isn't set, such as `eu` or `asia-southeast1`. Default: `us`. |
+
+List the datasets when the service account has access to only some of them, because BigQuery refuses to read a whole region without permissions on the project. Listing the ones you need also keeps other datasets out of the catalog. These settings don't limit what a query can read.
 
 ### `config.yml`
 
