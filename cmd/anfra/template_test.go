@@ -500,8 +500,8 @@ func TestTemplateAddFromAnUnfinishedFolder(t *testing.T) {
 	}
 
 	// A manifest that doesn't read leaves the fields without meaning, and says so.
-	manifest := filepath.Join(folder, "manifest.json")
-	write(t, manifest, strings.Replace(readFile(t, folder, "manifest.json"), `"title"`, `"colour": "x", "title"`, 1))
+	manifest := filepath.Join(folder, "anfra-template.json")
+	write(t, manifest, strings.Replace(readFile(t, folder, "anfra-template.json"), `"title"`, `"colour": "x", "title"`, 1))
 	if _, stderr, code := plan(); code != 0 || !strings.Contains(stderr, "template_manifest_unread") {
 		t.Errorf("a manifest that doesn't read exited %d: %s", code, stderr)
 	}
