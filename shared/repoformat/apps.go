@@ -198,6 +198,27 @@ func AppDatasetList(content []byte) (datasets []string, listed bool) {
 	}
 }
 
+// AppDatasetsLine is the 1-based line of a Data App's first <meta name="anfra-datasets">, or 0
+// when it has none.
+func AppDatasetsLine(content []byte) int {
+	z := html.NewTokenizer(bytes.NewReader(content))
+	line := 1
+	for {
+		tt := z.Next()
+		at := line
+		line += bytes.Count(z.Raw(), []byte("\n"))
+		switch tt {
+		case html.ErrorToken: // the end
+			return 0
+		case html.StartTagToken, html.SelfClosingTagToken:
+			t := z.Token()
+			if t.Data == "meta" && strings.EqualFold(strings.TrimSpace(attr(t, "name")), appDatasetsMeta) {
+				return at
+			}
+		}
+	}
+}
+
 // appModeMeta is the name of the <meta> a Data App says its mode in, and mixedMode its one value.
 const (
 	appModeMeta = "anfra-app-mode"

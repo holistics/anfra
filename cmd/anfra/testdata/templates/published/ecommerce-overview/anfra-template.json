@@ -1,0 +1,16 @@
+{
+  "title": "E-commerce Overview",
+  "description": "Revenue, orders and refunds over time.",
+  "version": "1.0.0",
+  "min_anfra_version": "0.4.0",
+  "category": "dashboard",
+  "tags": ["ecommerce"],
+  "authors": [{ "name": "Jane Doe", "github": "janedoe" }],
+  "apps": ["apps/overview.html", "apps/refunds.html"],
+  "fields": {
+    "revenue": { "description": "Net of refunds, excluding tax", "synonyms": ["net sales"] },
+    "total_orders": { "description": "Orders placed" },
+    "ecommerce_orders.status": { "values": { "completed": "Order paid and not cancelled" } }
+  },
+  "network": []
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Metric Catalog",
+  "description": "Every metric of your datasets, with its trend.",
+  "version": "0.3.0",
+  "category": "tool",
+  "apps": ["apps/catalog.html"]
+}

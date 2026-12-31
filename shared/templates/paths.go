@@ -135,22 +135,38 @@ func checkFiles(files map[string][]byte) error {
 	if len(files) > limits.entries {
 		return fmt.Errorf("the template holds over %d files", limits.entries)
 	}
-	seen := map[string]string{}
 	var errs []error
+	for _, f := range fileProblems(files) {
+		errs = append(errs, f.err)
+	}
+	return errors.Join(errs...)
+}
+
+// fileProblem is why a template can't hold its file at path.
+type fileProblem struct {
+	path string
+	err  error
+}
+
+// fileProblems are what checkFiles refuses in files, file by file, in order of
+// path.
+func fileProblems(files map[string][]byte) []fileProblem {
+	seen := map[string]string{}
+	var out []fileProblem
 	for _, p := range slices.Sorted(maps.Keys(files)) {
 		if err := checkPath(p); err != nil {
-			errs = append(errs, err)
+			out = append(out, fileProblem{p, err})
 			continue
 		}
 		if other, ok := seen[sameName(p)]; ok {
-			errs = append(errs, fmt.Errorf("the template holds %q and %q, which some file systems take for the same name", other, p))
+			out = append(out, fileProblem{p, fmt.Errorf("the template holds %q and %q, which some file systems take for the same name", other, p)})
 		}
 		seen[sameName(p)] = p
 		if max := limits.file(p); len(files[p]) > max {
-			errs = append(errs, fmt.Errorf("the template's %s is over %d bytes", p, max))
+			out = append(out, fileProblem{p, fmt.Errorf("the template's %s is over %d bytes", p, max)})
 		}
 	}
-	return errors.Join(errs...)
+	return out
 }
 
 // checkFolder refuses folder as where an install's apps go: it must be apps

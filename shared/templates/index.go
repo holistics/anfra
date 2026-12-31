@@ -34,7 +34,8 @@ type IndexEntry struct {
 	// Fields are what the apps use, keyed by model.field or a bare
 	// dataset-level name.
 	Fields map[string]Field `json:"fields"`
-	// Models are the template's models the apps name.
+	// Models are the models of the template's modeling, which a bare name in
+	// an app's AQL can be.
 	Models []string `json:"models,omitempty"`
 }
 
@@ -78,4 +79,8 @@ type AppFile struct {
 	Path     string   `json:"path"`
 	Size     int      `json:"size"`
 	Datasets []string `json:"datasets"`
+	// Unmappable is whether add can't map the app onto a user's names: it's in a
+	// template with modeling, and has neither an app declaration nor a template
+	// params block, so add rewrites only its anfra-datasets.
+	Unmappable bool `json:"unmappable,omitempty"`
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"slices"
 
 	"github.com/holistics/anfra/internal/app"
@@ -31,7 +32,16 @@ type templateTools struct {
 // directory. anfra-node starts now, and canal-query when the catalog first
 // reads values.
 func withTemplateTools(ctx context.Context, fn func(context.Context, *templateTools) error) error {
-	return withRepo(ctx, hostOptions{}, func(ctx context.Context, h hostContext) error {
+	dir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	return withTemplateToolsAt(ctx, dir, fn)
+}
+
+// withTemplateToolsAt is withTemplateTools for the repo at dir.
+func withTemplateToolsAt(ctx context.Context, dir string, fn func(context.Context, *templateTools) error) error {
+	return withRepoAt(ctx, dir, hostOptions{}, func(ctx context.Context, h hostContext) error {
 		node := anfranode.New(h.cfg, h.nodeCfg)
 		if err := startSidecar(ctx, anfranode.Name, node.Start); err != nil {
 			return err

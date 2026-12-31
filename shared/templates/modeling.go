@@ -115,7 +115,7 @@ func (m Mapper) checkTemplateModeling(ctx context.Context, t Template, sources [
 		files[p] = content
 		total += len(content)
 		if depth := nesting(content); depth > maxNesting {
-			return compiled{}, fmt.Errorf("the template's %s nests brackets %d deep, and a template's modeling nests them at most %d deep", p, depth, maxNesting)
+			return compiled{}, modelingError{p, 0, fmt.Sprintf("the template's %s nests brackets %d deep, and a template's modeling nests them at most %d deep", p, depth, maxNesting)}
 		}
 	}
 	if len(files) > maxModelingFiles || total > maxModeling {
@@ -138,20 +138,47 @@ func (m Mapper) checkTemplateModeling(ctx context.Context, t Template, sources [
 		return compiled{}, err
 	}
 	if len(a.diagnostics) > 0 {
-		return compiled{}, fmt.Errorf("the template's modeling must compile on its own, naming nothing of your repo's, and it doesn't: %s", describe(a.diagnostics[0]))
+		d := a.diagnostics[0]
+		line := 0
+		if d.Row != nil {
+			line = *d.Row
+		}
+		return compiled{}, modelingError{d.FilePath, line, fmt.Sprintf("the template's modeling must compile on its own, naming nothing of your repo's, and it doesn't: %s", describe(d))}
 	}
 	for _, id := range slices.Sorted(maps.Keys(a.datasets)) {
 		d := a.datasets[id]
 		if len(d.RuntimeDeps) == 0 {
-			return compiled{}, fmt.Errorf("the template's dataset %s (%s) queries a data source anfra-node can't tell", id, d.Path)
+			return compiled{}, modelingError{d.Path, declLine(t.Files[d.Path], id, "Dataset"), fmt.Sprintf("the template's dataset %s (%s) queries a data source anfra-node can't tell", id, d.Path)}
 		}
 		for _, dep := range d.RuntimeDeps {
 			if dep.Kind != "data_source" || !slices.ContainsFunc(sources, func(ds DataSource) bool { return ds.Name == dep.ID }) {
-				return compiled{}, fmt.Errorf("the template's dataset %s (%s) reads the %s %s, and a template's datasets query only the template's own data source", id, d.Path, dep.Kind, dep.ID)
+				return compiled{}, modelingError{d.Path, declLine(t.Files[d.Path], id, "Dataset"), fmt.Sprintf("the template's dataset %s (%s) reads the %s %s, and a template's datasets query only the template's own data source", id, d.Path, dep.Kind, dep.ID)}
 			}
 		}
 	}
 	return a, nil
+}
+
+// modelingError is why a template's modeling fails checkTemplateModeling,
+// with the file and line of the template it is at, when it has them.
+type modelingError struct {
+	file string
+	line int
+	msg  string
+}
+
+func (e modelingError) Error() string { return e.msg }
+
+// declLine is the 1-based line of aml that declares name as one of kinds, as
+// "Dataset ecommerce {" or "metric revenue {", or 0 when none does.
+func declLine(aml []byte, name string, kinds ...string) int {
+	for i, line := range strings.Split(string(aml), "\n") {
+		fields := strings.Fields(strings.ReplaceAll(line, "{", " { "))
+		if len(fields) >= 2 && slices.Contains(kinds, fields[0]) && fields[1] == name {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // describe is a diagnostic as an error message says it.

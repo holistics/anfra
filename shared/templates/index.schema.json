@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "anfra templates index",
+  "description": "index.json, which anfra template index builds for a templates repo. Every gallery, the CLI and cloud read it.",
+  "type": "object",
+  "required": ["templates"],
+  "additionalProperties": false,
+  "properties": {
+    "templates": {
+      "description": "Each released template, by ID: owner/repo[/path].",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/template" }
+    }
+  },
+  "$defs": {
+    "template": {
+      "type": "object",
+      "required": ["title", "description", "category", "latest", "updated_at", "releases", "parts", "datasets", "fields"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 },
+        "min_anfra_version": { "type": "string" },
+        "category": { "enum": ["dashboard", "report", "analysis", "tool"] },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "authors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string" }, "github": { "type": "string" } }
+          }
+        },
+        "apps": { "description": "The apps, the first opening first.", "type": "array", "items": { "type": "string" } },
+        "network": { "type": "array", "items": { "type": "string" } },
+        "featured": { "description": "Its rank in featured.json, from 1. Absent when it isn't featured.", "type": "integer", "minimum": 1 },
+        "latest": { "description": "The latest release's version.", "type": "string" },
+        "updated_at": { "description": "When the latest release was made, RFC 3339.", "type": "string" },
+        "releases": {
+          "description": "Every release, oldest first. A release's line is written once and never changes. The rest of the entry describes the latest release, and the index.json at an older release's tag describes that one.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["version", "hash", "tarball"],
+            "additionalProperties": false,
+            "properties": {
+              "version": { "type": "string" },
+              "hash": { "description": "The hash of the template's files, which identifies the release and which add checks the tarball against: h1: and the base64 SHA-256 of a line per file, sorted by path, each the file's SHA-256 in hex, two spaces, its path within the template and a newline. It is Go's h1 hash of a module.", "type": "string", "pattern": "^h1:[A-Za-z0-9+/]{43}=$" },
+              "tarball": { "description": "The release's tarball, an asset of the GitHub Release of its tag: https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>, the tag URL-escaped, the asset named after the tag with each _ written __, each / written _-, each @ written _v and each + written _p, then .tar.gz, so it holds only letters, digits, and . - _.", "type": "string", "pattern": "^https://github\\.com/[^/]+/[^/]+/releases/download/[^/]+/[A-Za-z0-9._-]+\\.tar\\.gz$" }
+            }
+          }
+        },
+        "parts": {
+          "description": "The files of each part the template ships, and whether its models hold no raw SQL.",
+          "type": "object",
+          "required": ["apps", "modeling", "data", "portable"],
+          "additionalProperties": false,
+          "properties": {
+            "apps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "size", "datasets"],
+                "additionalProperties": false,
+                "properties": {
+                  "path": { "type": "string" },
+                  "size": { "type": "integer", "minimum": 0 },
+                  "datasets": { "description": "The template datasets its anfra-datasets meta lists. None for an app of a template without modeling.", "type": "array", "items": { "type": "string" } },
+                  "unmappable": { "description": "True when add can't map the app onto a user's names: the template has modeling, and the app has neither an app declaration nor a template params block.", "type": "boolean" }
+                }
+              }
+            },
+            "modeling": { "$ref": "#/$defs/files" },
+            "data": { "$ref": "#/$defs/files" },
+            "portable": { "type": "boolean" }
+          }
+        },
+        "datasets": {
+          "description": "Per template dataset the apps name, the fields they use from it.",
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "fields": {
+          "description": "Per field the apps use, keyed by model.field or a bare dataset-level name, read from their app declarations and template params blocks.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/field" }
+        },
+        "models": { "description": "The models of the template's modeling, which a bare name in an app's AQL can be.", "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "size"],
+        "additionalProperties": false,
+        "properties": { "path": { "type": "string" }, "size": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["kind", "type", "datasets"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["metric", "dimension"] },
+        "type": { "description": "Its AML type: text, number, date, datetime, truefalse.", "type": "string" },
+        "datasets": { "description": "The template datasets that have it.", "type": "array", "items": { "type": "string" } },
+        "label": { "type": "string" },
+        "description": { "description": "The author's, from the manifest.", "type": "string" },
+        "synonyms": { "description": "The author's, from the manifest.", "type": "array", "items": { "type": "string" } },
+        "values": { "description": "The author's meaning of each value, from the manifest.", "type": "object", "additionalProperties": { "type": "string" } },
+        "definition": { "description": "A metric's AQL in the template's dataset.", "type": "string" },
+        "samples": { "description": "Some of a text dimension's values in the template's data, most common first.", "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}
