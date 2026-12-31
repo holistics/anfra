@@ -110,6 +110,14 @@ For a `redshift` data source, `anfra ingest` reads the tables and views of the d
 
 A table can be in the catalog even when the login has no permission to query it. Redshift then refuses the query.
 
+### What `anfra ingest` reads from Athena
+
+For an `aws_athena` data source, `anfra ingest` reads the tables and views of the database that `database` names, with their columns and the columns' comments. Without `database`, it reads the one Athena uses by default, `default`. It doesn't read:
+
+- **Other databases** of the data catalog. To read another database, add a data source with its `database`.
+- **Primary and foreign keys**, because Athena doesn't list any. Mark a model's primary key yourself, with `primary_key: true` on its dimension. `anfra sl update` keeps it.
+- **The descriptions of tables**, because Athena's `information_schema` doesn't have them.
+
 ### `config.yml`
 
 The repo's settings, written by hand and committed. It never holds a credential. anfra refuses a key it doesn't know, naming its line and the key meant, rather than ignoring it, and a setting with no value (`enabled:` or `enabled: ~`), since a setting is unset by leaving it out.

@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/holistics/anfra/internal/connector"
+	"github.com/holistics/anfra/internal/connector/athena"
 	"github.com/holistics/anfra/internal/connector/bigquery"
 	"github.com/holistics/anfra/internal/connector/clickhouse"
 	"github.com/holistics/anfra/internal/connector/databricks"
@@ -33,6 +34,8 @@ func For(ctx context.Context, dbType string, readSettings connector.ReadSettings
 		return mysql.Connector{}, true, nil
 	case "clickhouse":
 		return clickhouse.Connector{}, true, nil
+	case "aws_athena":
+		return athena.Connector{}, true, nil
 	case "bigquery":
 		settings, err := readSettings(ctx)
 		if err != nil {
