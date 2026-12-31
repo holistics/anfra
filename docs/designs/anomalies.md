@@ -17,6 +17,7 @@ A query whose result is one series over time: one date dimension and at least on
 - in an app loaded with `Anfra.loadApp()`, unless its declaration sets `guardrails.allowPluginExploratoryQueries`. An app made with `Anfra.createApp()` always allows them.
 - for a reader who can't query the dataset, even if they may use the app.
 - for a query with parts the check would lose ([below](#the-checks-query)).
+- for a query whose date is worked out in it, or grouped by another grain, such as hour.
 
 ## How a bucket is judged
 
@@ -74,7 +75,7 @@ The breakdown splits a bucket's change from the bucket before across the values 
 **The check's history**
 
 - A date range on another date field, or inside the measure itself, still narrows the history.
-- A condition on a name only the chart declares, such as `revenue > 100` on a measure's alias, is dropped, because the name means nothing in the check's query. The check then covers buckets the chart hides, with the same value for those it shows. The panel still lists the filter.
+- A condition on one of the chart's own columns, such as `revenue > 100` on a measure's alias, is dropped, because the check's query has no such column. The check then covers buckets the chart hides, with the same value for those it shows. The panel still lists the filter.
 - When neither the app nor the host sets a timezone, the last bucket is taken to end at midnight UTC, because the frame can't see the repo's default. In a repo behind UTC, a day can count as finished a few hours early.
 - A chart that groups by the date field as it is, with no truncation or date drill, has its grain guessed from its rows. One row is refused with a message about its grain, and sparse rows can read as a longer grain.
 
@@ -95,7 +96,7 @@ The breakdown splits a bucket's change from the bucket before across the values 
 
 ## Not built yet
 
-- **Values in the measure's format** (`$54,625`, and a rate's change in points). The panel writes plain numbers. This is planned for every plugin at once in [value formats](../implementations/value-formats.md).
+- **Values in the measure's format** (`$54,625`, and a rate's change in points). The panel writes plain numbers. This is planned for every plugin at once, as work of its own.
 - **Rebounds folded under the bucket they follow.** The list is flat.
 - **Running the check's query again from Query & data.**
 - **Fields an app suggests for the breakdown.** There is no API for it.
