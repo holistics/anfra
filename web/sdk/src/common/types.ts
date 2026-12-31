@@ -1034,7 +1034,10 @@ export interface ExportResult {
   cache?: QueryCacheResult;
 }
 
-/** The size of a series' buckets, as anomaly detection reads it from the dates between them. */
+/**
+ * The size of a series' buckets: the grain the query groups its dates by, or for a query that groups
+ * by the date field as it is, the step between them.
+ */
 export type AnomalyGrain = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 /** One bucket anomaly detection found unusual in one measure, as `query.anomalies.summary` lists it. */
@@ -1081,7 +1084,9 @@ export interface QueryAnomalies {
    * Whether the query's current result is one series over time (one date dimension, number measures),
    * which can be checked. The check is a query the app doesn't declare, so it's false when the
    * reader can't query the dataset, and in an app from `Anfra.loadApp()` whose declaration doesn't
-   * set `guardrails.allowPluginExploratoryQueries`.
+   * set `guardrails.allowPluginExploratoryQueries`. It's false too for a query the check can't carry
+   * over: one with `relationships`, a pivot or steps after its `explore { }`, or with no
+   * `explore { }`. `detect()` rejects with the reason.
    */
   readonly available: boolean;
   /** The measures that can be checked: their columns in the result. */

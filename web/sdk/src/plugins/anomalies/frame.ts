@@ -18,6 +18,7 @@ import type { App } from '../../app/app';
 import type { Query } from '../../app/query';
 import type { QueryAnomalies } from '../../common/types';
 import { timeSeriesOf } from './series';
+import { queryRefusal } from './request';
 import { QueryRecords } from './records';
 import { createDetections } from './detection';
 import { createPanels, type Panels } from './panels';
@@ -38,8 +39,8 @@ export default function setup (kernel: FrameKernel): void {
   const appOf = (query: Query) => kernel.sdk.apps.find((candidate) => candidate.queries[query.name] === query);
 
   /**
-   * Why the check's query would be refused, whatever the chart: it's a query of its own on the
-   * dataset, which the app doesn't declare.
+   * Why the query can't be checked, whatever its result: the check is a query of its own on the
+   * dataset, which the app doesn't declare, and it can't carry over every kind of query.
    */
   function refusalOf (app: App, query: Query): string | undefined {
     if (!query.dataset.descriptor.permissions.can_query) {
@@ -48,7 +49,8 @@ export default function setup (kernel: FrameKernel): void {
     if (!app.allowsPluginExploratoryQueries) {
       return `Query '${query.name}' can't be checked for anomalies, because this app doesn't allow exploratory queries. The check is a query the app doesn't declare. To allow it, add "guardrails": { "allowPluginExploratoryQueries": true } to the app declaration.`;
     }
-    return undefined;
+    const refusal = queryRefusal(kernel.queryRequest(query).aql);
+    return refusal && `Query '${query.name}' can't be checked for anomalies. ${refusal}`;
   }
 
   /** The query's series, when it can be checked. */

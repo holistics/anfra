@@ -594,8 +594,8 @@ function fieldNotes (doc: Document, findings: Findings, contribution: FieldContr
   if (offsets.length) notes.push(`${names(offsets)} moved the other way, offsetting part of the ${change}`);
   const fresh = values.filter((value) => value.isNew);
   const gone = values.filter((value) => value.gone);
-  if (fresh.length) notes.push(`${names(fresh)} ${fresh.length === 1 ? 'has' : 'have'} rows in ${periodLabel(comparison.at, findings.grain)} only: ${fresh.length === 1 ? "it's" : "they're"} new, not a change in rate`);
-  if (gone.length) notes.push(`${names(gone)} ${gone.length === 1 ? 'has' : 'have'} rows in ${periodLabel(comparison.previousAt, findings.grain)} only: ${gone.length === 1 ? 'it' : 'they'} left the data`);
+  if (fresh.length) notes.push(`${names(fresh)} ${fresh.length === 1 ? 'has' : 'have'} rows in ${periodLabel(comparison.at, findings.grain)} only, so ${fresh.length === 1 ? "it's" : "they're"} new, not a change in rate`);
+  if (gone.length) notes.push(`${names(gone)} ${gone.length === 1 ? 'has' : 'have'} rows in ${periodLabel(comparison.previousAt, findings.grain)} only, so ${gone.length === 1 ? 'it' : 'they'} left the data`);
   const top = contribution.top;
   if (top && Math.abs(top.share) > 100) {
     notes.push(`${valueName(top)} moved ${shareWords(top.share, change)}. The net change is small because some values' drops and rises offset each other, not because things were stable`);

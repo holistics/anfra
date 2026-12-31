@@ -73,7 +73,7 @@ export function periodLabel (at: string, grain: Grain | undefined): string {
 }
 
 /** Below this, a value is what adding up decimals leaves over, and reads as 0. */
-const LEFTOVER = 1e-9;
+export const LEFTOVER = 1e-9;
 
 /**
  * A value with its thousands separated, to at most two decimals ("278,322", "3.42"), or below 1, to

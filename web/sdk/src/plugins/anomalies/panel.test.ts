@@ -591,8 +591,8 @@ describe('the Anomalies panel', () => {
       press(root, '[data-key="field:orders.region"]');
       const notes = text(root, '.field-notes li').filter((note) => note?.includes('rows in'));
       expect(notes).toEqual([
-        'N0, N1, N2 and 497 more have rows in 12 Jan 2026 only: they\'re new, not a change in rate',
-        'Old has rows in 5 Jan 2026 only: it left the data',
+        'N0, N1, N2 and 497 more have rows in 12 Jan 2026 only, so they\'re new, not a change in rate',
+        'Old has rows in 5 Jan 2026 only, so it left the data',
       ]);
     });
 

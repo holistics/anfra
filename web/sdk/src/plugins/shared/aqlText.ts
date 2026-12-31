@@ -91,8 +91,8 @@ export function preambleOf (aql: string): string {
 
 /**
  * What the query's `explore` is made of: the names of its parts at its top level (`dimensions { }`,
- * `limit: 10`), and whether anything but a comment follows it (`| filter(...)`). Undefined when the
- * query has no `explore`.
+ * `limit: 10`), and whether a step follows it (`| filter(...)`). A comment, a `;` and the `limit: 10`
+ * anfra reads after an explore aren't steps. Undefined when the query has no `explore`.
  */
 export function exploreParts (aql: string): { names: string[], followed: boolean } | undefined {
   const explore = blockNamed(aql, 'explore');
@@ -110,7 +110,8 @@ export function exploreParts (aql: string): { names: string[], followed: boolean
     if (word) names.push(word[0]);
     i += word ? word[0].length : 1;
   }
-  return { names, followed: splitTopLevel(aql.slice(explore.end)).some((part) => part !== ';') };
+  const after = splitTopLevel(aql.slice(explore.end)).join(',');
+  return { names, followed: !/^(limit:\s*\d+)?\s*;?$/.test(after) };
 }
 
 /** The text with its comments taken out, and its parts split at the top level's commas. */

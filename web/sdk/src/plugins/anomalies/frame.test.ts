@@ -174,6 +174,23 @@ describe('query.anomalies', () => {
     ]);
   });
 
+  it('offers no check for a query it can\'t carry over, and says why, until the query changes', async () => {
+    const { app, query, anomalies, checkRequests } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)]);
+    const parts = 'dimensions { week: orders.ordered_at | week() } measures { revenue: revenue }';
+    query.update({ aql: `explore { ${parts} relationships { orders.user_id > users.id } }` });
+    await app.execute();
+    expect(anomalies()).toMatchObject({ available: false, measures: [] });
+    await expect(anomalies().detect()).rejects.toMatchObject({
+      code: 'invalid_request',
+      entity: query.name,
+      message: `Query '${query.name}' can't be checked for anomalies. The chart's query has \`relationships\`, which the check can't carry over, so the check could judge other values than the chart's. To check the chart, write its query without it.`,
+    });
+    expect(checkRequests).toEqual([]);
+    query.update({ aql: `explore { ${parts} } limit: 100` });
+    await app.execute();
+    expect(anomalies()).toMatchObject({ available: true, measures: ['revenue'] });
+  });
+
   it('offers no check to a reader who can\'t query the dataset', async () => {
     const { app, query, anomalies } = frame([period, measure('revenue', 'Revenue')], [weeks(SPIKY)], [], { can_query: false });
     app.markDeclared({ allowPluginExploratoryQueries: true });

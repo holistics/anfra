@@ -6,7 +6,9 @@
 import type { AnnotationInput, AnomalySummary, UnusualBucket } from '../../common/types';
 import { periodTime, shownLower, type Detection } from './detect';
 import type { DroppedFilters } from './request';
-import { statusLabel, unusualDetail, type Findings } from './findings';
+import {
+  LEFTOVER, statusLabel, unusualDetail, type Findings,
+} from './findings';
 
 /** One measure's detection, as the summary reads it: its column, what was found, and its values in the chart's rows. */
 export interface MeasureDetection {
@@ -97,9 +99,11 @@ export function differencesOf (detection: Detection, values: ReadonlyMap<string,
   return whole.filter((bucket) => {
     const raw = values.get(bucket.at);
     if (bucket.reason === 'in-progress' || raw === undefined) return false;
-    const shown = raw === 'null' || raw === 'undefined' ? null : Number(raw);
+    // No value in the chart (null, or a division by zero) is none in the check, whose rows have null for both.
+    const number = Number(raw);
+    const shown = Number.isFinite(number) ? number : null;
     if (shown === null || bucket.actual === null) return shown !== bucket.actual;
-    return Math.abs(shown - bucket.actual) > SAME * Math.max(Math.abs(shown), Math.abs(bucket.actual));
+    return Math.abs(shown - bucket.actual) > Math.max(LEFTOVER, SAME * Math.max(Math.abs(shown), Math.abs(bucket.actual)));
   }).map((bucket) => bucket.at);
 }
 

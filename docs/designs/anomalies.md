@@ -12,10 +12,11 @@ A **bucket** is one point of the series: a day, week, month, quarter or year.
 
 A query whose result is one series over time: one date dimension and at least one number measure. The date must be a dataset field, not one worked out in the query, and grouped by day, week, month, quarter or year. A chart split by a second dimension can't be checked.
 
-**The app and the reader have to be allowed the check's query.** The check and the breakdown are queries the app doesn't declare, so the plugin's host half makes them as [exploratory queries](app-declaration.md#exploratory-queries) (`anomalies.runQuery`), as "View underlying data" does. `available` is `false`, and `detect()` says why:
+**The app and the reader have to be allowed the check's query, and the check has to be able to carry the chart's query over.** The check and the breakdown are queries the app doesn't declare, so the plugin's host half makes them as [exploratory queries](app-declaration.md#exploratory-queries) (`anomalies.runQuery`), as "View underlying data" does. `available` is `false`, and `detect()` says why:
 
 - in an app loaded with `Anfra.loadApp()`, unless its declaration sets `guardrails.allowPluginExploratoryQueries`. An app made with `Anfra.createApp()` always allows them.
 - for a reader who can't query the dataset, even if they may use the app.
+- for a query with parts the check would lose ([below](#the-checks-query)).
 
 ## How a bucket is judged
 
@@ -73,7 +74,7 @@ The breakdown splits a bucket's change from the bucket before across the values 
 **The check's history**
 
 - A date range on another date field, or inside the measure itself, still narrows the history.
-- A condition on a name only the chart declares, such as `revenue > 100` on a measure's alias, is dropped, because the name means nothing in the check's query. The check then sees more rows than the chart. The panel still lists the filter, and says when values differ.
+- A condition on a name only the chart declares, such as `revenue > 100` on a measure's alias, is dropped, because the name means nothing in the check's query. The check then covers buckets the chart hides, with the same value for those it shows. The panel still lists the filter.
 - When neither the app nor the host sets a timezone, the last bucket is taken to end at midnight UTC, because the frame can't see the repo's default. In a repo behind UTC, a day can count as finished a few hours early.
 - A chart that groups by the date field as it is, with no truncation or date drill, has its grain guessed from its rows. One row is refused with a message about its grain, and sparse rows can read as a longer grain.
 

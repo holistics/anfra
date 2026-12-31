@@ -14,6 +14,11 @@ A query can be checked when its result is **one series over time**: one date dim
 one number measure. A line, column, bar, area or combination chart over time draws such a query. A
 chart split by a second dimension, or one by category, can't be checked.
 
+**Write the query as one `explore { }`.** The check rebuilds the query with its dimension, measures and
+filters. It can't carry over `relationships { }`, a pivot, or steps after the `explore { }` such as
+`| filter(...)`, and it can't read a query without an `explore { }`. For those, `available` is `false`
+and `detect()` rejects with the reason. `having`, `sorts` and `limit` are fine.
+
 **A declared app has to allow it.** The check is a query the app doesn't declare, so in an app from
 `Anfra.loadApp()`, `available` stays `false` until its declaration has:
 
@@ -28,7 +33,8 @@ underlying data", and lets code on the page read more
 
 - `query.anomalies.available`: whether the query's current result can be checked. Offer Detect
   anomalies only when it is `true`. It is `false` until the query has a result, and for a reader
-  who can't query the dataset.
+  who can't query the dataset. When it's `false` for a query that has a result, `detect()` rejects
+  with the reason.
 - `query.anomalies.measures`: the measures that can be checked, as their column names.
 
 ## Check, show, clear

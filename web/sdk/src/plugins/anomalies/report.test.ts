@@ -14,6 +14,11 @@ describe('differencesOf', () => {
     expect(differencesOf(detection([null, 0]), chart(['5', '0']), NONE)).toEqual(['w0']);
   });
 
+  it('takes no value in the chart, null or a division by zero, as the check\'s null, and what a sum leaves over as 0', () => {
+    expect(differencesOf(detection([null, null, null, 0]), chart(['NaN', 'Infinity', 'null', '5.6e-14']), NONE)).toEqual([]);
+    expect(differencesOf(detection([5]), chart(['NaN']), NONE)).toEqual(['w0']);
+  });
+
   it('leaves out a bucket that isn\'t over, whose value still changes', () => {
     expect(differencesOf(detection([100, 200], 1), chart(['100', '190']), NONE)).toEqual([]);
   });

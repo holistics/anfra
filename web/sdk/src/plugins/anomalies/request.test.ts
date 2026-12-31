@@ -143,6 +143,7 @@ describe('detectionPlan', () => {
     expect(plan(`explore { ${body} relationships { orders.user_id > users.id } }`)).toMatchObject({ refused: expect.stringContaining('`relationships`') });
     expect(plan(`explore { ${body} } | filter(revenue > 10)`)).toMatchObject({ refused: expect.stringContaining('steps after') });
     expect(plan('orders | group(orders.ordered_at) | select(revenue)')).toMatchObject({ refused: expect.stringContaining("isn't an `explore { }`") });
+    expect(plan(`explore { ${body} } limit: 100`)).toMatchObject({ grain: 'week' });
     expect(plan(`explore { ${body} having { revenue > 10 } sorts { period asc } limit: 10 }; // by week`)).toMatchObject({ grain: 'week' });
   });
 
@@ -154,6 +155,10 @@ describe('detectionPlan', () => {
     expect(dropped({ filters: [onDate, onCountry] })).toEqual({ dates: true, other: false });
     expect(dropped({ filters: [{ or: [{ filters: [onDate] }] }] })).toEqual({ dates: true, other: false });
     expect(dropped({ filters: [{ or: [{ filters: [onDate, onCountry] }] }] })).toEqual({ dates: false, other: true });
+    // A condition on the measure's alias only hides buckets; one that reads another field too may change them.
+    const own = (filters: string) => (detectionPlan(chart({ aql: `explore { dimensions { period: orders.ordered_at } measures { revenue: revenue } filters { ${filters} } }` }), period, revenue, 'week') as { dropped: unknown }).dropped;
+    expect(own('orders.ordered_at >= @2026-01-01, revenue > 0')).toEqual({ dates: true, other: false });
+    expect(own("revenue > 0 or orders.country == 'VN'")).toEqual({ dates: false, other: true });
   });
 
   it('asks for answers no older than the chart\'s rows, in the check and in a breakdown', () => {

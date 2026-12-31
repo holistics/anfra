@@ -59,9 +59,12 @@ describe('exploreParts', () => {
       }`)).toEqual({ names: ['dimensions', 'filters', 'relationships', 'limit'], followed: false });
   });
 
-  it('says whether a step follows the explore, not counting a comment or a closing semicolon', () => {
+  it('says whether a step follows the explore, not counting a comment, a closing semicolon or a limit', () => {
     expect(exploreParts('explore { measures { n } } | filter(n > 1)')?.followed).toBe(true);
     expect(exploreParts('explore { measures { n } }; // done')?.followed).toBe(false);
+    expect(exploreParts('explore { measures { n } } limit: 100')?.followed).toBe(false);
+    expect(exploreParts('explore { measures { n } }\nlimit: 100;')?.followed).toBe(false);
+    expect(exploreParts('explore { measures { n } } | filter(n > 1) limit: 100')?.followed).toBe(true);
   });
 
   it('is undefined without an explore', () => {
