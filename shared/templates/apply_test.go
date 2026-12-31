@@ -327,6 +327,30 @@ func TestApplyRefusesAnExpressionForAFieldAControlNames(t *testing.T) {
 	}
 }
 
+func TestApplyMarksAnUnmappedFieldAFilterNames(t *testing.T) {
+	cs := apply(t, fixture(t, "ecommerce"), templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"overview.html"}}, Mapping: templates.Mapping{
+		Datasets: map[string]string{"ecommerce": "sales"},
+	}})
+	controls := map[int]bool{}
+	for _, u := range cs.Unmapped {
+		if u.Name == (templates.Name{Kind: templates.FieldName, Name: "ecommerce_orders.status"}) {
+			controls[u.Line] = u.Control
+		}
+		if u.Control && u.Kind != templates.FieldName {
+			t.Errorf("%+v is marked a control's", u)
+		}
+	}
+	lines := strings.Split(string(cs.Files["apps/shop/overview.html"]), "\n")
+	for line, control := range controls {
+		if inAQL := strings.Contains(lines[line-1], "=="); control == inAQL {
+			t.Errorf("line %d (%s) marked a control's: %v", line, lines[line-1], control)
+		}
+	}
+	if len(controls) < 2 {
+		t.Errorf("the status field's lines: %v", controls)
+	}
+}
+
 func TestApplyKeepsAndListsAnUnmappedFieldModelAndValue(t *testing.T) {
 	cs := apply(t, fixture(t, "ecommerce"), templates.Install{ID: "i1", Folder: "apps/shop", Parts: templates.Parts{Apps: []string{"overview.html"}}, Mapping: templates.Mapping{
 		Datasets: map[string]string{"ecommerce": "sales"},
@@ -529,5 +553,12 @@ func TestApplyRefusesAPickedDatasetThatIsntAName(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), strconv.Quote(listed)) {
 			t.Errorf("%q: %v", listed, err)
 		}
+	}
+}
+
+func TestModelingModelsAreTheModelsTheTemplateDefines(t *testing.T) {
+	models, err := mapper(t).ModelingModels(context.Background(), fixture(t, "ecommerce"))
+	if err != nil || !slices.Equal(models, []string{"ecommerce_orders", "ecommerce_returns"}) {
+		t.Errorf("ModelingModels() = %v, %v", models, err)
 	}
 }

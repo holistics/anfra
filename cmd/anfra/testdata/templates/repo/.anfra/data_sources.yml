@@ -1,0 +1,5 @@
+data_sources:
+  warehouse:
+    type: duckdb
+    connection:
+      path: warehouse.duckdb?access_mode=read_only

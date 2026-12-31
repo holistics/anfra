@@ -1,0 +1,18 @@
+Dataset sales {
+  label: 'Sales'
+  data_source_name: 'warehouse'
+  models: [orders_fact]
+  relationships: []
+
+  metric net_revenue {
+    label: 'Net revenue'
+    type: 'number'
+    definition: @aql sum(orders_fact.amount) ;;
+  }
+
+  metric orders_count {
+    label: 'Order count'
+    type: 'number'
+    definition: @aql count(orders_fact.order_id) ;;
+  }
+}
