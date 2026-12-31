@@ -64,8 +64,9 @@ function clockOf (timezone: string): string {
 /**
  * Whether two timezones keep the same clock, as two names of one zone do: Asia/Saigon and
  * Asia/Ho_Chi_Minh. Their names can't tell, since Safari doesn't resolve one to the other.
+ * Separate zones can match too, as Europe/Berlin and Europe/Stockholm do.
  */
-export const sameTimezone = (a: string, b: string) => a === b || clockOf(a) === clockOf(b);
+export const sameClock = (a: string, b: string) => a === b || clockOf(a) === clockOf(b);
 
 /** A count and its noun: `1 row`, `2 rows`. */
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

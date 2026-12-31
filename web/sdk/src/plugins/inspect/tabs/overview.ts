@@ -9,7 +9,7 @@ import type { TabContext } from '../../../host/contributions';
 import type { Snapshot } from '../../../host/panel';
 import { changesOf } from '../model/changes';
 import {
-  formatAgo, formatTime, plural, sameTimezone, usageOf,
+  formatAgo, formatTime, plural, sameClock, usageOf,
 } from '../model/format';
 import { controlTargets } from '../model/inputs';
 import { type Problem, problemsOf, queryCounts } from '../model/problems';
@@ -282,13 +282,13 @@ export default function overviewTab (root: ShadowRoot, context: TabContext): () 
     const queriesTimezone = (app: InspectedApp) => app.queryInput?.timezone ?? app.timezone;
     const mismatched = apps.flatMap((app, index) => {
       const timezone = queriesTimezone(app);
-      return timezone && !sameTimezone(timezone, user.timezone) ? [`${label(index)}'s queries run in ${timezone}`] : [];
+      return timezone && !sameClock(timezone, user.timezone) ? [`${label(index)}'s queries run in ${timezone}`] : [];
     });
     // An app whose query.default.input differs from its own: its UI and its results can disagree.
     const overridden = apps.flatMap((app, index) => ([
       ['timezone', app.timezone, app.queryInput?.timezone],
       ['weekStartDay', app.weekStartDay, app.queryInput?.weekStartDay],
-    ] as const).flatMap(([setting, own, queries]) => (own && queries && !(setting === 'timezone' ? sameTimezone(own, queries) : own === queries)
+    ] as const).flatMap(([setting, own, queries]) => (own && queries && !(setting === 'timezone' ? sameClock(own, queries) : own === queries)
       ? [`${apps.length > 1 ? `App ${index + 1}'s` : 'The app\'s'} queries use ${queries} (query.default.input.${setting}), not the app's ${own}, so dates in its UI and in its results may differ.`]
       : [])));
     const perApp = (index: number, what: string) => (apps.length > 1 ? `App ${index + 1} ${what}` : `App ${what}`);
