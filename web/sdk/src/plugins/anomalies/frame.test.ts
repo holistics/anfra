@@ -559,7 +559,7 @@ describe('query.anomalies', () => {
     expect(await anomalies().detect()).toMatchObject({ label: 'Not enough history', unjudged: 'history' });
     await anomalies().showDetails();
     await flush();
-    expect(panel()?.querySelector('.line')?.textContent).toContain('Detection needs at least 7 weeks in a row');
+    expect(panel()?.querySelector('.line')?.textContent).toContain('The first 6 weeks of the data aren\'t checked');
   });
 
   it('refuses before the query has run', async () => {

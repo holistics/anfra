@@ -185,12 +185,17 @@ describe('the Anomalies panel', () => {
   });
 
   it('explains why nothing was judged, with no count', () => {
-    const { root } = mountPanel(findings('revenue', {
+    const { root, report } = mountPanel(findings('revenue', {
       unusual: [], unjudged: 'history', assessed: 0, notAssessed: 3,
     }));
     expect(text(root, '.headline')).toEqual(['Not enough history in Revenue']);
-    expect(text(root, '.line')).toEqual(['Detection needs at least 7 weeks in a row, and the chart has 3. Widen its date range to check it.']);
+    expect(text(root, '.line')).toEqual(["The first 6 weeks of the data aren't checked, because there is too little history before them"]);
     expect(root.textContent).not.toMatch(/0 unusual/);
+    // Only this week is in the chart's dates, however long the series is.
+    report(findings('revenue', {
+      unusual: [], unjudged: 'history', assessed: 0, notAssessed: 1, inProgress: { from: '2026-11-23', count: 1 },
+    }));
+    expect(text(root, '.line')).toEqual(['The chart shows no finished week to check yet']);
   });
 
   it('says nothing was unusual, with Method & limitations still at its foot', () => {
@@ -604,7 +609,7 @@ describe('the Anomalies panel', () => {
       // A rate: North rose by more than the whole, and nothing fell.
       show([{ value: 'North', previous: 100000, current: 200000 }, { value: 'South', previous: 100000, current: 101000 }]);
       press(root, '[data-key="field:orders.region"]');
-      expect(root.querySelector('.key')?.textContent).toBe('North moved 2× the net increase');
+      expect(root.querySelector('.main-driver')?.textContent).toBe('North moved 2× the net increase');
       expect(root.querySelector('.field-notes')).toBeNull();
       show([{ value: 'North', previous: 100000, current: 200000 }, { value: 'South', previous: 100000, current: 50000 }]);
       expect(text(root, '.field-notes li').at(-1)).toContain("some values' drops and rises offset each other");
@@ -675,7 +680,7 @@ describe('the Anomalies panel', () => {
       expect(text(root, '.field-head .field-top')).toEqual(['North']);
       expect(text(root, '.field-head .field-share')).toEqual(['80%']);
       expect(root.querySelector<HTMLElement>('.field-head .share-bar')?.style.width).toBe('80%');
-      expect(root.querySelector('.key-finding .key')?.textContent).toBe('North accounts for 80% of the increase');
+      expect(root.querySelector('.key-finding .main-driver')?.textContent).toBe('North accounts for 80% of the increase');
       // The key finding takes the sentence's place, on the change's violet line.
       expect(root.querySelector('.finding .sentence')).toBeNull();
       expect(text(root, '.finding > .change')).toEqual(['↑ 21.9% week over week']);
@@ -694,7 +699,7 @@ describe('the Anomalies panel', () => {
       breakdown.results.set('orders.status', { status: 'ready', comparison: statuses });
       panel.changed();
       // The other fields' top values join the key finding.
-      expect(root.querySelector('.key-finding .key')?.textContent).toBe('North accounts for 80% of the increase');
+      expect(root.querySelector('.key-finding .main-driver')?.textContent).toBe('North accounts for 80% of the increase');
       expect(root.querySelector('.key-finding .also')?.textContent).toMatch(/^Also concentrated in status Status 0 \(/);
       // An average's values don't add up to its total: the caveat sits behind an (i) by the heading.
       expect(root.querySelector('.fields-head .info')?.getAttribute('aria-label')).toBe('Shares are approximate');

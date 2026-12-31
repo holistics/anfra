@@ -68,9 +68,10 @@ underlying data", and lets code on the page read more
   click, such as the count's.
   It resolves with whether the panel opened: it doesn't before the first check has finished.
   The panel shows one measure at a time. On a query of several, `showDetails({ measure })` opens it
-  on that measure, and `showDetails()` on the first measure with an unusual bucket. The panel's
-  title names the measure, and lets the reader switch to another. Still offer each measure from your
-  controls, so a reader can reach it before the panel is open: see [The controls](#the-controls).
+  on that measure, and `showDetails()` on the one your app or the reader last chose, or else the
+  first with an unusual bucket. The panel's title names the measure, and lets the reader switch to another. Still
+  offer each measure from your controls, so a reader can reach it before the panel is open: see
+  [The controls](#the-controls).
 - `query.anomalies.selected` is the unusual bucket the reader has open in the panel, or points at
   in its list, one of `summary.unusual`, or `undefined`.
   Draw it highlighted: see [Highlight the open bucket](#highlight-the-open-bucket).

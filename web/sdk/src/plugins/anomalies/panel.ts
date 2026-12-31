@@ -157,7 +157,7 @@ button.metric > svg { transform: rotate(90deg); }
 .finding .sentence { color: var(--anfra-color-muted); }
 .finding-head { display: grid; gap: 2px; }
 .key-finding { display: grid; gap: 2px; }
-.key-finding .key { font: var(--anfra-type-label); }
+.key-finding .main-driver { font: var(--anfra-type-label); }
 .key-finding .also { color: var(--anfra-color-muted); }
 .fields-head { display: flex; align-items: center; gap: 4px; font: var(--anfra-type-label); }
 .fields-link { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--anfra-color-accent); font: inherit; cursor: pointer; }
@@ -311,7 +311,10 @@ function summaryLine (doc: Document, findings: Findings): Children {
   const one = grainWord(findings.grain);
   const many = grainWord(findings.grain, 2);
   if (findings.unjudged === 'history') {
-    return h(doc, 'p', { class: 'line' }, `Detection needs at least ${LEAD_IN + 1} ${many} in a row, and the chart has ${findings.assessed + findings.notAssessed}. Widen its date range to check it.`);
+    // The check reads the whole series, so it is the data that is short, unless the chart shows nothing that is over.
+    return h(doc, 'p', { class: 'line' }, findings.inProgress?.count === findings.notAssessed
+      ? `The chart shows no finished ${one} to check yet`
+      : `The first ${LEAD_IN} ${many} of the data aren't checked, because there is too little history before them`);
   }
   if (findings.unjudged === 'flat') {
     const value = findings.flatValue !== undefined ? ` at ${formatValue(findings.flatValue)}` : '';
@@ -650,7 +653,7 @@ function keyView (doc: Document, contributions: readonly FieldContribution[], ch
     .map((contribution) => `${contribution.label.toLowerCase()} ${valueName(contribution.top!)} (${shareCell(contribution.top!.share)})`);
   const listed = others.length > 1 ? `${others.slice(0, -1).join(', ')} and ${others.at(-1)}` : others[0];
   return h(doc, 'div', { class: 'key-finding' },
-    h(doc, 'p', { class: 'key' }, `${valueName(key.top)} ${'times' in shareLabel(key.top.share) ? 'moved' : 'accounts for'} ${shareWords(key.top.share, change)}`),
+    h(doc, 'p', { class: 'main-driver' }, `${valueName(key.top)} ${'times' in shareLabel(key.top.share) ? 'moved' : 'accounts for'} ${shareWords(key.top.share, change)}`),
     listed && h(doc, 'p', { class: 'also' }, `Also concentrated in ${listed}`));
 }
 
