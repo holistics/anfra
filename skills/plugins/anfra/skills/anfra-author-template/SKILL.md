@@ -6,7 +6,7 @@ description: Write, convert, check or release an app template with the user. Set
 # Authoring a template
 
 A template is a folder in a templates repo: Data Apps, the modeling and DuckDB data they run on,
-and a `manifest.json`. People install it with `anfra template add`, which rewrites the datasets,
+and a `anfra-template.json`. People install it with `anfra template add`, which rewrites the datasets,
 models, fields and values the apps name to their own. `add` reads those names from the app's text,
 never from its code, so a template's apps are written so they can be read: declarative by default.
 `anfra template check` checks a template the way `add` will read it, naming the file and line of
@@ -18,7 +18,7 @@ each problem.
    each problem at the line it names, as its message says. An error fails the check, and a
    warning doesn't. The rules below explain the messages. When they disagree with `check`,
    `check` is right.
-2. **Never change `version` in `manifest.json`.** `anfra template release` sets it.
+2. **Never change `version` in `anfra-template.json`.** `anfra template release` sets it.
 3. **Never put credentials in `.anfra/data_sources.yml`.** A template commits it, and `check`
    accepts only a DuckDB file under `example-data/`.
 4. **The template is public.** Put no data in `example-data/` that the user wouldn't publish.
@@ -49,7 +49,7 @@ Without it, `new` writes an empty template.
 ## 3. Write the apps
 
 Write each app in the template's `apps/` as [](../anfra-build-data-app/) describes, following the
-[template rules](#template-rules), and list it in the manifest's `apps`. In `manifest.json`, also
+[template rules](#template-rules), and list it in the manifest's `apps`. In `anfra-template.json`, also
 fill in `title`, `description` and `category`, and under `fields` a `description` of each metric
 the apps use, with `synonyms` for other names a user's data may give it. `add` recommends a user's
 field by its name, label or a synonym. Replace `preview.png` with a 2:1 screenshot of the main app.
