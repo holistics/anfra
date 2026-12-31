@@ -514,6 +514,45 @@ func TestTemplateAddFromAnUnfinishedFolder(t *testing.T) {
 	}
 }
 
+// A commit that is no release's is described from its own files: the index
+// at that commit describes its latest release, whose fields may be others.
+func TestTemplateAddOfACommitThatIsNoReleaseRecommendsFromItsOwnModeling(t *testing.T) {
+	templateRepo(t, nil)
+	released := fixtureFiles(t)
+	hash, err := templates.Template{Files: released}.FilesHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := jsonkit.Marshal(map[string]any{"templates": map[string]any{thirdParty: map[string]any{
+		"latest":   "1.2.0",
+		"releases": []map[string]string{{"version": "1.2.0", "hash": hash, "tarball": "https://github.com/x/y/releases/download/t/t.tar.gz"}},
+		"fields":   map[string]templates.Field{"revenue": {Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce"}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.SplitN(thirdParty, "/", 3)
+	repo, folder := parts[0]+"/"+parts[1], parts[2]
+	since := maps.Clone(released)
+	since["apps/overview.html"] = append(slices.Clone(since["apps/overview.html"]), "<!-- since the release -->"...)
+	serveGitHub(t, map[string][]byte{
+		"/" + repo + "/tar.gz/" + templateCommit:          templateTarball(t, folder, since),
+		"/" + repo + "/" + templateCommit + "/index.json": index,
+	})
+	stdout, stderr, code := anfra(t, "template", "add", thirdParty+"#"+templateCommit, "--untrusted", "--apps", "overview.html", "--plan", "--json", "--dataset", "ecommerce=finance")
+	if code != 0 {
+		t.Fatalf("plan failed: %s", stderr)
+	}
+	var plan templates.Plan
+	if err := jsonkit.Unmarshal([]byte(stdout), &plan); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(plan.Fields, func(f templates.FieldPlan) bool { return f.Field == "revenue" })
+	if i < 0 || plan.Fields[i].Kind != templates.Metric || plan.Fields[i].Type != "number" {
+		t.Errorf("the plan takes revenue for what the index at the commit says of another release, not for the metric the commit's own modeling has: %s", stdout)
+	}
+}
+
 // templateFolder is the fixture template written to a folder named
 // shop-overview.
 func templateFolder(t *testing.T) string {

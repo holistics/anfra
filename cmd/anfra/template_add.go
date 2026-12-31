@@ -131,7 +131,7 @@ func runTemplateAdd(cmd *cobra.Command, f templateAddFlags, arg string) error {
 			return err
 		}
 		shipped := t.Shipped()
-		if src.dir != "" && shipped.Modeling {
+		if !t.Described && shipped.Modeling {
 			checker := templates.Checker{Mapper: tools.mapper, Queries: tools.cc.Clients.Node}
 			var unread *templates.Finding
 			if t.Fields, t.Models, unread, err = checker.Describe(ctx, t); err != nil {
