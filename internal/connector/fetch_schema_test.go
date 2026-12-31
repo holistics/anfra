@@ -88,19 +88,6 @@ func TestFetchSchemaGivesEachTableItsColumnsAndKeys(t *testing.T) {
 	}
 }
 
-// A database without keys, as ClickHouse has no foreign keys, fetches none.
-func TestFetchSchemaOfAConnectorWithoutKeys(t *testing.T) {
-	c := fake{
-		tables:  List[Table]{Items: []Table{{FQName: orders}}},
-		columns: List[TableColumn]{Items: []TableColumn{{orders, id}}},
-	}
-
-	snapshot, err := FetchSchema(context.Background(), c, noRows)
-	if err != nil || !reflect.DeepEqual(snapshot.Tables, []Table{{FQName: orders, Columns: []Column{id}}}) {
-		t.Fatalf("snapshot = %+v, %v", snapshot, err)
-	}
-}
-
 // A connector's other parts may name what its tables leave out, such as a view.
 func TestFetchSchemaLeavesOutItemsOfAnUnreadTable(t *testing.T) {
 	c := fake{

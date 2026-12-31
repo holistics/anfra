@@ -96,6 +96,21 @@ func TestUngovernedSQL(t *testing.T) {
 	}
 }
 
+// A governed caller is refused a data source's settings before they are asked
+// for.
+func TestSettingsUngoverned(t *testing.T) {
+	spy := &spySources{set: datasource.Set{"bq": {Name: "bq", DBType: "bigquery", Settings: map[string]any{"region": "eu"}}}}
+	if settings, err := SettingsUngoverned(context.Background(), dataperm.Governed(nil), spy, "bq"); !errors.Is(err, errcode.DataPermsUnenforceable) || settings != nil {
+		t.Errorf("a governed caller: %v, %v, want data_perms_unenforceable", settings, err)
+	}
+	if len(spy.connections) != 0 {
+		t.Errorf("a governed caller asked for connections %v", spy.connections)
+	}
+	if settings, err := SettingsUngoverned(context.Background(), dataperm.Ungoverned(), spy, "bq"); err != nil || settings["region"] != "eu" {
+		t.Errorf("settings = %v, %v", settings, err)
+	}
+}
+
 // A query runs with its data source's connection and settings, and unpooled
 // if the data source is.
 func TestRunsWithTheDataSourcesSettings(t *testing.T) {
