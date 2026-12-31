@@ -2,122 +2,139 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/holistics/anfra/internal/clierr"
 	"github.com/holistics/anfra/internal/cliui"
-	"github.com/holistics/anfra/internal/publish"
+	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/templates"
 )
 
 // templateQuestions ask the user in a terminal: which parts to install, which
 // datasets an explorer may use, and the mapping.
 type templateQuestions struct {
-	out         io.Writer
-	input       publish.Input
+	asker       asker
 	interactive bool
 }
 
-// unmappedAnswer is what the user types to leave a name unmapped.
-const unmappedAnswer = "-"
+// asker asks one question, as cliui's Select and Checklist do.
+type asker interface {
+	Select(context.Context, cliui.SelectOptions) (value string, skipped bool, err error)
+	Checklist(ctx context.Context, title string, rows []cliui.ChecklistRow, check func(ticked []bool) string) ([]bool, error)
+}
 
-// toggled are the rows of a checklist an answer ticks or unticks, by number
-// from 1 to last.
-func toggled(answer string, last int) ([]int, error) {
-	var rows []int
-	for _, n := range strings.FieldsFunc(answer, func(r rune) bool { return r == ',' || r == ' ' }) {
-		i, err := strconv.Atoi(n)
-		if err != nil || i < 1 || i > last {
-			return nil, clierr.Precondition("%s isn't the number of a row, so nothing was changed. The rows are 1 to %d.", n, last)
+// terminalAsker asks at a terminal: it reads keys from in and draws on out.
+type terminalAsker struct {
+	in  io.Reader
+	out io.Writer
+}
+
+func (a terminalAsker) Select(ctx context.Context, opts cliui.SelectOptions) (string, bool, error) {
+	return cliui.Select(ctx, a.in, a.out, opts)
+}
+
+func (a terminalAsker) Checklist(ctx context.Context, title string, rows []cliui.ChecklistRow, check func([]bool) string) ([]bool, error) {
+	return cliui.Checklist(ctx, a.in, a.out, title, rows, check)
+}
+
+// unanswered is err as add reports it: a question the user canceled is
+// interrupted, and says that add wrote nothing.
+func unanswered(ctx context.Context, err error) error {
+	if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+		return apperr.New(clierr.Interrupted, "Canceled, so nothing was written.")
+	}
+	return err
+}
+
+func (q templateQuestions) checklist(ctx context.Context, title string, rows []cliui.ChecklistRow, check func([]bool) string) ([]bool, error) {
+	ticked, err := q.asker.Checklist(ctx, title, rows, check)
+	return ticked, unanswered(ctx, err)
+}
+
+// choose asks for a name, with the cursor on suggested, so that Enter takes
+// it. With nothing suggested, the cursor is on the Skip row, if there is one.
+// It returns "" for a name left unmapped.
+func (q templateQuestions) choose(ctx context.Context, opts cliui.SelectOptions, suggested string) (string, error) {
+	switch {
+	case suggested == "":
+		if opts.Skip != "" {
+			opts.Selected = len(opts.Choices) + 1
 		}
-		rows = append(rows, i)
+	case len(opts.Choices) == 0:
+		opts.OtherText = suggested
+	default:
+		opts.Selected = slices.IndexFunc(opts.Choices, func(c cliui.Choice) bool { return c.Value == suggested })
+		if opts.Selected < 0 {
+			opts.Choices = append([]cliui.Choice{{Label: suggested, Value: suggested}}, opts.Choices...)
+			opts.Selected = 0
+		}
 	}
-	return rows, nil
+	value, skipped, err := q.asker.Select(ctx, opts)
+	if err != nil || skipped {
+		return "", unanswered(ctx, err)
+	}
+	return value, nil
 }
 
-func mark(on bool) string {
-	if on {
-		return "[x]"
-	}
-	return "[ ]"
-}
+// leaveUnmapped is the row that leaves a name unmapped.
+const leaveUnmapped = "Leave it unmapped"
 
-// parts shows the parts of t as a checklist, starting with ticked, and asks
-// which to tick or untick. Data goes with Modeling: unticking one unticks the
-// other.
-func (q templateQuestions) parts(t templates.Template, ticked templates.Parts) (templates.Parts, error) {
+// parts asks which parts of t to install, as a checklist starting with ticked.
+// Data goes with Modeling, so one row stands for both.
+func (q templateQuestions) parts(ctx context.Context, t templates.Template, ticked templates.Parts) (templates.Parts, error) {
 	shipped := t.Shipped()
-	fmt.Fprintf(q.out, "Add %s\n  Apps\n", cliui.SafeText(templateName(t)))
-	for i, a := range shipped.Apps {
-		fmt.Fprintf(q.out, "    %s %d. %s\n", mark(slices.Contains(ticked.Apps, a)), i+1, cliui.SafeText(a))
+	var rows []cliui.ChecklistRow
+	for _, a := range shipped.Apps {
+		rows = append(rows, cliui.ChecklistRow{Label: a, Ticked: slices.Contains(ticked.Apps, a)})
 	}
-	stackRow := 0
-	if shipped.Modeling && shipped.Data {
-		stackRow = len(shipped.Apps) + 1
-		fmt.Fprintf(q.out, "  %s %d. Modeling and data, so the apps run on the template's data as they are\n", mark(ticked.Modeling), stackRow)
+	stack := shipped.Modeling && shipped.Data
+	if stack {
+		rows = append(rows, cliui.ChecklistRow{Label: "Modeling and data", Note: "so the apps run on the template's data as they are", Ticked: ticked.Modeling})
 	}
-	answer, _ := q.input("Parts to tick or untick, by number, such as 2 or 1,3 (Enter: as they are):")
-	rows, err := toggled(answer, max(stackRow, len(shipped.Apps)))
+	answer, err := q.checklist(ctx, "Add "+cliui.SafeText(templateName(t))+"\nTick the parts to install.", rows, func(answer []bool) string {
+		if !slices.Contains(answer, true) {
+			return "Tick at least one app, or the modeling and data."
+		}
+		return ""
+	})
 	if err != nil {
 		return templates.Parts{}, err
 	}
-	picked := templates.Parts{Apps: slices.Clone(ticked.Apps), Modeling: ticked.Modeling, Data: ticked.Data}
-	for _, i := range rows {
-		if i == stackRow {
-			picked.Modeling, picked.Data = !picked.Modeling, !picked.Modeling
-			continue
+	picked := templates.Parts{Modeling: ticked.Modeling, Data: ticked.Data}
+	for i, a := range shipped.Apps {
+		if answer[i] {
+			picked.Apps = append(picked.Apps, a)
 		}
-		if j := slices.Index(picked.Apps, shipped.Apps[i-1]); j >= 0 {
-			picked.Apps = slices.Delete(picked.Apps, j, j+1)
-		} else {
-			picked.Apps = append(picked.Apps, shipped.Apps[i-1])
-		}
+	}
+	if stack {
+		picked.Modeling = answer[len(shipped.Apps)]
+		picked.Data = picked.Modeling
 	}
 	slices.Sort(picked.Apps)
-	if len(picked.Apps) == 0 && !picked.Modeling {
-		return templates.Parts{}, clierr.Precondition("Nothing is ticked, so nothing was installed. Tick at least one app, or the modeling and data.")
-	}
 	return picked, nil
 }
 
-// datasets shows repo's datasets as a checklist, starting with ticked, and
-// asks which to tick or untick.
-func (q templateQuestions) datasets(title string, repo, ticked []string) ([]string, error) {
-	fmt.Fprintf(q.out, "%s\n", cliui.SafeText(title))
-	for i, d := range repo {
-		fmt.Fprintf(q.out, "  %s %d. %s\n", mark(slices.Contains(ticked, d)), i+1, cliui.SafeText(d))
+// datasets asks which of repo's datasets to tick, starting with ticked.
+func (q templateQuestions) datasets(ctx context.Context, title string, repo, ticked []string) ([]string, error) {
+	var rows []cliui.ChecklistRow
+	for _, d := range repo {
+		rows = append(rows, cliui.ChecklistRow{Label: d, Ticked: slices.Contains(ticked, d)})
 	}
-	answer, _ := q.input("Datasets to tick or untick, by number, such as 2 or 1,3 (Enter: as they are):")
-	rows, err := toggled(answer, len(repo))
+	answer, err := q.checklist(ctx, cliui.SafeText(title), rows, nil)
 	if err != nil {
 		return nil, err
 	}
-	picked := slices.Clone(ticked)
-	for _, i := range rows {
-		if j := slices.Index(picked, repo[i-1]); j >= 0 {
-			picked = slices.Delete(picked, j, j+1)
-		} else {
-			picked = append(picked, repo[i-1])
+	var picked []string
+	for i, d := range repo {
+		if answer[i] {
+			picked = append(picked, d)
 		}
 	}
-	return slices.Compact(slices.Sorted(slices.Values(picked))), nil
-}
-
-// pick is an answer to a question listing choices: a choice by number, or
-// what the user typed; def when they typed nothing.
-func pick(answer string, choices []string, def string) string {
-	if answer == "" {
-		return def
-	}
-	if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(choices) {
-		return choices[i-1]
-	}
-	return answer
+	return picked, nil
 }
 
 // mapping asks for what given doesn't map, in order: a dataset of the user's
@@ -137,20 +154,18 @@ func (q templateQuestions) mapping(ctx context.Context, replan func(templates.Ma
 		if _, ok := m.Datasets[d.Dataset]; ok {
 			continue
 		}
-		var choices []string
-		fmt.Fprintf(q.out, "\nTemplate dataset %s, %s the apps use:\n", cliui.SafeText(d.Dataset), count(d.Fields, "field"))
-		for i, c := range d.Candidates {
-			choices = append(choices, c.Dataset)
-			fmt.Fprintf(q.out, "  %d. %s, which has %d of them\n", i+1, cliui.SafeText(c.Dataset), c.Matched)
+		var choices []cliui.Choice
+		for _, c := range d.Candidates {
+			choices = append(choices, cliui.Choice{Label: c.Dataset, Note: fmt.Sprintf("has %d of the %s", c.Matched, count(d.Fields, "field")), Value: c.Dataset})
 		}
-		ask := "Your dataset for " + d.Dataset + ", by number or name:"
-		if d.Target != "" {
-			ask = question("Your dataset for "+d.Dataset+", by number or name", d.Target)
-		}
-		answer, _ := q.input(ask)
-		u := pick(answer, choices, d.Target)
-		if u == "" || u == unmappedAnswer {
-			return templates.Mapping{}, clierr.Precondition("No dataset of yours for the template's dataset %s, so nothing was written. Every template dataset must map onto one of yours. Run add again and name one, or pass --dataset %s=<your dataset>.", d.Dataset, d.Dataset)
+		name := cliui.SafeText(d.Dataset)
+		u, err := q.choose(ctx, cliui.SelectOptions{
+			Title:   fmt.Sprintf("Your dataset for %s\nThe apps use %s of the template's dataset %s.", name, count(d.Fields, "field"), name),
+			Choices: choices,
+			Other:   "Type a dataset name…",
+		}, d.Target)
+		if err != nil {
+			return templates.Mapping{}, err
 		}
 		m.Datasets[d.Dataset] = u
 	}
@@ -162,35 +177,30 @@ func (q templateQuestions) mapping(ctx context.Context, replan func(templates.Ma
 		if _, ok := m.Fields[f.Field]; ok {
 			continue
 		}
-		fmt.Fprintf(q.out, "\nField %s, a %s %s", cliui.SafeText(f.Field), f.Type, f.Kind)
+		title := fmt.Sprintf("Your field for %s\nA %s %s", cliui.SafeText(f.Field), f.Type, f.Kind)
 		if f.Description != "" {
-			fmt.Fprintf(q.out, ": %s", cliui.SafeText(f.Description))
+			title += ": " + cliui.SafeText(f.Description)
 		}
-		fmt.Fprintln(q.out)
+		opts := cliui.SelectOptions{Title: title, Other: "Type a field or AQL…", Skip: leaveUnmapped}
 		if f.Control {
-			fmt.Fprintln(q.out, "  A filter or date drill uses it, so it takes a field of yours, not an expression.")
-		}
-		var choices []string
-		for i, c := range f.Candidates {
-			choices = append(choices, c.Target)
-			fmt.Fprintf(q.out, "  %d. %s, its %s matches\n", i+1, cliui.SafeText(c.Target), cliui.SafeText(c.Reason))
-		}
-		ask := "Your field for " + f.Field + ", by number or name"
-		if !f.Control {
-			ask += ", or AQL"
-		}
-		for {
-			answer, _ := q.input(question(ask+", or - to leave it unmapped", f.Target))
-			target := pick(answer, choices, f.Target)
-			if target == "" || target == unmappedAnswer {
-				break
+			opts.Title += "\nA filter or date drill uses it, so it takes a field of yours, not an expression."
+			opts.Other = "Type a field…"
+			opts.Check = func(typed string) string {
+				if fieldNameRe.MatchString(typed) {
+					return ""
+				}
+				return "That isn't a field's name. A filter or date drill takes a field, such as orders.status."
 			}
-			if f.Control && !fieldNameRe.MatchString(target) {
-				fmt.Fprintln(q.out, "  That isn't a field's name. A filter or date drill takes a field, such as orders.status.")
-				continue
-			}
+		}
+		for _, c := range f.Candidates {
+			opts.Choices = append(opts.Choices, cliui.Choice{Label: c.Target, Note: "its " + c.Reason + " matches", Value: c.Target})
+		}
+		target, err := q.choose(ctx, opts, f.Target)
+		if err != nil {
+			return templates.Mapping{}, err
+		}
+		if target != "" {
 			m.Fields[f.Field] = target
-			break
 		}
 	}
 	if plan, err = replan(m); err != nil {
@@ -200,8 +210,16 @@ func (q templateQuestions) mapping(ctx context.Context, replan func(templates.Ma
 		if _, ok := m.Models[mp.Model]; ok {
 			continue
 		}
-		answer, _ := q.input(question(fmt.Sprintf("\nThe apps' queries name the model %s. Your model for it, or - to leave it unmapped", mp.Model), mp.Target))
-		if target := pick(answer, nil, mp.Target); target != "" && target != unmappedAnswer {
+		name := cliui.SafeText(mp.Model)
+		target, err := q.choose(ctx, cliui.SelectOptions{
+			Title: fmt.Sprintf("Your model for %s\nThe apps' queries name the model %s.", name, name),
+			Other: "Type a model name…",
+			Skip:  leaveUnmapped,
+		}, mp.Target)
+		if err != nil {
+			return templates.Mapping{}, err
+		}
+		if target != "" {
 			m.Models[mp.Model] = target
 		}
 	}
@@ -209,43 +227,23 @@ func (q templateQuestions) mapping(ctx context.Context, replan func(templates.Ma
 		if _, ok := m.Values[v.Field][v.Value]; ok {
 			continue
 		}
-		fmt.Fprintf(q.out, "\nValue %q of %s", v.Value, cliui.SafeText(v.Field))
+		title := fmt.Sprintf("Your value for %q of %s", v.Value, cliui.SafeText(v.Field))
 		if v.Meaning != "" {
-			fmt.Fprintf(q.out, ": %s", cliui.SafeText(v.Meaning))
+			title += "\n" + cliui.SafeText(v.Meaning)
 		}
-		fmt.Fprintln(q.out)
-		// A number is a value when any value is one, never a row.
-		numbered := !slices.ContainsFunc(v.Choices, isInt)
-		for i, c := range v.Choices {
-			if numbered {
-				fmt.Fprintf(q.out, "  %d. %s\n", i+1, cliui.SafeText(c))
-			} else {
-				fmt.Fprintf(q.out, "  - %s\n", cliui.SafeText(c))
+		opts := cliui.SelectOptions{Title: title, Other: "Type a value…", Skip: leaveUnmapped}
+		for _, c := range v.Choices {
+			if c != "" { // an empty value maps nothing
+				opts.Choices = append(opts.Choices, cliui.Choice{Label: c, Value: c})
 			}
 		}
-		ask, choices := "Your value for it, as it is", []string(nil)
-		if numbered {
-			ask, choices = "Your value for it, by number or as it is", v.Choices
+		target, err := q.choose(ctx, opts, v.Target)
+		if err != nil {
+			return templates.Mapping{}, err
 		}
-		answer, _ := q.input(question(ask+", or - to leave it unmapped", v.Target))
-		if target := pick(answer, choices, v.Target); target != "" && target != unmappedAnswer {
+		if target != "" {
 			setValue(&m, v.Field, v.Value, target)
 		}
 	}
 	return m, nil
-}
-
-// isInt is whether s is a whole number, which a question's answer would read
-// as a row.
-func isInt(s string) bool {
-	_, err := strconv.Atoi(s)
-	return err == nil
-}
-
-// question is ask, with def as the answer Enter gives, if there's one.
-func question(ask, def string) string {
-	if def == "" {
-		return ask + " (Enter: leave it unmapped):"
-	}
-	return ask + " (Enter: " + def + "):"
 }

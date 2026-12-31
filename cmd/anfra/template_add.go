@@ -122,9 +122,8 @@ func runTemplateAdd(cmd *cobra.Command, f templateAddFlags, arg string) error {
 	if err != nil {
 		return err
 	}
-	_, input := stdinQuestions(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
 	terminal := newAuthTerminal(cmd.InOrStdin(), cmd.ErrOrStderr())
-	ask := templateQuestions{out: terminal.out, input: input, interactive: terminal.interactive && !f.plan && !f.yes}
+	ask := templateQuestions{asker: terminalAsker{in: terminal.in, out: terminal.out}, interactive: terminal.interactive && !f.plan && !f.yes}
 	return withTemplateTools(cmd.Context(), func(ctx context.Context, tools *templateTools) error {
 		datasets, err := tools.catalog.List(ctx)
 		if err != nil {
@@ -142,12 +141,12 @@ func runTemplateAdd(cmd *cobra.Command, f templateAddFlags, arg string) error {
 			}
 		}
 		stack := shipped.Modeling && shipped.Data && len(datasets) == 0
-		parts, err := pickParts(cmd, ask, t, f, templates.Parts{Apps: shipped.Apps, Modeling: stack, Data: stack})
+		parts, err := pickParts(ctx, cmd, ask, t, f, templates.Parts{Apps: shipped.Apps, Modeling: stack, Data: stack})
 		if err != nil {
 			return err
 		}
 		mapped := len(parts.Apps) > 0 && !parts.Modeling && shipped.Modeling
-		if given.Listed, err = listedFor(ask, f, t, parts, datasetNames(datasets), given.Listed); err != nil {
+		if given.Listed, err = listedFor(ctx, ask, f, t, datasetNames(datasets), given.Listed); err != nil {
 			return err
 		}
 		var plan templates.Plan
@@ -478,14 +477,14 @@ func resolveInstall(ctx context.Context, tools *templateTools, dir string, cs te
 // pickParts are the parts of t to install: those the flags pick, else, in a
 // terminal, those the user ticks in a checklist starting with ticked, else
 // ticked.
-func pickParts(cmd *cobra.Command, ask templateQuestions, t templates.Template, f templateAddFlags, ticked templates.Parts) (templates.Parts, error) {
+func pickParts(ctx context.Context, cmd *cobra.Command, ask templateQuestions, t templates.Template, f templateAddFlags, ticked templates.Parts) (templates.Parts, error) {
 	shipped := t.Shipped()
 	fs := cmd.Flags()
 	if !fs.Changed("apps") && !fs.Changed("modeling") && !fs.Changed("data") {
 		if !ask.interactive || len(shipped.Apps) < 2 && !shipped.Modeling {
 			return ticked, nil
 		}
-		return ask.parts(t, ticked)
+		return ask.parts(ctx, t, ticked)
 	}
 	parts := templates.Parts{Apps: ticked.Apps, Modeling: f.modeling, Data: f.data}
 	switch f.apps {
@@ -517,14 +516,14 @@ func pickParts(cmd *cobra.Command, ask templateQuestions, t templates.Template, 
 	return parts, nil
 }
 
-// listedFor is the datasets the apps of parts of t list when t ships no
-// modeling: those --datasets names, or the user ticks in a terminal, or the
-// --mapping file's. A template with modeling lists its own.
-func listedFor(ask templateQuestions, f templateAddFlags, t templates.Template, parts templates.Parts, repo, given []string) ([]string, error) {
+// listedFor is the datasets the apps of t list when t ships no modeling: those
+// --datasets names, or the user ticks in a terminal, or the --mapping file's. A
+// template with modeling lists its own.
+func listedFor(ctx context.Context, ask templateQuestions, f templateAddFlags, t templates.Template, repo, given []string) ([]string, error) {
 	switch {
 	case t.Shipped().Modeling && f.listedSet:
 		return nil, refused("--datasets", "invalid", "--datasets is for a template without modeling. This template's apps list its own datasets, and --dataset maps each onto one of yours.")
-	case t.Shipped().Modeling || len(parts.Apps) == 0:
+	case t.Shipped().Modeling || len(t.Shipped().Apps) == 0:
 		return given, nil
 	case f.listedSet:
 		if strings.TrimSpace(f.listed) == "all" {
@@ -545,7 +544,7 @@ func listedFor(ask templateQuestions, f templateAddFlags, t templates.Template, 
 		if ticked == nil {
 			ticked = repo
 		}
-		return ask.datasets("Datasets the apps of "+templateName(t)+" may use", repo, ticked)
+		return ask.datasets(ctx, "Datasets the apps of "+templateName(t)+" may use", repo, ticked)
 	case given == nil && !f.plan:
 		return nil, refused("--datasets", "required", "The template ships no modeling, so its apps use the datasets you give them, and add can't ask which here. Pass --datasets all, or your datasets' names, comma-separated.")
 	}
