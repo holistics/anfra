@@ -71,3 +71,26 @@ func TestTemplateQuestionsAskDatasetsFieldsModelsThenValues(t *testing.T) {
 		t.Error("a dataset left unmapped")
 	}
 }
+
+func TestTemplateQuestionsTakeANumberAsAValueWhenAValueIsOne(t *testing.T) {
+	plan := templates.Plan{Values: []templates.ValuePlan{
+		{Field: "orders.priority", Value: "high", Choices: []string{"3", "1", "2"}},
+		{Field: "orders.status", Value: "completed", Choices: []string{"Complete", "Pending"}},
+	}}
+	var out bytes.Buffer
+	input, asked := answering("1", "2")
+	q := templateQuestions{out: &out, input: input, interactive: true}
+	m, err := q.mapping(context.Background(), func(templates.Mapping) (templates.Plan, error) { return plan, nil }, plan, templates.Mapping{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Values["orders.priority"]["high"]; got != "1" {
+		t.Errorf("1 for a priority listed as 3, 1, 2 mapped onto %q, want 1", got)
+	}
+	if got := m.Values["orders.status"]["completed"]; got != "Pending" {
+		t.Errorf("2 for a status mapped onto %q, want the second choice, Pending", got)
+	}
+	if strings.Contains((*asked)[0], "by number") || !strings.Contains((*asked)[1], "by number") {
+		t.Errorf("asked %q", *asked)
+	}
+}

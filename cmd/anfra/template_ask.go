@@ -214,15 +214,32 @@ func (q templateQuestions) mapping(ctx context.Context, replan func(templates.Ma
 			fmt.Fprintf(q.out, ": %s", cliui.SafeText(v.Meaning))
 		}
 		fmt.Fprintln(q.out)
+		// A number is a value when any value is one, never a row.
+		numbered := !slices.ContainsFunc(v.Choices, isInt)
 		for i, c := range v.Choices {
-			fmt.Fprintf(q.out, "  %d. %s\n", i+1, cliui.SafeText(c))
+			if numbered {
+				fmt.Fprintf(q.out, "  %d. %s\n", i+1, cliui.SafeText(c))
+			} else {
+				fmt.Fprintf(q.out, "  - %s\n", cliui.SafeText(c))
+			}
 		}
-		answer, _ := q.input(question("Your value for it, by number or as it is, or - to leave it unmapped", v.Target))
-		if target := pick(answer, v.Choices, v.Target); target != "" && target != unmappedAnswer {
+		ask, choices := "Your value for it, as it is", []string(nil)
+		if numbered {
+			ask, choices = "Your value for it, by number or as it is", v.Choices
+		}
+		answer, _ := q.input(question(ask+", or - to leave it unmapped", v.Target))
+		if target := pick(answer, choices, v.Target); target != "" && target != unmappedAnswer {
 			setValue(&m, v.Field, v.Value, target)
 		}
 	}
 	return m, nil
+}
+
+// isInt is whether s is a whole number, which a question's answer would read
+// as a row.
+func isInt(s string) bool {
+	_, err := strconv.Atoi(s)
+	return err == nil
 }
 
 // question is ask, with def as the answer Enter gives, if there's one.
