@@ -211,7 +211,7 @@ func TestApplyRewritesBothKindsOfAppOnOnePage(t *testing.T) {
 func shop(app string) templates.Template {
 	return templates.Template{
 		ID: "acme/anfra-templates/shop", Version: "1.0.0", Commit: "abc1234", Models: []string{"orders"},
-		Files: map[string][]byte{"manifest.json": []byte(`{}`), "models/orders.model.aml": []byte("Model orders {}"), "apps/paid.html": []byte(app)},
+		Files: map[string][]byte{"anfra-template.json": []byte(`{}`), "models/orders.model.aml": []byte("Model orders {}"), "apps/paid.html": []byte(app)},
 	}
 }
 
@@ -454,7 +454,7 @@ func TestApplyFromALocalFolderWritesNoPath(t *testing.T) {
 
 func TestApplyListsThePickedDatasetsInAnExplorer(t *testing.T) {
 	explorer := templates.Template{ID: "acme/t/explorer", Version: "1.0.0", Commit: "abc1234", Files: map[string][]byte{
-		"manifest.json": []byte("{}"), "apps/explore.html": []byte(`<!doctype html><html><head><meta name="anfra-datasets" content=""></head><body></body></html>`),
+		"anfra-template.json": []byte("{}"), "apps/explore.html": []byte(`<!doctype html><html><head><meta name="anfra-datasets" content=""></head><body></body></html>`),
 	}}
 	cs, err := templates.Mapper{}.Apply(context.Background(), explorer, templates.Install{ID: "i1", Folder: "apps/explore", Parts: templates.Parts{Apps: []string{"explore.html"}}, Mapping: templates.Mapping{Listed: []string{"sales", "returns"}}})
 	if err != nil {
@@ -487,7 +487,7 @@ func TestApplyCopiesAnAppThatListsOnlyTheTemplatesDatasets(t *testing.T) {
 
 func TestApplyListsNoDatasetInAnExplorerWithNonePicked(t *testing.T) {
 	explorer := templates.Template{ID: "acme/t/explorer", Version: "1.0.0", Commit: "abc1234", Files: map[string][]byte{
-		"manifest.json": []byte("{}"), "apps/explore.html": []byte(`<!doctype html><html><head><meta name="anfra-datasets" content="hr_salaries"></head><body></body></html>`),
+		"anfra-template.json": []byte("{}"), "apps/explore.html": []byte(`<!doctype html><html><head><meta name="anfra-datasets" content="hr_salaries"></head><body></body></html>`),
 	}}
 	cs, err := templates.Mapper{}.Apply(context.Background(), explorer, templates.Install{ID: "i1", Folder: "apps/explore", Parts: templates.Parts{Apps: []string{"explore.html"}}})
 	if err != nil {
@@ -522,7 +522,7 @@ func TestApplyListsTheValuesItWritesInPlaceOfTheTemplates(t *testing.T) {
 
 func TestApplyRefusesAPickedDatasetThatIsntAName(t *testing.T) {
 	explorer := templates.Template{ID: "acme/t/explorer", Version: "1.0.0", Commit: "abc1234", Files: map[string][]byte{
-		"manifest.json": []byte("{}"), "apps/explore.html": []byte(`<!doctype html><html><head></head><body></body></html>`),
+		"anfra-template.json": []byte("{}"), "apps/explore.html": []byte(`<!doctype html><html><head></head><body></body></html>`),
 	}}
 	for _, listed := range []string{"sales finance", `sales"><script>`, ""} {
 		_, err := templates.Mapper{}.Apply(context.Background(), explorer, templates.Install{ID: "i1", Folder: "apps/explore", Parts: templates.Parts{Apps: []string{"explore.html"}}, Mapping: templates.Mapping{Listed: []string{listed}}})

@@ -124,13 +124,13 @@ func TestFetchHashesOnlyTheTemplatesFolder(t *testing.T) {
 	s := newServer(t)
 	repo := repoWith("README.md", "# changed since the release")
 	repo["cohorts/apps/cohorts.html"] = "<!doctype html><!-- another template's -->"
-	repo["ecommerce-other/manifest.json"] = "{}"
+	repo["ecommerce-other/anfra-template.json"] = "{}"
 	s.tarball = tarball(t, commit, repo)
 	tpl, err := s.fetcher(t, "").Fetch(context.Background(), ecommerce)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"apps/overview.html", "manifest.json", "models/a.model.aml"}) {
+	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"anfra-template.json", "apps/overview.html", "models/a.model.aml"}) {
 		t.Errorf("files = %v, want the template's folder alone", got)
 	}
 }
@@ -214,17 +214,17 @@ func TestFetchByRefRefusesAnArchiveOfAnotherCommit(t *testing.T) {
 func TestFetchRefusesAGzipBomb(t *testing.T) {
 	templates.LowerLimits(t, templates.Limits{Unpacked: 64 << 10})
 	s := newServer(t)
-	s.setTarball(t, map[string]string{"ecommerce/manifest.json": "{}", "ecommerce/example-data/a.duckdb": strings.Repeat("\x00", 40<<10), "ecommerce/example-data/b.duckdb": strings.Repeat("\x00", 40<<10)})
+	s.setTarball(t, map[string]string{"ecommerce/anfra-template.json": "{}", "ecommerce/example-data/a.duckdb": strings.Repeat("\x00", 40<<10), "ecommerce/example-data/b.duckdb": strings.Repeat("\x00", 40<<10)})
 	fetchFails(t, s, ecommerce, "size limit")
 
 	templates.LowerLimits(t, templates.Limits{AML: 1 << 10})
-	s.setTarball(t, map[string]string{"ecommerce/manifest.json": "{}", "ecommerce/models/a.aml": strings.Repeat(" ", 2<<10)})
+	s.setTarball(t, map[string]string{"ecommerce/anfra-template.json": "{}", "ecommerce/models/a.aml": strings.Repeat(" ", 2<<10)})
 	fetchFails(t, s, ecommerce, "over 1024 bytes")
 }
 
 func TestFetchRefusesATarballOfTooManyEntries(t *testing.T) {
 	templates.LowerLimits(t, templates.Limits{Entries: 50})
-	files := map[string]string{"ecommerce/manifest.json": "{}"}
+	files := map[string]string{"ecommerce/anfra-template.json": "{}"}
 	for i := range 60 {
 		files[fmt.Sprintf("other/f%d", i)] = ""
 	}

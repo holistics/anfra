@@ -87,23 +87,23 @@ type server struct {
 }
 
 var templateFiles = map[string]string{
-	"featured.json":                "[]",
-	"ecommerce/manifest.json":      "{}",
-	"ecommerce/apps/overview.html": "<!doctype html>",
-	"ecommerce/models/a.model.aml": "Model a {}",
-	"cohorts/apps/cohorts.html":    "<!doctype html>",
+	"featured.json":                 "[]",
+	"ecommerce/anfra-template.json": "{}",
+	"ecommerce/apps/overview.html":  "<!doctype html>",
+	"ecommerce/models/a.model.aml":  "Model a {}",
+	"cohorts/apps/cohorts.html":     "<!doctype html>",
 }
 
 // oldFiles are the repo at ecommerce's release 1.1.0, and nextFiles at a
 // commit after its latest release.
 var (
 	oldFiles = map[string]string{
-		"ecommerce/manifest.json":      "{}",
-		"ecommerce/apps/overview.html": "<!doctype html><!-- 1.1.0 -->",
+		"ecommerce/anfra-template.json": "{}",
+		"ecommerce/apps/overview.html":  "<!doctype html><!-- 1.1.0 -->",
 	}
 	nextFiles = map[string]string{
-		"ecommerce/manifest.json":      "{}",
-		"ecommerce/apps/overview.html": "<!doctype html><!-- next -->",
+		"ecommerce/anfra-template.json": "{}",
+		"ecommerce/apps/overview.html":  "<!doctype html><!-- next -->",
 	}
 )
 
@@ -233,7 +233,7 @@ func TestFetchGetsTheLatestReleaseFromTheIndex(t *testing.T) {
 	if tpl.ID != "acme/anfra-templates/ecommerce" || tpl.Version != "1.2.0" || tpl.Commit != commit {
 		t.Errorf("fetched %s@%s (%s)", tpl.ID, tpl.Version, tpl.Commit)
 	}
-	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"apps/overview.html", "manifest.json", "models/a.model.aml"}) {
+	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"anfra-template.json", "apps/overview.html", "models/a.model.aml"}) {
 		t.Errorf("files = %v", got)
 	}
 	if f := tpl.Fields["revenue"]; f.Kind != templates.Metric || f.Type != "number" || !slices.Equal(f.Datasets, []string{"ecommerce"}) {
@@ -405,7 +405,7 @@ func TestFetchByRefReadsTheIndexAtThatRef(t *testing.T) {
 
 func TestFetchRefusesATemplateAtItsReposRoot(t *testing.T) {
 	s := newServer(t)
-	s.setTarball(t, map[string]string{"manifest.json": "{}", "apps/overview.html": "<!doctype html>"})
+	s.setTarball(t, map[string]string{"anfra-template.json": "{}", "apps/overview.html": "<!doctype html>"})
 	for _, ref := range []templates.Ref{{ID: "acme/anfra-templates"}, {ID: "acme/anfra-templates", Commit: "main"}} {
 		if tpl, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), ref); err == nil || !strings.Contains(err.Error(), "owner/repo/path") {
 			t.Errorf("Fetch(%+v) = %v, %v; want an error asking for owner/repo/path", ref, slices.Sorted(maps.Keys(tpl.Files)), err)
@@ -416,19 +416,19 @@ func TestFetchRefusesATemplateAtItsReposRoot(t *testing.T) {
 func TestFetchReadsATemplateAndItsPreviewFromItsFolderAlone(t *testing.T) {
 	s := newServer(t)
 	s.setTarball(t, map[string]string{
-		"index.json":                   "{}",
-		"README.md":                    "# templates",
-		".github/workflows/x.yml":      "on: push",
-		"cohorts/manifest.json":        "{}",
-		"ecommerce/manifest.json":      "{}",
-		"ecommerce/preview.png":        "png",
-		"ecommerce/apps/overview.html": "<!doctype html>",
+		"index.json":                    "{}",
+		"README.md":                     "# templates",
+		".github/workflows/x.yml":       "on: push",
+		"cohorts/anfra-template.json":   "{}",
+		"ecommerce/anfra-template.json": "{}",
+		"ecommerce/preview.png":         "png",
+		"ecommerce/apps/overview.html":  "<!doctype html>",
 	})
 	tpl, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"apps/overview.html", "manifest.json", "preview.png"}) {
+	if got := slices.Sorted(maps.Keys(tpl.Files)); !slices.Equal(got, []string{"anfra-template.json", "apps/overview.html", "preview.png"}) {
 		t.Errorf("files = %v", got)
 	}
 }

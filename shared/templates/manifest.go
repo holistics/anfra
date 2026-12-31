@@ -11,9 +11,9 @@ import (
 )
 
 // manifestFile is the template's manifest, which its author writes.
-const manifestFile = "manifest.json"
+const manifestFile = "anfra-template.json"
 
-// Manifest is a template's manifest.json: only what its author knows.
+// Manifest is a template's anfra-template.json: only what its author knows.
 type Manifest struct {
 	Title           string   `json:"title"`
 	Description     string   `json:"description"`
@@ -109,7 +109,7 @@ func ReadTemplate(fsys fs.FS, dir string) (Template, error) {
 		return Template{}, err
 	}
 	if _, ok := t.Files[manifestFile]; !ok {
-		return Template{}, fmt.Errorf("%s has no manifest.json, so it isn't a template", dir)
+		return Template{}, fmt.Errorf("%s has no anfra-template.json, so it isn't a template", dir)
 	}
 	return t, nil
 }

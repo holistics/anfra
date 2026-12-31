@@ -76,7 +76,7 @@ func TestShippedDetectsThePartsFromTheFiles(t *testing.T) {
 		t.Errorf("Shipped() = %+v, want %+v", got, want)
 	}
 
-	appsOnly := templates.Template{Files: map[string][]byte{"manifest.json": nil, "apps/catalog.html": nil, "apps/lib/x.html": nil}}
+	appsOnly := templates.Template{Files: map[string][]byte{"anfra-template.json": nil, "apps/catalog.html": nil, "apps/lib/x.html": nil}}
 	if got := appsOnly.Shipped(); !slices.Equal(got.Apps, []string{"catalog.html"}) || got.Modeling || got.Data {
 		t.Errorf("an apps-only template ships %+v", got)
 	}
@@ -122,7 +122,7 @@ func TestCheckRefusesAnInvalidOrPhaseTwoSelectionNamingTheRule(t *testing.T) {
 
 func TestCheckAnfraVersionRefusesAnOlderAnfra(t *testing.T) {
 	tpl := func(manifest string) templates.Template {
-		return templates.Template{ID: "acme/t", Files: map[string][]byte{"manifest.json": []byte(manifest)}}
+		return templates.Template{ID: "acme/t", Files: map[string][]byte{"anfra-template.json": []byte(manifest)}}
 	}
 	for name, c := range map[string]struct {
 		t       templates.Template
@@ -147,15 +147,15 @@ func TestCheckAnfraVersionRefusesAnOlderAnfra(t *testing.T) {
 	}
 }
 
-// The hash is the one `sha256sum manifest.json apps/overview.html`, sorted by
+// The hash is the one `sha256sum anfra-template.json apps/overview.html`, sorted by
 // path and piped to sha256sum, gives in base64.
 func TestFilesHashIsGosDirectoryHashOfPathsAndContent(t *testing.T) {
-	files := map[string][]byte{"manifest.json": []byte("{}"), "apps/overview.html": []byte("<!doctype html>")}
+	files := map[string][]byte{"anfra-template.json": []byte("{}"), "apps/overview.html": []byte("<!doctype html>")}
 	hash, err := templates.Template{Files: files}.FilesHash()
-	if err != nil || hash != "h1:6jKeGRCdGNtb3a5hqOF8kxFcXAZI1nbcPjLpQ9/anrc=" {
+	if err != nil || hash != "h1:OOGgGy8wzIZsAp8Ieii0xyOR2Tvo0N8SofFvVRcadt4=" {
 		t.Errorf("FilesHash() = %s, %v", hash, err)
 	}
-	moved := map[string][]byte{"manifest.json": []byte("{}"), "apps/other.html": []byte("<!doctype html>")}
+	moved := map[string][]byte{"anfra-template.json": []byte("{}"), "apps/other.html": []byte("<!doctype html>")}
 	if other, _ := (templates.Template{Files: moved}).FilesHash(); other == hash {
 		t.Error("a file under another name has the same hash")
 	}

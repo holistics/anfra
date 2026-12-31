@@ -111,13 +111,13 @@ func TestFetchRefusesATarballWithAFileATemplateCantHold(t *testing.T) {
 		"a text file":                {"ecommerce/datasets/hr.txt": "Dataset hr {}"},
 		"a README":                   {"ecommerce/README.md": "# ecommerce"},
 		"a folder no part installs":  {"ecommerce/notes/todo.txt": ""},
-		"a template in the template": {"ecommerce/cohorts/manifest.json": "{}", "ecommerce/cohorts/apps/x.html": "<!doctype html>"},
+		"a template in the template": {"ecommerce/cohorts/anfra-template.json": "{}", "ecommerce/cohorts/apps/x.html": "<!doctype html>"},
 		"a .git file":                {"ecommerce/.git": "gitdir: ../.git"},
 		"an oversized preview":       {"ecommerce/preview.png": strings.Repeat("x", 2<<20)},
 	}
 	for name, extra := range cases {
 		s := newServer(t)
-		files := map[string]string{"ecommerce/manifest.json": "{}", "ecommerce/apps/overview.html": "<!doctype html>"}
+		files := map[string]string{"ecommerce/anfra-template.json": "{}", "ecommerce/apps/overview.html": "<!doctype html>"}
 		maps.Copy(files, extra)
 		s.setTarball(t, files)
 		if tpl, err := s.fetcher(t, t.TempDir()).Fetch(context.Background(), templates.Ref{ID: "acme/anfra-templates/ecommerce"}); err == nil {
@@ -163,7 +163,7 @@ func TestALocalTemplateSkipsItsOwnGitAlone(t *testing.T) {
 		"a README":                   {"README.md": "# ecommerce"},
 		"a templates repo's index":   {"index.json": "{}"},
 		"a .github folder":           {".github/workflows/x.yml": "on: push"},
-		"a template in the template": {"cohorts/manifest.json": "{}", "cohorts/apps/x.html": "<!doctype html>"},
+		"a template in the template": {"cohorts/anfra-template.json": "{}", "cohorts/apps/x.html": "<!doctype html>"},
 	} {
 		if tpl, err := templates.ReadLocalTemplate(plant(t, stray)); err == nil {
 			t.Errorf("%s: read %v", name, slices.Sorted(maps.Keys(tpl.Files)))
