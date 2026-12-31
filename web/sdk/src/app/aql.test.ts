@@ -40,15 +40,21 @@ describe('literal', () => {
 
   it('writes numbers without exponent notation', () => {
     expect(literal(0)).toBe('0');
+    expect(literal(-0)).toBe('0');
     expect(literal(-12.5)).toBe('-12.5');
-    // `String(1e21)` is "1e+21", which AQL's number literal has no form for.
+    // `String(1e21)` is "1e+21" and `String(1e-7)` is "1e-7", which AQL's number literal has no form for.
     expect(literal(1e21)).toBe('1000000000000000000000');
+    expect(literal(-1e21)).toBe('-1000000000000000000000');
+    expect(literal(1e-7)).toBe('0.0000001');
+    expect(literal(-1.5e-7)).toBe('-0.00000015');
+    expect(literal(1e-6)).toBe('0.000001');
   });
 
   it('refuses a number with no AQL spelling', () => {
     // Coercing these would produce a condition that silently matches nothing.
     expect(() => literal(NaN)).toThrowError(RangeError);
     expect(() => literal(Infinity)).toThrowError(RangeError);
+    expect(() => literal(-Infinity)).toThrowError(RangeError);
   });
 
   it("writes a number column's value from its digits, unquoted", () => {
