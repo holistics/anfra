@@ -1,14 +1,11 @@
 package databricks
 
 import (
-	"context"
-	"database/sql"
-	"fmt"
 	"reflect"
 	"testing"
 
 	"github.com/holistics/anfra/internal/connector"
-	_ "modernc.org/sqlite"
+	"github.com/holistics/anfra/internal/connector/connectortest"
 )
 
 var _ connector.Connector = Connector{}
@@ -55,55 +52,8 @@ INSERT INTO information_schema.key_column_usage VALUES
   ('main', 'shop', 'lines_customers_fk', 'main', 'shop', 'order_lines', 'order_region', 1, 1);
 `
 
-// runOn runs SQL on db as canal-query runs it on Databricks. SQLite has no
-// STRING type, so its integers are written as the text Databricks casts them to.
-func runOn(db *sql.DB) connector.RunSQL {
-	return func(ctx context.Context, statement string) ([]connector.Row, error) {
-		rows, err := db.QueryContext(ctx, statement)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = rows.Close() }()
-		fields, err := rows.Columns()
-		if err != nil {
-			return nil, err
-		}
-
-		var out []connector.Row
-		for rows.Next() {
-			cells := make([]any, len(fields))
-			targets := make([]any, len(fields))
-			for i := range cells {
-				targets[i] = &cells[i]
-			}
-			if err := rows.Scan(targets...); err != nil {
-				return nil, err
-			}
-			row := connector.Row{}
-			for i, field := range fields {
-				if n, ok := cells[i].(int64); ok {
-					cells[i] = fmt.Sprint(n)
-				}
-				row[field] = cells[i]
-			}
-			out = append(out, row)
-		}
-		return out, rows.Err()
-	}
-}
-
 func TestFetchesTheSchemaFromTheInformationSchema(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	db.SetMaxOpenConns(1) // Each connection has an in-memory database of its own.
-	if _, err := db.ExecContext(t.Context(), informationSchema); err != nil {
-		t.Fatal(err)
-	}
-
-	snapshot, err := connector.FetchSchema(t.Context(), Connector{}, runOn(db))
+	snapshot, err := connector.FetchSchema(t.Context(), Connector{}, connectortest.RunSQLOnSQLite(t, informationSchema))
 	if err != nil {
 		t.Fatal(err)
 	}

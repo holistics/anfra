@@ -10,7 +10,9 @@ import (
 // Row is one row a RunSQL answered, keyed by column name. Each Connector
 // aliases its statements' columns to the names the readers below read, which
 // are Snowflake's SHOW commands' (no statement can alias those). A row missing
-// one is skipped, with a warning.
+// one is skipped, with a warning. Only a database_name may be left out, by a
+// statement that doesn't select it, because its data source has no level above
+// the schema: its tables then have no Catalog.
 type Row map[string]any
 
 // TablesOf is the tables in rows: database_name, schema_name, table_name, kind
@@ -18,7 +20,7 @@ type Row map[string]any
 func TablesOf(rows []Row) List[Table] {
 	var list List[Table]
 	for _, row := range rows {
-		if !row.complete("table", &list.Warnings, "database_name", "schema_name", "table_name") {
+		if !row.complete("table", &list.Warnings, row.fqnameFields("")...) {
 			continue
 		}
 		kind := "table"
@@ -35,7 +37,7 @@ func TablesOf(rows []Row) List[Table] {
 func ColumnsOf(rows []Row) List[TableColumn] {
 	var list List[TableColumn]
 	for _, row := range rows {
-		if !row.complete("column", &list.Warnings, "database_name", "schema_name", "table_name", "column_name", "data_type") {
+		if !row.complete("column", &list.Warnings, append(row.fqnameFields(""), "column_name", "data_type")...) {
 			continue
 		}
 		list.Items = append(list.Items, TableColumn{
@@ -66,7 +68,7 @@ func ForeignKeysOf(rows []Row) List[Key] {
 	var list List[Key]
 	for _, row := range rows {
 		key, ok := row.key("fk_", "fk_name", "FOREIGN KEY", &list.Warnings)
-		if !ok || !row.complete("foreign key", &list.Warnings, "pk_database_name", "pk_schema_name", "pk_table_name", "pk_column_name") {
+		if !ok || !row.complete("foreign key", &list.Warnings, append(row.fqnameFields("pk_"), "pk_column_name")...) {
 			continue
 		}
 		key.Constraint.References = &ColumnRef{Table: row.fqname("pk_"), Column: row.text("pk_column_name")}
@@ -79,7 +81,7 @@ func ForeignKeysOf(rows []Row) List[Key] {
 // table carry prefix.
 func (r Row) key(prefix, nameKey, keyType string, warnings *[]string) (Key, bool) {
 	label := strings.ToLower(keyType)
-	if !r.complete(label, warnings, prefix+"database_name", prefix+"schema_name", prefix+"table_name", prefix+"column_name", nameKey) {
+	if !r.complete(label, warnings, append(r.fqnameFields(prefix), prefix+"column_name", nameKey)...) {
 		return Key{}, false
 	}
 	position, ok := r.position("key_sequence")
@@ -95,6 +97,16 @@ func (r Row) key(prefix, nameKey, keyType string, warnings *[]string) (Key, bool
 
 func (r Row) fqname(prefix string) FQName {
 	return FQName{Catalog: r.text(prefix + "database_name"), Schema: r.text(prefix + "schema_name"), Name: r.text(prefix + "table_name")}
+}
+
+// fqnameFields are the fields that name the row's table, whose names carry
+// prefix. They include the database only when the row has that field.
+func (r Row) fqnameFields(prefix string) []string {
+	fields := []string{prefix + "schema_name", prefix + "table_name"}
+	if _, ok := r[prefix+"database_name"]; ok {
+		return append([]string{prefix + "database_name"}, fields...)
+	}
+	return fields
 }
 
 // text is the string at key, or "" when the value is missing or is not a string.
