@@ -31,8 +31,6 @@ func TestEachPartRunsItsStatement(t *testing.T) {
 	}
 }
 
-// The key queries alias their columns to the names of Snowflake's SHOW
-// commands, which sqlrun.PrimaryKeysOf and ForeignKeysOf read.
 func TestQueriesNameTheColumnsTheRowReadersRead(t *testing.T) {
 	for sql, columns := range map[string][]string{
 		tablesSQL:      {"database_name", "schema_name", "table_name", "description"},

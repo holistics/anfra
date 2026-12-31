@@ -96,7 +96,7 @@ To read another database or catalog, add a data source with its name.
 
 `anfra ingest` reads no views, materialized or not, so `anfra sl add` can't find them. To use a view, write its model yourself, with the view's name as `table_name`.
 
-`anfra sl update` sets each dimension's `primary_key` to match the table's own primary key. If you marked one yourself on a table that has none, the update sets it back to `false`.
+`anfra sl update` keeps the `type`, `primary_key` and `description` you set on a dimension. It fills in a `type` that is missing or `unknown`, and an empty `description`. It marks the table's primary key only if no dimension in the model is marked yet. The update warns you if a `type` differs from the column's, or if the table's primary key isn't the dimension you marked.
 
 ### Which BigQuery datasets `anfra ingest` reads
 

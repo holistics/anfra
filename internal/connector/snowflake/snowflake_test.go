@@ -31,8 +31,7 @@ func TestEachPartRunsItsStatement(t *testing.T) {
 	}
 }
 
-// Snowflake uppercases an unquoted alias, so each one is quoted to keep the
-// lowercase name that sqlrun.TablesOf and ColumnsOf read.
+// Snowflake uppercases an unquoted alias.
 func TestQueriesQuoteTheirLowercaseAliases(t *testing.T) {
 	for sql, columns := range map[string][]string{
 		tablesSQL:  {"database_name", "schema_name", "table_name", "description"},

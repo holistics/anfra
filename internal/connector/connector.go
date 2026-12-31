@@ -20,8 +20,7 @@ type Connector interface {
 	FetchForeignKeys(ctx context.Context, run RunSQL) (List[Key], error)
 }
 
-// RunSQL runs one statement, as written, on a data source, and answers its
-// rows: sqlrun.RunSQLOn's, through canal-query.
+// RunSQL runs one statement on a data source.
 type RunSQL func(ctx context.Context, sql string) ([]Row, error)
 
 // ReadSettings reads a data source's settings, for a dbtype whose Connector
