@@ -68,7 +68,7 @@
                   "path": { "type": "string" },
                   "size": { "type": "integer", "minimum": 0 },
                   "datasets": { "description": "The template datasets its anfra-datasets meta lists. None for an app of a template without modeling.", "type": "array", "items": { "type": "string" } },
-                  "unmappable": { "description": "True when add can't map the app onto a user's names: the template has modeling, and the app has neither an app declaration nor a names block.", "type": "boolean" }
+                  "unmappable": { "description": "True when add can't map the app onto a user's names: the template has modeling, and the app has neither an app declaration nor a template params block.", "type": "boolean" }
                 }
               }
             },
@@ -83,7 +83,7 @@
           "additionalProperties": { "type": "array", "items": { "type": "string" } }
         },
         "fields": {
-          "description": "Per field the apps use, keyed by model.field or a bare dataset-level name, read from their app declarations and names blocks.",
+          "description": "Per field the apps use, keyed by model.field or a bare dataset-level name, read from their app declarations and template params blocks.",
           "type": "object",
           "additionalProperties": { "$ref": "#/$defs/field" }
         },

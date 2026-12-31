@@ -28,7 +28,7 @@ Start a template with `anfra template new <folder>`, or `anfra template new <fol
 
 In the template's folder, `anfra serve` runs its apps on its own data, as in any anfra repo.
 
-Write each app's queries in its app declaration, a `<script type="application/anfra-app">`, so `anfra template add` can map them onto a user's names. An app whose code builds its own queries names what it uses in a names block, a `<script type="application/anfra-template-params">`. Give every column an alias, as `revenue: revenue`, and keep the folder to what a template holds: no README or notes inside it.
+Write each app's queries in its app declaration, a `<script type="application/anfra-app">`, so `anfra template add` can map them onto a user's names. An app whose code builds its own queries names what it uses in a template params block, a `<script type="application/anfra-template-params">`. Give every column an alias, as `revenue: revenue`, and keep the folder to what a template holds: no README or notes inside it.
 
 Check the template before you open a pull request:
 

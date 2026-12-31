@@ -13,7 +13,7 @@ import (
 	"github.com/holistics/anfra/shared/templates"
 )
 
-// refundsApp is an imperative app with a names block.
+// refundsApp is an imperative app with a template params block.
 const refundsApp = "<!doctype html>\n" +
 	`<html><head><meta name="anfra-datasets" content="ecommerce_refunds">` + "\n" +
 	`<script type="application/anfra-template-params">` + "\n" +

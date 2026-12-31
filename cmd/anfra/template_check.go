@@ -42,12 +42,13 @@ func newTemplateCheckCmd() *cobra.Command {
 			"    doesn't validate against the template's modeling with AQL v2, a column without an alias, a name a\n" +
 			"    query defines (a column, const, metric, dimension, function or parameter) that its dataset has too,\n" +
 			"    unless it's a column that is that field (revenue: revenue), and a control on a field the dataset lacks\n" +
-			"  - with modeling, in a names block: a dataset, model or field the modeling doesn't have\n" +
+			"  - with modeling, in a template params block: a dataset, model or field the modeling doesn't have\n" +
 			"  - with modeling: anfra-datasets that doesn't list exactly the datasets the app declaration and the\n" +
-			"    names block name, and a model named like a dataset-level field\n" +
-			"  - without modeling: an app declaration, a names block, or anfra-datasets that isn't content=\"\"\n\n" +
+			"    template params block name, and a model named like a dataset-level field\n" +
+			"  - without modeling: an app declaration, a template params block, or anfra-datasets that isn't\n" +
+			"    content=\"\"\n\n" +
 			"Warnings:\n" +
-			"  - an app with neither an app declaration nor a names block, which add can't map\n" +
+			"  - an app with neither an app declaration nor a template params block, which add can't map\n" +
 			"  - a model.field or dataset: '…' of the template in an app's code, which add doesn't rewrite\n" +
 			"  - a metric the apps use that the manifest's fields don't describe, and a field described that no app\n" +
 			"    uses\n\n" +

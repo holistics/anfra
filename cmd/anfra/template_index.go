@@ -56,11 +56,11 @@ func newTemplateIndexCmd() *cobra.Command {
 			"Per template the index has the manifest's keys, its rank in featured.json, its latest release and\n" +
 			"when it was made, the files of each part with their sizes, the datasets each app lists, whether its\n" +
 			"models are portable, and its models. Per app it says when add can't map it: an app of a template with\n" +
-			"modeling that has neither an app declaration nor a names block. The fields the apps use are read\n" +
-			"from their app declarations and names blocks, never from their code: per dataset the fields used,\n" +
-			"and per field its kind, type, label and definition, the manifest's meaning, and some of a text field's\n" +
-			"values from the template's data. It reads each template as its latest release's tag holds it, and\n" +
-			"runs none of its apps: it needs anfra-node and canal-query.",
+			"modeling that has neither an app declaration nor a template params block. The fields the apps use\n" +
+			"are read from their app declarations and template params blocks, never from their code: per dataset\n" +
+			"the fields used, and per field its kind, type, label and definition, the manifest's meaning, and\n" +
+			"some of a text field's values from the template's data. It reads each template as its latest\n" +
+			"release's tag holds it, and runs none of its apps: it needs anfra-node and canal-query.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repo, err := filepath.Abs(args[0])

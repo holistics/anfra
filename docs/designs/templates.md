@@ -79,18 +79,18 @@ What it doesn't stop:
 
 ## Check and the index
 
-`Checker.Check` checks a template in a templates repo before it is released. It reads the apps' declarations and names blocks as text, as the mapper does, and runs no app. Each finding has a file, a line and a severity: an error fails the check, a warning doesn't.
+`Checker.Check` checks a template in a templates repo before it is released. It reads the apps' declarations and template params blocks as text, as the mapper does, and runs no app. Each finding has a file, a line and a severity: an error fails the check, a warning doesn't.
 
 - **What add refuses** fails it with add's message: the paths, the limits (`fileProblems`), the data source, and compile A of the modeling, each with the same error text. The template is also packed as a release's tarball and run through `CheckTarball`, which applies fetch's limits on entries, bytes unpacked and bytes compressed; release runs it again on the tag's real tarball before it pushes.
 - **The template's own modeling** is compiled once, staged in a temporary folder under its own repo ID, and read with aml.show for its datasets, models, fields and metrics. A model named like a dataset-level metric is an error, since a bare name in AQL can't tell one from the other.
 - **An app declaration**: its AQL must be between backticks and read with `aql.references` under AQL v2. Each query validates against the template's dataset (`aql.validate`), and its compiled SQL's outer columns must each be a column the query aliases, so a column add would rename with its field can't slip through. A name the query defines (a column, const, metric, dimension, function or parameter) must not be one the dataset has, unless it's a column that reads that very field, `revenue: revenue`. A filter's or date drill's fields must be the dataset's.
-- **A names block**: its datasets, models and fields must be the modeling's.
+- **A template params block**: its datasets, models and fields must be the modeling's.
 - **`anfra-datasets`** must list exactly the datasets the declaration and the block name.
-- **Without modeling**, an app holds no declaration or names block, and its `anfra-datasets` is `content=""`: nothing would have the names, and add gives an explorer the user's datasets.
+- **Without modeling**, an app holds no declaration or template params block, and its `anfra-datasets` is `content=""`: nothing would have the names, and add gives an explorer the user's datasets.
 - **An app with a template block** came from an install, and is an error.
-- **Warnings**: an app with neither a declaration nor a names block, which add can't map; a `model.field` or `dataset: '…'` of the template in an app's code, which add doesn't rewrite; a metric the apps use that the manifest doesn't describe, and a described field no app uses.
+- **Warnings**: an app with neither a declaration nor a template params block, which add can't map; a `model.field` or `dataset: '…'` of the template in an app's code, which add doesn't rewrite; a metric the apps use that the manifest doesn't describe, and a described field no app uses.
 
-`Checker.Entry` is what the index says of a template: its manifest's keys, its parts with each app's datasets, and its models. The fields, models, values and datasets come from the declarations and names blocks only, and a text dimension's samples from the template's data. An app of a template with modeling that has neither is marked `unmappable`. `shared/templates/index.schema.json` is the index's schema.
+`Checker.Entry` is what the index says of a template: its manifest's keys, its parts with each app's datasets, and its models. The fields, models, values and datasets come from the declarations and template params blocks only, and a text dimension's samples from the template's data. An app of a template with modeling that has neither is marked `unmappable`. `shared/templates/index.schema.json` is the index's schema.
 
 ## The CLI
 

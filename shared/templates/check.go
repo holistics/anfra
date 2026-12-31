@@ -283,7 +283,7 @@ func clashes(repo fs.FS, dir string, t Template) ([]Finding, error) {
 }
 
 // checkApp is what's wrong with the app at p of t. used gathers the fields
-// its queries, controls and names block use.
+// its queries, controls and template params block use.
 func (c Checker) checkApp(ctx context.Context, t Template, p string, modeling bool, own *ownModeling, used map[string]bool) ([]Finding, error) {
 	content := t.Files[p]
 	var out findings
@@ -300,7 +300,7 @@ func (c Checker) checkApp(ctx context.Context, t Template, p string, modeling bo
 	}
 	block, blockIssues := repoformat.ReadTemplateParams(content)
 	for _, i := range blockIssues {
-		out.add(Error, p, i.Line, "the names block can't be read: %s", i.Message)
+		out.add(Error, p, i.Line, "the template params block can't be read: %s", i.Message)
 	}
 	listed, hasList := repoformat.AppDatasetList(content)
 	metaLine := repoformat.AppDatasetsLine(content)
@@ -309,7 +309,7 @@ func (c Checker) checkApp(ctx context.Context, t Template, p string, modeling bo
 			out.add(Error, p, decl.Line(), "the template ships no modeling, so nothing has the names its app declaration queries. Ship the modeling and data the app runs on, or build its queries from the datasets add gives it at runtime")
 		}
 		if block != nil {
-			out.add(Error, p, block.Line(), "the template ships no modeling, so nothing has the names its names block holds. Ship the modeling and data the app runs on, or remove the block")
+			out.add(Error, p, block.Line(), "the template ships no modeling, so nothing has the names its template params block holds. Ship the modeling and data the app runs on, or remove the block")
 		}
 		if !hasList || len(listed) > 0 {
 			out.add(Error, p, metaLine, `an app of a template without modeling lists no dataset, since add lists the ones the user picks. Write <meta name="anfra-datasets" content=""> in its <head>`)
@@ -329,11 +329,11 @@ func (c Checker) checkApp(ctx context.Context, t Template, p string, modeling bo
 	}
 	mixed, _ := repoformat.AppIsMixed(content)
 	if decl == nil && block == nil && len(declIssues) == 0 && len(blockIssues) == 0 {
-		out.add(Warning, p, 0, "the app has neither an app declaration nor a names block, so add can't map it onto a user's names: it rewrites only its anfra-datasets. Declare its queries in a <script type=\"application/anfra-app\">, or name what its code uses in a <script type=\"application/anfra-template-params\">")
+		out.add(Warning, p, 0, "the app has neither an app declaration nor a template params block, so add can't map it onto a user's names: it rewrites only its anfra-datasets. Declare its queries in a <script type=\"application/anfra-app\">, or name what its code uses in a <script type=\"application/anfra-template-params\">")
 	}
 	if own != nil && (decl == nil || mixed) {
 		for _, n := range codeNames(t, content, p, content, Mapping{}) {
-			out.add(Warning, p, n.Line, "the app's code names the template's %s %s, which add doesn't rewrite. Take it from the names block with Anfra.templateParams()", n.Kind, n.Name.Name)
+			out.add(Warning, p, n.Line, "the app's code names the template's %s %s, which add doesn't rewrite. Take it from the template params block with Anfra.templateParams()", n.Kind, n.Name.Name)
 		}
 	}
 	switch {
@@ -348,7 +348,7 @@ func (c Checker) checkApp(ctx context.Context, t Template, p string, modeling bo
 			out.add(Error, p, metaLine, `the app uses the datasets %s, which its <meta name="anfra-datasets"> doesn't list. Add them`, strings.Join(missing, ", "))
 		}
 		if extra := absent(listedSet, named); len(extra) > 0 {
-			out.add(Error, p, metaLine, `the app's <meta name="anfra-datasets"> lists %s, which neither its app declaration nor its names block names, so add couldn't map them. Remove them, or name them in the names block`, strings.Join(extra, ", "))
+			out.add(Error, p, metaLine, `the app's <meta name="anfra-datasets"> lists %s, which neither its app declaration nor its template params block names, so add couldn't map them. Remove them, or name them in the template params block`, strings.Join(extra, ", "))
 		}
 	}
 	return out, nil
@@ -514,8 +514,8 @@ func sqlColumns(sql string) []string {
 	return out
 }
 
-// checkBlock is what's wrong with the names block b of the app at p: a name
-// it holds that the template's modeling doesn't have. named gathers its
+// checkBlock is what's wrong with the template params block b of the app at p:
+// a name it holds that the template's modeling doesn't have. named gathers its
 // datasets, and used its fields.
 func checkBlock(p string, b *repoformat.TemplateParams, own *ownModeling, named, used map[string]bool) []Finding {
 	var out findings
@@ -527,7 +527,7 @@ func checkBlock(p string, b *repoformat.TemplateParams, own *ownModeling, named,
 		}
 		ds, ok := own.datasets[b.Datasets[k]]
 		if !ok {
-			out.add(Error, p, b.Line("datasets", k), "the names block's datasets.%s is %q, which the template's modeling doesn't have. Its datasets are %s", k, b.Datasets[k], strings.Join(own.datasetNames(), ", "))
+			out.add(Error, p, b.Line("datasets", k), "the template params block's datasets.%s is %q, which the template's modeling doesn't have. Its datasets are %s", k, b.Datasets[k], strings.Join(own.datasetNames(), ", "))
 			continue
 		}
 		datasets = append(datasets, ds)
@@ -541,13 +541,13 @@ func checkBlock(p string, b *repoformat.TemplateParams, own *ownModeling, named,
 	for _, k := range slices.Sorted(maps.Keys(b.Models)) {
 		m := b.Models[k]
 		if !slices.ContainsFunc(datasets, func(ds ownDataset) bool { return slices.Contains(ds.modelNames, m) }) {
-			out.add(Error, p, b.Line("models", k), "the names block's models.%s is %q, which no dataset of the block has", k, m)
+			out.add(Error, p, b.Line("models", k), "the template params block's models.%s is %q, which no dataset of the block has", k, m)
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(b.Fields)) {
 		f := b.Fields[k]
 		if !slices.ContainsFunc(datasets, func(ds ownDataset) bool { return ds.fields[f] }) {
-			out.add(Error, p, b.Line("fields", k), "the names block's fields.%s is %q, which isn't a field or metric of any dataset of the block", k, f)
+			out.add(Error, p, b.Line("fields", k), "the template params block's fields.%s is %q, which isn't a field or metric of any dataset of the block", k, f)
 		}
 	}
 	return out

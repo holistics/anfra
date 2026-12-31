@@ -25,9 +25,9 @@ type Samples func(ctx context.Context, dataset, field string) ([]string, error)
 // Entry is what the index says of t, from its files and its modeling:
 // everything but its releases and featured rank, which are its repo's. The
 // fields, models, values and datasets its apps use are read from their app
-// declarations and names blocks, never from their code, and samples reads
-// some values of each text dimension from the template's data. t must pass
-// Check.
+// declarations and template params blocks, never from their code, and samples
+// reads some values of each text dimension from the template's data. t must
+// pass Check.
 func (c Checker) Entry(ctx context.Context, t Template, samples Samples) (IndexEntry, error) {
 	m, _, problems := readManifest(t)
 	if len(problems) > 0 {

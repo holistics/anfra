@@ -79,8 +79,8 @@ type AppFile struct {
 	Path     string   `json:"path"`
 	Size     int      `json:"size"`
 	Datasets []string `json:"datasets"`
-	// Unmappable is whether add can't map the app onto a user's names: it's in
-	// a template with modeling, and has neither an app declaration nor a names
-	// block, so add rewrites only its anfra-datasets.
+	// Unmappable is whether add can't map the app onto a user's names: it's in a
+	// template with modeling, and has neither an app declaration nor a template
+	// params block, so add rewrites only its anfra-datasets.
 	Unmappable bool `json:"unmappable,omitempty"`
 }
