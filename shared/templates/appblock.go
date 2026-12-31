@@ -42,7 +42,7 @@ type AppBlock struct {
 
 // Provenance is where a file installed from a template came from.
 type Provenance struct {
-	// Template is the template's ID, owner/repo[/path], or a LocalTemplate, which
+	// Template is the template's ID, owner/repo/path, or a LocalTemplate, which
 	// has no Version or Commit.
 	Template string `json:"template"`
 	Version  string `json:"version,omitempty"`
@@ -151,7 +151,7 @@ func WithAppBlock(content []byte, b AppBlock) ([]byte, error) {
 }
 
 var (
-	templateRe = regexp.MustCompile(`^[\w.-]+(/[\w.-]+)+$`)
+	templateRe = regexp.MustCompile(`^[\w.-]+/[\w.-]+(/[\w.-]+)+$`)
 	localRe    = regexp.MustCompile(`^local:[^/\\:]+$`)
 	wordRe     = regexp.MustCompile(`^[\w.+-]*$`)
 	hashRe     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -185,7 +185,7 @@ func (b AppBlock) check() error {
 	case local && (b.Version != "" || b.Commit != ""):
 		return errors.New("it has a version or a commit, which a template installed from a folder doesn't")
 	case !local && (!templateRe.MatchString(b.Template) || !fs.ValidPath(b.Template)):
-		return fmt.Errorf("%q isn't a template: write its ID, owner/repo[/path], or local: and the folder's name for one installed from a folder", b.Template)
+		return fmt.Errorf("%q isn't a template: write its ID, owner/repo/path, or local: and the folder's name for one installed from a folder", b.Template)
 	case !repoformat.DataApp(b.File) || !fs.ValidPath(b.File):
 		return fmt.Errorf("%q isn't an app's path in a template, such as apps/overview.html", b.File)
 	case !hashRe.MatchString(b.Hash):

@@ -226,6 +226,7 @@ func TestWithAppBlockRefuses(t *testing.T) {
 		"a local Windows one": func(b *AppBlock) { b.Template, b.Version, b.Commit = `local:C:\revenue`, "", "" },
 		"a local with none":   func(b *AppBlock) { b.Template, b.Version, b.Commit = "local:", "", "" },
 		"a one-part template": func(b *AppBlock) { b.Template = "revenue" },
+		"a templates repo":    func(b *AppBlock) { b.Template = "acme/anfra-templates" },
 	} {
 		b := block()
 		edit(&b)

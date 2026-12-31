@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><meta name="anfra-datasets" content="ecommerce ecommerce_refunds"><meta name="anfra-app-mode" content="mixed"><title>Orders and refunds</title>
+<script type="application/anfra-app">
+{
+  "queries": {
+    "revenue": { "dataset": "ecommerce", "aql": `explore { measures { revenue: revenue } }` }
+  }
+}
+</script>
+<script type="application/anfra-template-params">
+{
+  "datasets": { "refunds": "ecommerce_refunds" },
+  "fields": { "amount": "ecommerce_returns.amount" }
+}
+</script>
+</head>
+<body>
+<script>
+  const app = Anfra.loadApp();
+  const { datasets: D, fields: F } = Anfra.templateParams();
+  Anfra.createApp().createQuery('refunded', { dataset: D.refunds, aql: `explore { measures { r: sum(${F.amount}) } }` });
+</script>
+</body>
+</html>
