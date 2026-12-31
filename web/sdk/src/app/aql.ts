@@ -37,14 +37,7 @@ export function literal (value: AqlValue, semanticType?: string): string {
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (semanticType === 'number' && typeof value === 'string') return numberLiteral(value);
 
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) {
-      throw new RangeError(`Cannot express ${value} in AQL.`);
-    }
-    // Exponent notation is what `String()` reaches for past 1e21, and AQL's number literal has no
-    // exponent form. A fixed expansion keeps the value readable by the parser.
-    return Math.abs(value) >= 1e21 ? BigInt(value).toString() : String(value);
-  }
+  if (typeof value === 'number') return numberLiteral(String(value));
 
   return JSON.stringify(value)
     .split(LINE_SEPARATOR)
