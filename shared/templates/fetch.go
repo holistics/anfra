@@ -114,9 +114,11 @@ type Fetcher interface {
 // commit fetched. It calls no GitHub API, reads only over HTTPS from GitHub's
 // hosts, and gives up on an answer over its size limit or one that stalls.
 type IndexFetcher struct {
-	// CacheDir is where each index is kept between fetches: it is fetched at
-	// most once a day, and when that fails the cached copy is used without
-	// complaint. Empty: the index is fetched each time.
+	// CacheDir is where each index is kept between fetches. A fetch of a
+	// template's latest release fetches its index each time; a version's
+	// reuses a copy under a day old that lists it. When a fetch fails the
+	// cached copy is used without complaint. Empty: the index is fetched each
+	// time.
 	CacheDir string
 	// Off turns fetching indexes off: only the cached copies are read.
 	Off bool
@@ -167,10 +169,19 @@ func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
 		url = strings.TrimSuffix(cmp.Or(f.GitHubURL, archiveHost), "/") + "/" + owner + "/" + repo + "/tar.gz/" + escapeRef(ref.Commit)
 	} else {
 		var err error
-		if idx, err = f.index(ctx, ref, "HEAD", at); err != nil {
+		// The latest release is read from a fresh index, and a version from
+		// the cached one unless it predates that version.
+		var reused bool
+		if idx, reused, err = f.index(ctx, ref, "HEAD", at, ref.Version == ""); err != nil {
 			return Template{}, err
 		}
 		rel, err := release(idx, ref, at)
+		if err != nil && reused {
+			if idx, _, err = f.index(ctx, ref, "HEAD", at, true); err != nil {
+				return Template{}, err
+			}
+			rel, err = release(idx, ref, at)
+		}
 		if err != nil {
 			return Template{}, err
 		}
@@ -204,7 +215,7 @@ func (f *IndexFetcher) Fetch(ctx context.Context, ref Ref) (Template, error) {
 	}
 	if ref.Commit != "" {
 		t.Commit = commit
-		if idx, err = f.index(ctx, ref, commit, at); err != nil {
+		if idx, _, err = f.index(ctx, ref, commit, at, false); err != nil {
 			return Template{}, err
 		}
 	}
@@ -272,10 +283,11 @@ func templatePath(id string) string {
 }
 
 // index is the index.json of ref's repo at gitRef, which at names as the user
-// wrote it: the cached copy when it's under a day old, else a fresh one, else,
-// when that fails, the cached copy however old. Each repo and ref has its own
-// cached copy.
-func (f *IndexFetcher) index(ctx context.Context, ref Ref, gitRef, at string) (Index, error) {
+// wrote it: the cached copy when it's under a day old and refresh is false,
+// else a fresh one, else, when that fails, the cached copy however old. Each
+// repo and ref has its own cached copy. reused is whether the cached copy was
+// read without trying to fetch a fresh one.
+func (f *IndexFetcher) index(ctx context.Context, ref Ref, gitRef, at string, refresh bool) (idx Index, reused bool, err error) {
 	owner, repo := ref.repo()
 	url := strings.TrimSuffix(cmp.Or(f.RawURL, rawHost), "/") + "/" + owner + "/" + repo + "/" + escapeRef(gitRef) + "/index.json"
 	var cache string
@@ -289,7 +301,7 @@ func (f *IndexFetcher) index(ctx context.Context, ref Ref, gitRef, at string) (I
 			if f.Now != nil {
 				now = f.Now
 			}
-			fresh = now().Sub(info.ModTime()) < 24*time.Hour
+			fresh = !refresh && now().Sub(info.ModTime()) < 24*time.Hour
 			cached, _ = os.ReadFile(cache) //nolint:gosec // G304: the cache's own file
 		}
 	}
@@ -304,19 +316,18 @@ func (f *IndexFetcher) index(ctx context.Context, ref Ref, gitRef, at string) (I
 				_ = os.WriteFile(cache, got, 0o644)         //nolint:gosec // G306: a public index
 			}
 		case cached == nil && errors.Is(err, errNotFound):
-			return Index{}, fmt.Errorf("there is no index.json in %s: a templates repo must be public on GitHub, with the index.json `anfra template index` writes committed at its root", at)
+			return Index{}, false, fmt.Errorf("there is no index.json in %s: a templates repo must be public on GitHub, with the index.json `anfra template index` writes committed at its root", at)
 		case cached == nil:
-			return Index{}, fmt.Errorf("fetch the index.json of %s: %w", at, err)
+			return Index{}, false, fmt.Errorf("fetch the index.json of %s: %w", at, err)
 		}
 	}
 	if body == nil {
-		return Index{}, fmt.Errorf("fetching templates indexes is turned off, and there is no copy of the index.json of %s", at)
+		return Index{}, false, fmt.Errorf("fetching templates indexes is turned off, and there is no copy of the index.json of %s", at)
 	}
-	var idx Index
 	if err := jsonkit.Unmarshal(body, &idx); err != nil {
-		return Index{}, fmt.Errorf("read the index.json of %s: %w", at, err)
+		return Index{}, false, fmt.Errorf("read the index.json of %s: %w", at, err)
 	}
-	return idx, nil
+	return idx, fresh && !f.Off, nil
 }
 
 // errNotFound is a GET answered 404: on GitHub, a missing file, or a repo

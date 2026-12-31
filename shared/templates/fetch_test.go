@@ -218,7 +218,7 @@ func TestFetchReusesTheIndexWithinADay(t *testing.T) {
 	const head = "/acme/anfra-templates/HEAD/index.json"
 	s := newServer(t)
 	cache := t.TempDir()
-	ref := templates.Ref{ID: "acme/anfra-templates/ecommerce"}
+	ref := templates.Ref{ID: "acme/anfra-templates/ecommerce", Version: "1.2.0"}
 	for range 2 {
 		if _, err := s.fetcher(t, cache).Fetch(context.Background(), ref); err != nil {
 			t.Fatal(err)
@@ -239,10 +239,12 @@ func TestFetchReusesTheIndexWithinADay(t *testing.T) {
 
 	down := httptest.NewTLSServer(http.NotFoundHandler())
 	down.Close()
-	offline := &templates.IndexFetcher{RawURL: down.URL, CacheDir: cache, GitHubURL: s.URL, ReleaseURL: s.URL, Client: s.Client(),
-		Now: func() time.Time { return time.Now().Add(72 * time.Hour) }}
-	if _, err := offline.Fetch(context.Background(), ref); err != nil {
-		t.Errorf("offline with a stale index: %v", err)
+	for _, ref := range []templates.Ref{ref, {ID: ref.ID}} {
+		offline := &templates.IndexFetcher{RawURL: down.URL, CacheDir: cache, GitHubURL: s.URL, ReleaseURL: s.URL, Client: s.Client(),
+			Now: func() time.Time { return time.Now().Add(72 * time.Hour) }}
+		if _, err := offline.Fetch(context.Background(), ref); err != nil {
+			t.Errorf("offline with a stale index, %+v: %v", ref, err)
+		}
 	}
 	off := s.fetcher(t, cache)
 	off.Off = true
@@ -254,6 +256,41 @@ func TestFetchReusesTheIndexWithinADay(t *testing.T) {
 	cold.Off = true
 	if _, err := cold.Fetch(context.Background(), ref); err == nil {
 		t.Error("turned off with no cached index, Fetch found the template")
+	}
+}
+
+func TestFetchFindsAReleaseMadeSinceTheIndexWasCached(t *testing.T) {
+	s := newServer(t)
+	release := func(version, c, sha string) string {
+		return fmt.Sprintf(`{"version": %q, "commit": %q, "tarball": "https://github.com/acme/anfra-templates/releases/download/%s/t.tar.gz", "sha256": %q}`, version, c, version, sha)
+	}
+	releases := []string{release("1.1.0", oldCommit, sum(s.old))}
+	hits := 0
+	s.index = func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		fmt.Fprintf(w, `{"templates": {"acme/anfra-templates/ecommerce": {"latest": %q, "releases": [%s], "fields": {}}}}`,
+			[]string{"1.1.0", "1.2.0"}[len(releases)-1], strings.Join(releases, ","))
+	}
+	cache := t.TempDir()
+	ref := templates.Ref{ID: "acme/anfra-templates/ecommerce"}
+	if tpl, err := s.fetcher(t, cache).Fetch(context.Background(), ref); err != nil || tpl.Version != "1.1.0" {
+		t.Fatalf("fetched %q: %v", tpl.Version, err)
+	}
+
+	releases = append(releases, release("1.2.0", commit, s.sha256))
+	for _, ref := range []templates.Ref{{ID: ref.ID, Version: "1.2.0"}, ref} {
+		before := hits
+		tpl, err := s.fetcher(t, cache).Fetch(context.Background(), ref)
+		if err != nil || tpl.Version != "1.2.0" {
+			t.Errorf("Fetch(%+v) = %q, %v; want 1.2.0, released since the index was cached", ref, tpl.Version, err)
+		}
+		if hits != before+1 {
+			t.Errorf("Fetch(%+v) fetched the index %d times, want once", ref, hits-before)
+		}
+	}
+	before := hits
+	if _, err := s.fetcher(t, cache).Fetch(context.Background(), templates.Ref{ID: ref.ID, Version: "1.1.0"}); err != nil || hits != before {
+		t.Errorf("a version the cached index lists fetched it %d times: %v", hits-before, err)
 	}
 }
 
