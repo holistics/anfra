@@ -24,6 +24,11 @@ const AppsDir = "apps"
 // a publish carries that isn't a resource file (shared/repoconfig).
 const ConfigFile = ".anfra/config.yml"
 
+// HolisticsDir is the one dot-folder that holds resources: the repo's AML
+// settings, such as its tags, and AML modules. Only the one at the root, and
+// only its AML.
+const HolisticsDir = ".holistics"
+
 // What of a repo a publish carries rests on four concepts, each built only on
 // the ones before it:
 //
@@ -31,13 +36,17 @@ const ConfigFile = ".anfra/config.yml"
 //     the repo's resources rather than being one, so nothing at or under it is
 //     taken for a resource (resourceIgnored). That keeps tools' state, secrets
 //     and installed code from being read, listed or published by mistake, and
-//     spares reading what can hold none. It has nothing to do with .gitignore,
-//     which says what belongs in version control.
+//     spares reading what can hold none. HolisticsDir, at the root, is the one
+//     exception. It has nothing to do with .gitignore, which says what belongs
+//     in version control.
 //  2. A resource folder: the root, or a folder none of whose parts is
 //     resource-ignored (IsResourceFolder).
 //  3. A resource file: a file in a resource folder whose own name isn't
 //     resource-ignored, and that's AML or under AppsDir (IsResourceFile).
 //  4. Publishable: a resource file, or ConfigFile (Publishable).
+//
+// These are the same for every repo. A repo leaves out more with its own
+// setting (Ignore). Changing any of this changes FilesVersion.
 //
 // Paths are slash-separated and relative to the repo's root. One that isn't
 // well formed, with an empty part or from the filesystem's root, is neither a
@@ -48,13 +57,16 @@ func resourceIgnored(part string) bool {
 }
 
 // IsResourceFolder reports whether dir is a resource folder: the root, or a
-// folder none of whose parts is resource-ignored. It's where resource files can
+// folder none of whose parts is resource-ignored, but HolisticsDir. It's where resource files can
 // be, whether or not any is there now.
 func IsResourceFolder(dir string) bool {
 	if dir == "" {
 		return true
 	}
-	for _, part := range strings.Split(dir, "/") {
+	for i, part := range strings.Split(dir, "/") {
+		if i == 0 && part == HolisticsDir {
+			continue
+		}
 		if part == "" || resourceIgnored(part) {
 			return false
 		}

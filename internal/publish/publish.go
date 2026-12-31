@@ -161,7 +161,7 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 		return Result{}, err
 	}
 	defer release()
-	org, client, err := connect(ctx, dir, destination{org, configured, o.SetOrg != ""}, env, p, verbPublish)
+	org, client, status, err := connect(ctx, dir, destination{org, configured, o.SetOrg != ""}, env, p, verbPublish)
 	if err != nil {
 		return Result{}, err
 	}
@@ -169,10 +169,6 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 		return Result{}, err
 	}
 
-	status, err := client.Status(ctx)
-	if err != nil {
-		return Result{}, err
-	}
 	settings, err := loadOrgSettings(ctx, client, status)
 	if err != nil {
 		return Result{}, err
@@ -251,6 +247,7 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 	p.Step("Publishing %s to %s…", selected, org)
 	in.Base = sc.base
 	in.WithConfig = settings.supported
+	in.ProjectFilesVersion = repoformat.FilesVersion
 	if settings.views && in.Base != "" {
 		in.View = sc.view
 	}
@@ -282,6 +279,9 @@ func publish(ctx context.Context, dir string, o Options, env Env, t *told, tg ta
 		out.Message = fmt.Sprintf("Published %d files to %s, as revision %s.", len(files), shown, res.Revision)
 	} else {
 		out.Message = fmt.Sprintf("Nothing changed: %s is already published to %s.", res.Revision, shown)
+	}
+	if res.Changed {
+		warnOfIgnored(t, tg.tree, sc.published)
 	}
 	warnOfSharesRemoved(t, res.SharesRemoved)
 	for _, w := range res.Warnings {
@@ -426,23 +426,25 @@ type destination struct {
 
 // connect is a command's org and a client of it: the org configured, or one
 // chosen at a terminal, its login checked, recovered at a terminal when it
-// fails, and saved as the repo's org when it's new or changed.
-func connect(ctx context.Context, dir string, d destination, env Env, p *cliui.Printer, v verb) (cloudapi.Org, *cloudapi.Client, error) {
+// fails, and saved as the repo's org when it's new or changed. It answers the
+// org's status too, and refuses an org whose server has another version of the
+// files rule (checkFilesVersion).
+func connect(ctx context.Context, dir string, d destination, env Env, p *cliui.Printer, v verb) (cloudapi.Org, *cloudapi.Client, cloudapi.StatusOut, error) {
 	org, configured, setOrgGiven := d.org, d.configured, d.setOrgGiven
 	var err error
 	if !configured {
 		if env.SelectOrg == nil {
-			return org, nil, apperr.New(clierr.OrgNotSet, fmt.Sprintf("%s, because this repo has no org %s. Pass --set-org with the org's address (https://<server>/o/<org>), or run `%s` in a terminal to choose one.", v.not, v.toOrg, v.command))
+			return org, nil, cloudapi.StatusOut{}, apperr.New(clierr.OrgNotSet, fmt.Sprintf("%s, because this repo has no org %s. Pass --set-org with the org's address (https://<server>/o/<org>), or run `%s` in a terminal to choose one.", v.not, v.toOrg, v.command))
 		}
 		org, err = env.SelectOrg(ctx)
 		if err != nil {
-			return org, nil, err
+			return org, nil, cloudapi.StatusOut{}, err
 		}
 		// Selection is supplied by the command; keep the same address validation
 		// as configured destinations before selecting credentials or writing config.
 		org, err = cloudapi.ParseOrg(org.String())
 		if err != nil {
-			return org, nil, err
+			return org, nil, cloudapi.StatusOut{}, err
 		}
 	}
 	authorize, err := env.Credential(ctx, org)
@@ -450,22 +452,22 @@ func connect(ctx context.Context, dir string, d destination, env Env, p *cliui.P
 	if err != nil && configured && env.RecoverOrg != nil {
 		recovered, recoverErr := env.RecoverOrg(ctx, org, err)
 		if recoverErr != nil {
-			return org, nil, recoverErr
+			return org, nil, cloudapi.StatusOut{}, recoverErr
 		}
 		recovered, err = cloudapi.ParseOrg(recovered.String())
 		if err != nil {
-			return org, nil, err
+			return org, nil, cloudapi.StatusOut{}, err
 		}
 		destinationChanged = recovered != org
 		org = recovered
 		authorize, err = env.Credential(ctx, org)
 	}
 	if err != nil {
-		return org, nil, err
+		return org, nil, cloudapi.StatusOut{}, err
 	}
 	if !configured || setOrgGiven || destinationChanged {
 		if err := setOrg(dir, org); err != nil {
-			return org, nil, err
+			return org, nil, cloudapi.StatusOut{}, err
 		}
 		p.Success("This repo publishes to %s (%s).", org, repoconfig.Hint("org", "url"))
 	}
@@ -477,5 +479,9 @@ func connect(ctx context.Context, dir string, d destination, env Env, p *cliui.P
 			p.Step("%s asked anfra to slow down. anfra will try again in %s…", org, wait.Round(time.Second))
 		},
 	})
-	return org, client, nil
+	status, err := client.Status(ctx)
+	if err != nil {
+		return org, nil, cloudapi.StatusOut{}, err
+	}
+	return org, client, status, checkFilesVersion(status, v)
 }

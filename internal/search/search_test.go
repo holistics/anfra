@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -69,10 +70,10 @@ func TestRunPassesQueryToRPC(t *testing.T) {
 		t.Fatalf("limit, offset = %d, %d, want 20, 40", captured.Limit, captured.Offset)
 	}
 	want := anfranode.CatalogContext{
-		RepoRef:           anfranode.RepoRef{RepoID: "repo-123", RepoPath: repoDir},
+		RepoRef:           anfranode.RepoRef{RepoID: "repo-123", RepoPath: repoDir, Files: []string{}},
 		CanalQueryBaseURL: "http://127.0.0.1:9000",
 	}
-	if captured.Context != want {
+	if !reflect.DeepEqual(captured.Context, want) {
 		t.Fatalf("context = %+v, want %+v", captured.Context, want)
 	}
 	entities, _ := res["entities"].([]any)

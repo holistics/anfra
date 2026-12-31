@@ -78,6 +78,9 @@ func TestSelectFiles(t *testing.T) {
 		".gitignore":                      "models/\n", // says nothing about publishing
 		".git/config":                     "[core]",
 		".hidden/draft.aml":               "h",
+		".holistics/settings/tags.aml":    "t",
+		".holistics/notes.md":             "n",
+		".claude/worktrees/fix/a.aml":     "w",
 		"README.md":                       "readme",
 		"build/out.js":                    "b",
 	})
@@ -86,7 +89,7 @@ func TestSelectFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := tree.Paths()
-	want := []string{".anfra/config.yml", "apps/dash/data/rows.json", "apps/dash/index.html", "datasets/sales.aml", "models/orders.aml", "nested/deep/x.AML"}
+	want := []string{".anfra/config.yml", ".holistics/settings/tags.aml", "apps/dash/data/rows.json", "apps/dash/index.html", "datasets/sales.aml", "models/orders.aml", "nested/deep/x.AML"}
 	if !slices.Equal(got, want) {
 		t.Errorf("files = %v\nwant    %v", got, want)
 	}
@@ -170,6 +173,10 @@ type server struct {
 	views    bool
 	readable syncstate.View
 	sent     syncstate.View // the view the last publish sent
+	// filesVersion is the version of the files rule the server has; 0: from
+	// before versions, so it doesn't send one, and refuses the field.
+	filesVersion int
+	ops          []string // the ops called, in order
 }
 
 // view is the member's view, as repos.list_files answers it.
@@ -221,9 +228,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	reply := func(v any) { w.Header().Set("Content-Type", "application/json"); _ = jsonkit.MarshalWrite(w, v) }
 	rev := s.rev
+	s.ops = append(s.ops, op)
 	switch op {
 	case cloudapi.OpStatus:
-		reply(cloudapi.StatusOut{Revision: rev(), PublishedBy: s.by, PublishedAt: time.Now(), Limits: s.limits, Views: s.views})
+		reply(cloudapi.StatusOut{Revision: rev(), PublishedBy: s.by, PublishedAt: time.Now(), Limits: s.limits, Views: s.views, ProjectFilesVersion: s.filesVersion})
 	case cloudapi.OpListMissingBlobs:
 		var in cloudapi.ListMissingBlobsIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
@@ -248,6 +256,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in cloudapi.PublishIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
 		s.base, s.sent = in.Base, in.View
+		if in.ProjectFilesVersion != s.filesVersion {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
 		if in.Base == "" { // as anfra-cloud: a publish names what it was built on
 			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
 			return
@@ -323,6 +335,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case cloudapi.OpListFiles:
 		var in cloudapi.ListFilesIn
 		_ = jsonkit.UnmarshalRead(r.Body, &in)
+		if in.ProjectFilesVersion != s.filesVersion {
+			refuse(w, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
 		files, ok := s.history[in.Revision]
 		if !ok {
 			refuse(w, http.StatusNotFound, "not_found")
@@ -408,7 +424,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func newServer(t *testing.T) (*server, string) {
 	t.Helper()
 	s := &server{blobs: map[string][]byte{}, sources: map[string]string{}, created: map[string]map[string]any{}, settings: map[string]map[string]any{}, limits: cloudapi.Limits{Files: 100, UploadBlobs: 1000, UploadBytes: 1 << 20, DownloadBlobs: 1000, DownloadBytes: 1 << 20},
-		history: map[string][]cloudapi.File{}}
+		history: map[string][]cloudapi.File{}, filesVersion: repoformat.FilesVersion}
 	s.history[s.rev()] = nil // the org's starting files: none a publish carries
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)

@@ -35,7 +35,11 @@ type Model struct {
 // Add generates a new model for each of tables, of dataSource, and writes
 // them, in the order of tables. A table that already has a model is refused.
 func Add(ctx context.Context, node *anfranode.Client, r repo.Repo, dataSource string, tables []string) ([]Model, error) {
-	req := anfranode.SLGenerateRequest{Context: anfranode.CatalogContextOf(r, ""), DataSource: dataSource, Tables: tables}
+	catalogContext, err := anfranode.CatalogContextOf(r, "")
+	if err != nil {
+		return nil, err
+	}
+	req := anfranode.SLGenerateRequest{Context: catalogContext, DataSource: dataSource, Tables: tables}
 	return generate(ctx, node, r, req, anfranode.ArgMap{"dataSource": "data_source", "tables": "tables"})
 }
 
@@ -43,7 +47,11 @@ func Add(ctx context.Context, node *anfranode.Client, r repo.Repo, dataSource st
 // fields, comments and user properties, and writes those that changed, in the
 // order of models.
 func Update(ctx context.Context, node *anfranode.Client, r repo.Repo, models []string) ([]Model, error) {
-	req := anfranode.SLGenerateRequest{Context: anfranode.CatalogContextOf(r, ""), Models: models}
+	catalogContext, err := anfranode.CatalogContextOf(r, "")
+	if err != nil {
+		return nil, err
+	}
+	req := anfranode.SLGenerateRequest{Context: catalogContext, Models: models}
 	return generate(ctx, node, r, req, anfranode.ArgMap{"models": "models"})
 }
 

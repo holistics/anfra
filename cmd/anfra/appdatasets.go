@@ -12,6 +12,7 @@ import (
 	"github.com/holistics/anfra/internal/command"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/dataapp"
+	"github.com/holistics/anfra/internal/repofiles"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/repoformat"
@@ -44,9 +45,16 @@ func readDataAppDatasets(ctx context.Context, cc command.CommandContext, repoDir
 	if err != nil {
 		return nil, err
 	}
+	ignore, err := repofiles.ReadIgnore(repoDir)
+	if err != nil {
+		return nil, err
+	}
 	var lists [][]string
-	for _, rel := range appPaths(appserve.Catalog(repoDir)) {
-		app, _ := dataapp.ReadLocal(repoDir, repoformat.AppsDir+"/"+rel)
+	for _, rel := range appPaths(appserve.Catalog(repoDir, ignore)) {
+		app, _, err := dataapp.ReadLocal(repoDir, repoformat.AppsDir+"/"+rel)
+		if err != nil {
+			return nil, err
+		}
 		lists = append(lists, app.Datasets())
 	}
 	return newDataAppDatasets(full, index, lists), nil

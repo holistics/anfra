@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/holistics/anfra/internal/aml"
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/apptracing"
@@ -34,6 +35,7 @@ var Show = command.Define(command.Def[ShowInput, anfranode.ShowResult]{
 	Idempotent: true,
 	Timeout:    2 * time.Minute,
 	Needs:      func(ShowInput) command.Sidecars { return command.Sidecars{Node: true} },
+	Errors:     []apperr.AnyCode{errcode.RepoSettingsInvalid},
 	// A blank fqn is none: the repo.
 	Normalize: func(in ShowInput) ShowInput {
 		in.Fqn = strings.TrimSpace(in.Fqn)

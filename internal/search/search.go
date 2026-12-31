@@ -33,8 +33,12 @@ func Run(ctx context.Context, node *anfranode.Client, canal *canalquery.Client, 
 		return nil, fmt.Errorf("search requires the canal-query sidecar")
 	}
 
+	catalogContext, err := anfranode.CatalogContextOf(r, canal.BaseURL())
+	if err != nil {
+		return nil, err
+	}
 	return node.SearchCatalog(ctx, anfranode.CatalogSearchRequest{
-		Context: anfranode.CatalogContextOf(r, canal.BaseURL()),
+		Context: catalogContext,
 		Query:   req.Query,
 		Limit:   req.Limit,
 		Offset:  req.Offset,

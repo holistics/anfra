@@ -74,6 +74,11 @@ func Read(dir string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	for _, r := range local {
+		if r.Key.FileOnly() {
+			return Config{}, fmt.Errorf("%s sets %s, which only %s can set, because it's the same for the whole team. Move it there", repoconfig.LocalFilePath, r.Key, RelPath)
+		}
+	}
 	c, broken := repoconfig.Layer(shared, local)
 	if len(broken) > 0 { // ParseRows checked each row, so this is a bug
 		return Config{}, broken[0].Err

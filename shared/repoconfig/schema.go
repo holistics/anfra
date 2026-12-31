@@ -50,6 +50,9 @@ const (
 	// FormatOrigin is an https origin a content policy takes
 	// (repoformat.CheckOrigin).
 	FormatOrigin = "origin"
+	// FormatRepoPath is a path from the repo's root, starting with /
+	// (repoformat.Ignore).
+	FormatRepoPath = "repo-path"
 )
 
 // Compiler versions, aql.compiler.version's values.
@@ -62,6 +65,12 @@ var specs = map[Key]Spec{
 		Label:       "Organization",
 		Description: "The organization this folder publishes to, by its address. The organization itself ignores it.",
 		Format:      "uri",
+	},
+	IgnoreKey: {
+		Label:       "Ignored files",
+		Description: "Files and folders that aren't part of the repo, each a path from its root, such as /examples",
+		Default:     []string{},
+		Format:      FormatRepoPath,
 	},
 	"apps.allow_origins": {
 		Label:       "Allowed origins",
@@ -143,6 +152,7 @@ var specs = map[Key]Spec{
 // groups are the names of the mappings settings sit in, for people.
 var groups = map[Key]string{
 	"org":                 "Publishing",
+	"ignore":              "Files",
 	"apps":                "Data apps",
 	"apps.plugins":        "Plugins",
 	"query":               "Queries",
@@ -261,4 +271,5 @@ func SettingSchema(k Key) map[string]any {
 var patterns = map[string]string{
 	FormatDuration: `^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$`,
 	FormatOrigin:   `^https://[^/?#\s]+$`,
+	FormatRepoPath: `^/[^*?]+$`,
 }

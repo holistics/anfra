@@ -196,8 +196,12 @@ func CompileRequest(ctx context.Context, src Source, dataset, aql string) (anfra
 	if err != nil {
 		return anfranode.CompileToSQLRequest{}, fmt.Errorf("data source dialects: %w", err)
 	}
+	ref, err := anfranode.RefTo(src.Repo)
+	if err != nil {
+		return anfranode.CompileToSQLRequest{}, err
+	}
 	return anfranode.CompileToSQLRequest{
-		RepoRef:     anfranode.RefTo(src.Repo),
+		RepoRef:     ref,
 		DatasetFqn:  dataset,
 		AQL:         aql,
 		DataSources: anfranode.CompileDataSources(dialects),

@@ -51,7 +51,7 @@ func TestClientRequiresRepoID(t *testing.T) {
 		// expected and uninteresting — what matters is that the call got past the
 		// guard and onto the wire.
 		_, _ = c.CompileToSQL(context.Background(), CompileToSQLRequest{
-			RepoPath: "/repos/a", RepoID: "acme/sales",
+			RepoPath: "/repos/a", Files: []string{}, RepoID: "acme/sales",
 		})
 		if calls != 1 {
 			t.Errorf("sidecar saw %d request(s), want 1", calls)

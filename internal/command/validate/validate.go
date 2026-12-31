@@ -23,7 +23,9 @@ import (
 	"github.com/holistics/anfra/internal/aml"
 	"github.com/holistics/anfra/internal/command"
 	querycmd "github.com/holistics/anfra/internal/command/query"
+	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/repoconfig"
+	"github.com/holistics/anfra/internal/repofiles"
 	"github.com/holistics/anfra/internal/sidecar/anfranode"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/apptracing"
@@ -38,6 +40,7 @@ var Validate = command.Define(command.Def[ValidateInput, aml.RepoValidation]{
 	ReadOnly: true,
 	Timeout:  5 * time.Minute,
 	Needs:    func(ValidateInput) command.Sidecars { return command.Sidecars{Node: true} },
+	Errors:   []apperr.AnyCode{errcode.RepoSettingsInvalid},
 	Run: func(ctx context.Context, cc command.CommandContext, in ValidateInput) (aml.RepoValidation, error) {
 		if err := command.RequireSidecars(cc, command.Sidecars{Node: true}); err != nil {
 			return aml.RepoValidation{}, err
@@ -141,16 +144,13 @@ func refused(err error) (apperr.Violation, bool) {
 
 // dataApps are the repo's Data App definitions, repo-relative and slash-separated.
 func dataApps(dir string) []string {
+	ignore, err := repofiles.ReadIgnore(dir)
+	if err != nil {
+		return nil // validating the AML failed with it already
+	}
 	var apps []string
-	_ = filepath.WalkDir(filepath.Join(dir, repoformat.AppsDir), func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil //nolint:nilerr // an unreadable entry has nothing to check
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return nil //nolint:nilerr // not under the repo
-		}
-		if rel = filepath.ToSlash(rel); repoformat.DataApp(rel) {
+	_ = repofiles.Walk(dir, ignore, func(rel string, _ fs.DirEntry) error {
+		if repoformat.DataApp(rel) {
 			apps = append(apps, rel)
 		}
 		return nil

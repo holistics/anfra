@@ -91,6 +91,7 @@ The repo's settings, written by hand and committed. It never holds a credential.
 | Setting | Effect |
 |---|---|
 | `org.url` | The org `anfra publish` publishes the repo to, by its address on its server (`https://bi.example.com/o/acme`), so everyone publishes to the same org. `anfra publish --set-org` sets it, changing nothing else in the file. |
+| `ignore` | Files and folders in this folder that aren't part of the repo, each a path from its root that starts with `/`, such as `/examples`. A folder includes everything in it, and there are no wildcards. Local commands don't load them, `anfra serve` doesn't show them, and `anfra publish` leaves them out, so ignoring a published file removes it from the org with your next publish. anfra always skips `node_modules` and names that start with `.`, except the `.aml` files in `.holistics/` at the root. Only `config.yml` can set it, not `config.local.yml`. Default: none. See [project files](../designs/project-files.md). |
 | `apps.allow_origins` | Origins the repo's Data Apps may load scripts, styles and fonts from, and send requests to, beyond the SDK's own CDNs, as `anfra serve` runs them, each `https://<host>[:<port>]`. It's never published, since an org keeps its own list, and `anfra publish` says which of them the org doesn't allow. |
 | `apps.plugins.<name>.enabled` | Whether the repo's Data Apps get the SDK plugin `<name>`: `inspect` (the panel's tabs for what an app runs), `lineage` (`Anfra.lineage` and the Lineage tab), `view-underlying-data` (the rows behind a chart's point), `render` (a PNG or PDF of the app, `Anfra.render`) and `export` (a query's result as a file, `query.export`). `false` leaves the plugin out, so an app that checks `Anfra.plugins.has(name)` hides what it would offer. `core`, which runs the queries, is always installed and has no setting; a name anfra doesn't have is refused. `anfra serve` reads them on every page load. Default: `true` for each. |
 | `query.default.input.timezone` | The IANA time zone an AQL query uses for relative dates and date truncation, when it sets no `input.timezone` of its own, such as `Asia/Ho_Chi_Minh`. Default: `Etc/UTC`. |
@@ -110,6 +111,8 @@ For example:
 ```yaml
 org:
   url: https://bi.example.com/o/acme
+ignore:
+  - /examples
 apps:
   allow_origins:
     - https://cdn.acme.com
@@ -131,7 +134,7 @@ query:
 
 ### `config.local.yml`
 
-Your own settings, on this machine only, with the same keys as `config.yml`, read as strictly. Each setting it sets replaces `config.yml`'s, and a list replaces the whole list. Use it to try a setting before the team takes it, such as the v2 compiler or a longer cache, or to publish one folder to another org (`org.url`).
+Your own settings, on this machine only, with the same keys as `config.yml` except `ignore`, read as strictly. Each setting it sets replaces `config.yml`'s, and a list replaces the whole list. Use it to try a setting before the team takes it, such as the v2 compiler or a longer cache, or to publish one folder to another org (`org.url`).
 
 It's never committed or published, so it never changes what others run with:
 

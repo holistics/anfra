@@ -10,34 +10,81 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/holistics/anfra/internal/clierr"
+	"github.com/holistics/anfra/internal/repofiles"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // Tree is a folder's files as a merge sees them: each selected file's path and
 // blob id, as git names its content (repoformat.BlobID).
 type Tree struct {
-	dir   string
-	files map[string]string // path → blob id
-	byID  map[string]string // blob id → a path holding it
-	sizes map[string]int    // path → size in bytes
+	dir string
+	// ignore is the repo's ignore setting when the tree was read.
+	ignore repoformat.Ignore
+	files  map[string]string // path → blob id
+	byID   map[string]string // blob id → a path holding it
+	sizes  map[string]int    // path → size in bytes
 }
 
-// Read selects the folder's files (Files) and hashes each.
+// Read selects the files a publish carries (Files) and hashes each.
 func Read(dir string) (Tree, error) {
-	paths, err := Files(dir)
+	ignore, err := repofiles.ReadIgnore(dir)
 	if err != nil {
 		return Tree{}, err
 	}
-	t := Tree{dir: dir, files: make(map[string]string, len(paths)), byID: make(map[string]string, len(paths)), sizes: make(map[string]int, len(paths))}
+	paths, err := list(dir, ignore)
+	if err != nil {
+		return Tree{}, err
+	}
+	t := Tree{dir: dir, ignore: ignore, files: make(map[string]string, len(paths)), byID: make(map[string]string, len(paths)), sizes: make(map[string]int, len(paths))}
 	for _, p := range paths {
 		content, err := ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
 		if err != nil {
 			return Tree{}, err
 		}
+		if p == repoformat.ConfigFile {
+			// The files are those that this very content selects.
+			if now, err := repofiles.ParseIgnore(content); err != nil || !slices.Equal(now, ignore) {
+				return Tree{}, configChanged()
+			}
+		}
 		id := repoformat.BlobID(content)
 		t.files[p], t.byID[id], t.sizes[p] = id, p, len(content)
 	}
+	if _, ok := t.files[repoformat.ConfigFile]; !ok && len(ignore) > 0 {
+		return Tree{}, configChanged() // it said what to ignore, then went
+	}
 	return t, nil
+}
+
+// configChanged refuses a folder whose settings file changed while it was read:
+// the files would be selected by one version of it, and published with another.
+func configChanged() error {
+	return clierr.Precondition("%s changed while anfra was reading the folder. Run the command again.", repoformat.ConfigFile)
+}
+
+// WithIgnored is t with those of paths that the repo ignores and the folder has:
+// what a pull compares with the org, which still has, or had, a file at each. The
+// folder's other ignored files are its own, so nothing reads them. One that isn't
+// a regular file, or can't be read, is left out, as Unselected then says.
+func (t Tree) WithIgnored(paths []string) Tree {
+	out := t.clone()
+	for _, p := range paths {
+		if !t.Ignored(p) || CheckPath(t.dir, p) != nil {
+			continue
+		}
+		content, err := ReadFile(filepath.Join(t.dir, filepath.FromSlash(p)))
+		if err != nil {
+			continue
+		}
+		id := repoformat.BlobID(content)
+		out.files[p], out.byID[id], out.sizes[p] = id, p, len(content)
+	}
+	return out
+}
+
+func (t Tree) clone() Tree {
+	return Tree{dir: t.dir, ignore: t.ignore, files: maps.Clone(t.files), byID: maps.Clone(t.byID), sizes: maps.Clone(t.sizes)}
 }
 
 // Without is t without path, as if the folder didn't select it.
@@ -46,7 +93,7 @@ func (t Tree) Without(path string) Tree {
 	if !ok {
 		return t
 	}
-	out := Tree{dir: t.dir, files: maps.Clone(t.files), byID: maps.Clone(t.byID), sizes: maps.Clone(t.sizes)}
+	out := t.clone()
 	delete(out.files, path)
 	delete(out.sizes, path)
 	if out.byID[id] == path {
@@ -109,6 +156,9 @@ func (t Tree) ReadBlob(_ context.Context, id string) ([]byte, error) {
 	}
 	return content, nil
 }
+
+// Ignored reports whether the repo's ignore setting covers path.
+func (t Tree) Ignored(path string) bool { return t.ignore.Entry(path) != "" }
 
 // Unselected is those of paths that exist in the folder but aren't among its
 // selected files: a symlink, or a file this anfra doesn't publish, such as one

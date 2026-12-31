@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/holistics/anfra/shared/jsonkit"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // Check refuses settings no repo can run with: a value anfra doesn't take, or
@@ -51,6 +52,9 @@ func (c Config) checkValues() error {
 		return err
 	}
 	if err := c.QueryDefaults().Check(); err != nil {
+		return err
+	}
+	if err := repoformat.Ignore(c.Ignore).Check(); err != nil {
 		return err
 	}
 	return checkOrigins(c.Apps.AllowOrigins)

@@ -82,6 +82,14 @@ func compare(ctx context.Context, client *cloudapi.Client, settings orgSettings,
 	for _, oid := range base.Files {
 		c.baseReadable[oid] = true
 	}
+	// A file that the folder ignores and the org doesn't give any more leaves the
+	// base, so that a merge keeps the folder's copy rather than deletes it: whoever
+	// ignores a file means it to be gone from the org only. It doesn't matter why
+	// it's gone, since a removed folder can look the same as one the member can no
+	// longer read. A file the org gives is merged as any other.
+	c.baseTree = maps.Clone(c.baseTree)
+	maps.DeleteFunc(c.baseTree, func(p, _ string) bool { return c.live[p] == "" && c.local.Ignored(p) })
+	c.local = c.local.WithIgnored(slices.Collect(maps.Keys(union(c.baseTree, c.live))))
 	c.baseTree, c.live = asLocal(c.baseTree, c.local), asLocal(c.live, c.local)
 	c.paths = treemerge.Classify(c.baseTree, c.local.Files(), c.live)
 	return c, nil
@@ -170,6 +178,12 @@ func (c comparison) incoming() []FileChange {
 func (c comparison) outgoing() []FileChange {
 	var out []FileChange
 	for _, r := range c.paths {
+		if c.local.Ignored(r.Path) { // a publish leaves it out
+			if r.Theirs != "" {
+				out = append(out, FileChange{Path: r.Path, Change: "deleted"})
+			}
+			continue
+		}
 		if r.Ours != r.Base && r.Ours != r.Theirs {
 			out = append(out, FileChange{Path: r.Path, Change: sideChange(r.Base, r.Ours)})
 		}

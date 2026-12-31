@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/holistics/anfra/internal/dataapp"
+	"github.com/holistics/anfra/internal/repofiles"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
@@ -37,21 +38,21 @@ func appEntry(root, rel string) Entry {
 	return entry
 }
 
-func scan(root, rel string) []Entry {
+func scan(root, rel string, ignore repoformat.Ignore) []Entry {
 	dirents, _ := os.ReadDir(filepath.Join(root, rel))
 	var folders, apps []Entry
 	for _, d := range dirents {
-		if strings.HasPrefix(d.Name(), ".") {
-			continue
-		}
 		childRel := d.Name()
 		if rel != "" {
 			childRel = rel + "/" + d.Name()
 		}
+		if !ignore.Folder(repoformat.AppsDir + "/" + childRel) { // every part of it, a file's name too
+			continue
+		}
 		switch {
 		case d.IsDir():
 			// A folder holding no Data Apps, at any depth, is left out of the tree.
-			if children := scan(root, childRel); len(children) > 0 {
+			if children := scan(root, childRel, ignore); len(children) > 0 {
 				folders = append(folders, Entry{Kind: "folder", Path: childRel, Name: d.Name(), Children: children})
 			}
 		case d.Type().IsRegular() && strings.HasSuffix(strings.ToLower(d.Name()), ".html"):
@@ -63,20 +64,32 @@ func scan(root, rel string) []Entry {
 }
 
 // Catalog is every Data App definition under the repo's apps/, as a tree. Paths are relative to
-// apps/, with their .html.
-func Catalog(repoDir string) []Entry {
-	entries := scan(filepath.Join(repoDir, "apps"), "")
+// apps/, with their .html. ignore is the repo's setting, which leaves out the apps it covers.
+func Catalog(repoDir string, ignore repoformat.Ignore) []Entry {
+	entries := scan(filepath.Join(repoDir, repoformat.AppsDir), "", ignore)
 	if entries == nil {
 		return []Entry{}
 	}
 	return entries
 }
 
+// ignore is the repo's ignore setting as it is now. While it can't be read, such as halfway through
+// an edit, it's the last one read, so that an ignored app doesn't show up meanwhile: the page says
+// what's wrong with the settings (Context.Problems).
+func (s *Server) ignore() repoformat.Ignore {
+	s.ignored.mu.Lock()
+	defer s.ignored.mu.Unlock()
+	if now, err := repofiles.ReadIgnore(s.opts.RepoDir); err == nil {
+		s.ignored.last = now
+	}
+	return s.ignored.last
+}
+
 // file serves a file under apps/: a Data App definition, as written, or what it refers to (an
 // image, a script). Never run as the API's origin: a page opened from here is sandboxed, so author
 // code reaches the API only through a host's bridge.
 func (s *Server) file(w http.ResponseWriter, r *http.Request, rel string) {
-	file := dataapp.File(s.opts.RepoDir, rel)
+	file := dataapp.File(s.opts.RepoDir, rel, s.ignore())
 	if file == "" {
 		http.NotFound(w, r)
 		return

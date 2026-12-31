@@ -5,6 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/errcode"
 	"github.com/holistics/anfra/internal/repo"
 	"github.com/holistics/anfra/internal/semanticlayer"
 	"github.com/holistics/anfra/shared/apperr"
@@ -16,7 +17,7 @@ var Update = command.Define(command.Def[SLUpdateInput, SLResult]{
 	Short: "Update table models in the semantic layer",
 	Long: "Update AML table models in the repo from their tables' columns in the catalog. Keep custom fields, comments, and user properties. Write a model's file only when its content changes.\n\n" +
 		"Run ingest against the same running server first, so the catalog has the tables' current columns.",
-	Errors:     []apperr.AnyCode{repo.WriteFailed},
+	Errors:     []apperr.AnyCode{repo.WriteFailed, errcode.RepoSettingsInvalid},
 	Idempotent: true,
 	Needs:      func(SLUpdateInput) command.Sidecars { return command.Sidecars{Node: true} },
 	Check:      SLUpdateInput.check,

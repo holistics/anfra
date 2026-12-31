@@ -49,7 +49,7 @@ func loadOrgSettings(ctx context.Context, client *cloudapi.Client, status clouda
 // list is what the org's server gives of a revision: the files the member may
 // read now, and the part of the repo they are.
 func (s orgSettings) list(ctx context.Context, client *cloudapi.Client, revision string) (syncstate.Copy, error) {
-	out, err := client.ListFiles(ctx, cloudapi.ListFilesIn{Revision: revision, WithConfig: s.supported, WithView: s.views})
+	out, err := client.ListFiles(ctx, cloudapi.ListFilesIn{Revision: revision, WithConfig: s.supported, WithView: s.views, ProjectFilesVersion: repoformat.FilesVersion})
 	if err != nil {
 		return syncstate.Copy{}, err
 	}

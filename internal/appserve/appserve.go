@@ -21,6 +21,7 @@ import (
 	"github.com/holistics/anfra/shared/jsonkit"
 
 	"github.com/holistics/anfra/shared/logkit"
+	"github.com/holistics/anfra/shared/repoformat"
 )
 
 // eventDevFrontend is a dev frontend URL that cannot be used.
@@ -52,6 +53,11 @@ type Server struct {
 	events   *broadcaster
 	reports  *limiter
 	dev      *url.URL // opts.DevFrontendURL, parsed; nil without a dev frontend
+	// ignored is the last ignore setting read (Server.ignore).
+	ignored struct {
+		mu   sync.Mutex
+		last repoformat.Ignore
+	}
 	// live is live reload's state: the repo is watched while event streams are open.
 	live struct {
 		mu      sync.Mutex
@@ -103,7 +109,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/appserve/assets/"):
 		s.asset(w, r)
 	case p == "/appserve/apps":
-		writeJSON(w, Catalog(s.opts.RepoDir))
+		writeJSON(w, Catalog(s.opts.RepoDir, s.ignore()))
 	case p == "/appserve/context":
 		s.context(w)
 	case p == "/appserve/events" && s.opts.Watch:

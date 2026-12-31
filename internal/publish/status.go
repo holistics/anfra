@@ -61,11 +61,7 @@ func Status(ctx context.Context, dir string, env Env) (StatusResult, error) {
 		return StatusResult{}, err
 	}
 	// No org selection or saving here: the configured org, its login checked.
-	_, client, err := connect(ctx, dir, destination{org: org, configured: true}, env, cliui.NewPrinter(env.ErrOut), verbStatus)
-	if err != nil {
-		return StatusResult{}, err
-	}
-	status, err := client.Status(ctx)
+	_, client, status, err := connect(ctx, dir, destination{org: org, configured: true}, env, cliui.NewPrinter(env.ErrOut), verbStatus)
 	if err != nil {
 		return StatusResult{}, err
 	}

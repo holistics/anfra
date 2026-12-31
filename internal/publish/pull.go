@@ -215,7 +215,7 @@ func resolved(dir string, c syncstate.Conflict) bool {
 
 // pull merges the org's published revision into the folder.
 func (pl *puller) pull(ctx context.Context, org cloudapi.Org, configured, setOrgGiven bool) (PullResult, error) {
-	org, client, err := connect(ctx, pl.dir, destination{org, configured, setOrgGiven}, pl.env, pl.p, verbPull)
+	org, client, status, err := connect(ctx, pl.dir, destination{org, configured, setOrgGiven}, pl.env, pl.p, verbPull)
 	if err != nil {
 		return PullResult{}, err
 	}
@@ -223,10 +223,6 @@ func (pl *puller) pull(ctx context.Context, org cloudapi.Org, configured, setOrg
 		return PullResult{}, err
 	}
 	pl.p.Step("Pulling from %s…", org)
-	status, err := client.Status(ctx)
-	if err != nil {
-		return PullResult{}, err
-	}
 	ref := pl.orgRef(org)
 	res := PullResult{Org: &ref, Revision: status.Revision}
 	if status.PublishedBy != nil {
@@ -309,6 +305,7 @@ func (pl *puller) pull(ctx context.Context, org cloudapi.Org, configured, setOrg
 	if n := len(merged.noAccess); n > 0 {
 		res.Hints = append(res.Hints, noAccessText(n))
 	}
+	res.Hints = append(res.Hints, nowIgnoredTexts(pl.dir, merged, c.local)...)
 	// Only a folder that had files could have one that differs, or one
 	// deleted on purpose: a folder fresh from `anfra init` has neither.
 	if noBase && len(c.local.Files()) > 0 {
@@ -531,11 +528,7 @@ func (pl *puller) take(ctx context.Context, org cloudapi.Org, configured bool, o
 			return PullResult{}, err
 		}
 	} else {
-		_, client, err := connect(ctx, pl.dir, destination{org: org, configured: true}, pl.env, pl.p, verbPull)
-		if err != nil {
-			return PullResult{}, err
-		}
-		status, err := client.Status(ctx)
+		_, client, status, err := connect(ctx, pl.dir, destination{org: org, configured: true}, pl.env, pl.p, verbPull)
 		if err != nil {
 			return PullResult{}, err
 		}

@@ -255,7 +255,7 @@ func (s *Server) log(w http.ResponseWriter, r *http.Request) {
 // here rather than taken from the page: the lines after it are the file as it was then. A path
 // that names no Data App's file is not logged.
 func (s *Server) logMounted(ctx context.Context, logger *slog.Logger, path string) {
-	file := dataapp.File(s.opts.RepoDir, path)
+	file := dataapp.File(s.opts.RepoDir, path, s.ignore())
 	if file == "" {
 		return
 	}

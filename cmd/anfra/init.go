@@ -100,6 +100,10 @@ query:
   cache:
     enabled: true
     max_duration: 168h
+# Files and folders that aren't part of this repo. anfra already skips node_modules
+# and names starting with ".", except .holistics.
+# ignore:
+#   - /examples
 `
 
 // initLayout is the folders a repo keeps its files in: AML models and
