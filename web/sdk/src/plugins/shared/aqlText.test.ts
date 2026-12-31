@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { bareNames, exploreFilters, preambleOf } from './aqlText';
+import {
+  bareNames, exploreFilters, exploreParts, fieldNames, preambleOf,
+} from './aqlText';
 
 describe('preambleOf', () => {
   it('is what comes before the explore, and nothing when the explore comes first', () => {
@@ -46,9 +48,42 @@ describe('exploreFilters', () => {
   });
 });
 
+describe('exploreParts', () => {
+  it('names the parts at the explore\'s top level, and not what they hold', () => {
+    expect(exploreParts(`metric m = 1;
+      explore {
+        dimensions { d: orders.day } // limit: 5
+        filters { orders.note == 'rows {' }
+        relationships { orders.user_id > users.id }
+        limit: 10
+      }`)).toEqual({ names: ['dimensions', 'filters', 'relationships', 'limit'], followed: false });
+  });
+
+  it('says whether a step follows the explore, not counting a comment, a closing semicolon or a limit', () => {
+    expect(exploreParts('explore { measures { n } } | filter(n > 1)')?.followed).toBe(true);
+    expect(exploreParts('explore { measures { n } }; // done')?.followed).toBe(false);
+    expect(exploreParts('explore { measures { n } } limit: 100')?.followed).toBe(false);
+    expect(exploreParts('explore { measures { n } }\nlimit: 100;')?.followed).toBe(false);
+    expect(exploreParts('explore { measures { n } } | filter(n > 1) limit: 100')?.followed).toBe(true);
+  });
+
+  it('is undefined without an explore', () => {
+    expect(exploreParts('orders | count(orders.id)')).toBeUndefined();
+  });
+});
+
 describe('bareNames', () => {
   it('is the names that are neither a model, a field nor a function, outside strings', () => {
     expect([...bareNames("st == 'paid' and orders.status != \"x\" and sum(orders.amount) > n")]).toEqual(['st', 'and', 'n']);
     expect([...bareNames('orders.created_at matches @(last quarter)')]).toEqual(['matches']);
+    expect([...bareNames('orders.created_at >= @now - interval(3 month) and n > 1')]).toEqual(['and', 'n']);
+    expect([...bareNames("case(when: orders.amount > 1, then: 'big', else: kind) == 'big'")]).toEqual(['kind']);
+  });
+});
+
+describe('fieldNames', () => {
+  it('is the fields read by their model, whole, outside strings and not functions', () => {
+    expect([...fieldNames("orders.created_at_utc >= @2026-01-01 and orders.status != 'orders.created_at'")]).toEqual(['orders.created_at_utc', 'orders.status']);
+    expect([...fieldNames('sum(orders.amount) > 0 or orders . country == "VN" or orders.total(x)')]).toEqual(['orders.amount', 'orders.country']);
   });
 });

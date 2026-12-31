@@ -5,7 +5,7 @@
  * runs.
  */
 import type {
-  ExportOptions, ExportResult, LineageOptions, LineageResult, LineageTarget, Rendering, RenderRequest,
+  ExportOptions, ExportResult, LineageOptions, LineageResult, LineageTarget, QueryAnomalies, Rendering, RenderRequest,
 } from '../common/types';
 
 /**
@@ -53,6 +53,12 @@ export interface AnfraPlugins {
   lineage: { anfra: (targets: LineageTarget | readonly LineageTarget[], options?: LineageOptions) => Promise<LineageResult> };
   /** Adds nothing to the app: the host's inspect panel reads the app through it. */
   inspect: Record<never, never>;
+  /**
+   * `query.anomalies`: unusual values in a query that is one series over time. The app draws its
+   * own controls (Detect anomalies, the count, Clear) from `available` and `summary`, and calls
+   * `detect()`, `clear()` and `showDetails()`. The chart draws the annotations it sets.
+   */
+  anomalies: { query: QueryAnomalies };
 }
 
 /** A plugin's name: anfra's own and any a plugin's declarations added, for completion, or any other. */

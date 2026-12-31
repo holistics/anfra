@@ -1,5 +1,5 @@
 /**
- * The little of a query's AQL text the plugin reads: what it declares before its `explore`, and
+ * The little of a query's AQL text plugins read (view underlying data, anomalies): what it declares before its `explore`, and
  * the conditions of the explore's own `filters { }`. Not a parser (the SDK parses no AQL, docs/adr/0001):
  * a scan that knows strings, `//` comments, `@(...)` dates and bracket depth, enough to find those
  * blocks and split a block at its commas. What it can't read, it leaves out.
@@ -24,6 +24,12 @@ function skipLiteral (text: string, i: number): number {
   if (c === '@' && text[i + 1] === '(') {
     const end = text.indexOf(')', i);
     return end < 0 ? text.length : end + 1;
+  }
+  if (c === '@') {
+    // A date by its name: `@now`.
+    IDENTIFIER.lastIndex = i + 1;
+    const word = IDENTIFIER.exec(text);
+    if (word) return i + 1 + word[0].length;
   }
   return i;
 }
@@ -89,6 +95,31 @@ export function preambleOf (aql: string): string {
   return explore ? aql.slice(0, explore.start).trim() : '';
 }
 
+/**
+ * What the query's `explore` is made of: the names of its parts at its top level (`dimensions { }`,
+ * `limit: 10`), and whether a step follows it (`| filter(...)`). A comment, a `;` and the `limit: 10`
+ * anfra reads after an explore aren't steps. Undefined when the query has no `explore`.
+ */
+export function exploreParts (aql: string): { names: string[], followed: boolean } | undefined {
+  const explore = blockNamed(aql, 'explore');
+  if (!explore) return undefined;
+  const names: string[] = [];
+  for (let i = explore.open + 1; i < explore.end - 1;) {
+    const next = skipLiteral(aql, i);
+    if (next !== i) { i = next; continue; }
+    if (aql[i] in OPENERS) {
+      i = closing(aql, i) ?? explore.end;
+      continue;
+    }
+    IDENTIFIER.lastIndex = i;
+    const word = IDENTIFIER.exec(aql);
+    if (word) names.push(word[0]);
+    i += word ? word[0].length : 1;
+  }
+  const after = splitTopLevel(aql.slice(explore.end)).join(',');
+  return { names, followed: !/^(limit:\s*\d+)?\s*;?$/.test(after) };
+}
+
 /** The text with its comments taken out, and its parts split at the top level's commas. */
 function splitTopLevel (text: string): string[] {
   const parts: string[] = [];
@@ -120,7 +151,7 @@ function splitTopLevel (text: string): string[] {
 
 /**
  * The bare names a condition reads, outside its literals: not a model (`orders.`), a field
- * (`.status`) or a function (`sum(`). An explore's alias is one; so are words like `and`.
+ * (`.status`), a function (`sum(`), an argument's name (`when:`) or the unit in `interval(3 month)`. An explore's alias is one; so are words like `and`.
  */
 export function bareNames (condition: string): Set<string> {
   const names = new Set<string>();
@@ -132,8 +163,31 @@ export function bareNames (condition: string): Set<string> {
     if (!word || (i > 0 && /[A-Za-z0-9_]/.test(condition[i - 1]))) { i += 1; continue; }
     const after = i + word[0].length;
     const following = condition.slice(after).match(/^\s*(\S)/)?.[1];
-    if (condition[i - 1] !== '.' && following !== '.' && following !== '(') names.add(word[0]);
+    if (word[0] === 'interval' && following === '(') {
+      i = closing(condition, condition.indexOf('(', after)) ?? condition.length;
+      continue;
+    }
+    if (condition[i - 1] !== '.' && !['.', '(', ':'].includes(following ?? '')) names.add(word[0]);
     i = after;
+  }
+  return names;
+}
+
+/**
+ * The fields a condition reads by their model (`orders.status`), outside its literals, each as
+ * `model.field`. A function (`orders.total(`) is not one.
+ */
+export function fieldNames (condition: string): Set<string> {
+  const names = new Set<string>();
+  for (let i = 0; i < condition.length;) {
+    const next = skipLiteral(condition, i);
+    if (next !== i) { i = next; continue; }
+    IDENTIFIER.lastIndex = i;
+    const model = IDENTIFIER.exec(condition);
+    if (!model || (i > 0 && /[A-Za-z0-9_.]/.test(condition[i - 1]))) { i += 1; continue; }
+    const field = condition.slice(i + model[0].length).match(/^\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)(\s*\()?/);
+    if (field && !field[2]) names.add(`${model[0]}.${field[1]}`);
+    i += model[0].length + (field ? field[0].length : 0);
   }
   return names;
 }

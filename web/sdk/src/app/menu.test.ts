@@ -403,6 +403,62 @@ describe('the modal and the popover', () => {
     expect(menuRoot()!.querySelector('.popover .close')).toBeNull();
   });
 
+  it('draws a grip bar with its close button, and moves to where the reader drops it by the bar', async () => {
+    let kernel!: FrameKernel;
+    frame((k) => { kernel = k; });
+    const onDrop = vi.fn();
+    const onClose = vi.fn();
+    await kernel.popover({ anchor: { x: 100, y: 100 }, grip: true, mount: () => {}, onDrop, onClose });
+    const box = menuRoot()!.querySelector<HTMLElement>('.popover')!;
+    const grip = box.querySelector<HTMLElement>('.grip')!;
+    expect(box.classList.contains('gripped')).toBe(true);
+    expect(grip.querySelector('svg')).not.toBeNull();
+    // Placed as any popover is, at first: beside its anchor.
+    expect([box.style.left, box.style.top]).toEqual(['106px', '100px']);
+    const frameDone = () => new Promise((resolve) => { requestAnimationFrame(resolve); });
+    // jsdom lays nothing out, so the box measures 0 by 0 at the viewport's corner: a press at (10, 10) holds it 10px in.
+    grip.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+    grip.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 60, clientY: 40 }));
+    await frameDone();
+    expect([box.style.left, box.style.top]).toEqual(['50px', '30px']);
+    grip.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    expect(onDrop).toHaveBeenCalledWith({ right: 50, top: 30 });
+    // Dropped, it no longer moves with what it was anchored to, nor with a press that isn't the bar's.
+    grip.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 200, clientY: 200 }));
+    await frameDone();
+    expect([box.style.left, box.style.top]).toEqual(['50px', '30px']);
+    grip.querySelector<HTMLButtonElement>('.close')!.click();
+    expect(onClose).toHaveBeenCalled();
+
+    // Opened again where it was dropped.
+    const opened = await kernel.popover({ anchor: { x: 100, y: 100 }, grip: true, dropped: { right: 50, top: 30 }, mount: () => {} });
+    const again = menuRoot()!.querySelector<HTMLElement>('.popover')!;
+    expect([again.style.left, again.style.top]).toEqual(['50px', '30px']);
+    opened.close();
+  });
+
+  it('lets a popover\'s content keep an Escape pressed inside it, to close something of its own', async () => {
+    // Earlier tests' kernels leave popovers open on this document, and each would take the key first.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    let kernel!: FrameKernel;
+    frame((k) => { kernel = k; });
+    const onClose = vi.fn();
+    await kernel.popover({
+      anchor: { x: 0, y: 0 },
+      mount: (root) => {
+        root.innerHTML = '<button>Side panel</button>';
+        root.addEventListener('keydown', (event) => { if ((event as KeyboardEvent).key === 'Escape') event.preventDefault(); }, { once: true });
+      },
+      onClose,
+    });
+    const inside = menuRoot()!.querySelector<HTMLElement>('.popover .content')!.shadowRoot!.querySelector('button')!;
+    const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true });
+    inside.dispatchEvent(escape());
+    expect(onClose).not.toHaveBeenCalled();
+    inside.dispatchEvent(escape());
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it('highlights nothing on open, then what the pointer or the arrows reach, skipping a disabled entry', async () => {
     const f = frame((kernel) => {
       kernel.menuItem({ id: 'a', label: 'A', target: 'node', run: () => {} });

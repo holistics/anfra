@@ -30,6 +30,7 @@ const ICONS = {
   plus: 'plus',
   minus: 'minus',
   filter: 'list-filter',
+  sort: 'arrow-up-down',
   pick: 'crosshair',
   locate: 'locate-fixed',
   inspect: 'panel-right',
@@ -49,6 +50,8 @@ const ICONS = {
   alert: 'triangle-alert',
   info: 'info',
   help: 'circle-question-mark',
+  grip: 'grip-horizontal',
+  book: 'book-open',
   // The panel's tabs
   overview: 'layout-dashboard',
   table: 'table',

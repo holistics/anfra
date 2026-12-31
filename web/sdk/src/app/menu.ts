@@ -11,7 +11,7 @@ import { layerRoot } from './layer';
 import { reportError } from './reporting';
 import { ATTR } from './structure';
 import type {
-  AnnotationNote, PopoverSide, Rect, UiBody,
+  AnnotationNote, DropPlace, PopoverSide, Rect, UiBody,
 } from './ui/body';
 import type { Annotation } from '../common/types';
 
@@ -73,6 +73,16 @@ export interface PopoverInput {
   dismiss?: 'outside';
   /** false: no close button, for content that draws its own (and calls `close`). */
   closeButton?: boolean;
+  /**
+   * true: a bar along its top with a grip and the close button, that the reader drags it by. Once
+   * dropped, it stays there rather than following its anchor. It keeps its right edge as its
+   * content changes width, so a wider view opens to the left.
+   */
+  grip?: boolean;
+  /** With a grip: where the reader dropped it when it was last open, so it opens there again. */
+  dropped?: DropPlace;
+  /** With a grip: the reader dropped it here. */
+  onDrop?: (place: DropPlace) => void;
   onClose?: () => void;
 }
 
@@ -343,7 +353,7 @@ export function installContentUi (kernel: FrameKernel): ContentUi {
       title: input.title, size: input.size, mount: reported(input.mount), onClose,
     })),
     popoverAt: (anchor, input) => show(input, (body, onClose) => body.popover(root(), {
-      anchor, side: input.side, mount: reported(input.mount), dismiss: input.dismiss, closeButton: input.closeButton, onClose,
+      anchor, side: input.side, mount: reported(input.mount), dismiss: input.dismiss, closeButton: input.closeButton, grip: input.grip, dropped: input.dropped, onDrop: input.onDrop, onClose,
     })),
     rowsEntries (plugin, target) {
       return items.filter((item) => item.plugin === plugin).flatMap((item): FrameMenuEntry[] => {
@@ -371,7 +381,7 @@ export function installContentUi (kernel: FrameKernel): ContentUi {
         rect = () => ({ x: anchor.x, y: anchor.y, width: 0, height: 0 });
       }
       return body.popover(root(), {
-        anchor: rect, side: input.side, mount: reported(input.mount), dismiss: input.dismiss, closeButton: input.closeButton, onClose,
+        anchor: rect, side: input.side, mount: reported(input.mount), dismiss: input.dismiss, closeButton: input.closeButton, grip: input.grip, dropped: input.dropped, onDrop: input.onDrop, onClose,
       });
     }),
   };
