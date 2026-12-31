@@ -32,7 +32,7 @@ jobs:
           echo "$HOME/.anfra/bin" >> "$GITHUB_PATH"
       - name: Check every template
         run: |
-          git ls-files 'manifest.json' '*/manifest.json' | xargs -r -n1 dirname | xargs -r anfra template check
+          git ls-files 'anfra-template.json' '*/anfra-template.json' | xargs -r -n1 dirname | xargs -r anfra template check
 
   versions:
     if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
@@ -44,7 +44,7 @@ jobs:
       - name: Each version is its template's latest release
         run: |
           status=0
-          for manifest in $(git ls-files 'manifest.json' '*/manifest.json'); do
+          for manifest in $(git ls-files 'anfra-template.json' '*/anfra-template.json'); do
             folder=$(dirname "$manifest")
             prefix=$folder
             if [ "$folder" = . ]; then prefix=${GITHUB_REPOSITORY#*/}; fi

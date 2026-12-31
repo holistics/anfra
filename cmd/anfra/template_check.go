@@ -27,14 +27,14 @@ func newTemplateCheckCmd() *cobra.Command {
 		Short:   "Check templates before they are released",
 		Example: "  anfra template check ecommerce-overview",
 		Long: "Check templates before they are released. Each <dir> is a template's folder in a templates repo, the\n" +
-			"folder that holds its manifest.json. check reads the apps as text and runs none of them. It fails when\n" +
+			"folder that holds its anfra-template.json. check reads the apps as text and runs none of them. It fails when\n" +
 			"it finds an error, naming the file and line of each, and lists warnings without failing.\n\n" +
 			"Errors:\n" +
 			"  - what `anfra template add` refuses, with add's message: a file a template can't hold, a file over its\n" +
 			"    size limit, a release over 2,000 entries, 256 MiB unpacked or 100 MiB compressed, a data source that\n" +
 			"    isn't a read-only DuckDB file under example-data/, and modeling that doesn't compile on its own or\n" +
 			"    queries another data source\n" +
-			"  - an invalid manifest.json, no preview.png, modeling without data or data without modeling, a data\n" +
+			"  - an invalid anfra-template.json, no preview.png, modeling without data or data without modeling, a data\n" +
 			"    source git ignores, and a model, dataset or data source another template of the repo has with other\n" +
 			"    content\n" +
 			"  - an app with a <script type=\"application/anfra-template\">, which an install wrote\n" +
@@ -136,8 +136,8 @@ func templatesRepoOf(arg string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if !exists(filepath.Join(abs, "manifest.json")) {
-		return "", "", clierr.Precondition("%s has no manifest.json, so it isn't a template's folder.", arg)
+	if !exists(filepath.Join(abs, "anfra-template.json")) {
+		return "", "", clierr.Precondition("%s has no anfra-template.json, so it isn't a template's folder.", arg)
 	}
 	repo := filepath.Dir(abs)
 	for d := abs; ; d = filepath.Dir(d) {

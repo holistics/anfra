@@ -40,7 +40,7 @@ func TestTemplateNewStartsATemplateCheckAsksAnAppOf(t *testing.T) {
 		t.Fatalf("new failed: %s", stderr)
 	}
 	var m templates.Manifest
-	if err := jsonkit.Unmarshal([]byte(readFile(t, repo, "retail/shop-floor/manifest.json")), &m); err != nil {
+	if err := jsonkit.Unmarshal([]byte(readFile(t, repo, "retail/shop-floor/anfra-template.json")), &m); err != nil {
 		t.Fatal(err)
 	}
 	if m.Title != "Shop Floor" || m.Version != "0.0.0" || len(m.Apps) != 0 {

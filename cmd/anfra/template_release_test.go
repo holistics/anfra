@@ -165,11 +165,11 @@ func TestTemplateReleasePublishesInOrder(t *testing.T) {
 	if gitOut(t, origin, "rev-parse", tag+"^{commit}") != gitOut(t, origin, "rev-parse", "main") {
 		t.Error("the tag isn't the release's commit")
 	}
-	if got := gitOut(t, origin, "show", "--format=", "--name-only", "main"); got != overview+"/manifest.json\nindex.json" {
+	if got := gitOut(t, origin, "show", "--format=", "--name-only", "main"); got != overview+"/anfra-template.json\nindex.json" {
 		t.Errorf("the release's commit changes\n%s", got)
 	}
 	var m templates.Manifest
-	if err := jsonkit.Unmarshal([]byte(gitOut(t, origin, "show", tag+":"+overview+"/manifest.json")), &m); err != nil {
+	if err := jsonkit.Unmarshal([]byte(gitOut(t, origin, "show", tag+":"+overview+"/anfra-template.json")), &m); err != nil {
 		t.Fatal(err)
 	}
 	if m.Version != "1.1.0" {
@@ -216,8 +216,8 @@ func TestTemplateAddOfAnOlderReleaseReadsTheIndexAtItsTag(t *testing.T) {
 	release("1.1.0")
 	// 1.2.0 drops the refunds app, and with it the fields only that app uses.
 	gitIn(t, repo, "rm", "-q", overview+"/apps/refunds.html")
-	manifest := filepath.Join(repo, overview, "manifest.json")
-	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/manifest.json"), `, "apps/refunds.html"`, "", 1))
+	manifest := filepath.Join(repo, overview, "anfra-template.json")
+	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/anfra-template.json"), `, "apps/refunds.html"`, "", 1))
 	gitIn(t, repo, "commit", "-q", "-am", "drop refunds")
 	gitIn(t, repo, "push", "-q", "origin", "main")
 	release("1.2.0")
@@ -356,7 +356,7 @@ func TestTemplateReleaseRefuses(t *testing.T) {
 	t.Setenv("ANFRA_HOME", t.TempDir())
 	repo := t.TempDir()
 	write(t, filepath.Join(repo, "featured.json"), "[]\n")
-	write(t, filepath.Join(repo, "shop", "manifest.json"), `{"title": "Shop", "version": "1.0.0"}`+"\n")
+	write(t, filepath.Join(repo, "shop", "anfra-template.json"), `{"title": "Shop", "version": "1.0.0"}`+"\n")
 	origin := withOrigin(t, repo)
 	gitIn(t, repo, "tag", "shop@1.0.0")
 	gitIn(t, repo, "push", "-q", "origin", "shop@1.0.0")
@@ -456,8 +456,8 @@ func TestTemplateReleaseAfterAFailedPushSaysHowToUndoIt(t *testing.T) {
 
 func TestTemplateReleaseFirstPatchIsZeroZeroOne(t *testing.T) {
 	repo := publishedRepo(t)
-	manifest := filepath.Join(repo, overview, "manifest.json")
-	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/manifest.json"), `"version": "1.0.0"`, `"version": "0.0.0"`, 1))
+	manifest := filepath.Join(repo, overview, "anfra-template.json")
+	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/anfra-template.json"), `"version": "1.0.0"`, `"version": "0.0.0"`, 1))
 	origin := withOrigin(t, repo)
 	serveGitHubAPI(t, origin, false)
 	if _, stderr, code := anfra(t, "template", "release", overview, "--bump", "patch", "--yes", "--id", releaseID); code != 0 {

@@ -1,6 +1,6 @@
 # Data App templates
 
-Templates of [anfra](https://anfra.ai) Data Apps. Each folder with a `manifest.json` is a template. Install one into an anfra repo with:
+Templates of [anfra](https://anfra.ai) Data Apps. Each folder with a `anfra-template.json` is a template. Install one into an anfra repo with:
 
 ```sh
 anfra template add <owner>/<repo>/<folder>
@@ -12,7 +12,7 @@ This repo must be public on GitHub, because `anfra template add` downloads its `
 
 ```txt
 <folder>/
-  manifest.json              title, description, version, category, the apps, and what the fields mean
+  anfra-template.json        title, description, version, category, the apps, and what the fields mean
   preview.png                the gallery's preview, 2:1
   apps/*.html                the Data Apps
   models/, datasets/         the modeling the apps run on (optional)
@@ -54,10 +54,10 @@ Release from the default branch, with a clean checkout:
 anfra template release <folder> --bump minor
 ```
 
-`release` checks the template, sets its version in `manifest.json`, builds `index.json`, and commits both in one commit, tagged `<folder>@<version>`. It pushes the tag, uploads the template's tarball to the tag's GitHub Release, then pushes the commit. It reads a GitHub token from `GITHUB_TOKEN`, or from `gh auth token`.
+`release` checks the template, sets its version in `anfra-template.json`, builds `index.json`, and commits both in one commit, tagged `<folder>@<version>`. It pushes the tag, uploads the template's tarball to the tag's GitHub Release, then pushes the commit. It reads a GitHub token from `GITHUB_TOKEN`, or from `gh auth token`.
 
 Or release from GitHub: open **Actions**, pick the **templates** workflow, click **Run workflow**, and enter the template's folder and the part of the version to raise. The button needs an anfra release that has `anfra template release`, so it fails until that release is out.
 
-Never change a version in `manifest.json` by hand. On each push to the default branch, the workflow fails when a template's version isn't its latest release's.
+Never change a version in `anfra-template.json` by hand. On each push to the default branch, the workflow fails when a template's version isn't its latest release's.
 
 If the default branch is protected, allow GitHub Actions to push to it, because the release commits the version and `index.json` there.

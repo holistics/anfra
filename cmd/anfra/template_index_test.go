@@ -47,7 +47,7 @@ func TestTemplateIndexWritesTheDocumentedShape(t *testing.T) {
 	gitIn(t, repo, "switch", "-q", "main")
 	// main moves on after the release: the index still describes the
 	// template as tagged, the one its tarball installs.
-	manifest := filepath.Join(repo, overview, "manifest.json")
+	manifest := filepath.Join(repo, overview, "anfra-template.json")
 	content, err := os.ReadFile(manifest) //nolint:gosec // G304: the test's own fixture
 	if err != nil {
 		t.Fatal(err)
@@ -227,8 +227,8 @@ func TestTemplateIndexKeepsThePublishedReleases(t *testing.T) {
 	write(t, filepath.Join(repo, "index.json"), string(body)+"\n")
 	gitIn(t, repo, "add", "index.json")
 	gitIn(t, repo, "commit", "-q", "-m", "index.json for "+overview+"@1.0.0")
-	manifest := filepath.Join(repo, overview, "manifest.json")
-	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/manifest.json"), "E-commerce Overview", "Shop Overview", 1))
+	manifest := filepath.Join(repo, overview, "anfra-template.json")
+	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/anfra-template.json"), "E-commerce Overview", "Shop Overview", 1))
 	gitIn(t, repo, "commit", "-q", "-am", "1.1.0")
 	gitIn(t, repo, "tag", overview+"@1.1.0")
 
@@ -253,7 +253,7 @@ func TestTemplateIndexKeepsThePublishedReleases(t *testing.T) {
 	// would describe other files than its line's hash lets add install.
 	gitIn(t, repo, "add", "index.json")
 	gitIn(t, repo, "commit", "-q", "-m", "index.json for "+overview+"@1.1.0")
-	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/manifest.json"), "Shop Overview", "Store Overview", 1))
+	write(t, manifest, strings.Replace(readFile(t, repo, overview+"/anfra-template.json"), "Shop Overview", "Store Overview", 1))
 	gitIn(t, repo, "commit", "-q", "-am", "retitle")
 	gitIn(t, repo, "tag", "--force", overview+"@1.1.0")
 	if _, stderr, code := anfra(t, "template", "index", ".", "--id", "acme/anfra-templates"); code == 0 || !strings.Contains(stderr, "the tag moved") {

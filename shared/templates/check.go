@@ -192,7 +192,7 @@ func checkParts(t Template, shipped Parts) []Finding {
 	case shipped.Data && !shipped.Modeling:
 		out.add(Error, "example-data", 0, "the template ships data without modeling, so nothing would query it. Add the models and datasets, or remove the data")
 	case len(shipped.Apps) == 0 && !shipped.Modeling:
-		out.add(Error, "apps", 0, "the template ships nothing. Add an app under apps/, and list it in manifest.json's apps")
+		out.add(Error, "apps", 0, "the template ships nothing. Add an app under apps/, and list it in anfra-template.json's apps")
 	}
 	content, ok := t.Files[DataSourcesFile]
 	switch {

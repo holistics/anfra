@@ -150,7 +150,7 @@ func TestTemplatesWorkflowHoldsVersionsToTheirTags(t *testing.T) {
 	repo := t.TempDir()
 	gitIn(t, repo, "init", "-q", "-b", "main")
 	manifest := func(dir, version string) {
-		write(t, filepath.Join(repo, dir, "manifest.json"), `{"title": "T", "version": "`+version+`"}`)
+		write(t, filepath.Join(repo, dir, "anfra-template.json"), `{"title": "T", "version": "`+version+`"}`)
 	}
 	manifest("shop", "1.2.0")
 	manifest("retail/stock", "0.1.0")
@@ -170,7 +170,7 @@ func TestTemplatesWorkflowHoldsVersionsToTheirTags(t *testing.T) {
 	if ok {
 		t.Fatal("the check passes on a version edited by hand")
 	}
-	if !strings.Contains(out, "shop/manifest.json has version 1.3.0, but the template's latest release is shop@1.2.0") {
+	if !strings.Contains(out, "shop/anfra-template.json has version 1.3.0, but the template's latest release is shop@1.2.0") {
 		t.Errorf("the check says:\n%s", out)
 	}
 }
@@ -178,7 +178,7 @@ func TestTemplatesWorkflowHoldsVersionsToTheirTags(t *testing.T) {
 func TestTemplatesWorkflowAndReleaseCountTheSameTags(t *testing.T) {
 	repo := t.TempDir()
 	gitIn(t, repo, "init", "-q", "-b", "main")
-	write(t, filepath.Join(repo, "shop", "manifest.json"), `{"title": "T", "version": "1.2.0"}`)
+	write(t, filepath.Join(repo, "shop", "anfra-template.json"), `{"title": "T", "version": "1.2.0"}`)
 	gitIn(t, repo, "add", "-A")
 	gitIn(t, repo, "commit", "-q", "-m", "templates")
 	for _, tag := range []string{"shop@1.1.0", "shop@1.2.0", "shop@1.3.0-rc.1", "shop@2.0", "shop@1.2.0+build"} {

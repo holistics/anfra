@@ -39,7 +39,7 @@ func newTemplateNewCmd() *cobra.Command {
 		Use:     "new <folder>",
 		Short:   "Add a template to a templates repo",
 		Example: "  anfra template new ecommerce-overview\n  anfra template new ecommerce-overview --example",
-		Long: "Add a template to the templates repo: a new folder with manifest.json, a placeholder preview.png and\n" +
+		Long: "Add a template to the templates repo: a new folder with anfra-template.json, a placeholder preview.png and\n" +
 			"an empty apps/. new adds the template's ID to featured.json, from the repo's origin remote on GitHub.\n" +
 			"Run it in a templates repo, which `anfra template init` sets up, and name a folder that doesn't exist.\n\n" +
 			"--example fills the template with the e-commerce sample, downloaded from github.com/" + sampleRepo + ":\n" +
@@ -112,7 +112,7 @@ func newTemplate(ctx context.Context, folder string, example bool) (templateNewR
 			return res, err
 		}
 	}
-	res.Message = fmt.Sprintf("Added the template %s. Add its apps under %s/apps/, list them in its manifest.json, then run `anfra template check %s`.", res.folder, folder, folder)
+	res.Message = fmt.Sprintf("Added the template %s. Add its apps under %s/apps/, list them in its anfra-template.json, then run `anfra template check %s`.", res.folder, folder, folder)
 	if example {
 		res.Message = fmt.Sprintf("Added the template %s, with the e-commerce sample. Run `anfra serve` in %s to see its app, and `anfra template check %s` to check it.", res.folder, folder, folder)
 	}
@@ -156,10 +156,10 @@ func newTemplateFiles(ctx context.Context, name string, example bool) (map[strin
 		if files, err = exampleTemplateFiles(ctx); err != nil {
 			return nil, err
 		}
-		manifest = templateRepoFile("example/manifest.json")
+		manifest = templateRepoFile("example/anfra-template.json")
 	}
 	files["preview.png"] = preview
-	files["manifest.json"] = bytes.Replace(manifest, []byte(`"title": ""`), append([]byte(`"title": `), title...), 1)
+	files["anfra-template.json"] = bytes.Replace(manifest, []byte(`"title": ""`), append([]byte(`"title": `), title...), 1)
 	return files, nil
 }
 

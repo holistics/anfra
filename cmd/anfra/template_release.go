@@ -56,7 +56,7 @@ func newTemplateReleaseCmd() *cobra.Command {
 			"release runs from the templates repo's default branch, with no uncommitted change, and level with its\n" +
 			"origin remote. It prints what it will do and asks to go ahead (--yes skips the question), then:\n\n" +
 			"  1. checks the template, as `anfra template check` does\n" +
-			"  2. sets the version in its manifest.json, builds index.json, as `anfra template index` does,\n" +
+			"  2. sets the version in its anfra-template.json, builds index.json, as `anfra template index` does,\n" +
 			"     commits both in one commit, and tags the commit <folder>@<version>\n" +
 			"  3. pushes the tag to origin\n" +
 			"  4. creates the tag's GitHub Release, and uploads the template's tarball to it\n" +
@@ -202,7 +202,7 @@ func (r templateRelease) steps(asset string, res *templateReleaseResult) []relea
 			_, err := checkTemplates(ctx, []string{filepath.Join(r.repo, filepath.FromSlash(r.dir))})
 			return err
 		}, ""},
-		{fmt.Sprintf("set version %s in %s, build index.json, commit both, and tag the commit %s", r.version, filepath.ToSlash(filepath.Join(r.dir, "manifest.json")), r.tag), func(ctx context.Context) error {
+		{fmt.Sprintf("set version %s in %s, build index.json, commit both, and tag the commit %s", r.version, filepath.ToSlash(filepath.Join(r.dir, "anfra-template.json")), r.tag), func(ctx context.Context) error {
 			var err error
 			release, err = r.commit(ctx)
 			res.Tarball = release.Tarball
@@ -446,7 +446,7 @@ func manifestWithVersion(manifest []byte, version string) ([]byte, error) {
 // it hold for the amended one, and so does the index's updated_at, since the
 // amended commit keeps the first one's date.
 func (r templateRelease) commit(ctx context.Context) (templates.Release, error) {
-	manifest := filepath.Join(r.repo, filepath.FromSlash(r.dir), "manifest.json")
+	manifest := filepath.Join(r.repo, filepath.FromSlash(r.dir), "anfra-template.json")
 	content, err := os.ReadFile(manifest) //nolint:gosec // G304: the template's own manifest
 	if err != nil {
 		return templates.Release{}, err

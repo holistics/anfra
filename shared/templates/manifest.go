@@ -59,11 +59,11 @@ var categories = []string{"dashboard", "report", "analysis", "tool"}
 func readManifest(t Template) (Manifest, bool, []Finding) {
 	content, ok := t.Files[manifestFile]
 	if !ok {
-		return Manifest{}, false, []Finding{{File: manifestFile, Severity: Error, Message: "the template has no manifest.json"}}
+		return Manifest{}, false, []Finding{{File: manifestFile, Severity: Error, Message: "the template has no anfra-template.json"}}
 	}
 	var m Manifest
 	if err := jsonkit.UnmarshalReadStrict(bytes.NewReader(content), &m); err != nil {
-		return Manifest{}, false, []Finding{{File: manifestFile, Severity: Error, Message: fmt.Sprintf("manifest.json isn't valid: %v", err)}}
+		return Manifest{}, false, []Finding{{File: manifestFile, Severity: Error, Message: fmt.Sprintf("anfra-template.json isn't valid: %v", err)}}
 	}
 	var out []Finding
 	bad := func(field, msg string) {

@@ -79,7 +79,7 @@ func TestEntryReadsWhatAppsUseFromTheirDeclarationsAndBlocks(t *testing.T) {
 	files := cleanTemplate(t)
 	files["apps/refunds.html"] = refundsApp
 	files["apps/code.html"] = codeApp
-	files["manifest.json"] = strings.Replace(cleanManifest, `"apps/overview.html"]`, `"apps/overview.html", "apps/refunds.html", "apps/code.html"]`, 1)
+	files["anfra-template.json"] = strings.Replace(cleanManifest, `"apps/overview.html"]`, `"apps/overview.html", "apps/refunds.html", "apps/code.html"]`, 1)
 	e := entry(t, files)
 	followsSchema(t, e)
 
@@ -118,9 +118,9 @@ func TestEntryReadsWhatAppsUseFromTheirDeclarationsAndBlocks(t *testing.T) {
 
 func TestEntryOfAnExplorer(t *testing.T) {
 	e := entry(t, map[string]string{
-		"manifest.json":     `{"title":"Explorer","description":"Any dataset.","version":"1.0.0","category":"tool","apps":["apps/explore.html"]}`,
-		"preview.png":       "png",
-		"apps/explore.html": `<html><head><meta name="anfra-datasets" content=""></head><body></body></html>`,
+		"anfra-template.json": `{"title":"Explorer","description":"Any dataset.","version":"1.0.0","category":"tool","apps":["apps/explore.html"]}`,
+		"preview.png":         "png",
+		"apps/explore.html":   `<html><head><meta name="anfra-datasets" content=""></head><body></body></html>`,
 	})
 	followsSchema(t, e)
 	if len(e.Parts.Apps) != 1 || e.Parts.Apps[0].Unmappable || len(e.Parts.Apps[0].Datasets) != 0 || len(e.Fields) != 0 || len(e.Models) != 0 {
