@@ -3,9 +3,8 @@ package anfranode
 import "context"
 
 // SLGenerateRequest selects the models to generate AML for: Tables of the
-// ingested Postgres or Snowflake DataSource, each as a new model, or Models,
-// the repo's existing table models, each from its table. Set Tables or Models,
-// not both.
+// ingested DataSource, each as a new model, or Models, the repo's existing table
+// models, each from its table. Set Tables or Models, not both.
 type SLGenerateRequest struct {
 	Context    CatalogContext `json:"context"`
 	DataSource string         `json:"dataSource,omitempty"`

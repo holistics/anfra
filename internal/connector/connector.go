@@ -1,10 +1,9 @@
 // Package connector is how anfra fetches a data source's schema (schema.go): a
 // Connector for each dbtype.
 //
-// Each dbtype has its Connector in a package of its own (postgres, snowflake),
-// fetching each part its own way; connectors.For gives a data source's. A use
-// case fetches the parts it needs, and combines them, as FetchSchema does for
-// ingest.
+// Each dbtype has its Connector in a package of its own, fetching each part its
+// own way; connectors.For gives a data source's. A use case fetches the parts it
+// needs, and combines them, as FetchSchema does for ingest.
 //
 // A Connector is anfra's, not canal-query's: it says which SQL fetches each
 // part, and runs it with RunSQL, through canal-query's connector for the data

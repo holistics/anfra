@@ -5,6 +5,7 @@ package connectors
 
 import (
 	"github.com/holistics/anfra/internal/connector"
+	"github.com/holistics/anfra/internal/connector/databricks"
 	"github.com/holistics/anfra/internal/connector/postgres"
 	"github.com/holistics/anfra/internal/connector/snowflake"
 )
@@ -17,6 +18,8 @@ func For(dbType string) (connector.Connector, bool) {
 		return postgres.Connector{}, true
 	case "snowflake":
 		return snowflake.Connector{}, true
+	case "databricks":
+		return databricks.Connector{}, true
 	default:
 		return nil, false
 	}
