@@ -2130,7 +2130,7 @@ components:
           minLength: 1
           type: string
         tables:
-          description: the tables to add, each named in the data source's SQL dialect
+          description: the tables to add, by name, with or without the schema and database, such as public.orders. Quotes and letter case don't matter. If a name matches several tables, the error lists their full names to choose from.
           items:
             type: string
           type: array
@@ -3924,7 +3924,7 @@ paths:
   /core.sl.add:
     post:
       description: |-
-        Add tables or views to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo.
+        Add tables to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo. A view can't be added.
 
         Run ingest first against the same running server.
       operationId: core.sl.add

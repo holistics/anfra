@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-func tableRow(table, kind string) Row {
-	return Row{"database_name": "ANALYTICS", "schema_name": "PUBLIC", "table_name": table, "kind": kind}
+func tableRow(table string) Row {
+	return Row{"database_name": "ANALYTICS", "schema_name": "PUBLIC", "table_name": table}
 }
 
 func columnRow(table, column string) Row {
@@ -15,14 +15,13 @@ func columnRow(table, column string) Row {
 
 func TestRowReaders(t *testing.T) {
 	orders := FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ORDERS"}
-	described := tableRow("ORDERS", "table")
+	described := tableRow("ORDERS")
 	described["description"] = "Order facts"
 
-	tables := TablesOf([]Row{described, tableRow("ACTIVE_ORDERS", "view"), tableRow("SNAPSHOT", "materialized")})
+	tables := TablesOf([]Row{described, tableRow("CUSTOMERS")})
 	wantTables := []Table{
-		{FQName: orders, Kind: "table", Description: "Order facts"},
-		{FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ACTIVE_ORDERS"}, Kind: "view"},
-		{FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "SNAPSHOT"}, Kind: "table"},
+		{FQName: orders, Description: "Order facts"},
+		{FQName: FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "CUSTOMERS"}},
 	}
 	if !reflect.DeepEqual(tables, List[Table]{Items: wantTables}) {
 		t.Errorf("tables = %+v", tables)
@@ -56,6 +55,36 @@ func TestRowReaders(t *testing.T) {
 	}}}
 	if !reflect.DeepEqual(foreign, List[Key]{Items: wantForeign}) {
 		t.Errorf("foreign keys = %+v", foreign)
+	}
+}
+
+// MySQL and ClickHouse have no level above the schema, so their statements
+// select no database_name. A database_name that is selected must have a value.
+func TestRowReadersOfASourceWithoutCatalogs(t *testing.T) {
+	name := FQName{Schema: "shop", Name: "orders"}
+
+	tables := TablesOf([]Row{{"schema_name": "shop", "table_name": "orders"}})
+	if !reflect.DeepEqual(tables, List[Table]{Items: []Table{{FQName: name}}}) {
+		t.Errorf("tables = %+v", tables)
+	}
+	columns := ColumnsOf([]Row{{"schema_name": "shop", "table_name": "orders", "column_name": "id", "data_type": "int"}})
+	if !reflect.DeepEqual(columns, List[TableColumn]{Items: []TableColumn{{Table: name, Column: Column{Name: "id", DataType: "int"}}}}) {
+		t.Errorf("columns = %+v", columns)
+	}
+	foreign := ForeignKeysOf([]Row{{
+		"fk_schema_name": "shop", "fk_table_name": "orders", "fk_column_name": "customer_id", "fk_name": "fk", "key_sequence": "1",
+		"pk_schema_name": "crm", "pk_table_name": "customers", "pk_column_name": "id",
+	}})
+	if !reflect.DeepEqual(foreign, List[Key]{Items: []Key{{Table: name, Constraint: Constraint{
+		Column: "customer_id", Name: "fk", Type: "FOREIGN KEY", OrdinalPosition: 1,
+		References: &ColumnRef{Table: FQName{Schema: "crm", Name: "customers"}, Column: "id"},
+	}}}}) {
+		t.Errorf("foreign keys = %+v", foreign)
+	}
+
+	unnamed := TablesOf([]Row{{"database_name": nil, "schema_name": "shop", "table_name": "orders"}})
+	if want := []string{`Skipped table "shop.orders" because the warehouse returned no database name for it.`}; len(unnamed.Items) != 0 || !reflect.DeepEqual(unnamed.Warnings, want) {
+		t.Errorf("tables = %+v", unnamed)
 	}
 }
 

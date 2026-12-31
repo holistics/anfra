@@ -269,7 +269,7 @@ export interface paths {
         put?: never;
         /**
          * Add tables to the semantic layer
-         * @description Add tables or views to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo.
+         * @description Add tables to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo. A view can't be added.
          *
          *     Run ingest first against the same running server.
          */
@@ -1503,7 +1503,7 @@ export interface components {
         SLAddInput: {
             /** @description the ingested data source that holds the tables */
             data_source: string;
-            /** @description the tables to add, each named in the data source's SQL dialect */
+            /** @description the tables to add, by name, with or without the schema and database, such as public.orders. Quotes and letter case don't matter. If a name matches several tables, the error lists their full names to choose from. */
             tables?: string[];
         };
         SLModel: {

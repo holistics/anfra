@@ -7,8 +7,8 @@ import (
 	"github.com/holistics/anfra/internal/connector"
 )
 
-// Connector fetches the tables and views of a Snowflake data source's database,
-// their columns, and their declared keys. Snowflake does not enforce the keys,
+// Connector fetches the tables of a Snowflake data source's database, not its
+// views, with their columns and declared keys. Snowflake does not enforce the keys,
 // but a declared primary key still says which column identifies a row. Its key
 // queries are the SHOW commands whose columns connector.PrimaryKeysOf
 // and ForeignKeysOf read.
@@ -42,11 +42,10 @@ SELECT
   TABLE_CATALOG AS "database_name",
   TABLE_SCHEMA  AS "schema_name",
   TABLE_NAME    AS "table_name",
-  IFF(TABLE_TYPE IN ('VIEW', 'MATERIALIZED VIEW'), 'view', 'table') AS "kind",
   COMMENT       AS "description"
 FROM INFORMATION_SCHEMA.TABLES
 WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA'
-  AND TABLE_TYPE IN ('BASE TABLE', 'EXTERNAL TABLE', 'VIEW', 'MATERIALIZED VIEW')
+  AND TABLE_TYPE IN ('BASE TABLE', 'EXTERNAL TABLE')
 ORDER BY TABLE_SCHEMA, TABLE_NAME
 `
 
@@ -62,7 +61,7 @@ FROM INFORMATION_SCHEMA.COLUMNS c
 JOIN INFORMATION_SCHEMA.TABLES t
   ON t.TABLE_CATALOG = c.TABLE_CATALOG AND t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
 WHERE c.TABLE_SCHEMA <> 'INFORMATION_SCHEMA'
-  AND t.TABLE_TYPE IN ('BASE TABLE', 'EXTERNAL TABLE', 'VIEW', 'MATERIALIZED VIEW')
+  AND t.TABLE_TYPE IN ('BASE TABLE', 'EXTERNAL TABLE')
 ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION
 `
 

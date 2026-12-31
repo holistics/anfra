@@ -17,7 +17,7 @@ import (
 var Add = command.Define(command.Def[SLAddInput, SLResult]{
 	Name:  "sl.add",
 	Short: "Add tables to the semantic layer",
-	Long: "Add tables or views to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo.\n\n" +
+	Long: "Add tables to the semantic layer. This generates an AML model for each from its columns in the catalog, and writes it under models in the repo. A view can't be added.\n\n" +
 		"Run ingest first against the same running server.",
 	Errors:     []apperr.AnyCode{repo.WriteFailed},
 	Idempotent: true,
@@ -37,7 +37,7 @@ var Add = command.Define(command.Def[SLAddInput, SLResult]{
 
 // SLAddInput is the tables to add, and the data source that holds them.
 type SLAddInput struct {
-	Tables     []string `json:"tables,omitempty" cli:"positional" doc:"the tables to add, each named in the data source's SQL dialect"`
+	Tables     []string `json:"tables,omitempty" cli:"positional" doc:"the tables to add, by name, with or without the schema and database, such as public.orders. Quotes and letter case don't matter. If a name matches several tables, the error lists their full names to choose from."`
 	DataSource string   `json:"data_source" doc:"the ingested data source that holds the tables"`
 }
 

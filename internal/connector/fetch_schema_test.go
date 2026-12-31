@@ -50,8 +50,8 @@ func noRows(context.Context, string) ([]Row, error) { return nil, nil }
 
 var (
 	orders       = FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ORDERS"}
+	customers    = FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "CUSTOMERS"}
 	activeOrders = FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "ACTIVE_ORDERS"}
-	newOrders    = FQName{Catalog: "ANALYTICS", Schema: "PUBLIC", Name: "NEW_ORDERS"}
 	id           = Column{Name: "ID", DataType: "NUMBER"}
 	pk           = Constraint{Column: "ID", Name: "PK", Type: "PRIMARY KEY", OrdinalPosition: 1}
 	fk           = Constraint{Column: "CUSTOMER_ID", Name: "FK", Type: "FOREIGN KEY", OrdinalPosition: 1, References: &ColumnRef{Table: FQName{Schema: "CRM", Name: "CUSTOMERS"}, Column: "ID"}}
@@ -59,8 +59,8 @@ var (
 
 func TestFetchSchemaGivesEachTableItsColumnsAndKeys(t *testing.T) {
 	c := fake{
-		tables:  List[Table]{Items: []Table{{FQName: orders, Kind: "table"}, {FQName: activeOrders, Kind: "view"}}, Warnings: []string{"a skipped table"}},
-		columns: List[TableColumn]{Items: []TableColumn{{orders, id}, {activeOrders, id}}},
+		tables:  List[Table]{Items: []Table{{FQName: orders}, {FQName: customers}}, Warnings: []string{"a skipped table"}},
+		columns: List[TableColumn]{Items: []TableColumn{{orders, id}, {customers, id}}},
 		primary: List[Key]{Items: []Key{{orders, pk}}},
 		foreign: List[Key]{Items: []Key{{orders, fk}}},
 	}
@@ -72,8 +72,8 @@ func TestFetchSchemaGivesEachTableItsColumnsAndKeys(t *testing.T) {
 
 	want := SchemaSnapshot{
 		Tables: []Table{
-			{FQName: orders, Kind: "table", Columns: []Column{id}, Constraints: []Constraint{pk, fk}},
-			{FQName: activeOrders, Kind: "view", Columns: []Column{id}},
+			{FQName: orders, Columns: []Column{id}, Constraints: []Constraint{pk, fk}},
+			{FQName: customers, Columns: []Column{id}},
 		},
 		Warnings: []string{"a skipped table"},
 	}
@@ -88,25 +88,13 @@ func TestFetchSchemaGivesEachTableItsColumnsAndKeys(t *testing.T) {
 	}
 }
 
-// A database without keys, as ClickHouse has no foreign keys, fetches none.
-func TestFetchSchemaOfAConnectorWithoutKeys(t *testing.T) {
+// A connector's other parts may name what its tables leave out, such as a view.
+func TestFetchSchemaLeavesOutItemsOfAnUnreadTable(t *testing.T) {
 	c := fake{
-		tables:  List[Table]{Items: []Table{{FQName: orders, Kind: "table"}}},
-		columns: List[TableColumn]{Items: []TableColumn{{orders, id}}},
-	}
-
-	snapshot, err := FetchSchema(context.Background(), c, noRows)
-	if err != nil || !reflect.DeepEqual(snapshot.Tables, []Table{{FQName: orders, Kind: "table", Columns: []Column{id}}}) {
-		t.Fatalf("snapshot = %+v, %v", snapshot, err)
-	}
-}
-
-func TestFetchSchemaSkipsItemsOfAnUnreadTable(t *testing.T) {
-	c := fake{
-		tables:  List[Table]{Items: []Table{{FQName: orders, Kind: "table"}}},
-		columns: List[TableColumn]{Items: []TableColumn{{orders, id}, {newOrders, id}}},
-		primary: List[Key]{Items: []Key{{newOrders, pk}}},
-		foreign: List[Key]{Items: []Key{{newOrders, fk}}},
+		tables:  List[Table]{Items: []Table{{FQName: orders}}},
+		columns: List[TableColumn]{Items: []TableColumn{{orders, id}, {activeOrders, id}}},
+		primary: List[Key]{Items: []Key{{activeOrders, pk}}},
+		foreign: List[Key]{Items: []Key{{activeOrders, fk}}},
 	}
 
 	snapshot, err := FetchSchema(context.Background(), c, noRows)
@@ -117,12 +105,7 @@ func TestFetchSchemaSkipsItemsOfAnUnreadTable(t *testing.T) {
 	if len(snapshot.Tables) != 1 || len(snapshot.Tables[0].Columns) != 1 || len(snapshot.Tables[0].Constraints) != 0 {
 		t.Fatalf("tables = %+v", snapshot.Tables)
 	}
-	want := []string{
-		`Skipped column "PUBLIC.NEW_ORDERS.ID" because its table was not among the tables read. If the table was created during ingest, run ingest again.`,
-		`Skipped primary key "PUBLIC.NEW_ORDERS.ID" because its table was not among the tables read. If the table was created during ingest, run ingest again.`,
-		`Skipped foreign key "PUBLIC.NEW_ORDERS.CUSTOMER_ID" because its table was not among the tables read. If the table was created during ingest, run ingest again.`,
-	}
-	if !reflect.DeepEqual(snapshot.Warnings, want) {
+	if len(snapshot.Warnings) != 0 {
 		t.Fatalf("warnings = %q", snapshot.Warnings)
 	}
 }
@@ -130,7 +113,7 @@ func TestFetchSchemaSkipsItemsOfAnUnreadTable(t *testing.T) {
 func TestFetchSchemaFailsWhenAPartFails(t *testing.T) {
 	want := errors.New("query failed")
 	for _, part := range []string{"tables", "columns", "primary keys", "foreign keys"} {
-		c := fake{tables: List[Table]{Items: []Table{{FQName: orders, Kind: "table"}}}, failing: part, err: want}
+		c := fake{tables: List[Table]{Items: []Table{{FQName: orders}}}, failing: part, err: want}
 		if snapshot, err := FetchSchema(context.Background(), c, noRows); !errors.Is(err, want) || len(snapshot.Tables) != 0 {
 			t.Errorf("%s: snapshot = %+v, err = %v", part, snapshot, err)
 		}

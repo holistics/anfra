@@ -53,6 +53,17 @@ func InDataSourceUngoverned(ctx context.Context, perms dataperm.Set, sources dat
 	return UngovernedSQL{DataSourceQuery{ds: ds, st: canalquery.Statement{SQL: sql, DBType: ds.DBType}}}, nil
 }
 
+// SettingsUngoverned is the settings of the data source named name, for a
+// caller that then runs SQL on it with InDataSourceUngoverned, and refused as
+// that is.
+func SettingsUngoverned(ctx context.Context, perms dataperm.Set, sources datasource.DataSources, name string) (map[string]any, error) {
+	if err := CheckUngoverned(perms); err != nil {
+		return nil, err
+	}
+	ds, err := lookUpDataSource(ctx, sources, name, datasource.DataPermModeUngoverned)
+	return ds.Settings, err
+}
+
 // lookUpDataSource is the data source named name, connection included, asked
 // for in the mode of the statement that will run on it: the engine's one call
 // of DataSources.Connection.
