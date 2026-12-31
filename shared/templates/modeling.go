@@ -309,18 +309,3 @@ func firstMissing(these, others []anfranode.CompileError) (anfranode.CompileErro
 	}
 	return anfranode.CompileError{}, false
 }
-
-// ModelingModels are the models t's modeling defines, compiled alone as
-// Apply compiles it: what Template.Models holds for a template no index
-// describes, such as one read from a folder.
-func (m Mapper) ModelingModels(ctx context.Context, t Template) ([]string, error) {
-	sources, err := ParseDataSources(t.Files[DataSourcesFile])
-	if err != nil {
-		return nil, fmt.Errorf("the template's %s: %w", DataSourcesFile, err)
-	}
-	a, err := m.checkTemplateModeling(ctx, t, sources)
-	if err != nil {
-		return nil, err
-	}
-	return slices.Sorted(maps.Keys(a.models)), nil
-}

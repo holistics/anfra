@@ -121,6 +121,21 @@ func (c Checker) readOwnModeling(ctx context.Context, t Template) (*ownModeling,
 	return own, nil, nil
 }
 
+// dataSourceReason is why readOwnModeling found t's data sources can't be
+// added: the first of their problems.
+func dataSourceReason(t Template) string {
+	sources, err := ParseDataSources(t.Files[DataSourcesFile])
+	if err != nil {
+		return fmt.Sprintf("%s can't be read: %v", DataSourcesFile, err)
+	}
+	for _, ds := range sources {
+		if problems := dataSourceProblems(t, ds); len(problems) > 0 {
+			return problems[0]
+		}
+	}
+	return "it was refused"
+}
+
 // datasetNames are the modeling's datasets, in order.
 func (o *ownModeling) datasetNames() []string {
 	return slices.Sorted(maps.Keys(o.datasets))

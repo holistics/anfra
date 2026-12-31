@@ -467,6 +467,92 @@ func TestTemplateAddFromAFolderWritesItsNameAlone(t *testing.T) {
 	}
 }
 
+func TestTemplateAddFromAFolderRecommendsFromItsOwnModeling(t *testing.T) {
+	templateRepo(t, nil)
+	stdout, stderr, code := anfra(t, "template", "add", templateFolder(t), "--untrusted", "--apps", "overview.html", "--plan", "--json", "--dataset", "ecommerce=finance")
+	if code != 0 {
+		t.Fatalf("plan failed: %s", stderr)
+	}
+	var plan templates.Plan
+	if err := jsonkit.Unmarshal([]byte(stdout), &plan); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(plan.Fields, func(f templates.FieldPlan) bool { return f.Field == "revenue" })
+	if i < 0 || plan.Fields[i].Kind != templates.Metric || plan.Fields[i].Type != "number" || plan.Fields[i].Target != "revenue" {
+		t.Errorf("plan: %s", stdout)
+	}
+}
+
+func TestTemplateAddFromAnUnfinishedFolder(t *testing.T) {
+	templateRepo(t, nil)
+	folder := templateFolder(t)
+	plan := func() (string, string, int) {
+		return anfra(t, "template", "add", folder, "--untrusted", "--apps", "overview.html", "--plan", "--json", "--dataset", "ecommerce=finance")
+	}
+
+	// An app the install doesn't pick may be half-written.
+	write(t, filepath.Join(folder, "apps", "draft.html"), `<script type="application/anfra-app">{ "queries": {{ }</script>`)
+	if _, stderr, code := plan(); code != 0 {
+		t.Errorf("a broken app the install didn't pick failed the plan: %s", stderr)
+	}
+	if _, stderr, code := anfra(t, "template", "add", folder, "--untrusted", "--apps", "draft.html", "--plan", "--json", "--dataset", "ecommerce=finance"); code == 0 || !strings.Contains(stderr, "draft.html") {
+		t.Errorf("planning the broken app exited %d: %s", code, stderr)
+	}
+
+	// A manifest that doesn't read leaves the fields without meaning, and says so.
+	manifest := filepath.Join(folder, "anfra-template.json")
+	write(t, manifest, strings.Replace(readFile(t, folder, "anfra-template.json"), `"title"`, `"colour": "x", "title"`, 1))
+	if _, stderr, code := plan(); code != 0 || !strings.Contains(stderr, "template_manifest_unread") {
+		t.Errorf("a manifest that doesn't read exited %d: %s", code, stderr)
+	}
+
+	// A data source the template can't ship says why.
+	sources := filepath.Join(folder, ".anfra", "data_sources.yml")
+	write(t, sources, strings.Replace(readFile(t, folder, ".anfra/data_sources.yml"), "?access_mode=read_only&enable_external_access=false", "", 1))
+	if _, stderr, code := plan(); code == 0 || !strings.Contains(stderr, "read-only") {
+		t.Errorf("a data source that isn't read-only exited %d: %s", code, stderr)
+	}
+}
+
+// A commit that is no release's is described from its own files: the index
+// at that commit describes its latest release, whose fields may be others.
+func TestTemplateAddOfACommitThatIsNoReleaseRecommendsFromItsOwnModeling(t *testing.T) {
+	templateRepo(t, nil)
+	released := fixtureFiles(t)
+	hash, err := templates.Template{Files: released}.FilesHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := jsonkit.Marshal(map[string]any{"templates": map[string]any{thirdParty: map[string]any{
+		"latest":   "1.2.0",
+		"releases": []map[string]string{{"version": "1.2.0", "hash": hash, "tarball": "https://github.com/x/y/releases/download/t/t.tar.gz"}},
+		"fields":   map[string]templates.Field{"revenue": {Kind: templates.Dimension, Type: "text", Datasets: []string{"ecommerce"}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.SplitN(thirdParty, "/", 3)
+	repo, folder := parts[0]+"/"+parts[1], parts[2]
+	since := maps.Clone(released)
+	since["apps/overview.html"] = append(slices.Clone(since["apps/overview.html"]), "<!-- since the release -->"...)
+	serveGitHub(t, map[string][]byte{
+		"/" + repo + "/tar.gz/" + templateCommit:          templateTarball(t, folder, since),
+		"/" + repo + "/" + templateCommit + "/index.json": index,
+	})
+	stdout, stderr, code := anfra(t, "template", "add", thirdParty+"#"+templateCommit, "--untrusted", "--apps", "overview.html", "--plan", "--json", "--dataset", "ecommerce=finance")
+	if code != 0 {
+		t.Fatalf("plan failed: %s", stderr)
+	}
+	var plan templates.Plan
+	if err := jsonkit.Unmarshal([]byte(stdout), &plan); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(plan.Fields, func(f templates.FieldPlan) bool { return f.Field == "revenue" })
+	if i < 0 || plan.Fields[i].Kind != templates.Metric || plan.Fields[i].Type != "number" {
+		t.Errorf("the plan takes revenue for what the index at the commit says of another release, not for the metric the commit's own modeling has: %s", stdout)
+	}
+}
+
 // templateFolder is the fixture template written to a folder named
 // shop-overview.
 func templateFolder(t *testing.T) string {
