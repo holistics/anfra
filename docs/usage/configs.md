@@ -100,6 +100,16 @@ data_sources:
 
 List the datasets when the service account has access to only some of them, because BigQuery refuses to read a whole region without permissions on the project. Listing the ones you need also keeps other datasets out of the catalog. These settings don't limit what a query can read.
 
+### What `anfra ingest` reads from Redshift
+
+For a `redshift` data source, `anfra ingest` reads the tables and views of the database that `dbname` names, with their columns and declared keys. The views include materialized and late-binding ones (`WITH NO SCHEMA BINDING`). It doesn't read:
+
+- **External tables**, such as those of Redshift Spectrum or a federated query, so `anfra sl add` can't find them.
+- **Other databases** of the cluster, and datashares. To read another database, add a data source with its `dbname`.
+- **The columns of a late-binding view that is broken**, because Redshift reports none when a table the view reads is gone.
+
+A table can be in the catalog even when the login has no permission to query it. Redshift then refuses the query.
+
 ### `config.yml`
 
 The repo's settings, written by hand and committed. It never holds a credential. anfra refuses a key it doesn't know, naming its line and the key meant, rather than ignoring it, and a setting with no value (`enabled:` or `enabled: ~`), since a setting is unset by leaving it out.

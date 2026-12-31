@@ -12,6 +12,7 @@ import (
 	"github.com/holistics/anfra/internal/connector/databricks"
 	"github.com/holistics/anfra/internal/connector/mysql"
 	"github.com/holistics/anfra/internal/connector/postgres"
+	"github.com/holistics/anfra/internal/connector/redshift"
 	"github.com/holistics/anfra/internal/connector/snowflake"
 )
 
@@ -24,6 +25,8 @@ func For(ctx context.Context, dbType string, readSettings connector.ReadSettings
 		return postgres.Connector{}, true, nil
 	case "snowflake":
 		return snowflake.Connector{}, true, nil
+	case "redshift":
+		return redshift.Connector{}, true, nil
 	case "databricks":
 		return databricks.Connector{}, true, nil
 	case "mysql":

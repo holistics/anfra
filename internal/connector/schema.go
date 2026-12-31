@@ -2,10 +2,10 @@ package connector
 
 // FQName identifies a table in its source by the levels of information_schema,
 // using the identifiers as stored. Schema is the namespace that directly holds
-// the table: a schema in Postgres, Snowflake and Databricks, a dataset in
-// BigQuery, a database in MySQL and ClickHouse. Catalog is the level above it:
-// a database in Postgres and Snowflake, a catalog in Databricks, a project in
-// BigQuery. Catalog is empty where the source has no such level, as in MySQL
+// the table: a schema in Postgres, Redshift, Snowflake and Databricks, a dataset
+// in BigQuery, a database in MySQL and ClickHouse. Catalog is the level above it:
+// a database in Postgres, Redshift and Snowflake, a catalog in Databricks, a
+// project in BigQuery. Catalog is empty where the source has no such level, as in MySQL
 // and ClickHouse, rather than a placeholder such as MySQL's "def".
 type FQName struct {
 	Catalog string `json:"catalog,omitempty"`
