@@ -19,25 +19,46 @@ It builds on [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview
 
 ```mermaid
 flowchart LR
-  subgraph Chat["Chat app"]
-    Model["Model"]
-    subgraph Page["anfra's page (trusted)"]
-      subgraph Frame["Sandboxed frame"]
-        App["Data App (untrusted)<br/>uses the Anfra SDK"]
-      end
-      Host["The Anfra SDK's host"]
-      Adapter["The adapter<br/>tool calls,<br/>context updates"]
-      Client["The MCP Apps SDK"]
+  subgraph page["App page (sdk/mcpapp), in the chat app's iframe"]
+    fe["web/sdk/src/mcpapp/page.ts<br/>loading · errors · full screen"]
+    host["@holistics/anfra-sdk/host"]
+    api["@holistics/anfra-sdk/api<br/>coreApiBackend · loadDatasets"]
+    adapter["web/sdk/src/mcpapp/adapter<br/>tool calls · context updates"]
+    subgraph frame["iframe sandbox=allow-scripts, srcdoc: opaque origin (sandboxed)"]
+      app["@holistics/anfra-sdk/app<br/>bootstrap + app runtime: Anfra"]
+      def["Data App definition"]
     end
   end
-  MCP["anfra's MCP server<br/>/mcp"]
-  App <-- "the SDK's bridge" --> Host
-  Host -- "API calls,<br/>state on screen" --> Adapter
-  Adapter --> Client
-  Client -- "core.apps.get<br/>core.show<br/>core.query" --> MCP
-  Client -- "state on screen" --> Model
-  Model -- "core.apps.list<br/>open_data_app" --> MCP
+  subgraph chat["chat app"]
+    model["model"]
+    client["MCP client"]
+  end
+  subgraph serve["anfra's MCP server: /mcp"]
+    open["open_data_app"]
+    core["core commands<br/>core.*"]
+  end
+  sidecars["anfra-node · canal-query"]
+  repo[("repo: apps/, *.aml")]
+
+  def -->|"calls"| app
+  app <-->|"bridge: postMessage"| host
+  fe --> host
+  host --> api
+  fe --> api
+  api -->|"adapter's fetch"| adapter
+  host -->|"state on screen"| adapter
+  adapter -->|"core.apps.get, core.show, core.query"| client
+  adapter -->|"state on screen"| model
+  model -->|"core.apps.list, open_data_app, core.query"| client
+  client --> open
+  client --> core
+  core --> sidecars
+  core -->|"core.apps.*"| repo
+  open --> repo
+  sidecars --> repo
 ```
+
+This is the same flow as [in a browser](data-apps.md#the-runtime). The page for chat apps (`web/sdk/src/mcpapp`) is a page of its own, and does here what the appserve frontend does there: it mounts the Data App with the SDK's host, and calls anfra through the SDK's API client. Requests then go through the adapter and the chat app to `/mcp`, instead of over HTTP to `/api/core.*`.
 
 The page joins two SDKs:
 
@@ -162,6 +183,7 @@ sequenceDiagram
   participant C as Chat app
   participant P as anfra's page
   participant S as anfra
+  Note over M,S: The chat app passes on every call from the model and the page
   M->>S: open_data_app(app)
   S-->>C: text, and what the page starts from
   C->>S: read ui://anfra/data-app.html
