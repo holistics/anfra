@@ -86,6 +86,14 @@ describe('detectAnomalies', () => {
     expect(unusual).toEqual([]);
   });
 
+  it('counts as missing only the buckets the check has no row for, not those the chart hides', () => {
+    const series = rows(Array.from({ length: 10 }, () => 100));
+    const hidden = [START + 4 * WEEK, START + 5 * WEEK];
+    const inWindow = (time: number) => !hidden.includes(time);
+    expect(detectAnomalies(series, { grain: 'week', inWindow }).gaps).toEqual({ count: 0 });
+    expect(detectAnomalies(series.filter((_, at) => at !== 7), { grain: 'week', inWindow }).gaps).toEqual({ count: 1, first: weekAt(7) });
+  });
+
   it('ends the last bucket at midnight in the query\'s timezone, not in UTC', () => {
     const series = rows([100, 100, 100, 100, 100, 100, 100, 10], { 7: -6 });
     const end = START + 8 * WEEK;

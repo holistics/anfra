@@ -1,6 +1,6 @@
 /**
  * How one bucket was flagged, worked out with its own numbers from the detect-anomaly skill's rows:
- * the three steps the Details modal shows (Expected value, Expected range, Flag), and the history of
+ * the three steps the Details tab shows (Expected value, Expected range, Flag), and the history of
  * changes its small charts draw. Every number comes from the skill's query: the average change is
  * its expected value less the previous value, and the usual swing is its range's half-width over
  * `k`. Pure.

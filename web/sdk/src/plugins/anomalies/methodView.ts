@@ -71,7 +71,7 @@ function limitationsTab (doc: Document, findings: Findings): HTMLElement {
   const one = grainWord(findings.grain);
   const many = grainWord(findings.grain, 2);
   const limits: [string, string][] = [
-    ['Early data points', `The first ${LEAD_IN} ${many} of the series aren't checked: there is too little history before them`],
+    ['Early data points', `The first ${LEAD_IN} ${many} of the series aren't checked, because there is too little history before them`],
     ['The whole history', `The expected range draws on every ${one} back to the start of the series. The chart's date range sets only which ${many} are shown.`],
   ];
   if (findings.widenedBy) {

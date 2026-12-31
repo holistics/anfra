@@ -76,6 +76,8 @@ describe('bareNames', () => {
   it('is the names that are neither a model, a field nor a function, outside strings', () => {
     expect([...bareNames("st == 'paid' and orders.status != \"x\" and sum(orders.amount) > n")]).toEqual(['st', 'and', 'n']);
     expect([...bareNames('orders.created_at matches @(last quarter)')]).toEqual(['matches']);
+    expect([...bareNames('orders.created_at >= @now - interval(3 month) and n > 1')]).toEqual(['and', 'n']);
+    expect([...bareNames("case(when: orders.amount > 1, then: 'big', else: kind) == 'big'")]).toEqual(['kind']);
   });
 });
 

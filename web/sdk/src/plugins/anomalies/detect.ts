@@ -236,7 +236,9 @@ export function detectAnomalies (rows: readonly SkillRow[], options: {
   const settled = all.filter((bucket) => bucket.actual !== null && bucket.reason !== 'in-progress');
   const flat = settled.length >= 4 && settled.every((bucket) => bucket.actual === settled[0].actual);
   const seasonal = seasonOf(unusual, grain);
-  const times = shown.map((bucket) => periodTime(bucket.at)).filter((time): time is number => time !== undefined);
+  // Every bucket the check has between the chart's first and last: one the chart's own filters hide still has data.
+  const span = shown.length ? all.slice(all.indexOf(shown[0]), all.indexOf(shown[shown.length - 1]) + 1) : [];
+  const times = span.map((bucket) => periodTime(bucket.at)).filter((time): time is number => time !== undefined);
 
   return {
     k,

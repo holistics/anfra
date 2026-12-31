@@ -14,6 +14,7 @@
  * - Shares of a measure that isn't a sum (a rate, an average) add up only roughly.
  * Pure.
  */
+import { LEFTOVER } from './findings';
 import type { Comparison } from './breakdown';
 
 /** The measure's change from the bucket before to the bucket, from the check's own query. */
@@ -66,7 +67,12 @@ export function netChange (previous: number | null | undefined, current: number 
 /** How much a sum may miss the total by and still count as adding up: rounding in the warehouse. */
 const ADDS_UP = 0.005;
 
-const addsUp = (parts: number, total: number) => Math.abs(parts - total) <= ADDS_UP * Math.max(Math.abs(total), 1);
+/** Whether `parts` add up to `total`. A total of about 0 allows for what adding up its largest part leaves over. */
+function addsUp (parts: readonly number[], total: number): boolean {
+  const sum = parts.reduce((so, part) => so + part, 0);
+  const largest = parts.reduce((so, part) => Math.max(so, Math.abs(part)), 0);
+  return Math.abs(sum - total) <= Math.max(ADDS_UP * Math.abs(total), LEFTOVER * Math.max(largest, 1));
+}
 
 /** The field's values ranked by their change against `net`. Undefined when the net change is 0, which has nothing to split. */
 export function contributionOf (comparison: Comparison, net: NetChange): FieldContribution | undefined {
@@ -87,13 +93,12 @@ export function contributionOf (comparison: Comparison, net: NetChange): FieldCo
   });
   values.sort((a, b) => (rising ? b.delta - a.delta : a.delta - b.delta));
   const top = values[0]?.impact === 'driver' ? values[0] : undefined;
-  const sum = (pick: (value: ValueChange) => number | null) => values.reduce((total, value) => total + orZero(pick(value)), 0);
   return {
     field: comparison.field,
     label: comparison.label,
     values,
     ...(top ? { top } : {}),
-    additive: addsUp(sum((value) => value.previous), net.previous) && addsUp(sum((value) => value.current), net.current),
+    additive: addsUp(values.map((value) => orZero(value.previous)), net.previous) && addsUp(values.map((value) => orZero(value.current)), net.current),
   };
 }
 

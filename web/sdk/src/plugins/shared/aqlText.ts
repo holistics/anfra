@@ -25,6 +25,12 @@ function skipLiteral (text: string, i: number): number {
     const end = text.indexOf(')', i);
     return end < 0 ? text.length : end + 1;
   }
+  if (c === '@') {
+    // A date by its name: `@now`.
+    IDENTIFIER.lastIndex = i + 1;
+    const word = IDENTIFIER.exec(text);
+    if (word) return i + 1 + word[0].length;
+  }
   return i;
 }
 
@@ -145,7 +151,7 @@ function splitTopLevel (text: string): string[] {
 
 /**
  * The bare names a condition reads, outside its literals: not a model (`orders.`), a field
- * (`.status`) or a function (`sum(`). An explore's alias is one; so are words like `and`.
+ * (`.status`), a function (`sum(`), an argument's name (`when:`) or the unit in `interval(3 month)`. An explore's alias is one; so are words like `and`.
  */
 export function bareNames (condition: string): Set<string> {
   const names = new Set<string>();
@@ -157,7 +163,11 @@ export function bareNames (condition: string): Set<string> {
     if (!word || (i > 0 && /[A-Za-z0-9_]/.test(condition[i - 1]))) { i += 1; continue; }
     const after = i + word[0].length;
     const following = condition.slice(after).match(/^\s*(\S)/)?.[1];
-    if (condition[i - 1] !== '.' && following !== '.' && following !== '(') names.add(word[0]);
+    if (word[0] === 'interval' && following === '(') {
+      i = closing(condition, condition.indexOf('(', after)) ?? condition.length;
+      continue;
+    }
+    if (condition[i - 1] !== '.' && !['.', '(', ':'].includes(following ?? '')) names.add(word[0]);
     i = after;
   }
   return names;

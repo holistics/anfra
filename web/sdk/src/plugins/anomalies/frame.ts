@@ -9,8 +9,7 @@
  * - the detection controller (./detection.ts): checks each new result of a watched query with the
  *   detect-anomaly skill's query, one query for every measure, and annotates the chart;
  * - the panel controller (./panels.ts): opens the panel beside the chart on one measure, the one the
- *   app asks for (`showDetails({ measure })`, or a mark's click, `showDetails({ at })`), and the
- *   modals it opens in its place;
+ *   app asks for (`showDetails({ measure })`, or a mark's click, `showDetails({ at })`);
  * - the breakdown runner (./breakdowns.ts), which the panel controller drives.
  */
 import type { FrameKernel } from '../../app/kernel';
@@ -18,7 +17,7 @@ import type { App } from '../../app/app';
 import type { Query } from '../../app/query';
 import type { QueryAnomalies } from '../../common/types';
 import { timeSeriesOf } from './series';
-import { queryRefusal } from './request';
+import { periodRefusal, queryRefusal } from './request';
 import { QueryRecords } from './records';
 import { createDetections } from './detection';
 import { createPanels, type Panels } from './panels';
@@ -39,8 +38,8 @@ export default function setup (kernel: FrameKernel): void {
   const appOf = (query: Query) => kernel.sdk.apps.find((candidate) => candidate.queries[query.name] === query);
 
   /**
-   * Why the query can't be checked, whatever its result: the check is a query of its own on the
-   * dataset, which the app doesn't declare, and it can't carry over every kind of query.
+   * Why the query can't be checked: the check is a query of its own on the dataset, which the app
+   * doesn't declare, and it can't carry over every kind of query, or group by every date.
    */
   function refusalOf (app: App, query: Query): string | undefined {
     if (!query.dataset.descriptor.permissions.can_query) {
@@ -49,7 +48,9 @@ export default function setup (kernel: FrameKernel): void {
     if (!app.allowsPluginExploratoryQueries) {
       return `Query '${query.name}' can't be checked for anomalies, because this app doesn't allow exploratory queries. The check is a query the app doesn't declare. To allow it, add "guardrails": { "allowPluginExploratoryQueries": true } to the app declaration.`;
     }
-    const refusal = queryRefusal(kernel.queryRequest(query).aql);
+    const chart = kernel.queryRequest(query);
+    const series = timeSeriesOf(query.result);
+    const refusal = queryRefusal(chart.aql) ?? (series && periodRefusal(chart, series.period));
     return refusal && `Query '${query.name}' can't be checked for anomalies. ${refusal}`;
   }
 

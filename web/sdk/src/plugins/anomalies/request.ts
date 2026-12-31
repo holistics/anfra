@@ -64,7 +64,23 @@ export function queryRefusal (aql: string): string | undefined {
   const lost = [...new Set(parts.names.filter((name) => !KNOWN_PARTS.has(name)))].map((name) => `\`${name}\``);
   if (parts.followed) lost.push('steps after its `explore { }`');
   if (!lost.length) return undefined;
-  return `The chart's query has ${lost.join(' and ')}, which the check can't carry over, so the check could judge other values than the chart's. To check the chart, write its query without ${lost.length === 1 && !parts.followed ? 'it' : 'them'}.`;
+  const list = new Intl.ListFormat('en-US').format(lost);
+  return `The chart's query has ${list}, which the check can't carry over, so the check could judge other values than the chart's. To check the chart, write its query without ${lost.length === 1 && !parts.followed ? 'it' : 'them'}, unless the chart's numbers depend on ${lost.length === 1 && !parts.followed ? 'it' : 'them'}.`;
+}
+
+/** The grain the chart's query names for its dates: its date drill's, or the one it truncates the date to. */
+const namedGrain = (chart: QueryRequest, period: ColumnMeta): string | undefined => chart.input.dateDrills
+  .find((drill) => drill.field === `${period.modelId}.${period.fieldName}`)?.grain ?? period.transform?.grain;
+
+const wrongGrain = (named?: string): string => `Its dates aren't by day, week, month, quarter or year${named ? ` (it is by ${named})` : ''}, so the check can't tell how to group them.`;
+
+/** Why the check can't group by the chart's date column, as its query has it. Undefined when it can. */
+export function periodRefusal (chart: QueryRequest, period: ColumnMeta): string | undefined {
+  if (period.adhoc || !period.modelId) {
+    return `Its date column '${period.name}' is worked out in the query, not a dataset field, so the check can't group by it.`;
+  }
+  const named = namedGrain(chart, period);
+  return named !== undefined && !(GRAINS as readonly string[]).includes(named) ? wrongGrain(named) : undefined;
 }
 
 /** The words a condition may hold that aren't a name of the chart's own. */
@@ -172,20 +188,13 @@ export function detectionAql (options: SkillQueryParams & { measure: string }): 
  * its dates step by, is only for a query that groups by the date field as it is.
  */
 export function detectionPlan (chart: PluginRequest, period: ColumnMeta, measure: ColumnMeta, rowsGrain: Grain | undefined, k = DEFAULT_K): DetectionPlan {
-  if (period.adhoc || !period.modelId) {
-    return { refused: `Its date column '${period.name}' is worked out in the query, not a dataset field, so the check can't group by it.` };
-  }
-  const refused = queryRefusal(chart.aql);
+  const refused = queryRefusal(chart.aql) ?? periodRefusal(chart, period);
   if (refused) return { refused };
   const time = `${period.modelId}.${period.fieldName}`;
   const expression = measure.expression?.trim() || (measure.adhoc ? undefined : measure.fieldName);
   if (!expression) return { refused: `Its measure '${measure.name}' has no AQL the check can reuse.` };
-  const drilled = chart.input.dateDrills.find((drill) => drill.field === time)?.grain;
-  const named = drilled ?? period.transform?.grain;
-  const grain = (named ?? rowsGrain) as Grain | undefined;
-  if (!grain || !GRAINS.includes(grain)) {
-    return { refused: `Its dates aren't by day, week, month, quarter or year${named ? ` (it is by ${named})` : ''}, so the check can't tell how to group them.` };
-  }
+  const grain = (namedGrain(chart, period) ?? rowsGrain) as Grain | undefined;
+  if (!grain) return { refused: wrongGrain() };
   // The chart's own conditions, but none on its dates, and none naming what only the chart declares (an alias).
   const own = exploreFilters(chart.aql).map((condition) => ({ condition, use: conditionUse(condition, time) }));
   // An "or" naming the date field anywhere goes whole, as a mixed condition does, so no date range gets back in.

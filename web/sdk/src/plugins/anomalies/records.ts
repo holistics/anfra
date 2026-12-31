@@ -14,7 +14,7 @@ import type { Findings } from './findings';
 import type { MeasurePlan } from './request';
 import { panelState, type PanelState } from './state';
 
-/** One measure of a chart's query: what the panel shows, and what its modals and breakdowns act on. */
+/** One measure of a chart's query: what the panel shows, and what its actions and breakdowns act on. */
 export interface ChartMeasure {
   app: App;
   query: Query;

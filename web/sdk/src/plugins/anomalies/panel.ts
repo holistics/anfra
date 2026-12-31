@@ -281,7 +281,7 @@ function filtersTip (doc: Document, filters: readonly string[]): Children {
   return h(doc, 'div', { class: 'filters' },
     filters.length
       ? [h(doc, 'span', {}, 'Filters applied'), h(doc, 'ul', {}, filters.map((filter) => h(doc, 'li', {}, filter)))]
-      : h(doc, 'span', {}, 'Filters applied: all'));
+      : h(doc, 'span', {}, 'No filters applied'));
 }
 
 /** What isn't judged or may mislead, said under the summary: buckets that aren't over, those with no data, and those the chart shows otherwise. */

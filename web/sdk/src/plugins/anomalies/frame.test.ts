@@ -183,12 +183,22 @@ describe('query.anomalies', () => {
     await expect(anomalies().detect()).rejects.toMatchObject({
       code: 'invalid_request',
       entity: query.name,
-      message: `Query '${query.name}' can't be checked for anomalies. The chart's query has \`relationships\`, which the check can't carry over, so the check could judge other values than the chart's. To check the chart, write its query without it.`,
+      message: `Query '${query.name}' can't be checked for anomalies. The chart's query has \`relationships\`, which the check can't carry over, so the check could judge other values than the chart's. To check the chart, write its query without it, unless the chart's numbers depend on it.`,
     });
     expect(checkRequests).toEqual([]);
     query.update({ aql: `explore { ${parts} } limit: 100` });
     await app.execute();
     expect(anomalies()).toMatchObject({ available: true, measures: ['revenue'] });
+  });
+
+  it('offers no check by the hour, or by a date worked out in the query', async () => {
+    for (const [date, why] of [[{ ...period, transform: { kind: 'date_trunc', grain: 'hour' } }, 'it is by hour'], [{ ...period, adhoc: true }, 'worked out in the query']] as const) {
+      const { app, anomalies } = frame([date, measure('revenue', 'Revenue')], [weeks(SPIKY)]);
+      await app.execute();
+      expect(anomalies()).toMatchObject({ available: false, measures: [] });
+      await expect(anomalies().detect()).rejects.toThrow(why);
+      expect(anomalies().status).toBe('off');
+    }
   });
 
   it('offers no check to a reader who can\'t query the dataset', async () => {

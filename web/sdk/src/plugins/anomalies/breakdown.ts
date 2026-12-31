@@ -1,5 +1,5 @@
 /**
- * The data of "What's behind the change?", which compares an unusual bucket with the one before it,
+ * The data of the Breakdown tab, which compares an unusual bucket with the one before it,
  * split by fields the reader picks: the fields they can pick from, and each field's values in the two
  * buckets, as the comparison's query answers them. How the change splits across them (the ranking,
  * the shares, the key finding) is the analyze-contribution skill's, and not worked out here. Pure.

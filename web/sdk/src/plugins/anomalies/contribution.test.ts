@@ -46,6 +46,14 @@ describe('contributionOf', () => {
   it('says when the values don\'t add up to the total, as a rate\'s don\'t', () => {
     const result = contributionOf(comparison([{ value: 'a', previous: 0.2, current: 0.3 }, { value: 'b', previous: 0.4, current: 0.5 }]), netChange(0.3, 0.4))!;
     expect(result.additive).toBe(false);
+    // A small rate too: the parts add up to twice the total.
+    const small = contributionOf(comparison([{ value: 'a', previous: 0.003, current: 0.003 }, { value: 'b', previous: 0.001, current: 0.004 }]), netChange(0.002, 0.0035))!;
+    expect(small.additive).toBe(false);
+  });
+
+  it('takes parts that cancel out to about 0 as adding up to it', () => {
+    const result = contributionOf(comparison([{ value: 'a', previous: 1e9 + 0.1, current: 5 }, { value: 'b', previous: -1e9, current: 5 }, { value: 'c', previous: -0.1, current: 0 }]), netChange(0, 10))!;
+    expect(result.additive).toBe(true);
   });
 
   it('has nothing to split when the net change is 0, and no top value when none drives it', () => {

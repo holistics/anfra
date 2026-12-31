@@ -1086,7 +1086,7 @@ export interface QueryAnomalies {
    * reader can't query the dataset, and in an app from `Anfra.loadApp()` whose declaration doesn't
    * set `guardrails.allowPluginExploratoryQueries`. It's false too for a query the check can't carry
    * over: one with `relationships`, a pivot or steps after its `explore { }`, or with no
-   * `explore { }`. `detect()` rejects with the reason.
+   * `explore { }`; or whose date is worked out in the query, or by another grain than `AnomalyGrain`. `detect()` rejects with the reason.
    */
   readonly available: boolean;
   /** The measures that can be checked: their columns in the result. */

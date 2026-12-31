@@ -17,7 +17,8 @@ chart split by a second dimension, or one by category, can't be checked.
 **Write the query as one `explore { }`.** The check rebuilds the query with its dimension, measures and
 filters. It can't carry over `relationships { }`, a pivot, or steps after the `explore { }` such as
 `| filter(...)`, and it can't read a query without an `explore { }`. For those, `available` is `false`
-and `detect()` rejects with the reason. `having`, `sorts` and `limit` are fine.
+and `detect()` rejects with the reason. The date must be a dataset field, by day, week, month,
+quarter or year, not by hour and not worked out in the query. `having`, `sorts` and `limit` are fine.
 
 **A declared app has to allow it.** The check is a query the app doesn't declare, so in an app from
 `Anfra.loadApp()`, `available` stays `false` until its declaration has:

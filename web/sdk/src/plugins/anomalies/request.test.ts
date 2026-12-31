@@ -147,6 +147,18 @@ describe('detectionPlan', () => {
     expect(plan(`explore { ${body} having { revenue > 10 } sorts { period asc } limit: 10 }; // by week`)).toMatchObject({ grain: 'week' });
   });
 
+  it('keeps a condition on another date field that counts from now', () => {
+    const aql = 'explore { dimensions { period: orders.ordered_at } measures { revenue: revenue } filters { orders.shipped_at >= @now - interval(3 month) } }';
+    expect(detectionPlan(chart({ aql }), period, revenue, 'week')).toMatchObject({
+      scope: { filters: ['orders.shipped_at >= @now - interval(3 month)'] }, dropped: { dates: false, other: false },
+    });
+  });
+
+  it('lists every part it would lose', () => {
+    const plan = detectionPlan(chart({ aql: 'explore { dimensions { period: orders.ordered_at } columns { x } relationships { a.b > c.d } } | filter(n > 1)' }), period, revenue, 'week');
+    expect(plan).toMatchObject({ refused: expect.stringContaining('has `columns`, `relationships`, and steps after its `explore { }`, which') });
+  });
+
   it('says which filters it dropped: on the dates alone, or on something else too', () => {
     const dropped = (input: Partial<QueryRequest['input']>) => (detectionPlan(chart({}, input), period, revenue, 'week') as { dropped: unknown }).dropped;
     const onDate = { field: 'orders.ordered_at', operator: 'is' as const, values: ['2026-01-05'] };
