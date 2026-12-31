@@ -717,8 +717,8 @@ func TestTemplateAddWithNoAppIgnoresTheAppFolder(t *testing.T) {
 func TestTemplateAddGivesAnExplorerTheDatasetsPicked(t *testing.T) {
 	catalog := templates.OfficialRepo + "/catalog"
 	dir := templateRepo(t, map[string]map[string][]byte{catalog: {
-		"manifest.json":     []byte(`{"title": "Catalog", "version": "1.2.0"}`),
-		"apps/catalog.html": []byte("<!doctype html>\n<html>\n<head><meta name=\"anfra-datasets\" content=\"\"><title>Catalog</title></head>\n<body><script>Anfra.createApp();</script></body>\n</html>\n"),
+		"anfra-template.json": []byte(`{"title": "Catalog", "version": "1.2.0"}`),
+		"apps/catalog.html":   []byte("<!doctype html>\n<html>\n<head><meta name=\"anfra-datasets\" content=\"\"><title>Catalog</title></head>\n<body><script>Anfra.createApp();</script></body>\n</html>\n"),
 	}})
 	if _, stderr, code := anfra(t, "template", "add", catalog); code == 0 || !strings.Contains(stderr, "--datasets") {
 		t.Errorf("an explorer installed without --datasets: %s", stderr)
