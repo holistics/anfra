@@ -210,6 +210,20 @@ describe('Overview', () => {
     expect(details.textContent).toContain('sunday');
   });
 
+  it('compares timezones by their clocks, not their names', async () => {
+    const warnings = async (app: Parameters<typeof salesApp>[0]) => {
+      harness?.unmount();
+      const details = await open(await overview({ snapshot: salesSnapshot([salesApp(app)]) }), 'environment');
+      return ['timezone-warning', 'query-default-warning'].filter((id) => byTestId(details, id));
+    };
+    // The reader is in Asia/Singapore, which Singapore is another name for.
+    expect(await warnings({ timezone: 'Singapore' })).toEqual([]);
+    expect(await warnings({ timezone: 'Singapore', queryInput: { timezone: 'Asia/Singapore' } })).toEqual([]);
+    // Manila has Singapore's offset today, but hasn't always.
+    expect(await warnings({ timezone: 'Asia/Manila' })).toEqual(['timezone-warning']);
+    expect(await warnings({ timezone: 'Not/AZone' })).toEqual(['timezone-warning']);
+  });
+
   it('marks a partial dataset, and says what code reading it finds missing', async () => {
     const root = await overview({ datasets: { sales: { ...salesDataset, permissions: { read: 'partial' } } } });
     const details = await open(root, 'environment');
