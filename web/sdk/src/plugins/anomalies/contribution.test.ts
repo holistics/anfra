@@ -67,6 +67,8 @@ describe('shareLabel and keyFinding', () => {
     expect(shareLabel(85.4)).toEqual({ percent: '85%' });
     expect(shareLabel(-7.25)).toEqual({ percent: '7.3%' });
     expect(shareLabel(230)).toEqual({ times: '2.3×' });
+    // A sum's last digits aren't a multiple.
+    expect(shareLabel(100.0000000001)).toEqual({ percent: '100%' });
   });
 
   it('is the field whose top value drives the most of the net change', () => {

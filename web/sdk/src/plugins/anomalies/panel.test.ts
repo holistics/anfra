@@ -382,6 +382,26 @@ describe('the Anomalies panel', () => {
       expect(root.querySelector('.pager .count')?.textContent).toBe('2/3');
     });
 
+    it('keeps focus in the popover when a redraw removes or disables what had it, so the arrow keys go on working', () => {
+      const { root, host } = mountPanel(findings('revenue'));
+      host.tabIndex = -1; // as the kernel's popover is
+      const key = (name: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true }));
+      const row = root.querySelector('.bucket') as HTMLElement;
+      row.focus();
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+      expect(document.activeElement).toBe(host);
+      key('ArrowRight');
+      expect(root.querySelector('.pager .count')?.textContent).toBe('2/3');
+      // The last step disables the button pressed.
+      const next = root.querySelector('[data-key="pager:1"]') as HTMLElement;
+      next.focus();
+      next.click();
+      expect(root.querySelector('.pager .count')?.textContent).toBe('3/3');
+      expect(document.activeElement).toBe(host);
+      key('ArrowLeft');
+      expect(root.querySelector('.pager .count')?.textContent).toBe('2/3');
+    });
+
     it('shows Details and Query & data as tabs under the card, about the bucket shown', () => {
       const panel = mountPanel(findings('revenue'));
       const { root, asked, state } = panel;
@@ -570,6 +590,24 @@ describe('the Anomalies panel', () => {
       panel.changed();
       press(root, '[data-key="field:orders.region"]');
       expect(text(root, '.field-notes li')[0]).toBe('C, E, F and 2 more moved the other way, offsetting part of the increase');
+    });
+
+    it('says rises and falls offset each other only when some value did move the other way', () => {
+      const panel = mountPanel(withPrevious());
+      const { root } = panel;
+      press(root, '.bucket');
+      const breakdown = panel.breakdown('2026-01-12', ['orders.region']);
+      const show = (segments: Comparison['segments']) => {
+        breakdown.results.set('orders.region', { status: 'ready', comparison: { ...regions, segments } });
+        panel.changed();
+      };
+      // A rate: North rose by more than the whole, and nothing fell.
+      show([{ value: 'North', previous: 100000, current: 200000 }, { value: 'South', previous: 100000, current: 101000 }]);
+      press(root, '[data-key="field:orders.region"]');
+      expect(root.querySelector('.key')?.textContent).toBe('North moved 2× the net increase');
+      expect(root.querySelector('.field-notes')).toBeNull();
+      show([{ value: 'North', previous: 100000, current: 200000 }, { value: 'South', previous: 100000, current: 50000 }]);
+      expect(text(root, '.field-notes li').at(-1)).toContain("some values' drops and rises offset each other");
     });
 
     it('names at most three new and three gone values, then how many more', () => {

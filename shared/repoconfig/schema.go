@@ -87,7 +87,7 @@ var specs = map[Key]Spec{
 	},
 	PluginKey("anomalies"): {
 		Label:       "Anomalies",
-		Description: "Data apps can check a chart over time for unusual values, marked on the chart and listed in the panel",
+		Description: "Data apps can check a chart over time for unusual values, marked on the chart and listed in a panel beside it",
 		Default:     true,
 	},
 	PluginKey("render"): {

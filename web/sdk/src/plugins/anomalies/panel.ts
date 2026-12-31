@@ -597,7 +597,7 @@ function fieldNotes (doc: Document, findings: Findings, contribution: FieldContr
   if (fresh.length) notes.push(`${names(fresh)} ${fresh.length === 1 ? 'has' : 'have'} rows in ${periodLabel(comparison.at, findings.grain)} only, so ${fresh.length === 1 ? "it's" : "they're"} new, not a change in rate`);
   if (gone.length) notes.push(`${names(gone)} ${gone.length === 1 ? 'has' : 'have'} rows in ${periodLabel(comparison.previousAt, findings.grain)} only, so ${gone.length === 1 ? 'it' : 'they'} left the data`);
   const top = contribution.top;
-  if (top && Math.abs(top.share) > 100) {
+  if (top && offsets.length && 'times' in shareLabel(top.share)) {
     notes.push(`${valueName(top)} moved ${shareWords(top.share, change)}. The net change is small because some values' drops and rises offset each other, not because things were stable`);
   }
   return notes.length > 0 ? h(doc, 'ul', { class: 'field-notes' }, notes.map((note) => h(doc, 'li', {}, note))) : undefined;
@@ -893,6 +893,8 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
   };
 
   let current: { findings: Findings, bucket: FlaggedBucket } | undefined;
+  /** The popover the panel is in: what takes focus and keys for all of it. */
+  const surface = (root.host as HTMLElement).closest<HTMLElement>('.popover') ?? root.host as HTMLElement;
   let redraw = () => {};
 
   const open = (at: string) => {
@@ -1092,6 +1094,7 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
   };
 
   redraw = () => {
+    const hadFocus = root.activeElement !== null;
     // The picker belongs to its bucket's Breakdown: another bucket or tab closes it.
     if (picker && (picker.at !== state.selected || state.tab !== 'breakdown' || input.status().status !== 'ready')) closePicker({ draw: false });
     // Each scrolling part keeps its place, as long as it is the same part: the list, the side panel, or a bucket's page.
@@ -1101,6 +1104,8 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
     for (const part of container.querySelectorAll<HTMLElement>('[data-scroll]')) part.scrollTop = scrolled.get(part.dataset.scroll) ?? 0;
     tooltip.redrawn();
     if (focused !== undefined) [...container.querySelectorAll<HTMLElement>('[data-key]')].find((element) => element.dataset.key === focused)?.focus({ preventScroll: true });
+    // What had focus is gone, or is now disabled: the popover takes it, so ← and → still reach the panel.
+    if (hadFocus && !root.activeElement) surface.focus({ preventScroll: true });
   };
   redraw();
   const stop = input.subscribe(redraw);
@@ -1147,7 +1152,6 @@ export function drawPanel (root: ShadowRoot, input: PanelInput): () => void {
   doc.addEventListener('pointerdown', onPress, true);
 
   // ← and → step through the buckets while one is shown and focus is in the popover, unless a field has the keys.
-  const surface = (root.host as HTMLElement).closest('.popover') ?? root.host;
   const onKey = (event: KeyboardEvent) => {
     if (!current || event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
     const path = event.composedPath();

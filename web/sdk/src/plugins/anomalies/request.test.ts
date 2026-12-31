@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnMeta, QueryRequest } from '../../common/types';
 import {
-  combinedDetectionRequest, comparisonRequest, detectionAql, detectionPlan,
+  combinedDetectionRequest, comparisonRequest, detectionAql, detectionPlan as planOfColumns,
 } from './request';
 
 const period = {
@@ -19,6 +19,9 @@ const chart = (overrides: Partial<QueryRequest> = {}, input: Partial<QueryReques
   },
   ...overrides,
 });
+
+/** The plan for a chart whose columns are its date and the one measure. */
+const detectionPlan = (request: Parameters<typeof planOfColumns>[0], date: ColumnMeta, measure: ColumnMeta, rowsGrain: Parameters<typeof planOfColumns>[4]) => planOfColumns(request, date, measure, [date, measure], rowsGrain);
 
 describe('detectionAql', () => {
   it('is the skill\'s query, with the measure in a metric of its own', () => {
@@ -151,6 +154,14 @@ describe('detectionPlan', () => {
     const aql = 'explore { dimensions { period: orders.ordered_at } measures { revenue: revenue } filters { orders.shipped_at >= @now - interval(3 month) } }';
     expect(detectionPlan(chart({ aql }), period, revenue, 'week')).toMatchObject({
       scope: { filters: ['orders.shipped_at >= @now - interval(3 month)'] }, dropped: { dates: false, other: false },
+    });
+  });
+
+  it('keeps a condition on a name the preamble defines, which the check carries over, and any operator', () => {
+    const own = ['products.id in top_5', 'orders.shipped_at match @(last 3 months)'];
+    const aql = `metric top_5 = top(5, products.id, by: revenue);\nexplore { dimensions { period: orders.ordered_at } measures { revenue: revenue } filters { ${own.join(', ')} } }`;
+    expect(detectionPlan(chart({ aql }), period, revenue, 'week')).toMatchObject({
+      scope: { preamble: 'metric top_5 = top(5, products.id, by: revenue);', filters: own }, dropped: { dates: false, other: false },
     });
   });
 

@@ -167,7 +167,7 @@ export function createDetections (kernel: FrameKernel, records: QueryRecords, ho
     const chart = { ...kernel.queryRequest(query), ...(cachedAt ? { minCachedAt: cachedAt } : {}) };
     const planned: PlannedMeasure[] = [];
     for (const measure of measures as ColumnMeta[]) {
-      const plan = detectionPlan(chart, series.period, measure, rowsGrain);
+      const plan = detectionPlan(chart, series.period, measure, result.columns, rowsGrain);
       if ('refused' in plan) {
         fail(query, watch, invalidRequest(`This chart can't be checked for anomalies. ${plan.refused}`, query.name));
         return;

@@ -83,9 +83,6 @@ export function periodRefusal (chart: QueryRequest, period: ColumnMeta): string 
   return named !== undefined && !(GRAINS as readonly string[]).includes(named) ? wrongGrain(named) : undefined;
 }
 
-/** The words a condition may hold that aren't a name of the chart's own. */
-const KEYWORDS = new Set(['and', 'or', 'not', 'is', 'in', 'null', 'true', 'false', 'like', 'ilike', 'matches']);
-
 /**
  * What the check does with one of the chart's filters: keeps it, or leaves it out. One left out
  * narrows the chart's dates alone, something else too, or only which buckets show (a condition on a
@@ -99,11 +96,11 @@ const filterUse = (fields: ReadonlySet<string>, time: string): FilterUse => {
   return fields.size > 1 ? 'other' : 'dates';
 };
 
-/** The check's use of a condition of the chart's own `filters { }`, which may also name what only the chart declares. */
-function conditionUse (condition: string, time: string): FilterUse {
+/** The check's use of a condition of the chart's own `filters { }`, which may also name one of the chart's columns: `aliases`. */
+function conditionUse (condition: string, time: string, aliases: ReadonlySet<string>): FilterUse {
   const fields = fieldNames(condition);
   const use = filterUse(fields, time);
-  if (use !== 'kept' || [...bareNames(condition)].every((name) => KEYWORDS.has(name.toLowerCase()))) return use;
+  if (use !== 'kept' || ![...bareNames(condition)].some((name) => aliases.has(name))) return use;
   return fields.size ? 'other' : 'buckets';
 }
 
@@ -183,11 +180,11 @@ export function detectionAql (options: SkillQueryParams & { measure: string }): 
 }
 
 /**
- * The skill's query for `measure` in `chart`, a query whose result is one series over `period`.
+ * The skill's query for `measure` in `chart`, a query whose result, of `columns`, is one series over `period`.
  * The grain is its date drill's, or the one its query truncates the date to; `rowsGrain`, the one
  * its dates step by, is only for a query that groups by the date field as it is.
  */
-export function detectionPlan (chart: PluginRequest, period: ColumnMeta, measure: ColumnMeta, rowsGrain: Grain | undefined, k = DEFAULT_K): DetectionPlan {
+export function detectionPlan (chart: PluginRequest, period: ColumnMeta, measure: ColumnMeta, columns: readonly ColumnMeta[], rowsGrain: Grain | undefined, k = DEFAULT_K): DetectionPlan {
   const refused = queryRefusal(chart.aql) ?? periodRefusal(chart, period);
   if (refused) return { refused };
   const time = `${period.modelId}.${period.fieldName}`;
@@ -195,8 +192,9 @@ export function detectionPlan (chart: PluginRequest, period: ColumnMeta, measure
   if (!expression) return { refused: `Its measure '${measure.name}' has no AQL the check can reuse.` };
   const grain = (namedGrain(chart, period) ?? rowsGrain) as Grain | undefined;
   if (!grain) return { refused: wrongGrain() };
-  // The chart's own conditions, but none on its dates, and none naming what only the chart declares (an alias).
-  const own = exploreFilters(chart.aql).map((condition) => ({ condition, use: conditionUse(condition, time) }));
+  // The chart's own conditions, but none on its dates, and none naming one of its columns, which the check's query doesn't have.
+  const aliases = new Set(columns.map((column) => column.name));
+  const own = exploreFilters(chart.aql).map((condition) => ({ condition, use: conditionUse(condition, time, aliases) }));
   // An "or" naming the date field anywhere goes whole, as a mixed condition does, so no date range gets back in.
   const mapped = chart.input.filters.map((filter) => ({
     filter,

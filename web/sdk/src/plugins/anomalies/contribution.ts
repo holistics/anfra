@@ -105,7 +105,8 @@ export function contributionOf (comparison: Comparison, net: NetChange): FieldCo
 /** A share as the skill shows it: "85%", or "2.3× the net change" past 100%. */
 export function shareLabel (share: number): { percent: string } | { times: string } {
   const size = Math.abs(share);
-  if (size > 100) return { times: `${(Math.round(size / 10) / 10).toLocaleString('en-US')}×` };
+  // Rounded as it is shown, so a sum's last digits don't make a share of 100% a multiple.
+  if (Math.round(size) > 100) return { times: `${(Math.round(size / 10) / 10).toLocaleString('en-US')}×` };
   return { percent: `${size.toLocaleString('en-US', { maximumFractionDigits: size < 10 ? 1 : 0 })}%` };
 }
 
