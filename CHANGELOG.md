@@ -1,3 +1,21 @@
+## [0.33.0-rc.1](https://github.com/holistics/anfra/compare/v0.32.0-rc.1...v0.33.0-rc.1) (2027-01-01)
+
+### Features
+
+* **engine:** give the span of each string in an app declaration ([02870e9](https://github.com/holistics/anfra/commit/02870e941753fa66ed8344ecc328c9010d715775))
+* **engine:** read a Data App's names block from its text ([0e51b63](https://github.com/holistics/anfra/commit/0e51b6327209d1d9de501c6e89ad3b036ea36886))
+* **engine.validate:** check a Data App's names block ([2ecb318](https://github.com/holistics/anfra/commit/2ecb318c5aa6ea6157b7187ca2ee327d6b64842f))
+* **engine.validate:** warn about an installed app's template block ([26a1a3c](https://github.com/holistics/anfra/commit/26a1a3c3db1c09f140727ff3c36576e4125f4544))
+* **sdk.app:** read a page's names block with Anfra.names ([964c897](https://github.com/holistics/anfra/commit/964c897e3b16e389689077e3f92a9d1f1128eeb9))
+* **shared:** read and write the template block of an installed app ([381fc0c](https://github.com/holistics/anfra/commit/381fc0c9a62a7f64adb75bba7444ac18361c5c2c))
+* **shared:** name a template installed from a folder as local:<folder> ([c807ef2](https://github.com/holistics/anfra/commit/c807ef2446434f5a325c00e092dd312d86a82999))
+
+### Bug Fixes
+
+* **sdk.app:** let a page serialize and await the names it reads ([79ac82f](https://github.com/holistics/anfra/commit/79ac82feb5a1d14341f2fa1cb4170d0c3910e045))
+* **shared:** find a mapped value escaped in both AQL and its string ([4d71694](https://github.com/holistics/anfra/commit/4d71694aee84260d8b8c8a13a6717b1078cbfdc5))
+* **shared:** refuse a local path anywhere in an app's template block ([9935415](https://github.com/holistics/anfra/commit/993541517d1f83953e7c1897b203c2270f264911))
+* **shared:** find an app's template block as its other data scripts are found ([5ef202f](https://github.com/holistics/anfra/commit/5ef202ff40eb4086bee364a0d0e88bc06e2d2b9a))
 ## [0.32.0](https://github.com/holistics/anfra/compare/v0.31.0...v0.32.0) (2026-12-30)
 
 ### Features
