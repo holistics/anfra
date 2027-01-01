@@ -1,3 +1,4 @@
+## [0.33.0-rc.1](https://github.com/holistics/anfra/compare/v0.32.0-rc.1...v0.33.0-rc.1) (2027-01-01)
 ## [0.32.0](https://github.com/holistics/anfra/compare/v0.31.0...v0.32.0) (2026-12-30)
 ## [0.31.0](https://github.com/holistics/anfra/compare/v0.30.0...v0.31.0) (2026-12-30)
 
