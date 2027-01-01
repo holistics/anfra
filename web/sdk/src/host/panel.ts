@@ -4,34 +4,9 @@
  * side it needs (`anfra.*`), so every host's panel has them whatever plugins it installs. The host
  * draws the panel's chrome itself; plugins add its tabs (docs/designs/sdk-plugins.md, The panel).
  */
-import type { InspectedApp, InspectedStructure, LocateTarget, StructureNode } from '../common/types';
+import type { LocateTarget, StructureNode } from '../common/types';
 import type { MountContext } from './plugin';
-
-/** What the frame says while the panel is open: every app's state, and the page's structure. No rows. */
-export interface Snapshot {
-  apps: InspectedApp[];
-  structure: InspectedStructure;
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** A structure node, and every one under it, of the shape the tabs read. */
-const isNodeTree = (value: unknown): boolean => isObject(value) && typeof value.key === 'string' && typeof value.kind === 'string'
-  && Array.isArray(value.problems) && Array.isArray(value.children) && value.children.every(isNodeTree);
-
-/**
- * A snapshot as the frame posts it, or undefined when it isn't one: the frame is the definition's
- * realm, so a panel gets only something of the snapshot's shape, never what a script made up.
- */
-export function checkSnapshot (payload: unknown): Snapshot | undefined {
-  if (!isObject(payload) || !Array.isArray(payload.apps) || !payload.apps.every(isObject)) return undefined;
-  const structure = payload.structure ?? { nodes: [], usage: {} };
-  if (!isObject(structure) || !Array.isArray(structure.nodes) || !structure.nodes.every(isNodeTree) || !isObject(structure.usage ?? {})) return undefined;
-  return {
-    apps: payload.apps as unknown as InspectedApp[],
-    structure: { nodes: structure.nodes, usage: structure.usage ?? {} } as InspectedStructure,
-  };
-}
+import { isObject, type Snapshot, type Snapshots } from './snapshot';
 
 /** A pick as the frame posts it: a node's key, or null for none; undefined when it isn't one. */
 export function checkPicked (payload: unknown): { node: string | null } | undefined {
@@ -68,7 +43,7 @@ export function entityNode (nodes: readonly StructureNode[], target: RevealTarge
 
 /** One mounted Data App's panel. Read its state, change it, and subscribe to hear of each change. */
 export interface Panel {
-  /** Whether the panel is open. The frame posts snapshots only while it is. */
+  /** Whether the panel is open. */
   readonly open: boolean;
   /** The tab it shows, by full id; undefined until one is chosen. */
   readonly tab: string | undefined;
@@ -116,8 +91,6 @@ export interface Panel {
 /** The runtime's side of a panel: the panel, and what feeds it from the frame. */
 export interface PanelState {
   panel: Panel;
-  /** A frame's `anfra.snapshot`, unchecked. */
-  snapshot: (payload: unknown) => void;
   /** A frame's `anfra.picked`, unchecked. */
   picked: (payload: unknown) => void;
   /** The frame's document (re)loaded: tell it again what it forgot. */
@@ -136,11 +109,12 @@ export interface PanelOptions {
   mountTab: (panel: Panel, id: string, element: HTMLElement) => () => void;
 }
 
-export function createPanel (mount: MountContext, options: PanelOptions): PanelState {
+export function createPanel (mount: MountContext, snapshots: Snapshots, options: PanelOptions): PanelState {
   let open = false;
   let tab: string | undefined;
   let selection: string | null = null;
   let snapshot: Snapshot | undefined;
+  let stopSnapshots: (() => void) | undefined;
   let picking = false;
   let revealed: Reveal | undefined;
   // The node of the last reveal is still to be selected, once a snapshot has it.
@@ -156,18 +130,6 @@ export function createPanel (mount: MountContext, options: PanelOptions): PanelS
     picking = on;
     mount.emit('anfra.pick', on);
   };
-  const setOpen = (value: boolean) => {
-    if (open === value) return;
-    open = value;
-    mount.emit('anfra.watch', value);
-    if (!value) {
-      setPicking(false);
-      selection = null;
-      snapshot = undefined;
-      revealed = undefined;
-      selectRevealed = false;
-    }
-  };
   // The revealed entity's node, selected once the snapshot has it marked.
   const selectReveal = () => {
     if (!selectRevealed || !revealed || !snapshot) return;
@@ -175,6 +137,24 @@ export function createPanel (mount: MountContext, options: PanelOptions): PanelS
     if (key === undefined) return;
     selection = key;
     selectRevealed = false;
+  };
+  const setOpen = (value: boolean) => {
+    if (open === value) return;
+    open = value;
+    if (value) {
+      stopSnapshots = snapshots.listen((next) => {
+        snapshot = next;
+        selectReveal();
+        changed();
+      });
+    } else {
+      stopSnapshots?.();
+      setPicking(false);
+      selection = null;
+      snapshot = undefined;
+      revealed = undefined;
+      selectRevealed = false;
+    }
   };
   // A tab the host knows of, or the first one, so an open panel always shows something it has.
   const known = (id: string | undefined) => {
@@ -248,14 +228,6 @@ export function createPanel (mount: MountContext, options: PanelOptions): PanelS
 
   return {
     panel,
-    snapshot (payload) {
-      if (!open) return;
-      const checked = checkSnapshot(payload);
-      if (!checked) return;
-      snapshot = checked;
-      selectReveal();
-      changed();
-    },
     picked (payload) {
       if (!open) return;
       const checked = checkPicked(payload);
@@ -271,7 +243,6 @@ export function createPanel (mount: MountContext, options: PanelOptions): PanelS
       changed();
     },
     ready () {
-      if (open) mount.emit('anfra.watch', true);
       if (picking) mount.emit('anfra.pick', true);
     },
     dispose () {

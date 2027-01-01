@@ -3,7 +3,7 @@
  * runtime errors, wiring checks and structure problems, most severe first, each with where it is.
  */
 import type { InspectedApp, StructureNode } from '../../../common/types';
-import type { Snapshot } from '../../../host/panel';
+import type { Snapshot } from '../../../host/snapshot';
 import { type Check, wiringChecks } from './checks';
 import { handleFor } from './format';
 import type { LinkTarget } from './types';

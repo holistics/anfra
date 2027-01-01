@@ -22,6 +22,7 @@ import { checkTarget, type MenuEntry, type MenuTarget } from '../common/menu';
 import { definitionStack, provisionFrame, type DefinitionLines } from './provision';
 import { contentPolicy } from './policy';
 import { createPanel, type Panel, type RevealTarget } from './panel';
+import { createSnapshots, type Snapshot } from './snapshot';
 import { applyTheme, resolveTheme, type Theme, type ThemeInput } from '../common/theme';
 import { eventShortcut, isTyping, normalizeShortcut } from '../common/shortcut';
 import {
@@ -122,6 +123,12 @@ export interface MountedDataApp {
   emit: (name: string, payload?: unknown) => void;
   /** Listen to the frame's events, by full name. Returns the function that stops listening. */
   on: (name: string, listener: (payload: any) => void) => () => void; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /**
+   * Hear the Data App's state (its controls, selection and queries, without rows): now, and after
+   * each change. The frame posts it only while something listens. Returns the function that stops
+   * listening.
+   */
+  onSnapshot: (listener: (snapshot: Snapshot) => void) => () => void;
   /** This Data App's panel: the host's devtools over it, with the tabs plugins add. */
   panel: Panel;
   /** How a command, by full id, shows for this Data App now. */
@@ -478,8 +485,8 @@ export function createHost (options: HostOptions): Host {
             if (event && consoleBudget.take()) deliver('anfra.console', event);
             return;
           }
-          // The panel's own, from the kernel.
-          if (name === 'anfra.snapshot') { panelState.snapshot(payload); return; }
+          // The kernel's own, for the host and its panel.
+          if (name === 'anfra.snapshot') { snapshots.receive(payload); return; }
           if (name === 'anfra.picked') { panelState.picked(payload); return; }
           if (name === 'anfra.shortcut') { runShortcut(payload, 'key'); return; }
           // Only what a plugin declared, as its check let it through: the frame is untrusted.
@@ -494,7 +501,8 @@ export function createHost (options: HostOptions): Host {
         },
       });
 
-      const panelState = createPanel(context, {
+      const snapshots = createSnapshots(context);
+      const panelState = createPanel(context, snapshots, {
         tabs: () => tabIds,
         selectionTabs: () => selectionTabIds,
         pickTabs: () => pickTabIds,
@@ -559,6 +567,7 @@ export function createHost (options: HostOptions): Host {
           context.emit('anfra.theme', theme);
           if (menuKinds.length) context.emit('anfra.menu', { kinds: menuKinds });
           if (byShortcut.size) context.emit('anfra.shortcuts', [...byShortcut.keys()]);
+          snapshots.ready();
           panelState.ready();
           readyListeners.forEach((listener) => listener());
           return;
@@ -681,6 +690,7 @@ export function createHost (options: HostOptions): Host {
         call: (name, request, callOptions) => call(name, request, [{ kind: 'host' }], context, callOptions) as never,
         emit: context.emit,
         on: context.on,
+        onSnapshot: snapshots.listen,
         panel: panelState.panel,
         commandState: (id) => stateOf(commandOf(id)),
         run: (id) => runCommand(id),
@@ -695,6 +705,7 @@ export function createHost (options: HostOptions): Host {
           themeListeners.delete(sendTheme);
           commandListeners.clear();
           panelState.dispose();
+          snapshots.dispose();
           errorBudget.dispose();
           consoleBudget.dispose();
           win.removeEventListener('message', onMessage);

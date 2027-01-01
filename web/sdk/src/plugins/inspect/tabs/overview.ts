@@ -6,7 +6,7 @@
  */
 import type { InspectedApp, ResolvedDatasetDescriptor } from '../../../common/types';
 import type { TabContext } from '../../../host/contributions';
-import type { Snapshot } from '../../../host/panel';
+import type { Snapshot } from '../../../host/snapshot';
 import { changesOf } from '../model/changes';
 import { formatAgo, formatTime, plural, usageOf } from '../model/format';
 import { controlTargets } from '../model/inputs';
