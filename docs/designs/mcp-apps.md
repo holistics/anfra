@@ -162,7 +162,7 @@ anfra defines each capability once, as a command, and serves it on every door ([
 Its text is what the model repeats to the user. anfra can't know whether the chat app showed the page. If the text said that the Data App was open, the model would tell the user so even when nothing appeared. The text says only that it's ready:
 
 > The Data App "Sales" (apps/sales.html) is ready. If the user can't see it in the chat, give them this link: http://127.0.0.1:7878/apps/sales
-> You can't see what it shows, but it may give you its filters as context. If the user asks about what's on screen and you have no such context, ask which filters they set. To answer questions about its numbers, query its datasets: sales.
+> You can't see what it shows, but it may give you its filters and queries as context. If the user asks about what's on screen and you have no such context, ask which filters they set. To answer questions about its numbers, query its datasets: sales.
 
 - The link starts where the caller reached the server, as an export's does ([export stores](export-store.md)).
 - For a path that isn't a Data App, the tool fails with `not_found`, and the message lists the Data Apps there are. The model can then correct itself without another call to `core.apps.list`.
@@ -204,6 +204,7 @@ The page gives the Anfra SDK the adapter's `fetch` to use in place of the browse
 
 1. **The SDK makes its usual request,** such as `POST /core.query` with a JSON body. Nothing is sent to that address.
 2. **The adapter turns it into a tool call.** The end of the path is the tool's name, and the body is its arguments. It calls the tool with the MCP Apps SDK's `app.callServerTool()`.
+   A call may take 10 minutes, since the MCP SDK's own limit is one. A server or a chat app may stop it sooner.
 3. **It reads the tool's result** from `structuredContent`, or from the text when the chat app passes on only that.
 4. **It returns the result as the API's JSON response,** or a failure as the API's error body. This is the same for every tool but `core.query`, the only op that streams. The SDK reads its answer as events, so the adapter splits the one result into them: `compiled`, `header`, `rows`, `summary` and `end`.
 
@@ -227,12 +228,24 @@ After the user sets a country filter to Brazil, the text ends with:
   ],
   "selections": [],
   "queries": [
-    { "name": "revenue", "dataset": "sales", "state": "success", "aql": "...", "row_count": 1 }
+    {
+      "name": "revenue",
+      "state": "success",
+      "row_count": 1,
+      "call": {
+        "query": "explore { measures { revenue: revenue } }",
+        "dataset": "sales",
+        "input": { "filters": [{ "field": "orders.country", "operator": "is", "values": ["Brazil"] }] },
+        "call_origin": { "data_app": { "id": "apps/sales.html", "query": "revenue" } }
+      }
+    }
   ]
 }
 ```
 
-`aql` is what ran, with the filters applied. The text has no rows. The model gets the numbers by passing that AQL to `core.query`, which checks what the caller may query as usual.
+The text has no rows. `call` is the `core.query` call that the result on screen came from, as the adapter made it: the query's AQL, its filters, its time zone and its Data App. The model gets the same numbers by making the same call, and the server checks it as it did the page's. So it works for someone who may run only [the queries the Data App declares](app-declaration.md#checking-a-call).
+
+To ask something else, the model changes the query and leaves `call_origin` out. That needs access to the dataset.
 
 - **Each text says everything,** because a chat app keeps only the last one.
 - **A new filter or selection is sent at once,** and the queries it reruns when they have all finished, not one by one.
@@ -244,6 +257,8 @@ After the user sets a country filter to Brazil, the text ends with:
 Over HTTP, a Data App's query streams every row. Over MCP, a query returns at most 10,000 (`MaxPageSize`), with `has_more: true` when there are others. A Data App that adds the rows up itself would show a wrong total.
 
 So when `has_more` is true and the Data App didn't ask for a page, the query fails with `result_too_large`. The rest of the Data App keeps working.
+
+A result is also limited to 16 MiB (`DefaultMaxPageBytes`), and fails with `page_too_large` past that. The server's message says to stream the result, so the adapter gives one that fits a chat.
 
 ### What the page may load
 
