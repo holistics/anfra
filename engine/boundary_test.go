@@ -63,6 +63,8 @@ func TestOnlyTheAPIPackagesAreExported(t *testing.T) {
 		// Where an installed app came from, in its anfra-template block: for a
 		// platform that installs app templates or reads what installed them.
 		"shared/templates": true,
+		// Data Apps in a chat app, which anfra-cloud serves from its own MCP server.
+		"shared/mcpapp": true,
 		// The three-way merge of a repo's files, and of one file's text.
 		"shared/textmerge": true,
 		"shared/treemerge": true,
@@ -111,7 +113,7 @@ func TestOnlyTheAPIPackagesAreExported(t *testing.T) {
 	for _, pkg := range exported {
 		if !allowed[pkg] {
 			t.Errorf("package %q is importable from outside this module; "+
-				"only engine, engine/querycache, engine/querycachetest and shared/{apperr,appstep,apptracing,apikit,httpkit,jsonkit,logkit,repoconfig,repoformat,requestid,routine,telemetry,templates,textmerge,treemerge} are meant to be. Move it under internal/, "+
+				"only engine, engine/querycache, engine/querycachetest and shared/{apperr,appstep,apptracing,apikit,httpkit,jsonkit,logkit,mcpapp,repoconfig,repoformat,requestid,routine,telemetry,templates,textmerge,treemerge} are meant to be. Move it under internal/, "+
 				"or add it here deliberately and accept that it is public API forever.", pkg)
 		}
 	}
