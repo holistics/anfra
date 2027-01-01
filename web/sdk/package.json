@@ -40,7 +40,8 @@
     },
     "./ambient": {
       "types": "./dist/ambient.d.ts"
-    }
+    },
+    "./mcp-app.html": "./dist/mcp-app.html"
   },
   "files": [
     "dist",
@@ -52,7 +53,8 @@
     "@holistics:registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "tsup && node scripts/ambient.mjs",
+    "build": "tsup && node scripts/ambient.mjs && pnpm run build:mcpapp",
+    "build:mcpapp": "node scripts/mcpapp.mjs",
     "test": "TZ=\"Asia/Kuala_Lumpur\" vitest run",
     "test:watch": "TZ=\"Asia/Kuala_Lumpur\" vitest watch",
     "typecheck": "tsc --noEmit",
@@ -62,6 +64,8 @@
   },
   "devDependencies": {
     "@holistics/anfra-design": "workspace:*",
+    "@modelcontextprotocol/client": "2.3.1",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@types/node": "^22.20.4",
     "esbuild": "^0.28.2",
     "html-to-image": "1.11.13",
@@ -69,7 +73,8 @@
     "openapi-typescript": "^7.13.0",
     "tsup": "^9.0.0",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "zod": "^4.6.7"
   },
   "dependencies": {
     "openapi-fetch": "^0.17.0"

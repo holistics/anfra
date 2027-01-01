@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>anfra Data App</title>
+<style>
+/* styles */
+:root {
+  /* A chat app may refuse a font sent with the page, so the text is in the system's. */
+  --anfra-font-sans: system-ui, sans-serif;
+}
+[hidden] { display: none !important; }
+body {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  background: var(--anfra-color-background-default);
+  color: var(--anfra-color-text-default);
+}
+/* Before a Data App is open, the page is as tall as its message. */
+body.open { height: 640px; }
+body.open.full { height: 100vh; }
+#bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--anfra-space-unit) var(--anfra-panel-inset);
+  border-bottom: 1px solid var(--anfra-color-border-default);
+}
+#status {
+  margin: 0;
+  padding: var(--anfra-sheet-padding);
+  font: var(--anfra-type-body);
+  color: var(--anfra-color-text-weak);
+  overflow-wrap: anywhere;
+}
+#status[role="alert"] { color: var(--anfra-color-text-danger-default); }
+#frame { display: flex; flex: 1; min-height: 0; }
+#frame > iframe { flex: 1; width: 100%; border: 0; }
+</style>
+</head>
+<body>
+<div id="bar" hidden><button id="full-screen" type="button" class="a-button" data-variant="ghost" data-size="sm">Full screen</button></div>
+<p id="status" role="status">Opening the Data App…</p>
+<div id="frame" hidden></div>
+<script>/* script */</script>
+</body>
+</html>
