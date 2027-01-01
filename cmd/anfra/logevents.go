@@ -23,6 +23,9 @@ var (
 	eventServeNoAppPages = logkit.DefineEvent("serve.no_app_pages",
 		"This anfra was built without its Data App pages.",
 		"hint")
+	eventServeNoChatPage = logkit.DefineEvent("serve.no_chat_page",
+		"This anfra was built without the page that shows Data Apps in a chat app.",
+		"hint")
 	eventServeUpdateAvailable = logkit.DefineEvent("serve.update_available",
 		"A newer anfra release is out.",
 		"latest", "current", "notice")

@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/command/apps"
 	"github.com/holistics/anfra/internal/command/cache"
 	"github.com/holistics/anfra/internal/command/catalog"
 	"github.com/holistics/anfra/internal/command/query"
@@ -30,6 +31,8 @@ var Commands = []command.Command{
 	sl.Update,
 	show.Show,
 	validate.Validate,
+	apps.List,
+	apps.Get,
 	cache.Status,
 	cache.Clean,
 	task.Start,

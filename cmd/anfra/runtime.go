@@ -47,6 +47,9 @@ type runtimeConfig struct {
 	// RestrictTo is --restrict-to: what the server limits its callers to, so
 	// the CLI runs its commands itself rather than on it. Empty for nothing.
 	RestrictTo restriction `json:"restrict_to,omitempty"`
+	// NoApps is --no-apps: the server doesn't serve dataAppOps, so the CLI runs
+	// those itself.
+	NoApps bool `json:"no_apps,omitempty"`
 }
 
 func runtimePath(r repo.Local) string { return filepath.Join(r.RuntimeDir(), "serve.json") }

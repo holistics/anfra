@@ -27,6 +27,7 @@ The package root exports nothing; each entrypoint is for a different side of a D
 | `@holistics/anfra-sdk/testing` | a plugin's tests | `testFrame`: a frame half run on the real kernel against a stand-in host |
 | `@holistics/anfra-sdk/api` | the host's page, scripts, tests | a client for the core API, generated from anfra's spec, and a **Backend** over it |
 | `@holistics/anfra-sdk/common` | all of the above | the contract they share: types, error classes, the bridge's messages |
+| `@holistics/anfra-sdk/mcp-app.html` | a server that opens Data Apps in a chat | the **page a chat app shows**, with the Data App in its frame, as one HTML file |
 
 ## Writing a Data App
 

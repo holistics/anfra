@@ -49,6 +49,7 @@ import (
 	"github.com/holistics/anfra/internal/app"
 	"github.com/holistics/anfra/internal/attribution"
 	"github.com/holistics/anfra/internal/command"
+	"github.com/holistics/anfra/internal/command/apps"
 	"github.com/holistics/anfra/internal/command/catalog"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/command/show"
@@ -181,6 +182,19 @@ type (
 	Export = command.Export
 	// ExportLink is an export's answer: where to download its file, until when.
 	ExportLink = command.ExportLink
+
+	// DataApps are the repo's Data Apps that the caller may open, set on an
+	// Invocation as DataApps, for core.apps.list and core.apps.get. Without them, both
+	// fail.
+	DataApps = command.DataApps
+	// DataAppEntry is a Data App as DataApps lists it.
+	DataAppEntry = command.DataAppEntry
+	// AppsListResult is core.apps.list's answer.
+	AppsListResult = apps.AppsListResult
+	// AppsGetRequestParams is core.apps.get's input.
+	AppsGetRequestParams = apps.AppsGetRequestParams
+	// AppsGetResult is core.apps.get's answer.
+	AppsGetResult = apps.AppsGetResult
 
 	// Observers are who the engine tells of what a command does as it does it,
 	// one per capability, set on an Invocation as Observers; each nil when
@@ -458,6 +472,7 @@ var (
 	QueryValidateOp = apikit.OpRef[QueryDefinition]{Name: "core.query.validate"}
 	QueryExportOp   = apikit.OpRef[QueryExportRequestParams]{Name: "core.query.export"}
 	ShowOp          = apikit.OpRef[ShowInput]{Name: "core.show"}
+	AppsGetOp       = apikit.OpRef[AppsGetRequestParams]{Name: "core.apps.get"}
 	LineageOp       = apikit.OpRef[LineageInput]{Name: "core.lineage"}
 )
 

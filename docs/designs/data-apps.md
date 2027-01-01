@@ -24,6 +24,7 @@ A definition can come from many authors, people and agents, and an agent busy bu
 | `@holistics/anfra-sdk/api` | `web/sdk/src/api` | The core API for the code around a Data App (the page hosting it, scripts, tests): a client generated from `api/openapi.yaml`, `coreApiBackend` (a `Backend` as core ops), `loadDatasets` (what a Data App is provisioned with). |
 | appserve backend | `internal/appserve` | `anfra serve`'s Data App routes: the pages, the Data App tree, the files under `apps/`, the reader, live reload. Reaches no data. |
 | appserve frontend | `web/appserve` | The page `anfra serve` shows: the tree of Data Apps, the running one in its frame, the repo's problems, the server's health, the inspect panel. Built on `@holistics/anfra-sdk/host` and `@holistics/anfra-sdk/api`. |
+| page for chat apps | `web/sdk/src/mcpapp` | The page a chat app shows, with a Data App running in its frame. Built on `@holistics/anfra-sdk/host` and `@holistics/anfra-sdk/api` too ([mcp-apps.md](mcp-apps.md)). |
 
 The SDK is one package with four entrypoints because they are four sides of one contract, released together; its root exports nothing. Its own guide is [`web/sdk/README.md`](../../web/sdk/README.md); the workspace is [`web/README.md`](../../web/README.md).
 
@@ -66,6 +67,13 @@ Opening a Data App:
 3. The page's host runtime (`createHost`, `host/runtime.ts`, with `core` and the plugins the repo's settings leave on, `apps.plugins`) mounts the frame and serves the bridge *before* the document loads, so no call is missed. The document (`host/provision.ts`) is the definition with its content policy as the first thing the parser meets (after the doctype and an opening `<html>` and `<head>`; [security](security.md#data-apps-run-sandboxed)), then two things at the top of its `<head>`: the provision data (datasets, the reader, the installed plugins, the host's origin) as JSON, and the frame script: the kernel, then each plugin's frame setup. A definition is one self-contained file: the document has no base URL, and no host serves anything beside it, so its scripts and styles are inline or from a CDN by `https://` URL, and its images inline. `anfra validate` and `anfra publish` warn about a reference to a file beside it, and about a CDN script or stylesheet without an integrity hash (`repoformat.CheckApp`).
 4. In the frame, the bootstrap reads the provision data, builds a `Backend` that makes `core`'s calls over the bridge, runs the plugins' setups, installs `Anfra`, and the definition runs.
 5. Each query, each filter's suggestions, and each export crosses the bridge as a plugin's call; the plugin's host half answers with `coreApiBackend`, which calls the core API.
+
+**A chat has its own page, beside the frontend.** The page for chat apps (`web/sdk/src/mcpapp`) wraps the same host, so steps 3 to 5 run the same code, and the definition is the same file. Two things differ:
+
+- **What the page starts from.** The chat app gives it the Data App's path, the reader and the allowed origins, as the result of the tool that opened it. The page then reads the definition with `core.apps.get`, and the datasets with `loadDatasets`.
+- **How its requests reach the core API.** It gives `coreClient` a `fetch` that calls the MCP tool of the same name through the chat app, instead of sending HTTP. `loadDatasets` and `coreApiBackend` use that client unchanged.
+
+[Data Apps in chat](mcp-apps.md#how-the-page-wraps-the-sdk) has the design.
 
 The next three sections follow these steps: what a Data App starts with (2 and 3), where it runs and how it reaches out (3 to 5), and what each query carries (5). appserve, which carries out steps 1 to 3 on `anfra serve`, comes after them.
 
@@ -236,7 +244,7 @@ The watcher runs only while an event stream is open: the first starts it, the la
 
 ## What is core's and what is a platform's
 
-Core (the engine and its ops) decides nothing about Data Apps, pages or readers. It gained only what is right for every client: `core.query`'s Query Input, `core.show`, and where a call comes from. Everything that maps between the SDK and the core API is `@holistics/anfra-sdk/api`'s; provisioning and answering the frame is `@holistics/anfra-sdk/host`'s; where Data Apps live and who reads them is the server's (appserve, on `anfra serve`).
+Core (the engine and its ops) decides nothing about Data Apps, pages or readers. It gained only what is right for every client: `core.query`'s Query Input, `core.show`, `core.apps.list` and `core.apps.get` over the Data Apps that the host supplies, and where a call comes from. Everything that maps between the SDK and the core API is `@holistics/anfra-sdk/api`'s; provisioning and answering the frame is `@holistics/anfra-sdk/host`'s; where Data Apps live and who reads them is the server's (appserve, on `anfra serve`).
 
 That keeps the browser half portable. Another platform, anfra-cloud included, serves Data Apps with its own page around `@holistics/anfra-sdk/host` and `@holistics/anfra-sdk/api`, pointed at its own core API (for example `coreApiBackend('/api/o/{org}', { dataApp })`), and its own server in appserve's place: where the definitions come from, who the reader is, and whether that reader may run each query, see each dataset's schema, or get suggestions. Those are the platform's decisions, made before a core op runs ([engine.md](engine.md)).
 

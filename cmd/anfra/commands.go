@@ -89,6 +89,7 @@ func appCommands(root *cobra.Command) []*cobra.Command {
 // groups are the CLI's groups that are no command of their own, only their
 // subcommands': their one-line help.
 var groups = map[string]string{
+	"apps":                            "See the repo's Data Apps",
 	"cache":                           "Manage the repo's caches",
 	"experimental.observability.task": "Mark your work on each message from your user as a task, so it is evaluated per message",
 	"sl":                              "Work with the repo's semantic layer",
@@ -475,7 +476,9 @@ func invoke(ctx context.Context, c command.Command, args map[string]any) ([]byte
 	if srv, ok := findServer(ctx, repo.Resolve(repoDir)); ok {
 		// A restricted server would refuse this CLI's user, who owns the repo,
 		// what their own runs allow, such as SQL: so they run here.
-		forward := !cliLocal[c.Name()] && srv.Config.RestrictTo == ""
+		// Nor does a server without Data Apps list or read them.
+		notServed := srv.Config.NoApps && slices.Contains(dataAppOps, c.Name())
+		forward := !cliLocal[c.Name()] && srv.Config.RestrictTo == "" && !notServed
 		warnIfOtherVersion(os.Stderr, srv, forward)
 		if forward {
 			return callServe(ctx, srv.URL, c.Name(), input)

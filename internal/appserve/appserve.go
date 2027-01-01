@@ -43,12 +43,16 @@ type Options struct {
 	// the pages redirect there, and it proxies the rest back. The built-in frontend, rebuilt only
 	// by `pnpm build:web`, would be stale.
 	DevFrontendURL string
+	// Frontend, when set, is served in place of the frontend built into this binary, for a test
+	// that must not depend on a build.
+	Frontend fs.FS
 }
 
 // Server serves a repo's Data Apps. Mount it for /, /apps/ and /appserve/.
 type Server struct {
 	opts     Options
 	frontend http.Handler // nil: this binary was built without the appserve frontend
+	chatPage []byte       // the page a chat app shows a Data App in; nil when built without it
 	events   *broadcaster
 	reports  *limiter
 	dev      *url.URL // opts.DevFrontendURL, parsed; nil without a dev frontend
@@ -62,6 +66,9 @@ type Server struct {
 
 // New is a Server for opts, with the frontend built into this binary.
 func New(opts Options) *Server {
+	if opts.Frontend != nil {
+		return newServer(opts, opts.Frontend)
+	}
 	built, _ := frontend()
 	return newServer(opts, built)
 }
@@ -78,6 +85,7 @@ func newServer(opts Options, built fs.FS) *Server {
 	}
 	if built != nil {
 		s.frontend = http.FileServerFS(built)
+		s.chatPage, _ = fs.ReadFile(built, "mcp-app.html")
 	}
 	return s
 }
@@ -152,10 +160,8 @@ func (s *Server) context(w http.ResponseWriter) {
 		AllowOrigins: []string{}, Plugins: []string{}, Problems: []Problem{}, AppLogs: s.opts.AppLogger != nil,
 	}
 	conf, err := repoconfig.Read(s.opts.RepoDir)
-	if origins := conf.AllowedOrigins(); err == nil && origins != nil {
-		ctx.AllowOrigins = origins
-	}
 	if err == nil {
+		ctx.AllowOrigins = append(ctx.AllowOrigins, conf.AllowedOrigins()...)
 		ctx.Plugins = conf.EnabledPlugins()
 	} else {
 		ctx.Problems = append(ctx.Problems, Problem{Message: err.Error()})

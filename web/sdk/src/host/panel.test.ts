@@ -70,6 +70,26 @@ describe('the panel', () => {
     expect(replies).toEqual([event('anfra.watch', true), event('anfra.pick', true)]);
   });
 
+  it('shares the snapshots with other listeners, open or closed', () => {
+    const panel = mount();
+    const heard = vi.fn();
+    const stop = mounted!.onSnapshot(heard);
+    fromFrame(event('anfra.snapshot', { apps: [] }));
+    expect(heard).toHaveBeenCalledExactlyOnceWith({ apps: [], structure: { nodes: [], usage: {} } });
+    expect(panel).toMatchObject({ open: false, snapshot: undefined });
+    replies.length = 0;
+    fromFrame({ type: 'anfra:ready' });
+    expect(replies).toEqual([event('anfra.watch', true)]);
+
+    panel.show();
+    panel.hide();
+    expect(replies).not.toContainEqual(event('anfra.watch', false));
+    stop();
+    expect(replies.at(-1)).toEqual(event('anfra.watch', false));
+    fromFrame(event('anfra.snapshot', { apps: [] }));
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
   it('selects what the reader picks, and ends pick mode either way', () => {
     const panel = mount();
     panel.pick(true);

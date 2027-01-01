@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build && touch ../../internal/appserve/dist/.gitkeep",
+    "build": "vue-tsc --noEmit && vite build && cp node_modules/@holistics/anfra-sdk/dist/mcp-app.html ../../internal/appserve/dist/ && touch ../../internal/appserve/dist/.gitkeep",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run"
   },

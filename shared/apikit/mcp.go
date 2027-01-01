@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -77,6 +78,27 @@ type MCP[Call any] struct {
 	// MetaCaller's do: on every span and log record of the call, and in its
 	// baggage (telemetry.WithPropagatedLabels). Nil: none.
 	CallArgs []CallArg
+	// PageOps are the ops, by name, that a page the client shows (MCP Apps) may
+	// call too. Every other op's tool, and discovery's, is marked as the model's
+	// alone. The client enforces that, so it is no access control: Visible and
+	// the op's own checks decide what a caller may do.
+	PageOps []string
+	// AddTools adds the host's tools that aren't ops, such as one that shows a
+	// page, and those pages, to the server made for call, which Request read from
+	// r. In stateless mode it runs on every request, so it should read nothing
+	// itself. Nil: none.
+	AddTools func(s *mcp.Server, r *http.Request, call Call)
+}
+
+// toolVisibility is a tool's _meta that says who may call it, as MCP Apps
+// defines it: the model, and a page the client shows when page is true. Left
+// out, both may.
+func toolVisibility(page bool) mcp.Meta {
+	who := []string{"model"}
+	if page {
+		who = append(who, "app")
+	}
+	return mcp.Meta{"ui": map[string]any{"visibility": who}}
 }
 
 // CallArg is a string argument every tool takes (MCP.CallArgs).
@@ -143,7 +165,7 @@ func (m MCP[Call]) handler(rt *Runtime, reg OpSet[Call]) http.Handler {
 				httpkit.WriteError(w, r, err)
 				return
 			}
-			s, err := m.server(r.Context(), rt, reg, req)
+			s, err := m.server(r, rt, reg, req)
 			if err != nil {
 				httpkit.WriteError(w, r, err)
 				return
@@ -157,7 +179,7 @@ func (m MCP[Call]) handler(rt *Runtime, reg OpSet[Call]) http.Handler {
 		if err != nil {
 			return nil // the SDK answers 400: the session never opens
 		}
-		s, err := m.server(r.Context(), rt, reg, req)
+		s, err := m.server(r, rt, reg, req)
 		if err != nil {
 			return nil
 		}
@@ -167,10 +189,10 @@ func (m MCP[Call]) handler(rt *Runtime, reg OpSet[Call]) http.Handler {
 
 // server is the MCP server for one session: the ops its caller may call, and
 // discovery over them.
-func (m MCP[Call]) server(ctx context.Context, rt *Runtime, reg OpSet[Call], req Call) (*mcp.Server, error) {
+func (m MCP[Call]) server(r *http.Request, rt *Runtime, reg OpSet[Call], req Call) (*mcp.Server, error) {
 	d := Discovery[Call]{Visible: m.Visible, Errors: m.Errors, Codes: m.Codes}
 	served := func(meta Meta) bool { return meta.MCP }
-	ops, err := d.visible(ctx, reg, req, served)
+	ops, err := d.visible(r.Context(), reg, req, served)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +222,7 @@ func (m MCP[Call]) server(ctx context.Context, rt *Runtime, reg OpSet[Call], req
 			destructive = &meta.Destructive
 		}
 		s.AddTool(&mcp.Tool{
+			Meta: toolVisibility(slices.Contains(m.PageOps, meta.Name)),
 			Name: meta.Name, Description: description, InputSchema: input,
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, IdempotentHint: idempotent, DestructiveHint: destructive},
 		}, func(ctx context.Context, call *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -210,13 +233,16 @@ func (m MCP[Call]) server(ctx context.Context, rt *Runtime, reg OpSet[Call], req
 			out, err := o.Invoke(ctx, rt, req, arguments)
 			if err != nil {
 				// A failure goes in the result, so the model sees it and can correct
-				// its next call: the body HTTP would answer, byte for byte.
-				return m.result(apperr.Envelope{Error: m.Codes.Render(err, requestid.From(ctx))}, true)
+				// its next call.
+				return m.failed(ctx, err)
 			}
-			return m.result(out, false)
+			return toolResult(out, false)
 		})
 	}
 	m.discoveryTools(s, rt, reg, req, d, served)
+	if m.AddTools != nil {
+		m.AddTools(s, r, req)
+	}
 	return s, nil
 }
 
@@ -307,6 +333,7 @@ func (m MCP[Call]) discoveryTools(s *mcp.Server, rt *Runtime, reg OpSet[Call], r
 		return schema
 	}
 	s.AddTool(&mcp.Tool{
+		Meta: toolVisibility(false),
 		Name: "list_operations",
 		Description: "List the operations you may call: without a group, the groups, each in one line; with a group, " +
 			"its operations, each in one line. Then describe_operation for how to call one.",
@@ -329,9 +356,10 @@ func (m MCP[Call]) discoveryTools(s *mcp.Server, rt *Runtime, reg OpSet[Call], r
 		if err != nil {
 			return m.failed(ctx, err)
 		}
-		return m.result(out, false)
+		return toolResult(out, false)
 	})
 	s.AddTool(&mcp.Tool{
+		Meta:        toolVisibility(false),
 		Name:        "describe_operation",
 		Description: "How to call an operation: what it is for, its input and output schemas, and the errors it can return.",
 		InputSchema: object(map[string]any{"name": map[string]any{"type": "string", "description": "the operation's name"}}, "name"),
@@ -347,7 +375,7 @@ func (m MCP[Call]) discoveryTools(s *mcp.Server, rt *Runtime, reg OpSet[Call], r
 		if err != nil {
 			return m.failed(ctx, err)
 		}
-		return m.result(out, false)
+		return toolResult(out, false)
 	})
 }
 
@@ -362,12 +390,19 @@ func args(call *mcp.CallToolRequest, into any) error {
 }
 
 func (m MCP[Call]) failed(ctx context.Context, err error) (*mcp.CallToolResult, error) {
-	return m.result(apperr.Envelope{Error: m.Codes.Render(err, requestid.From(ctx))}, true)
+	return ToolError(ctx, m.Codes, err)
 }
 
-// result is v as a tool's result: its JSON as text, for any client, and as
+// ToolError is err as a failed tool's result: the error body HTTP would
+// answer, byte for byte. A host's own tools (MCP.AddTools) fail with it, so
+// every tool fails alike.
+func ToolError(ctx context.Context, codes httpkit.Codes, err error) (*mcp.CallToolResult, error) {
+	return toolResult(apperr.Envelope{Error: codes.Render(err, requestid.From(ctx))}, true)
+}
+
+// toolResult is v as a tool's result: its JSON as text, for any client, and as
 // structured content, for one that reads it.
-func (m MCP[Call]) result(v any, isError bool) (*mcp.CallToolResult, error) {
+func toolResult(v any, isError bool) (*mcp.CallToolResult, error) {
 	b, err := jsonkit.Marshal(v)
 	if err != nil {
 		return nil, err

@@ -8,7 +8,7 @@ import type { BackendQueryResult, ColumnMeta, DatasetDescriptor, InspectedApp, Q
 import { salesDataset, testUser } from '../../../app/testSupport';
 import { createHost, type Host, type MountedDataApp } from '../../../host/runtime';
 import type { MountContext, Plugin } from '../../../host/plugin';
-import type { Snapshot } from '../../../host/panel';
+import type { Snapshot } from '../../../host/snapshot';
 import { corePlugin } from '../../core';
 import { inspectPlugin } from '..';
 import { stateOf, type InspectState } from '../state';

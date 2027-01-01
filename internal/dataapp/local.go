@@ -12,18 +12,27 @@ import (
 // ReadLocal reads the Data App named id from its file in the repo at repoDir, as the file is now. id
 // is its path in the repo, such as apps/sales.html. ok is false when there's no such Data App.
 func ReadLocal(repoDir, id string) (app App, ok bool) {
-	if !repoformat.DataApp(id) {
-		return App{}, false
-	}
-	file := File(repoDir, strings.TrimPrefix(id, repoformat.AppsDir+"/"))
-	if file == "" {
-		return App{}, false
-	}
-	definition, err := os.ReadFile(file) //nolint:gosec // G304: File confines it to apps/
-	if err != nil {
+	definition, ok := LocalDefinition(repoDir, id)
+	if !ok {
 		return App{}, false
 	}
 	return Read(definition), true
+}
+
+// LocalDefinition is the HTML of the Data App that ReadLocal reads.
+func LocalDefinition(repoDir, id string) (definition []byte, ok bool) {
+	if !repoformat.DataApp(id) {
+		return nil, false
+	}
+	file := File(repoDir, strings.TrimPrefix(id, repoformat.AppsDir+"/"))
+	if file == "" {
+		return nil, false
+	}
+	definition, err := os.ReadFile(file) //nolint:gosec // G304: File confines it to apps/
+	if err != nil {
+		return nil, false
+	}
+	return definition, true
 }
 
 // File is the file a path under apps/ names, or "" when it names none: outside apps/, a
