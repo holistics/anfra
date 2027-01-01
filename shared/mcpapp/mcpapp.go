@@ -185,7 +185,7 @@ func openedText(path, title string, app DataApp) string {
 		text += " If the user can't see it in the chat, give them this link: " + app.Link
 	}
 	// The page sends the context, and not every chat app passes it on.
-	text += "\nYou can't see what it shows, but it may give you its filters as context. If the user asks about what's on screen and you have no such context, ask which filters they set."
+	text += "\nYou can't see what it shows, but it may give you its filters and queries as context. If the user asks about what's on screen and you have no such context, ask which filters they set."
 	datasets, listed := repoformat.AppDatasetList(app.Definition)
 	switch {
 	case len(datasets) > 0:

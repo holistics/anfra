@@ -130,7 +130,7 @@ func TestOpenADataApp(t *testing.T) {
 			text, v, failed := call(t, s, "open_data_app", map[string]any{"app": "apps/sales.html"})
 			if want := `The Data App "Sales & more" (apps/sales.html) is ready. ` +
 				"If the user can't see it in the chat, give them this link: http://localhost:7878/apps/sales.html\n" +
-				"You can't see what it shows, but it may give you its filters as context. If the user asks about what's on screen and you have no such context, ask which filters they set. To answer questions about its numbers, query its datasets: orders, sales."; failed || text != want {
+				"You can't see what it shows, but it may give you its filters and queries as context. If the user asks about what's on screen and you have no such context, ask which filters they set. To answer questions about its numbers, query its datasets: orders, sales."; failed || text != want {
 				t.Errorf("open_data_app says %q, want %q", text, want)
 			}
 			if _, ok := v["definition"]; ok || v["app"] != "apps/sales.html" || v["title"] != "Sales & more" ||
@@ -167,7 +167,7 @@ func TestOpenedText(t *testing.T) {
 		t.Errorf("without a link or a list of datasets: %q", text)
 	}
 	text, _, _ = call(t, s, "open_data_app", map[string]any{"app": "apps/static.html"})
-	if want := "The Data App \"Static\" (apps/static.html) is ready.\nYou can't see what it shows, but it may give you its filters as context. If the user asks about what's on screen and you have no such context, ask which filters they set."; text != want {
+	if want := "The Data App \"Static\" (apps/static.html) is ready.\nYou can't see what it shows, but it may give you its filters and queries as context. If the user asks about what's on screen and you have no such context, ask which filters they set."; text != want {
 		t.Errorf("that lists an empty one: %q, want %q", text, want)
 	}
 	// The page reads a list, never null.
