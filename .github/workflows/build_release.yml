@@ -74,6 +74,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build:web
           test -f internal/appserve/dist/index.html
+          test -f internal/appserve/dist/mcp-app.html
 
       # The version: the tag's, for a release or an rc; manifest.yml's, for a test build.
       - name: Read manifest

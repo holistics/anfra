@@ -37,7 +37,9 @@ import (
 	"github.com/holistics/anfra/shared/apikit"
 	"github.com/holistics/anfra/shared/apperr"
 	"github.com/holistics/anfra/shared/httpkit"
+	"github.com/holistics/anfra/shared/mcpapp"
 	"github.com/holistics/anfra/shared/routine"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -77,7 +79,8 @@ func newServeCmd() *cobra.Command {
 		Long: "Serve the repo over HTTP:\n\n" +
 			"  /api/core.<command>  every command, as POST; its OpenAPI at /api/openapi.json, the\n" +
 			"                       operations to discover at /api/ops\n" +
-			"  /mcp                 the same operations as MCP tools (streamable HTTP)\n" +
+			"  /mcp                 the same operations as MCP tools (streamable HTTP), and the Data Apps\n" +
+			"                       for chat apps that support MCP Apps\n" +
 			"  /apps/<path>         the repo's Data Apps (apps/**.html) in a browser, live-reloading as\n" +
 			"                       their files or the AML change\n" +
 			"  /health\n\n" +
@@ -227,8 +230,11 @@ func runServe(ctx context.Context, opts serveOptions) error {
 				// make dev's Vite dev server, which serves the frontend from source.
 				DevFrontendURL: os.Getenv("ANFRA_APPSERVE_DEV_URL"),
 			})
-			if !apps.FrontendBuilt() {
+			switch {
+			case !apps.FrontendBuilt():
 				h.cfg.Logger.Warn("Built without Data App pages", logkit.EventKey, eventServeNoAppPages, "hint", "this anfra was built without its Data App pages; /apps/ says how to build them")
+			case !opts.noMCP && apps.ChatPage() == nil:
+				h.cfg.Logger.Warn("Built without the page for chat apps", logkit.EventKey, eventServeNoChatPage, "hint", "Data Apps can't be opened in a chat app. Run `pnpm build:web` in the anfra repository, then build anfra again")
 			}
 		}
 		handler := serveHandler(serveConfig{
@@ -531,11 +537,18 @@ func serveHandler(c serveConfig) http.Handler {
 		mux.HandleFunc("GET "+exportsDownloadPath+"/{token}/{name}", serveExport(c.exportFiles))
 	}
 	if c.serveMCP {
-		mux.Handle("/mcp", apikit.MCP[command.CommandContext]{
+		m := apikit.MCP[command.CommandContext]{
 			Name: "anfra", Version: meta.Version, Codes: codes, TrustMeta: trusted, TraceSettings: observabilitySettings.Settings, MetaCaller: metaSession,
 			CallArgs: []apikit.CallArg{{Name: task.Flag, Description: task.FlagUsage, Fields: mcpTask}},
 			Request:  func(r *http.Request) (command.CommandContext, error) { return contextFor(r), nil },
-		}.Handler(rt, reg))
+		}
+		if c.apps != nil && c.apps.ChatPage() != nil {
+			m.PageOps = mcpapp.PageOps
+			m.AddTools = func(s *mcp.Server, r *http.Request, _ command.CommandContext) {
+				mcpapp.Tools{Codes: codes, Page: c.apps.ChatPage(), Source: c.apps.ChatSource(baseURLOf(r, c.siteURL))}.AddTo(s)
+			}
+		}
+		mux.Handle("/mcp", m.Handler(rt, reg))
 	}
 	if c.apps != nil {
 		mux.Handle("/{$}", c.apps)

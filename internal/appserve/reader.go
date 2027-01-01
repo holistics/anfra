@@ -4,23 +4,13 @@ import (
 	"os"
 	"os/user"
 	"strings"
+
+	"github.com/holistics/anfra/shared/mcpapp"
 )
 
 // Reader is who reads the Data Apps, as the Anfra SDK provisions a user: on anfra serve, the
 // local user, who may see everything.
-type Reader struct {
-	ID          int         `json:"id"`
-	Name        string      `json:"name"`
-	Email       string      `json:"email"`
-	Role        string      `json:"role"`
-	Timezone    string      `json:"timezone"`
-	Permissions Permissions `json:"permissions"`
-}
-
-type Permissions struct {
-	CanViewGeneratedSQL bool `json:"canViewGeneratedSql"`
-	CanExportData       bool `json:"canExportData"`
-}
+type Reader = mcpapp.Reader
 
 // LocalReader is the local user, with the machine's time zone.
 func LocalReader() Reader {
@@ -30,7 +20,7 @@ func LocalReader() Reader {
 	}
 	return Reader{
 		ID: 1, Name: name, Role: "admin", Timezone: localTimezone(),
-		Permissions: Permissions{CanViewGeneratedSQL: true, CanExportData: true},
+		Permissions: mcpapp.Permissions{CanViewGeneratedSQL: true, CanExportData: true},
 	}
 }
 
