@@ -248,7 +248,7 @@ func runServe(ctx context.Context, opts serveOptions) error {
 			PID: os.Getpid(), URL: info.URL, RepoID: h.repo.ID, RepoDir: h.repo.Dir, InstanceID: info.InstanceID,
 			Version: info.Version, StartedAt: startedAt,
 			Config: runtimeConfig{NodeURL: h.nodeCfg.URL, CanalQueryURL: h.canalQueryCfg.URL, NoAppLogs: envflag.On(envflag.NoAppLogs),
-				RestrictTo: opts.restrictTo},
+				RestrictTo: opts.restrictTo, NoApps: opts.noApps},
 		}); err != nil {
 			return fmt.Errorf("record the server in %s: %w", runtimePath(h.repo), err)
 		}
@@ -512,7 +512,7 @@ func serveHandler(c serveConfig) http.Handler {
 		httpkit.WriteJSON(w, http.StatusOK, health{Status: "ok", RepoID: c.repo.ID, InstanceID: id, Version: meta.Version})
 	})
 	rt := app.NewRuntime()
-	reg := servedRegistry(app.NewRegistry(), c.restrictTo, c.served)
+	reg := servedRegistry(app.NewRegistry(), c.restrictTo, c.apps == nil, c.served)
 	// The CommandContext a request runs with: the server's, its exports linked
 	// where the request's caller reaches the server.
 	contextFor := func(r *http.Request) command.CommandContext {

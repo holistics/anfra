@@ -11,6 +11,21 @@ import (
 	"github.com/holistics/anfra/shared/apperr"
 )
 
+// DataApps are the repo's Data Apps that the caller may open. A host supplies
+// them, since only it knows where they are kept and who may open each.
+type DataApps interface {
+	List(ctx context.Context) ([]DataAppEntry, error)
+	// Definition is the HTML of the Data App at path. It fails with
+	// apperr.NotFound when there is none that the caller may open.
+	Definition(ctx context.Context, path string) ([]byte, error)
+}
+
+// DataAppEntry is a Data App as a list names it.
+type DataAppEntry struct {
+	Path  string `json:"path" doc:"the Data App's path in the repo, such as apps/sales.html"`
+	Title string `json:"title" doc:"its title, or its file's name when it has none"`
+}
+
 // CallOrigin is where a call started: its provenance, as the caller says it.
 // The ops hold a call from a Data App to the datasets the Data App lists
 // (Def.CheckCallOrigin), and answer the same otherwise. It's never part of

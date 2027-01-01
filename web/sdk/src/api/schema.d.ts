@@ -4,6 +4,48 @@
  */
 
 export interface paths {
+    "/core.apps.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a Data App's HTML
+         * @description Read a Data App's HTML, as its author wrote it, with its path and title. Use it to see how a Data App is built.
+         *
+         *     It doesn't open the Data App or return its data. For the data, query the datasets it uses.
+         */
+        post: operations["core.apps.get"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/core.apps.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the Data Apps you can open
+         * @description List the Data Apps you can open, which are interactive dashboards and reports from the repo's apps/ folder, each with its path and title.
+         */
+        post: operations["core.apps.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/core.cache.clean": {
         parameters: {
             query?: never;
@@ -375,6 +417,23 @@ export interface components {
             message: string;
             severity: string;
         };
+        AppsGetRequestParams: {
+            /** @description the Data App's path in the repo, such as apps/sales.html */
+            app: string;
+        };
+        AppsGetResult: {
+            /** @description the Data App's HTML, as its author wrote it. Run it only in a sandboxed frame. */
+            definition: string;
+            /** @description the Data App's path in the repo, such as apps/sales.html */
+            path: string;
+            /** @description its title, or its file's name when it has none */
+            title: string;
+        };
+        AppsListRequestParams: Record<string, never>;
+        AppsListResult: {
+            /** @description the Data Apps you can open. Empty when there are none. */
+            apps: components["schemas"]["DataAppEntry"][];
+        };
         CacheCleanRequestParams: {
             /** @description the query cache's entries to remove, by what their queries read. Every field given must match, and with none, every entry of the query cache is removed. Without query, every cache of the repo is cleaned, which today is the query cache alone. */
             query?: components["schemas"]["QueryCacheSelector"];
@@ -491,6 +550,12 @@ export interface components {
             id: string;
             /** @description the name of that app's query the call runs or exports. Not with filter. */
             query?: string;
+        };
+        DataAppEntry: {
+            /** @description the Data App's path in the repo, such as apps/sales.html */
+            path: string;
+            /** @description its title, or its file's name when it has none */
+            title: string;
         };
         Diagram: {
             /** @description every card, in layer order */
@@ -712,6 +777,18 @@ export interface components {
             scope: "user";
             /** @constant */
             status: 403;
+        };
+        /** @description Not found. */
+        ErrorBodyNotFound: {
+            /** @constant */
+            code: "not_found";
+            context?: components["schemas"]["ContextEntry"][];
+            message: string;
+            request_id: string;
+            /** @constant */
+            scope: "user";
+            /** @constant */
+            status: 404;
         };
         /** @description The page is larger than this server may return at once. */
         ErrorBodyPageTooLarge: {
@@ -1921,6 +1998,131 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "core.apps.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppsGetRequestParams"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppsGetResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyNotFound"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+        };
+    };
+    "core.apps.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppsListRequestParams"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppsListResult"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInvalidRequest"];
+                    };
+                };
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyValidationFailed"];
+                    };
+                };
+            };
+            /** @description internal_server_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: components["schemas"]["ErrorBodyInternalServerError"];
+                    };
+                };
+            };
+        };
+    };
     "core.cache.clean": {
         parameters: {
             query?: never;

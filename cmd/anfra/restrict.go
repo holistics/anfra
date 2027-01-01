@@ -79,7 +79,7 @@ var usingDatasetsOps = []string{
 	"show", "lineage",
 	// TODO: serve search again once it finds only datasets, not warehouse
 	// tables.
-	"validate", "cache.status",
+	"validate", "cache.status", "apps.list", "apps.get",
 }
 
 // usingDataAppDatasetsOps are the ops a server restricted to
@@ -93,7 +93,7 @@ var usingDataAppDatasetsOps = []string{
 	"show", "lineage",
 	// TODO: serve search again once it finds only the Data Apps' datasets,
 	// not other datasets or warehouse tables.
-	"cache.status",
+	"cache.status", "apps.list", "apps.get",
 }
 
 // allows reports whether a server restricted to r serves the op m. A listed
@@ -112,13 +112,18 @@ func (r restriction) allows(m apikit.Meta) bool {
 	return !m.Destructive && slices.ContainsFunc(ops, func(name string) bool { return command.OpName(name) == m.Name })
 }
 
+// dataAppOps are the ops that list and read the repo's Data Apps, which a
+// server started with --no-apps doesn't serve.
+var dataAppOps = []string{"apps.list", "apps.get"}
+
 // servedRegistry is the ops of all that a server restricted to r serves, in
-// all's order. Each is mounted as it is, but when served is set, every call is
-// held to the Data Apps' datasets.
-func servedRegistry(all *apikit.Registry[command.CommandContext, command.CommandContext], r restriction, served *dataAppDatasets) *apikit.Registry[command.CommandContext, command.CommandContext] {
+// all's order, without dataAppOps when noApps. Each is mounted as it is, but
+// when served is set, every call is held to the Data Apps' datasets.
+func servedRegistry(all *apikit.Registry[command.CommandContext, command.CommandContext], r restriction, noApps bool, served *dataAppDatasets) *apikit.Registry[command.CommandContext, command.CommandContext] {
 	into := apikit.NewRegistry(apikit.RegistryConfig[command.CommandContext, command.CommandContext]{Namespace: errcode.NS})
 	for _, o := range all.Ops() {
-		if r.allows(o.Meta()) {
+		off := noApps && slices.ContainsFunc(dataAppOps, func(name string) bool { return command.OpName(name) == o.Meta().Name })
+		if r.allows(o.Meta()) && !off {
 			mountServed(into, all, o.Meta().Name, served)
 		}
 	}

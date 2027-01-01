@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 
+	"github.com/holistics/anfra/internal/appserve"
 	"github.com/holistics/anfra/internal/attribution"
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/internal/dataperm"
@@ -43,6 +44,7 @@ func (h hostContext) commandContext(clients command.Clients) command.CommandCont
 	cc := command.CommandContext{
 		Clients:       clients,
 		Exports:       exports.Store{Files: h.exportFiles}, // file:// links; serve links them where it serves them
+		DataApps:      appserve.DataApps{RepoDir: h.repo.Dir},
 		Repo:          h.repo.Repo(),
 		QueryCache:    h.queryCache,
 		QueryDefaults: h.queryDefaults,

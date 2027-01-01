@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/holistics/anfra/internal/appserve"
 	"github.com/holistics/anfra/internal/command"
 	querycmd "github.com/holistics/anfra/internal/command/query"
 	"github.com/holistics/anfra/internal/dataperm"
@@ -93,6 +94,8 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 			"input": map[string]any{"filters": []any{map[string]any{"field": "products.nope", "operator": "is", "values": []any{"x"}}}}})}, "", apperr.ValidationFailed},
 		{"query, a pivot paged", valid, clients, Request{Command: "query", Args: map[string]any{"dataset": "ecommerce", "page_size": 2,
 			"query": "explore { dimensions { rows { name: products.name } columns { id: products.id } } measures { n: count(products.id) } }"}}, ok, nil},
+		{"apps list", valid, clients, Request{Command: "apps.list"}, ok, nil},
+		{"apps get, none there", valid, clients, Request{Command: "apps.get", Args: map[string]any{"app": "apps/nosuch.html"}}, "", apperr.NotFound},
 		{"cache status, a server with no query cache", valid, clients, Request{Command: "cache.status"}, ok, nil},
 		{"cache clean, a server with no query cache", valid, clients, Request{Command: "cache.clean"}, "", errcode.CacheDisabled},
 		{"ingest", valid, clients, Request{Command: "ingest"}, ok, nil},
@@ -389,7 +392,8 @@ func TestCommandsAgainstRealSidecars(t *testing.T) {
 	for _, tc := range cases {
 		ran[tc.req.Command] = true
 		t.Run(tc.name, func(t *testing.T) {
-			res, err := Dispatch(ctx, command.CommandContext{Clients: tc.clients, TenantID: "local", Repo: tc.repo, AllowLocalRepo: true, DataPerms: dataperm.Ungoverned(), Exports: store}, tc.req)
+			local, _ := tc.repo.Local()
+			res, err := Dispatch(ctx, command.CommandContext{Clients: tc.clients, TenantID: "local", Repo: tc.repo, DataApps: appserve.DataApps{RepoDir: local.Dir}, AllowLocalRepo: true, DataPerms: dataperm.Ungoverned(), Exports: store}, tc.req)
 			if tc.fails != nil {
 				if !errors.Is(err, tc.fails) {
 					t.Fatalf("got %v, want %s", err, tc.fails.Code().Qualified())

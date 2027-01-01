@@ -43,7 +43,10 @@ type CommandContext struct {
 	// Exports is where an export's file goes, and how it is reached (see
 	// ExportStore). Nil: this server stores no exports, and an export refuses.
 	Exports ExportStore
-	Repo    repo.Repo
+	// DataApps are the repo's Data Apps that the caller may open. Nil: the host
+	// supplies none, and listing or reading them fails.
+	DataApps DataApps
+	Repo     repo.Repo
 	// AllowLocalRepo lets a command run on a local repo (a directory). Off by
 	// default, so a platform serving managed repos cannot run one on a directory
 	// by mistake, reading one directory, and its data_sources.yml, for every

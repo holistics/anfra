@@ -244,8 +244,9 @@ func TestInvokeForwardsAllButCLILocal(t *testing.T) {
 }
 
 // A server that runs only governed queries would refuse the repo's owner their
-// SQL, so the CLI runs every command itself.
-func TestInvokeRunsHereBesideAGovernedServer(t *testing.T) {
+// SQL, so the CLI runs every command itself; one without Data Apps doesn't serve
+// the commands that list and read them, so it runs those.
+func TestInvokeRunsHereWhatTheServerDoesNot(t *testing.T) {
 	t.Setenv("ANFRA_HOME", t.TempDir())
 	h, r := handler(t)
 	var mu sync.Mutex
@@ -259,19 +260,26 @@ func TestInvokeRunsHereBesideAGovernedServer(t *testing.T) {
 		h.ServeHTTP(w, req)
 	}))
 	defer srv.Close()
-	f := runtimeFile{URL: srv.URL, RepoID: r.ID, RepoDir: r.Dir, InstanceID: "i-1", Version: meta.Version,
-		Config: runtimeConfig{RestrictTo: usingDatasets}}
-	if err := writeRuntime(r, f); err != nil {
-		t.Fatal(err)
-	}
 	t.Chdir(r.Dir)
 
-	c, ok := app.Find("status")
-	if !ok {
-		t.Fatal("no command status")
-	}
-	if _, err := invoke(context.Background(), c, map[string]any{}); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		config  runtimeConfig
+		command string
+	}{
+		{runtimeConfig{RestrictTo: usingDatasets}, "status"},
+		{runtimeConfig{NoApps: true}, "apps.list"},
+	} {
+		f := runtimeFile{URL: srv.URL, RepoID: r.ID, RepoDir: r.Dir, InstanceID: "i-1", Version: meta.Version, Config: tc.config}
+		if err := writeRuntime(r, f); err != nil {
+			t.Fatal(err)
+		}
+		c, ok := app.Find(tc.command)
+		if !ok {
+			t.Fatalf("no command %s", tc.command)
+		}
+		if _, err := invoke(context.Background(), c, map[string]any{}); err != nil {
+			t.Fatalf("%s: %v", tc.command, err)
+		}
 	}
 	if len(ops) != 0 {
 		t.Errorf("forwarded %v, want none", ops)
@@ -358,6 +366,9 @@ func TestServeApps(t *testing.T) {
 	if w := do(h, http.MethodPost, "/api/core.version", `{}`); w.Code != http.StatusOK {
 		t.Errorf("the core API beside it: %d", w.Code)
 	}
+	if w := do(h, http.MethodPost, "/mcp", `{}`); w.Code != http.StatusNotFound {
+		t.Errorf("with --no-mcp, /mcp: %d", w.Code)
+	}
 	if err := os.MkdirAll(filepath.Join(r.Dir, "apps"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -376,6 +387,12 @@ func TestServeApps(t *testing.T) {
 	for _, path := range []string{"/apps/sales", "/appserve/apps"} {
 		if w := do(without, http.MethodGet, path, ""); w.Code != http.StatusNotFound {
 			t.Errorf("with --no-apps, %s: %d", path, w.Code)
+		}
+	}
+	for _, name := range dataAppOps {
+		path := "/api/" + command.OpName(name)
+		if w := do(without, http.MethodPost, path, `{"app": "apps/sales.html"}`); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "anfra-datasets") {
+			t.Errorf("with --no-apps, %s: %d %s", path, w.Code, w.Body)
 		}
 	}
 }
@@ -478,7 +495,7 @@ func TestRestrictedOps(t *testing.T) {
 			want = append(want, command.OpName(name))
 		}
 		var got []string
-		for _, o := range servedRegistry(all, c.to, c.served).Ops() {
+		for _, o := range servedRegistry(all, c.to, false, c.served).Ops() {
 			got = append(got, o.Meta().Name)
 		}
 		slices.Sort(want)
@@ -502,7 +519,7 @@ func TestRestrictedToDataAppDatasets(t *testing.T) {
 		{Fqn: "sales", Name: "sales", Models: []anfranode.ShowModel{{Fqn: "orders"}}},
 		{Fqn: "finance", Name: "finance"},
 	}}, anfranode.ShowRepo{}, [][]string{{"sales"}})
-	reg := servedRegistry(app.NewRegistry(), usingDataAppDatasets, served)
+	reg := servedRegistry(app.NewRegistry(), usingDataAppDatasets, false, served)
 	rt := app.NewRuntime()
 	cc := command.CommandContext{DataPerms: dataperm.Governed(nil), AllowLocalRepo: true}
 	for _, c := range []struct {
@@ -581,8 +598,8 @@ func TestServeHoldsADataAppToItsFile(t *testing.T) {
 		anfranode.ShowRepo{}, [][]string{{"sales", "hr"}})
 	cc := command.CommandContext{DataPerms: dataperm.Ungoverned(), AllowLocalRepo: true, Repo: repo.Local{Dir: dir, ID: "r", ConfigDir: filepath.Join(dir, ".anfra")}.Repo()}
 	for name, reg := range map[string]*apikit.Registry[command.CommandContext, command.CommandContext]{
-		"unrestricted": servedRegistry(app.NewRegistry(), "", nil),
-		"restricted":   servedRegistry(app.NewRegistry(), usingDataAppDatasets, served),
+		"unrestricted": servedRegistry(app.NewRegistry(), "", false, nil),
+		"restricted":   servedRegistry(app.NewRegistry(), usingDataAppDatasets, false, served),
 	} {
 		for input, want := range map[string]error{
 			`{"query": "x", "dataset": "hr", "call_origin": {"data_app": {"id": "apps/board.html"}}}`:    errcode.DatasetNotListedInApp,

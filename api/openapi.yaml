@@ -17,6 +17,47 @@ components:
         - message
         - severity
       type: object
+    AppsGetRequestParams:
+      additionalProperties: false
+      properties:
+        app:
+          description: the Data App's path in the repo, such as apps/sales.html
+          minLength: 1
+          type: string
+      required:
+        - app
+      type: object
+    AppsGetResult:
+      additionalProperties: false
+      properties:
+        definition:
+          description: the Data App's HTML, as its author wrote it. Run it only in a sandboxed frame.
+          type: string
+        path:
+          description: the Data App's path in the repo, such as apps/sales.html
+          type: string
+        title:
+          description: its title, or its file's name when it has none
+          type: string
+      required:
+        - definition
+        - path
+        - title
+      type: object
+    AppsListRequestParams:
+      additionalProperties: false
+      type: object
+    AppsListResult:
+      additionalProperties: false
+      properties:
+        apps:
+          description: the Data Apps you can open. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/DataAppEntry"
+          type: array
+      required:
+        - apps
+      type: object
     CacheCleanRequestParams:
       additionalProperties: false
       properties:
@@ -218,6 +259,19 @@ components:
           type: string
       required:
         - id
+      type: object
+    DataAppEntry:
+      additionalProperties: false
+      properties:
+        path:
+          description: the Data App's path in the repo, such as apps/sales.html
+          type: string
+        title:
+          description: its title, or its file's name when it has none
+          type: string
+      required:
+        - path
+        - title
       type: object
     Diagram:
       additionalProperties: false
@@ -699,6 +753,34 @@ components:
           type: string
         status:
           const: 403
+          type: integer
+      required:
+        - code
+        - scope
+        - status
+        - message
+        - request_id
+      type: object
+    ErrorBodyNotFound:
+      additionalProperties: false
+      description: Not found.
+      properties:
+        code:
+          const: not_found
+          type: string
+        context:
+          items:
+            $ref: "#/components/schemas/ContextEntry"
+          type: array
+        message:
+          type: string
+        request_id:
+          type: string
+        scope:
+          const: user
+          type: string
+        status:
+          const: 404
           type: integer
       required:
         - code
@@ -2935,6 +3017,128 @@ info:
   version: "0"
 openapi: 3.1.0
 paths:
+  /core.apps.get:
+    post:
+      description: |-
+        Read a Data App's HTML, as its author wrote it, with its path and title. Use it to see how a Data App is built.
+
+        It doesn't open the Data App or return its data. For the data, query the datasets it uses.
+      operationId: core.apps.get
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppsGetRequestParams"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppsGetResult"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "404":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyNotFound"
+                required:
+                  - error
+                type: object
+          description: not_found
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+      summary: Read a Data App's HTML
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
+  /core.apps.list:
+    post:
+      description: List the Data Apps you can open, which are interactive dashboards and reports from the repo's apps/ folder, each with its path and title.
+      operationId: core.apps.list
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppsListRequestParams"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppsListResult"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInvalidRequest"
+                required:
+                  - error
+                type: object
+          description: invalid_request
+        "422":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyValidationFailed"
+                required:
+                  - error
+                type: object
+          description: validation_failed
+        "500":
+          content:
+            application/json:
+              schema:
+                properties:
+                  error:
+                    $ref: "#/components/schemas/ErrorBodyInternalServerError"
+                required:
+                  - error
+                type: object
+          description: internal_server_error
+      summary: List the Data Apps you can open
+      x-destructive: false
+      x-idempotent: true
+      x-read-only: true
   /core.cache.clean:
     post:
       description: |-
