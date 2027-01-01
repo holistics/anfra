@@ -2,7 +2,8 @@ import type { ApiErrorBody } from '../../api/errors';
 import type { components } from '../../api/schema';
 import { abortError } from '../../common/endpoint';
 
-type QueryRequestParams = components['schemas']['QueryRequestParams'];
+/** What core.query takes: a query as the page sends it. */
+export type QueryRequestParams = components['schemas']['QueryRequestParams'];
 type QueryResult = components['schemas']['QueryResult'];
 
 /** An MCP tool's result, as far as it's read here. */
@@ -73,9 +74,9 @@ function unknownTool (name: string): ApiErrorBody {
 /**
  * The `fetch` of the core API's client, answered by MCP tool calls: POST /core.query calls the tool
  * core.query. A chat app's page can reach no server, and this lets it use the client, the Backend and
- * the dataset loading that every host uses.
+ * the dataset loading that every host uses. `ran` hears each query whose result the page gets.
  */
-export function toolFetch (callTool: CallTool): typeof fetch {
+export function toolFetch (callTool: CallTool, ran: (query: QueryRequestParams) => void = () => {}): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init);
     const name = new URL(request.url).pathname.split('/').pop()!;
@@ -92,10 +93,11 @@ export function toolFetch (callTool: CallTool): typeof fetch {
       });
     }
     if (answer.error) return failure(answer.error);
+    const query = args as unknown as QueryRequestParams;
     const result = answer.value as QueryResult;
     // A query that asks for no page expects every row, and MCP returns only the first ones. An app
     // that adds them up would show a wrong total.
-    if (result.has_more && !(args as unknown as QueryRequestParams).input?.pagination) {
+    if (result.has_more && !query.input?.pagination) {
       const rows = result.result.records.length.toLocaleString('en-US');
       return failure({
         code: 'result_too_large',
@@ -103,6 +105,7 @@ export function toolFetch (callTool: CallTool): typeof fetch {
         message: `This query has more than ${rows} rows, which is the most a Data App can load at once in a chat. Aggregate the query, limit it, or give it a page size.`,
       });
     }
+    ran(query);
     return asEvents(result);
   };
 }

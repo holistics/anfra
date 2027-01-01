@@ -9,6 +9,7 @@ import { followView, viewOf } from './contextUpdates';
 const country = { operator: 'is', values: ['Brazil'] };
 
 const app = {
+  name: '',
   hasChanges: true,
   declaration: {
     queries: { kpis: { dataset: 'ecommerce', aql: 'explore {}' }, trend: { dataset: 'ecommerce', aql: 'explore {}' } },
@@ -28,9 +29,12 @@ const app = {
 } as unknown as InspectedApp;
 const snapshot: Snapshot = { apps: [app], structure: { nodes: [], usage: {} } };
 
+const call = { query: 'explore {}', dataset: 'ecommerce', input: { timezone: 'Asia/Ho_Chi_Minh' }, call_origin: { data_app: { id: 'apps/sales.html', query: 'kpis' } } };
+const callOf = () => call;
+
 describe('viewOf', () => {
-  it('says how the Data App is filtered, and the AQL behind each number', () => {
-    const view = JSON.parse(JSON.stringify(viewOf('apps/sales.html', 'Sales', snapshot)));
+  it('says how the Data App is filtered, and the call behind each number', () => {
+    const view = JSON.parse(JSON.stringify(viewOf('apps/sales.html', 'Sales', snapshot, callOf)));
     expect(view).toEqual({
       app: 'apps/sales.html',
       title: 'Sales',
@@ -40,8 +44,8 @@ describe('viewOf', () => {
       ],
       selections: [{ query: 'byStatus', conditions: [{ field: 'orders.status', operator: 'is', values: ['shipped'] }] }],
       queries: [
-        { name: 'kpis', dataset: 'ecommerce', state: 'success', aql: 'explore {} | where(country)', row_count: 1 },
-        { name: 'trend', dataset: 'ecommerce', state: 'error', row_count: 0, error: 'No such field.' },
+        { name: 'kpis', state: 'success', call, row_count: 1 },
+        { name: 'trend', state: 'error', row_count: 0, error: 'No such field.' },
       ],
     });
   });
@@ -54,7 +58,7 @@ function follow () {
     container: document.body, definition: '', datasets: { sales: salesDataset }, user: testUser,
   });
   const tell = vi.fn();
-  followView(mounted, 'apps/sales.html', 'Sales', tell);
+  followView(mounted, 'apps/sales.html', 'Sales', callOf, tell);
   const report = (apps: InspectedApp[]) => window.dispatchEvent(new MessageEvent('message', {
     data: { type: 'anfra:event', name: 'anfra.snapshot', payload: { ...snapshot, apps } },
     source: mounted.frame.contentWindow,
