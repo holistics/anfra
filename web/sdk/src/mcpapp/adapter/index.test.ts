@@ -14,11 +14,11 @@ function chatApp (capabilities: object) {
   };
 }
 
-it("calls the server's tools for the core API's client", async () => {
+it("calls the server's tools for the core API's client, and waits longer than the MCP SDK's minute", async () => {
   const app = chatApp({});
   const { data } = await coreClient('https://anfra.invalid', createAdapter(app).fetch).POST('/core.apps.get', { body: { app: 'apps/sales.html' } });
   expect(data?.definition).toBe('<p>');
-  expect(app.callServerTool).toHaveBeenCalledWith({ name: 'core.apps.get', arguments: { app: 'apps/sales.html' } }, expect.anything());
+  expect(app.callServerTool).toHaveBeenCalledWith({ name: 'core.apps.get', arguments: { app: 'apps/sales.html' } }, { signal: expect.anything(), timeout: 600_000 });
 });
 
 it('sends the model context only to a chat app that takes it', () => {

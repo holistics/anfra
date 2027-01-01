@@ -82,9 +82,16 @@ export function toolFetch (callTool: CallTool): typeof fetch {
     const args = JSON.parse(await request.text() || '{}') as Record<string, unknown>;
     const { signal } = request;
     const answer = await answerOf(callTool, name, args, signal);
-    if (answer.error) return failure(answer.error);
-    if (name !== 'core.query') return json(answer.value, 200);
+    if (name !== 'core.query') return answer.error ? failure(answer.error) : json(answer.value, 200);
 
+    // The server's own message says to stream the result, which a chat can't.
+    if (answer.error?.code === 'page_too_large') {
+      return failure({
+        ...answer.error,
+        message: 'This query\'s result is too large to load in a chat. Aggregate the query, select fewer columns, or ask for fewer rows at a time.',
+      });
+    }
+    if (answer.error) return failure(answer.error);
     const result = answer.value as QueryResult;
     // A query that asks for no page expects every row, and MCP returns only the first ones. An app
     // that adds them up would show a wrong total.

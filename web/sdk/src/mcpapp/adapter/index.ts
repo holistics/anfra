@@ -7,6 +7,9 @@ import type { MountedDataApp } from '../../host/runtime';
 import { followView } from './contextUpdates';
 import { toolFetch } from './toolCalls';
 
+/** How long a call may take. The MCP SDK's own limit is a minute, and a warehouse can take longer. */
+const CALL_TIMEOUT_MS = 10 * 60_000;
+
 export interface Adapter {
   /** Tool calls: the `fetch` for the core API's client, which calls the server's tools through the chat app. */
   fetch: typeof fetch;
@@ -17,7 +20,7 @@ export interface Adapter {
 /** The adapter over `app`, the page's connection to the chat app. */
 export function createAdapter (app: Pick<App, 'callServerTool' | 'updateModelContext' | 'getHostCapabilities'>): Adapter {
   return {
-    fetch: toolFetch(async (name, args, signal) => app.callServerTool({ name, arguments: args }, { signal })),
+    fetch: toolFetch(async (name, args, signal) => app.callServerTool({ name, arguments: args }, { signal, timeout: CALL_TIMEOUT_MS })),
     followView (mounted, path, title) {
       if (!app.getHostCapabilities()?.updateModelContext) return;
       followView(mounted, path, title, (text) => {

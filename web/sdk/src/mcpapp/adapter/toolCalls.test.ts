@@ -59,6 +59,14 @@ describe('toolFetch', () => {
     expect(paged.meta).toMatchObject({ hasMore: true });
   });
 
+  it('says what to do about a result too large to send, which can\'t be streamed in a chat', async () => {
+    const error = { code: 'page_too_large', scope: 'user', message: 'Stream the result.', status: 400 };
+    const { backend } = chatApp({ isError: true, structuredContent: { error } });
+    await expect(backend.submitQuery(request, signal)).rejects.toMatchObject({
+      code: 'page_too_large', message: expect.stringContaining('too large to load in a chat'),
+    });
+  });
+
   it('loads the datasets with core.show', async () => {
     const { callTool, client } = chatApp({ structuredContent: { object: { kind: 'repo', datasets: [] }, diagnostics: [] } });
     expect((await loadDatasets(client, undefined, { dataApp: { id: 'apps/sales.html' } })).datasets).toEqual({});
