@@ -1,7 +1,5 @@
 # Data Apps in chat (MCP Apps)
 
-> Status: built, not released.
-
 Someone asks Claude for the sales dashboard, and the repo's own Data App opens in the chat, live, with its filters working. How to use it is in [the usage guide](../usage/mcp-apps.md).
 
 It builds on [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), MCP's extension for showing a server's page in a chat. This doc covers only what anfra does with it.
@@ -9,7 +7,7 @@ It builds on [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview
 ## What it promises
 
 - **One version of a Data App.** The same HTML file opens in a browser and in a chat.
-- **A Data App gets no more access in a chat.** It runs in the same sandboxed frame, behind the same bridge, and can query only the datasets it lists.
+- **A Data App gets no more access in a chat.** It runs in the same sandboxed frame, behind the same bridge, and the server holds its queries to the same limits.
 - **No silent cut in a query's rows.** A query whose rows don't all fit fails with an error, instead of returning the first ones.
 - **A chat app that shows no page still gets an answer.** The model has a text result, with a link to the Data App where anfra has one to give.
 
@@ -173,7 +171,7 @@ Its text is what the model repeats to the user. anfra can't know whether the cha
 
 There is one page for every Data App, `ui://anfra/data-app.html`: a single HTML file with its script inline.
 
-**The page is anfra's own code, and never the Data App itself.** Whatever runs as the page can call the server's tools, so a Data App there could run raw SQL or skip its list of datasets. The page mounts the Data App in the SDK's sandboxed frame, exactly as `anfra serve`'s page does ([security](security.md#data-apps-run-sandboxed)).
+**The page is anfra's own code, and never the Data App itself.** Whatever runs as the page can call the server's tools, so a Data App there could run raw SQL or skip the limits on what it may query. The page mounts the Data App in the SDK's sandboxed frame, exactly as `anfra serve`'s page does ([security](security.md#data-apps-run-sandboxed)).
 
 ### Opening a Data App
 
@@ -196,7 +194,7 @@ sequenceDiagram
   end
 ```
 
-Every call the page makes to `core.show` and `core.query` names the Data App in `call_origin.data_app`, as `anfra serve`'s page does. So the Data App can query only [the datasets it lists](data-apps.md#the-datasets-an-app-uses). It can't change or leave out the name, because it reaches the server only through the page.
+Every call the page makes to `core.show` and `core.query` names the Data App in `call_origin.data_app`, as `anfra serve`'s page does. So the Data App can query only [the datasets it lists](data-apps.md#the-datasets-an-app-uses), and if it declares its queries, [run only those](app-declaration.md#checking-a-call). It can't change or leave out the name, because it reaches the server only through the page.
 
 This limits the Data App's code, not the caller. A model or another MCP client that calls `core.query` itself can leave `call_origin` out, and then gets whatever the server lets that caller query.
 
