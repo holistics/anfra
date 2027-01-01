@@ -208,13 +208,19 @@ func (t Tools) dataApp(ctx context.Context, path string) (DataApp, error) {
 	if listErr != nil {
 		return DataApp{}, listErr
 	}
+	return DataApp{}, NotFound(err, path, paths)
+}
+
+// NotFound is err, a not_found for path, saying which Data Apps the caller may
+// open instead.
+func NotFound(err error, path string, paths []string) error {
 	message := fmt.Sprintf("There's no Data App at %q.", path)
 	if len(paths) == 0 {
 		message += " There are no Data Apps to open."
 	} else {
 		message += " Use one of these paths: " + strings.Join(paths, ", ") + "."
 	}
-	return DataApp{}, apperr.Encapsulate(err, apperr.NotFound, message)
+	return apperr.Encapsulate(err, apperr.NotFound, message)
 }
 
 func (t Tools) readPage(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {

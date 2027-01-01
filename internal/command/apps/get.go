@@ -3,13 +3,12 @@ package apps
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/holistics/anfra/internal/command"
 	"github.com/holistics/anfra/shared/apperr"
+	"github.com/holistics/anfra/shared/mcpapp"
 	"github.com/holistics/anfra/shared/repoformat"
 )
 
@@ -63,15 +62,9 @@ func notFound(ctx context.Context, dataApps command.DataApps, path string, err e
 	if listErr != nil {
 		return listErr
 	}
-	message := fmt.Sprintf("There's no Data App at %q.", path)
-	if len(apps) == 0 {
-		message += " There are no Data Apps to open."
-	} else {
-		paths := make([]string, len(apps))
-		for i, a := range apps {
-			paths[i] = a.Path
-		}
-		message += " Use one of these paths: " + strings.Join(paths, ", ") + "."
+	paths := make([]string, len(apps))
+	for i, a := range apps {
+		paths[i] = a.Path
 	}
-	return apperr.Encapsulate(err, apperr.NotFound, message)
+	return mcpapp.NotFound(err, path, paths)
 }
